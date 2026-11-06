@@ -109,3 +109,61 @@ describe("教学：她自己决定记什么", () => {
     expect(llm.requests[0]?.messages[0]?.content).not.toContain("<记下>");
   });
 });
+
+describe("她记得刚才说过什么", () => {
+  it("第二句话带上了第一轮的上下文", async () => {
+    const fs = await born();
+    const first = new FakeLlm(["在。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm: first,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const second = new FakeLlm(["嗯。"]);
+    await converse(fs, {
+      homeDir: DIR,
+      llm: second,
+      now: new Date(NOW.getTime() + 60_000),
+      timezone: TZ,
+      input: { text: "刚才说啥了", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const messages = second.requests[0]?.messages ?? [];
+    const roles = messages.map((m) => m.role);
+    expect(roles).toEqual(["system", "user", "assistant", "user"]);
+    expect(messages[1]?.content).toBe("在吗");
+    expect(messages[2]?.content).toBe("在。");
+  });
+
+  it("别的线程不会串进来", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["嗯。"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "私密的话", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const llm = new FakeLlm(["谁？"]);
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: new Date(NOW.getTime() + 60_000),
+      timezone: TZ,
+      input: {
+        text: "你好",
+        thread: "qq:2",
+        person: { name: "陌生人", relation: "stranger" },
+        source: "foreign",
+      },
+    });
+
+    const text = (llm.requests[0]?.messages ?? []).map((m) => m.content).join("\n");
+    expect(text).not.toContain("私密的话");
+  });
+});

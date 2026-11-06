@@ -41,6 +41,8 @@ export interface PersonaInput {
   memories?: readonly PersonaMemory[];
   /** 此刻的场合，比如群聊里别人在说话。**告诉她，不替她决定。** */
   situation?: string;
+  /** 说话的样子（style.md）。给样本，不给形容词。 */
+  style?: string;
 }
 
 const MAX_PRINCIPLES = 4;
@@ -52,6 +54,11 @@ export function renderPersona(input: PersonaInput): string {
 
   // 1. 身份：逐字，最前
   blocks.push(input.core.trimEnd());
+
+  // 1.5 说话的样子：样本比形容词有用得多
+  if (input.style !== undefined && input.style.trim() !== "") {
+    blocks.push(input.style.trim());
+  }
 
   // 2. 她此刻是谁
   blocks.push(renderNow(state));

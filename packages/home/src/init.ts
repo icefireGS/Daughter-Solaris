@@ -9,6 +9,7 @@ import {
 } from "@daughter/contracts";
 import { EventLog, StateStore, atomicWriteText, type FileSystemPort } from "@daughter/state";
 import { HOME_DIRECTORIES, HOME_EMPTY_FILES, HOME_PATHS, homePath } from "./layout.js";
+import { STYLE_MD } from "./style-template.js";
 import {
   CHARACTER_MD,
   CORE_MD,
@@ -183,6 +184,7 @@ export async function initHome(
   //    即使 force 也不碰——那三样是她自己长出来的，不是模板。
   const onceOnly: Array<{ relative: string; content: string }> = [
     { relative: HOME_PATHS.principles, content: PRINCIPLES_MD },
+    { relative: HOME_PATHS.style, content: STYLE_MD },
     { relative: HOME_PATHS.backupSettings, content: backupSettingsJson(options.backupDir ?? "") },
     {
       relative: HOME_PATHS.bindings,

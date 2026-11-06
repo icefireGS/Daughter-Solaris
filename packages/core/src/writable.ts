@@ -36,6 +36,7 @@ const PROTECTED_FILES = new Set([
   "backup.json",
   "perception.json",
   "bindings.json",
+  "style.md",
   "changes.log",
   "visitors.log",
   ".lock",

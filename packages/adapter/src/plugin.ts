@@ -327,7 +327,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 },
                 ...(situation === undefined ? {} : { situation }),
                 principles,
-                maxTokens: 400,
+                maxTokens: 150,
+                historyLimit: 6,
                 budget: {
                   dailyCalls: config.budget?.dailyCalls ?? 400,
                   dailyTokens: config.budget?.dailyTokens ?? 2_000_000,

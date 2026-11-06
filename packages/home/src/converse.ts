@@ -41,6 +41,8 @@ export interface ConverseOptions {
   now?: Date;
   timezone?: string;
   maxTokens?: number;
+  /** 带几轮上下文。默认 6（三轮）。 */
+  historyLimit?: number;
   /** 日预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 额外注入的原则与记忆（可选）。 */
@@ -80,6 +82,8 @@ export async function converse(
   const budget = checkBudget(state, options.budget, now, timezone);
 
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
+  const style = await readStyle(fs, options.homeDir);
+
   const persona = renderPersona({
     core,
     state,
@@ -87,10 +91,14 @@ export async function converse(
     ...(options.principles === undefined ? {} : { principles: options.principles }),
     ...(options.memories === undefined ? {} : { memories: options.memories }),
     ...(options.situation === undefined ? {} : { situation: options.situation }),
+    ...(style === "" ? {} : { style }),
   });
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
   const ts = isoZoned(now, timezone);
+
+  // 先取历史，再写这一条——否则她会在上下文里看见自己刚说的话
+  const history = await readHistory(log, options.input.thread, options.historyLimit ?? 6);
 
   const userEventId = await appendTurn(log, now, timezone, {
     role: "user",
@@ -101,6 +109,7 @@ export async function converse(
 
   const messages: ChatMessage[] = [
     { role: "system", content: persona },
+    ...history,
     { role: "user", content: options.input.text },
   ];
 
@@ -167,8 +176,7 @@ export async function converse(
   };
 }
 
-async function appendTeaching(
-  log: EventLog,
+async function appendTeaching(  log: EventLog,
   now: Date,
   timezone: string,
   data: { text: string; thread: string; learnedFrom: string },
@@ -249,4 +257,44 @@ async function appendTurn(
       ...(data.tokensOut === undefined ? {} : { tokens_out: data.tokensOut }),
     },
   }));
+}
+
+/**
+ * 之前的几轮对话。
+ *
+ * 没有它，她每句话都是冷启动——那正是"AI 味"最重的地方：
+ * 一个不记得刚才说过什么的人，只能把设定重新念一遍。
+ */
+async function readHistory(
+  log: EventLog,
+  thread: string,
+  limit: number,
+): Promise<ChatMessage[]> {
+  if (limit <= 0) return [];
+
+  const events = await log.readAll();
+  const turns: ChatMessage[] = [];
+
+  for (const event of events) {
+    if (event.type !== "turn") continue;
+    if ((event as { thread?: string | null }).thread !== thread) continue;
+
+    const data = (event as { data?: { role?: string; text?: string } }).data;
+    const role = data?.role;
+    const text = data?.text ?? "";
+    if (role !== "user" && role !== "assistant") continue;
+    if (text.trim() === "") continue;
+
+    turns.push({ role, content: text });
+  }
+
+  // 只取最近几轮；太长的历史会把她压成复读机
+  return turns.slice(-limit);
+}
+
+/** 她说话的样子。没有这个文件就什么都不加——不编一个默认人格。 */
+async function readStyle(fs: FileSystemPort, homeDir: string): Promise<string> {
+  const path = homePath(homeDir, HOME_PATHS.style);
+  if (!(await fs.exists(path))) return "";
+  return (await fs.readFile(path)).trim();
 }
