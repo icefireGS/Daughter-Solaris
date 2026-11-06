@@ -9,7 +9,7 @@ import {
 import {
   classifyGap,
   describeTick,
-  driftMood,
+  decayMood,
   perceiveGap,
   wakeSentence,
   type GapInfo,
@@ -160,14 +160,22 @@ export async function tickLife(
     what: describeTick(now, state.doing.current, timezone),
   });
 
-  const drifted = driftMood({
+  const since = Date.parse(state.mood.since ?? "");
+  const decayed = decayMood({
     valence: state.mood.valence,
     energy: state.mood.energy,
+    since: Number.isFinite(since) ? new Date(since) : null,
+    now,
   });
 
   const next: State = {
     ...state,
-    mood: { ...state.mood, valence: drifted.valence, energy: drifted.energy, since: isoZoned(now, timezone) },
+    mood: {
+      ...state.mood,
+      valence: decayed.valence,
+      energy: decayed.energy,
+      since: isoZoned(now, timezone),
+    },
     runtime: { ...state.runtime, last_tick: isoZoned(now, timezone) },
   };
 

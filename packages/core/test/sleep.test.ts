@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyGap, describeTick, driftMood, perceiveGap, wakeSentence } from "@daughter/core";
+import { classifyGap, describeTick, perceiveGap, wakeSentence } from "@daughter/core";
 
 const NOW = new Date("2026-11-06T21:00:00+08:00");
 
@@ -83,26 +83,5 @@ describe("心跳的描述", () => {
 
   it("没事做也有话说", () => {
     expect(describeTick(NOW, "", "Asia/Shanghai")).toContain("没在做什么");
-  });
-});
-
-describe("心情向基线回归", () => {
-  it("往 (0, 0.5) 走，不会越界", () => {
-    const drifted = driftMood({ valence: 0.9, energy: 0.95 });
-    expect(drifted.valence).toBeLessThan(0.9);
-    expect(drifted.energy).toBeLessThan(0.95);
-    expect(drifted.valence).toBeGreaterThan(0);
-  });
-
-  it("低于基线也会回升", () => {
-    const drifted = driftMood({ valence: -0.8, energy: 0.1 });
-    expect(drifted.valence).toBeGreaterThan(-0.8);
-    expect(drifted.energy).toBeGreaterThan(0.1);
-  });
-
-  it("基线上一动不动", () => {
-    const drifted = driftMood({ valence: 0, energy: 0.5 });
-    expect(drifted.valence).toBeCloseTo(0, 6);
-    expect(drifted.energy).toBeCloseTo(0.5, 6);
   });
 });

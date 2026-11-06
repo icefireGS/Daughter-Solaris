@@ -110,33 +110,3 @@ export function describeTick(at: Date, doing: string, timeZone: string): string 
   const activity = doing.trim() === "" ? "没在做什么" : doing.trim();
   return `${time}，${activity}`;
 }
-
-export interface MoodDrift {
-  valence: number;
-  energy: number;
-}
-
-/**
- * 心情向基线回归。
- *
- * 这是"幕外生活"最便宜的部分：不调模型，也能让她每天不太一样。
- * 基线是 (0, 0.5)——不特别高兴，也不蔫。
- */
-export function driftMood(
-  mood: MoodDrift,
-  options: { valenceBaseline?: number; energyBaseline?: number; rate?: number } = {},
-): MoodDrift {
-  const rate = options.rate ?? 0.15;
-  const valenceBaseline = options.valenceBaseline ?? 0;
-  const energyBaseline = options.energyBaseline ?? 0.5;
-
-  return {
-    valence: clamp(mood.valence + (valenceBaseline - mood.valence) * rate, -1, 1),
-    energy: clamp(mood.energy + (energyBaseline - mood.energy) * rate, 0, 1),
-  };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, value));
-}

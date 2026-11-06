@@ -77,6 +77,8 @@ describe("心跳", () => {
     const state = JSON.parse(await fs.readFile(statePath()));
     state.mood.valence = 0.9;
     state.mood.energy = 0.95;
+    // 衰减按时间算：把起点往前挪一小时，否则 elapsed=0 不会动
+    state.mood.since = '2026-11-06T20:00:00+08:00';
     await fs.writeFile(statePath(), JSON.stringify(state));
 
     await tickLife(fs, { homeDir: DIR, timezone: TZ, now: NOW });

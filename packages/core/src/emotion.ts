@@ -282,3 +282,71 @@ export function temperatureFor(input: TemperatureInput): number {
   const raw = base + valence * 0.2 + (energy - 0.5) * 0.15;
   return Math.round(Math.min(0.95, Math.max(0.45, raw)) * 100) / 100;
 }
+
+// ---------------------------------------------------------------------------
+// 按时间衰减，不按心跳次数
+// ---------------------------------------------------------------------------
+
+/**
+ * 心情衰减的半衰期。
+ *
+ * 情绪三小时减半，精力两小时减半——**按真实时间**，不按心跳次数。
+ *
+ * 为什么必须按时间：心情每跳掉 15% 的话，
+ * 打盹三小时不掉（没有心跳），而密集心跳时又掉得太快。
+ * 那是"按次数"当"按时间"——和用真实时间限制成长是同一类错误。
+ */
+export const VALENCE_HALF_LIFE_MS = 3 * 3600_000;
+export const ENERGY_HALF_LIFE_MS = 2 * 3600_000;
+
+/**
+ * 向基线指数衰减：经过一个半衰期，差距减半。
+ *
+ * 惰性计算——不跑定时器，靠调用时刻的时间差。
+ * 所以"关机三天"和"每 20 分钟一跳"得到的是同一个结果。
+ */
+export function decayToward(
+  current: number,
+  baseline: number,
+  elapsedMs: number,
+  halfLifeMs: number,
+): number {
+  if (!Number.isFinite(current)) return baseline;
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0 || halfLifeMs <= 0) return current;
+  const factor = 0.5 ** (elapsedMs / halfLifeMs);
+  return baseline + (current - baseline) * factor;
+}
+
+export interface MoodDriftInput {
+  valence: number;
+  energy: number;
+  /** 上次算心情是什么时候。null = 不知道，按 0 处理。 */
+  since: Date | null;
+  now: Date;
+  valenceBaseline?: number;
+  energyBaseline?: number;
+}
+
+/** 按时间把心情往基线拉。返回新值 —— 不含标签（标签有自己的 ttl）。 */
+export function decayMood(input: MoodDriftInput): { valence: number; energy: number; changed: boolean } {
+  const baselineV = input.valenceBaseline ?? 0;
+  const baselineE = input.energyBaseline ?? 0.5;
+
+  if (input.since === null) {
+    return { valence: input.valence, energy: input.energy, changed: false };
+  }
+
+  const elapsed = input.now.getTime() - input.since.getTime();
+  if (!Number.isFinite(elapsed) || elapsed <= 0) {
+    return { valence: input.valence, energy: input.energy, changed: false };
+  }
+
+  const valence = clamp(decayToward(input.valence, baselineV, elapsed, VALENCE_HALF_LIFE_MS), -1, 1);
+  const energy = clamp(decayToward(input.energy, baselineE, elapsed, ENERGY_HALF_LIFE_MS), 0, 1);
+
+  return {
+    valence,
+    energy,
+    changed: Math.abs(valence - input.valence) > 1e-4 || Math.abs(energy - input.energy) > 1e-4,
+  };
+}

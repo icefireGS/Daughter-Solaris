@@ -55,11 +55,9 @@ export { checkViolations, type ViolationCheck } from "./violation-check.js";
 export {
   classifyGap,
   describeTick,
-  driftMood,
   perceiveGap,
   wakeSentence,
   type GapInfo,
-  type MoodDrift,
   type SleepKind,
 } from "./sleep.js";
 
@@ -199,6 +197,10 @@ export {
   MAX_FEELINGS,
   appraise,
   appraiseSelf,
+  ENERGY_HALF_LIFE_MS,
+  VALENCE_HALF_LIFE_MS,
+  decayMood,
+  decayToward,
   temperatureFor,
   expireFeelings,
   extractFeeling,
@@ -209,6 +211,7 @@ export {
   type Feeling,
   type ReadingExtract,
   type SelfReport,
+  type MoodDriftInput,
   type TemperatureInput,
   type Mood,
 } from "./emotion.js";

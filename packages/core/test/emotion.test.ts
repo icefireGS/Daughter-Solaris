@@ -8,6 +8,8 @@ import {
   extractFeeling,
   extractReading,
   temperatureFor,
+  VALENCE_HALF_LIFE_MS,
+  decayMood,
   isCheerful,
   isSulking,
   type Mood,
@@ -204,5 +206,68 @@ describe("心情影响怎么说话", () => {
   it("再极端也不越过 0.45–0.95——温度是表达，不是人格", () => {
     expect(temperatureFor({ valence: 99, energy: 99 })).toBeLessThanOrEqual(0.95);
     expect(temperatureFor({ valence: -99, energy: -99 })).toBeGreaterThanOrEqual(0.45);
+  });
+});
+
+describe("心情按时间衰减，不按心跳次数", () => {
+  const HOUR = 3_600_000;
+
+  it("没到半衰期，掉一半以内", () => {
+    const out = decayMood({
+      valence: 0.8,
+      energy: 1,
+      since: new Date(NOW.getTime() - VALENCE_HALF_LIFE_MS / 2),
+      now: NOW,
+    });
+    expect(out.valence).toBeLessThan(0.8);
+    expect(out.valence).toBeGreaterThan(0.4);
+  });
+
+  it("一个半衰期后差距减半", () => {
+    const out = decayMood({
+      valence: 0.8,
+      energy: 1,
+      since: new Date(NOW.getTime() - VALENCE_HALF_LIFE_MS),
+      now: NOW,
+    });
+    expect(out.valence).toBeCloseTo(0.4, 5);
+  });
+
+  it("打盹三小时照样在衰减——这正是以前漏掉的", () => {
+    const out = decayMood({
+      valence: 0.8,
+      energy: 1,
+      since: new Date(NOW.getTime() - 3 * HOUR),
+      now: NOW,
+    });
+    expect(Math.abs(out.valence - 0.4)).toBeLessThan(0.05);
+  });
+
+  it("关机三天和每 20 分钟一跳结果一样", () => {
+    const threeDays = decayMood({
+      valence: 0.9,
+      energy: 0.9,
+      since: new Date(NOW.getTime() - 72 * HOUR),
+      now: NOW,
+    });
+    // 手动按 20 分钟一跳算 216 次
+    let v = 0.9;
+    let e = 0.9;
+    for (let index = 0; index < 216; index += 1) {
+      const step = decayMood({ valence: v, energy: e, since: new Date(NOW.getTime() - HOUR / 3), now: NOW });
+      v = step.valence;
+      e = step.energy;
+    }
+    expect(Math.abs(threeDays.valence - v)).toBeLessThan(0.02);
+  });
+
+  it("没有起点就不动——不知道从哪算起，就别瞎算", () => {
+    const out = decayMood({ valence: 0.5, energy: 0.5, since: null, now: NOW });
+    expect(out.changed).toBe(false);
+  });
+
+  it("已经接近基线时不报变化", () => {
+    const out = decayMood({ valence: 0, energy: 0.5, since: new Date(NOW.getTime() - HOUR), now: NOW });
+    expect(out.changed).toBe(false);
   });
 });
