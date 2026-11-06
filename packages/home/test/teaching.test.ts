@@ -167,3 +167,39 @@ describe("她记得刚才说过什么", () => {
     expect(text).not.toContain("私密的话");
   });
 });
+
+describe("说话的样子", () => {
+  it("style.md 进人设，而且带着禁句", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["嗯。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const system = llm.requests[0]?.messages[0]?.content ?? "";
+    expect(system).toContain("我绝不这么说");
+    expect(system).toContain("有什么可以帮您的吗");
+    expect(system).toContain("不复述设定");
+  });
+
+  it("删掉 style.md 就不带——不编一个默认人格", async () => {
+    const fs = await born();
+    await fs.remove(homePath(DIR, HOME_PATHS.style));
+
+    const llm = new FakeLlm(["嗯。"]);
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(llm.requests[0]?.messages[0]?.content).not.toContain("我绝不这么说");
+  });
+});
