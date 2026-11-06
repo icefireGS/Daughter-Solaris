@@ -90,3 +90,10 @@ export {
   type ConverseOptions,
   type ConverseResult,
 } from "./converse.js";
+
+export {
+  meet,
+  readPeople,
+  writePeople,
+  type MeetResult,
+} from "./people.js";

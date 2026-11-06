@@ -94,3 +94,32 @@ export {
   type Channel,
   type ResolvedRole,
 } from "./bindings.js";
+
+export {
+  DEFAULT_GROUP_RATE,
+  DEFAULT_GROUP_RATE as DEFAULT_RATE,
+  GroupLimiter,
+  type GroupRate,
+  type TakeResult,
+} from "./group.js";
+export {
+  decideGroupReply,
+  isGroupAllowed,
+  type GroupDecision,
+  type GroupDecisionInput,
+  type GroupPolicy,
+  type GroupReason,
+} from "./group-policy.js";
+
+export {
+  ACQUAINTANCE_AFTER,
+  EMPTY_PEOPLE,
+  describePerson,
+  normalizePeople,
+  personKey,
+  recordEncounter,
+  relationFor,
+  type Encounter,
+  type People,
+  type PersonRecord,
+} from "./people.js";

@@ -32,6 +32,7 @@ export const HOME_PATHS = {
   config: "solaris.toml",
   backupSettings: "backup.json",
   bindings: "bindings.json",
+  people: "relations/people.json",
   backupLedger: "log/backup.ndjson",
   toolDenials: "log/tool-denials.ndjson",
   auditCursor: "log/audit.json",

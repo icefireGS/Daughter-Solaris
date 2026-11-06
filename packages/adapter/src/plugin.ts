@@ -9,13 +9,20 @@ import {
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
-import type { Observation } from "@daughter/core";
+import {
+  GroupLimiter,
+  decideGroupReply,
+  describePerson,
+  isGroupAllowed,
+  type Observation,
+} from "@daughter/core";
 import {
   auditHome,
   closeEyes,
   converse,
   observeOnce,
   openEyes,
+  meet,
   readBindings,
   recordNap,
   runBackup,
@@ -73,7 +80,15 @@ export interface MindPluginConfig {
    */
   selfTest?: boolean;
   /** QQ 端口。方向是我们连出去见 NapCat，不需要开入站端口。 */
-  qq?: { enabled?: boolean; url?: string; token?: string };
+  qq?: {
+    enabled?: boolean;
+    url?: string;
+    token?: string;
+    /** 允许她发言的群号。白名单外只回父亲点名的。 */
+    groups?: string[];
+    /** 群里的发言节流。 */
+    groupRate?: { maxPerHour?: number; minIntervalSec?: number };
+  };
   /** 每天说话的预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls?: number; dailyTokens?: number };
   /**
@@ -187,6 +202,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
 
+    const groupPolicy = {
+      allowlist: qq.groups ?? [],
+      ...(qq.groupRate === undefined ? {} : { rate: qq.groupRate }),
+    };
+    const groupLimiters = new Map<string, GroupLimiter>();
+    const limiterFor = (groupId: string | null): GroupLimiter => {
+      const key = groupId ?? "-";
+      const existing = groupLimiters.get(key);
+      if (existing !== undefined) return existing;
+      const created = new GroupLimiter(groupPolicy.rate);
+      groupLimiters.set(key, created);
+      return created;
+    };
+
     qqHandle = connect({
       url: qq.url,
       ...(qq.token === undefined ? {} : { token: qq.token }),
@@ -194,9 +223,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onMessage: async (message) => {
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "qq", message.userId);
+        const fromFather = who.role === "father";
 
-        // 门铃不响：陌生人不唤醒她，只记一笔
-        if (who.role === "stranger") {
+        // 群：白名单内的可以回别人，但要过频率闸
+        let speaker = fromFather;
+        if (message.kind === "group") {
+          const limiter = limiterFor(message.groupId);
+          const rateAllowed = isGroupAllowed(groupPolicy, message.groupId)
+            ? limiter.canSpeak().allowed
+            : true;
+
+          const decision = decideGroupReply({
+            kind: "group",
+            groupId: message.groupId,
+            mentionedSelf: message.mentionedSelf,
+            fromFather,
+            policy: groupPolicy,
+            rateAllowed,
+          });
+
+          if (!decision.answer) {
+            appendLog(homeDir, "qq.ndjson", {
+              ts: new Date().toISOString(),
+              event: "ignored",
+              reason: decision.reason,
+              thread: threadOf(message),
+              userId: message.userId,
+            });
+            return null;
+          }
+
+          // 真的要说，才扣配额
+          if (isGroupAllowed(groupPolicy, message.groupId)) limiter.tryTake();
+          speaker = true;
+        } else if (who.role === "stranger") {
+          // 私聊陌生人：门铃不响，只记一笔
           appendFile(
             `${homeDir}/visitors.log`,
             `${JSON.stringify({
@@ -213,7 +274,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const person: PersonaPerson =
           who.role === "father"
             ? FATHER
-            : { name: message.nickname ?? "熟人", relation: "acquaintance" };
+            : await (async () => {
+                // 不是爸，就是"见过的人"。每见一次记一笔。
+                const met = await meet(nodeFileSystem, homeDir, {
+                  channel: "qq",
+                  externalId: message.userId,
+                  nickname: message.nickname,
+                  where:
+                    message.kind === "group" ? `group:${message.groupId}` : "private",
+                  at: new Date().toISOString(),
+                });
+
+                if (met.becameAcquaintance) {
+                  appendLog(homeDir, "qq.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "acquaintance",
+                    who: message.userId,
+                    nickname: message.nickname,
+                    times: met.record?.times ?? 0,
+                  });
+                }
+
+                const note = describePerson(met.record);
+
+                return {
+                  name: message.nickname ?? "一个不认识的人",
+                  relation: met.relation,
+                  ...(note === null ? {} : { note }),
+                } satisfies PersonaPerson;
+              })();
 
         const answer = await mouth.enqueue({
           label: threadOf(message),
@@ -225,7 +314,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 text: message.text,
                 thread: threadOf(message),
                 person,
-                source: who.role === "father" ? "father" : "foreign",
+                source: speaker && who.role === "father" ? "father" : "foreign",
               },
               maxTokens: 400,
               budget: {
