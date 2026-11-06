@@ -187,3 +187,16 @@ export {
   worthWriting,
   type DiarySource,
 } from "./diary.js";
+
+export {
+  FEELING_TTL_HOURS,
+  MAX_FEELINGS,
+  appraise,
+  expireFeelings,
+  isCheerful,
+  isSulking,
+  type Appraisal,
+  type AppraisalKind,
+  type Feeling,
+  type Mood,
+} from "./emotion.js";

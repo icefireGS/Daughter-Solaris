@@ -20,6 +20,7 @@ import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
 import { readDiaries } from "./diary.js";
+import { feel } from "./emotion.js";
 import { touchRelation } from "./relations.js";
 
 /**
@@ -216,6 +217,22 @@ export async function converse(
     },
   };
   await store.save(next);
+
+  // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  if (options.input.person.relation !== "stranger") {
+    const talkedAt = Date.parse(state.runtime.last_talk ?? "");
+    const gapHours = Number.isFinite(talkedAt) ? (now.getTime() - talkedAt) / 3_600_000 : 0;
+    await feel(
+      fs,
+      options.homeDir,
+      { kind: gapHours > 24 ? "reunion" : "talked" },
+      { now, timezone },
+    );
+  }
+
+  if (learned.added.length > 0) {
+    await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone });
+  }
 
   if (options.input.person.relation !== "stranger") {
     await touchRelation(fs, options.homeDir, {

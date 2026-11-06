@@ -156,3 +156,12 @@ export {
   type DiaryOptions,
   type DiaryResult,
 } from "./diary.js";
+
+export {
+  feel,
+  feelLonelyIfQuiet,
+  readMood,
+  settleMood,
+  type AppraiseOptions,
+  type AppraiseResult,
+} from "./emotion.js";

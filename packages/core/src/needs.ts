@@ -80,6 +80,8 @@ export interface SpeakInput {
   /** 上次她主动开口是什么时候。null = 从没说过。 */
   lastSpokeAt: Date | null;
   now: Date;
+  /** 她现在的心情（可选）。闹别扭的时候不太会凑上去。 */
+  sulking?: boolean;
 }
 
 export interface SpeakDecision {
@@ -100,6 +102,8 @@ export function decideToSpeak(input: SpeakInput): SpeakDecision {
   if (need === null) return { speak: false, why: "没有想要的事" };
 
   if (need.unmet_days < 1) return { speak: false, why: "这件事还不够急" };
+
+  if (input.sulking === true) return { speak: false, why: "在闹别扭" };
 
   if (input.warmth < 0.6) return { speak: false, why: "跟他还不够近" };
 

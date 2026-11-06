@@ -18,6 +18,8 @@ export interface AgeState {
 }
 
 export interface MoodState {
+  /** 情绪标签是什么时候出现的。过了 TTL 就淡了。 */
+  labels_at?: string;
   /** -1..1。短半衰期（小时级）。她永远不会直接说出这些数字。 */
   valence: number;
   /** 0..1。 */
@@ -70,6 +72,8 @@ export interface RuntimeState {
   last_turn_id: string | null;
   /** 最后有人跟她说话的时间。打盹看这个，不看心跳。 */
   last_talk?: string | null;
+  /** 上一次因为太久没人说话而难过。一天只记一次。 */
+  last_lonely?: string;
   budget: BudgetUsage;
 }
 

@@ -13,6 +13,7 @@ import {
   GroupLimiter,
   decideGroupWake,
   decideToSpeak,
+  isSulking,
   describePerson,
   groupSituation,
   isGroupAllowed,
@@ -29,6 +30,7 @@ import {
   acquireLock,
   addWant,
   ageWants,
+  feelLonelyIfQuiet,
   doingFrom,
   forPrompt,
   meet,
@@ -37,11 +39,13 @@ import {
   pendingDiaryDay,
   refreshLock,
   releaseLock,
+  readMood,
   readWarmth,
   readBindings,
   readPrinciples,
   recordNap,
   runBackup,
+  settleMood,
   tickLife,
   touchTalk,
   whoIs,
@@ -260,7 +264,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (need === null) return;
 
     const warmth = await readWarmth(nodeFileSystem, homeDir, "father");
-    const decision = decideToSpeak({ need, warmth, lastSpokeAt, now: new Date() });
+    const decision = decideToSpeak({
+      need,
+      warmth,
+      lastSpokeAt,
+      now: new Date(),
+      sulking: isSulking(await readMood(nodeFileSystem, homeDir)),
+    });
     if (!decision.speak) return;
 
     const thread = `qq:${fatherQq}`;
@@ -316,6 +326,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       reason: result.reason,
       text: result.text ?? null,
     });
+  };
+
+  /** 心跳里的情绪维护：淡下去、判孤独。 */
+  const settleFeelings = async (): Promise<void> => {
+    try {
+      await settleMood(nodeFileSystem, homeDir);
+      await feelLonelyIfQuiet(nodeFileSystem, homeDir, 6);
+    } catch (error) {
+      appendLog(homeDir, "life-errors.ndjson", {
+        ts: new Date().toISOString(),
+        message: "情绪维护失败：" + String(error),
+      });
+    }
   };
 
   const startQq = (): void => {
@@ -642,6 +665,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             );
             return maybeSnapshot()
               .then(() => maybeObserve())
+              .then(() => settleFeelings())
               .then(() => maybeSpeak())
               .then(() => maybeWriteDiary());
           }

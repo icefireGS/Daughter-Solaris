@@ -1,0 +1,127 @@
+/**
+ * 情绪。
+ *
+ * 不是"让她说我很开心"，是三步：
+ *
+ *   发生了什么 → 她怎么看 → 她变成什么状态 → 这状态影响她怎么做 → 会过去
+ *
+ * 关键在**中间那步是系统算的，不是她说的**。
+ * 如果让她在回复里报告心情，那是表演；由事件推出状态，才是感受。
+ *
+ * 两个时间尺度：
+ *   情绪（分钟～小时）先来先走
+ *   关系（天～周）慢慢变
+ * 人就是这样：今天生气，但不会因为今天生气就不爱他。
+ */
+
+export type Feeling = "开心" | "兴奋" | "安心" | "难过" | "委屈" | "生气" | "闷" | "害怕";
+
+export interface Mood {
+  valence: number;
+  energy: number;
+  labels: readonly string[];
+}
+
+export type AppraisalKind =
+  | "talked" // 有人跟她说话
+  | "praised" // 被肯定
+  | "corrected" // 被指出不对
+  | "ignored" // 她说了话，很久没人接
+  | "reunion" // 很久没见，又被找到
+  | "lonely" // 长时间没人说话
+  | "failed" // 出错了
+  | "discovered"; // 看见没见过的东西
+
+export interface Appraisal {
+  kind: AppraisalKind;
+  /** 强度倍数，默认 1。 */
+  weight?: number;
+}
+
+/** 情绪标签活多久。过了就淡了——情绪不该挂一天。 */
+export const FEELING_TTL_HOURS = 3;
+/** 最多同时带几个标签。 */
+export const MAX_FEELINGS = 3;
+
+interface Effect {
+  valence: number;
+  energy: number;
+  label?: Feeling;
+}
+
+/**
+ * 事件 → 心情变化。
+ *
+ * 这些数字不是"科学"的，是**态度**：她是个小孩，
+ * 被夸会长得快，被冷落会闷，被纠正会委屈——但都不至于崩。
+ */
+const EFFECTS: Record<AppraisalKind, Effect> = {
+  talked: { valence: 0.06, energy: 0.04, label: "安心" },
+  praised: { valence: 0.18, energy: 0.06, label: "开心" },
+  corrected: { valence: -0.14, energy: -0.04, label: "委屈" },
+  ignored: { valence: -0.18, energy: -0.06, label: "闷" },
+  reunion: { valence: 0.22, energy: 0.1, label: "开心" },
+  lonely: { valence: -0.12, energy: -0.05, label: "闷" },
+  failed: { valence: -0.08, energy: -0.03 },
+  discovered: { valence: 0.05, energy: 0.1, label: "兴奋" },
+};
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return (min + max) / 2;
+  return Math.min(max, Math.max(min, value));
+}
+
+export function appraise(mood: Mood, appraisal: Appraisal): Mood {
+  const effect = EFFECTS[appraisal.kind];
+  const weight = appraisal.weight ?? 1;
+
+  const valence = clamp(mood.valence + effect.valence * weight, -1, 1);
+  const energy = clamp(mood.energy + effect.energy * weight, 0, 1);
+
+  let labels = mood.labels.map((label) => label.trim()).filter((label) => label !== "");
+
+  if (effect.label !== undefined) {
+    // 新情绪压过旧的同类；不同类的按最近在前
+    labels = [effect.label, ...labels.filter((label) => label !== effect.label)].slice(0, MAX_FEELINGS);
+  }
+
+  return { valence, energy, labels };
+}
+
+/**
+ * 情绪会过去。
+ *
+ * 过了 TTL，标签清掉；同时往基线走一段——
+ * 不会突然归零，是"缓过来了"。
+ */
+export function expireFeelings(
+  mood: Mood,
+  options: { now?: Date; labelsAt?: string | null; ttlHours?: number } = {},
+): Mood {
+  const now = options.now ?? new Date();
+  const ttl = options.ttlHours ?? FEELING_TTL_HOURS;
+  const at = options.labelsAt === undefined || options.labelsAt === null ? Number.NaN : Date.parse(options.labelsAt);
+
+  if (mood.labels.length === 0) return mood;
+  if (!Number.isFinite(at)) return { ...mood, labels: [] };
+
+  const ageHours = (now.getTime() - at) / 3_600_000;
+  if (ageHours < ttl) return mood;
+
+  // 情绪淡了，往基线靠一点
+  return {
+    valence: clamp(mood.valence * 0.6, -1, 1),
+    energy: clamp(mood.energy + (0.5 - mood.energy) * 0.3, 0, 1),
+    labels: [],
+  };
+}
+
+/** 她是不是在闹别扭。闹别扭的时候不太会主动凑过去。 */
+export function isSulking(mood: Mood): boolean {
+  return mood.labels.includes("生气") || mood.labels.includes("委屈");
+}
+
+/** 她现在高不高兴。给行为用的粗判据。 */
+export function isCheerful(mood: Mood): boolean {
+  return mood.valence > 0.3 || mood.labels.includes("开心") || mood.labels.includes("兴奋");
+}

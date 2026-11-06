@@ -116,6 +116,11 @@
         "last_wake": { "type": "string", "format": "date-time" },
         "last_tick": { "type": "string", "format": "date-time" },
         "last_turn_id": { "type": ["string", "null"] },
+        "last_lonely": {
+          "type": "string",
+          "format": "date",
+          "description": "上一次因为太久没人说话而难过。一天只记一次。"
+        },
         "last_talk": {
           "type": ["string", "null"],
           "format": "date-time",
