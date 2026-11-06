@@ -99,3 +99,10 @@ export {
 } from "./people.js";
 
 export { appendEventSafe } from "./event-id.js";
+
+export {
+  addPrinciples,
+  forPrompt,
+  readPrinciples,
+  type AddPrinciplesResult,
+} from "./principles.js";

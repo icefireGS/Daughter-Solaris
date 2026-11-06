@@ -5,11 +5,12 @@ import {
   type EventSource,
   type State,
 } from "@daughter/contracts";
-import { isSilence, renderPersona, type PersonaPerson } from "@daughter/core";
+import { extractTeaching, isSilence, renderPersona, type PersonaPerson } from "@daughter/core";
 import type { ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
+import { addPrinciples } from "./principles.js";
 
 /**
  * Mind 的对话回路。
@@ -57,6 +58,8 @@ export interface ConverseResult {
   reply: string;
   /** 她自己决定不说话。**不是失败**——沉默也是一种回答。 */
   silent: boolean;
+  /** 这次她决定记下的原则（可能为空）。 */
+  lessons: string[];
   turnId: string;
   events: string[];
   tokensIn: number;
@@ -106,9 +109,16 @@ export async function converse(
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
   });
 
+  // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
+  const extracted = extractTeaching(result.text, options.principles ?? []);
+  const learned =
+    extracted.lessons.length === 0
+      ? { added: [] as string[], principles: options.principles ?? [] }
+      : await addPrinciples(fs, options.homeDir, extracted.lessons);
+
   const assistantEventId = await appendTurn(log, now, timezone, {
     role: "assistant",
-    text: result.text,
+    text: extracted.reply,
     source: "self",
     thread: options.input.thread,
     turnId: userEventId,
@@ -116,6 +126,15 @@ export async function converse(
     tokensIn: result.usage?.inputTokens,
     tokensOut: result.usage?.outputTokens,
   });
+
+  // 学到的东西要留痕：以后能问"这条是哪次学会的"
+  for (const lesson of learned.added) {
+    await appendTeaching(log, now, timezone, {
+      text: lesson,
+      thread: options.input.thread,
+      learnedFrom: userEventId,
+    });
+  }
 
   const tokensIn = result.usage?.inputTokens ?? 0;
   const tokensOut = result.usage?.outputTokens ?? 0;
@@ -135,16 +154,35 @@ export async function converse(
   };
   await store.save(next);
 
-  const silent = isSilence(result.text);
+  const silent = isSilence(extracted.reply);
 
   return {
-    reply: silent ? "" : result.text,
+    reply: silent ? "" : extracted.reply,
     silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],
     tokensIn,
     tokensOut,
+    lessons: learned.added,
   };
+}
+
+async function appendTeaching(
+  log: EventLog,
+  now: Date,
+  timezone: string,
+  data: { text: string; thread: string; learnedFrom: string },
+): Promise<string> {
+  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
+    v: 1,
+    id,
+    ts,
+    type: "teaching",
+    source: "self",
+    thread: data.thread,
+    turn_id: data.learnedFrom,
+    data: { text: data.text, learned_from: data.learnedFrom },
+  }));
 }
 
 interface BudgetSnapshot {

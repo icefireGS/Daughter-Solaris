@@ -126,3 +126,15 @@ export {
   type People,
   type PersonRecord,
 } from "./people.js";
+
+export {
+  MAX_PRINCIPLE_LENGTH,
+  MAX_PRINCIPLES_IN_PROMPT,
+  TEACHING_CLOSE,
+  TEACHING_OPEN,
+  extractTeaching,
+  parsePrinciples,
+  principlesForPrompt,
+  renderPrinciples,
+  type TeachingExtract,
+} from "./teaching.js";

@@ -62,15 +62,27 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push(["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"));
   }
 
-  // 4. 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
+  // 4. 怎么学：话告诉她，记不记住由她自己定
+  if (person.relation === "father") {
+    blocks.push(
+      [
+        "如果我这次做得不对，爸会直接说。",
+        "要不要记住、记成什么样，由我自己定——",
+        "想记住就写一句：<记下>我……</记下>。",
+        "他没说不对的事，我不改自己。",
+      ].join("\n"),
+    );
+  }
+
+  // 5. 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
   if (input.situation !== undefined && input.situation.trim() !== "") {
     blocks.push(input.situation.trim());
   }
 
-  // 5. 她面前的人
+  // 6. 她面前的人
   blocks.push(renderPerson(person));
 
-  // 6. 她记得的事
+  // 7. 她记得的事
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
   if (person.relation !== "stranger" && memories.length > 0) {
     blocks.push(

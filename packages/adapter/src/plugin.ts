@@ -23,8 +23,10 @@ import {
   converse,
   observeOnce,
   openEyes,
+  forPrompt,
   meet,
   readBindings,
+  readPrinciples,
   recordNap,
   runBackup,
   tickLife,
@@ -275,6 +277,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return null;
         }
 
+        const principles = forPrompt(await readPrinciples(nodeFileSystem, homeDir));
+
         const person: PersonaPerson =
           who.role === "father"
             ? FATHER
@@ -322,6 +326,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   source: who.role === "father" ? "father" : "foreign",
                 },
                 ...(situation === undefined ? {} : { situation }),
+                principles,
                 maxTokens: 400,
                 budget: {
                   dailyCalls: config.budget?.dailyCalls ?? 400,
@@ -347,6 +352,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         if (message.kind === "group" && proactive && !answer.silent) {
           limiterFor(message.groupId).tryTake();
+        }
+
+        if (answer.lessons.length > 0) {
+          appendLog(homeDir, "teaching.ndjson", {
+            ts: new Date().toISOString(),
+            thread: threadOf(message),
+            lessons: answer.lessons,
+          });
         }
 
         return answer.silent ? null : answer.reply;

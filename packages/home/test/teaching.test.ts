@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { HOME_PATHS, converse, homePath, initHome, readPrinciples } from "@daughter/home";
+import { FakeLlm } from "@daughter/llm";
+import { MemoryFileSystem } from "@daughter/state";
+
+const DIR = "/home/daughter";
+const NOW = new Date("2026-11-06T23:30:00+08:00");
+const TZ = "Asia/Shanghai";
+const DAD = { name: "爸", relation: "father" as const };
+
+async function born(): Promise<MemoryFileSystem> {
+  const fs = new MemoryFileSystem();
+  await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
+  return fs;
+}
+
+describe("教学：她自己决定记什么", () => {
+  it("她说记下，就真的写进 principles.md", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["知道了。<记下>我不在别人没点我的时候插嘴。</记下>"]);
+
+    const result = await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "刚才那样不对", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(result.lessons).toEqual(["我不在别人没点我的时候插嘴。"]);
+    expect(result.reply).toBe("知道了。");
+    expect(await readPrinciples(fs, DIR)).toEqual(["我不在别人没点我的时候插嘴。"]);
+  });
+
+  it("落一条 teaching 事件，能追溯是哪次学会的", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["<记下>我不骗我爸。</记下>"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "你说谎了", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const events = (await fs.readFile(homePath(DIR, HOME_PATHS.events)))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    const teaching = events.filter((event) => event["type"] === "teaching");
+    expect(teaching).toHaveLength(1);
+    expect(teaching[0]?.["data"]).toMatchObject({ text: "我不骗我爸。" });
+    expect(teaching[0]?.["turn_id"]).toBeTruthy();
+  });
+
+  it("下次谈话就带上这条原则", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["<记下>我不抢话。</记下>"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "别打断我", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const llm = new FakeLlm(["嗯。"]);
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: new Date(NOW.getTime() + 60_000),
+      timezone: TZ,
+      principles: await readPrinciples(fs, DIR),
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(llm.requests[0]?.messages[0]?.content).toContain("我不抢话。");
+  });
+
+  it("她不说记下，就一条也不加", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["嗯，我知道了。"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "刚才那样不对", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(await readPrinciples(fs, DIR)).toEqual([]);
+  });
+
+  it("陌生人那条路上，人设里没有教学提示", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["你找谁？"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: {
+        text: "你好",
+        thread: "qq:999",
+        person: { name: "陌生人", relation: "stranger" },
+        source: "foreign",
+      },
+    });
+
+    expect(llm.requests[0]?.messages[0]?.content).not.toContain("<记下>");
+  });
+});
