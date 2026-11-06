@@ -126,6 +126,7 @@
 | [她的嘴](docs/voice.md) | 对话回路：装配 → ctx.llm → 落事件，端口无关 | ✅ |
 | [谁是谁](docs/identity.md) | 绑定表：她认得你的 QQ，而不是被告知 | ✅ |
 | [QQ 端口](docs/qq.md) | OneBot 客户端、门铃过滤、一张嘴 | ✅ 实测通了 |
+| [他山之石](docs/inspiration.md) | SurfCore / digital-life-core / 淋雨家工作台的对照与采纳 | ✅ |
 | [教学](docs/teaching.md) | 原则必须是她说的，不是被灌输的 | ✅ |
 | [路线图](docs/roadmap.md) | Phase 0–5 的交付物与**可验收**的判据 | ✅ 已完成 |
 | [待拍板问题](docs/open-questions.md) | 必须在写第一行代码前定的问题 | ✅ 待你回答 |
