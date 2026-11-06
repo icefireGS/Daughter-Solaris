@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     name: 仓库自检
@@ -16,18 +20,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: pnpm
 
-      # 目前零依赖：边界检查 + schema 解析 + 文档链接
-      - name: Run checks
-        run: node scripts/check.mjs
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
-      # M0.1 之后打开：typecheck / test / build
-      # - uses: pnpm/action-setup@v4
-      #   with: { version: 10 }
-      # - run: pnpm install --frozen-lockfile
-      # - run: pnpm typecheck
-      # - run: pnpm test
+      # 一条命令跑完：边界检查 + schema 解析 + 文档链接 + tsc + vitest
+      - name: Check
+        run: pnpm check

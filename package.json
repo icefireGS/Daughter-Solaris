@@ -8,15 +8,19 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node scripts/check.mjs",
+    "check": "node scripts/check.mjs && tsc --noEmit && vitest run",
+    "check:docs": "node scripts/check.mjs",
     "check:boundary": "node scripts/check.mjs --only=boundary",
     "check:schemas": "node scripts/check.mjs --only=schemas",
-    "check:links": "node scripts/check.mjs --only=links"
+    "check:links": "node scripts/check.mjs --only=links",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness"
-  ],
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
 }

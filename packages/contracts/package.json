@@ -1,0 +1,14 @@
+{
+  "name": "@daughter/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "数据契约：类型、规范化、哈希链、迁移。零运行时依赖，不碰宿主。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts"
+}

@@ -54,25 +54,25 @@ import { ... } from "@deepseek-ai/..."
 
 ---
 
-## M0.1 要补的工具链
+## M0.1 工具链（已装好）
 
 一次性装好，之后 `pnpm check` 一条命令绿。
 
 ```bash
-pnpm add -D typescript@^5.9 tsdown vitest @types/node
+pnpm install        # 链接 workspace 包 + 装 devDeps
+pnpm check          # = 文档检查 + tsc --noEmit + vitest run
 ```
 
-要加的脚本：
+已装：`typescript@5.9`、`vitest@5.1`、`@types/node@22`。
+`tsdown`（打包）等真正要发布时再加——现在没有构建步骤，测试直接跑 TS 源码。
 
-| 脚本 | 命令 |
-|---|---|
-| `typecheck` | `tsc --noEmit` |
-| `test` | `vitest run` |
-| `build` | `tsdown` |
-| `check` | `node scripts/check.mjs && pnpm typecheck && pnpm test` |
-
-`tsdown` / `vitest` 是 DSH 生态里的既有选择（见 `dsh-context` 等包的 `package.json`），
-跟着用能减少摩擦。
+> **如果 `pnpm` 或 `node` 不在 PATH 里**：DSH 自带了一份运行时，
+> 可以直接用绝对路径跑，例如
+> ```
+> "/c/Users/<你>/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node.exe" \
+>   "/c/Users/<你>/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/pnpm/bin/pnpm.mjs" check
+> ```
+> 更省事的做法是装一个全局 Node 22 + pnpm 10/11。
 
 ---
 

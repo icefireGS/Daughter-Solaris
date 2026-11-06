@@ -1,0 +1,14 @@
+{
+  "name": "@daughter/llm",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "她的世界里的模型接口：对话与向量。不含任何宿主 import。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts"
+}

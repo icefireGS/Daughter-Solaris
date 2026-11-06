@@ -35,20 +35,24 @@
 
 - [x] 目录骨架、`README`、`LICENSE`、`.gitignore`
 - [x] 设计文档、评审、ADR、数据契约就位
-- [ ] `pnpm check` = 边界检查 + `tsc --noEmit` + `vitest run` 全绿
-- [ ] CI（GitHub Actions）跑同一个 `pnpm check`
+- [x] `pnpm check` = 边界检查 + `tsc --noEmit` + `vitest run` 全绿
+- [x] CI（GitHub Actions）跑同一个 `pnpm check`
 
 **验收**：本地和 CI 都能一条命令跑过；故意在 `packages/core` 里写一行
 `import "@deepseek-ai/dsh-system-prompt"`，CI **必须失败**。
 
 ### M0.2 数据契约先行
 
-- [ ] `schemas/state.schema.json`、`schemas/event.schema.json`、`schemas/config.schema.json`
-- [ ] `packages/contracts` 由 schema 生成/手写类型，**零运行时依赖**
-- [ ] 写入器：原子写（tmp + rename + fsync）、append-only NDJSON、版本号与 `migrate()`
+- [x] `schemas/state.schema.json`、`schemas/event.schema.json`、`schemas/change.schema.json`、`schemas/config.schema.json`
+- [x] `packages/contracts` 手写类型（由 schema 派生），**零运行时依赖**
+- [x] 写入器：原子写（tmp + rename + fsync）、append-only NDJSON、版本号与 `migrate()`
 
 **验收**：喂一份"上个版本的 state.json"，能自动迁移到当前版本且不丢字段；
 并发写测试中，任意时刻磁盘上的文件都是合法 JSON。
+
+> **2026-11-06 状态**：已达成。7 个测试文件 / 56 条断言覆盖
+> —— 规范化忽略键序、哈希链篡改可检出、半条记录默认拒绝启动、
+> 无 evidence 的 dispositions 拒绝落盘、迁移缺档时明确失败。
 
 ### M0.3 家目录初始化器
 

@@ -1,0 +1,136 @@
+/**
+ * 有界状态 `state.json`。字段定义见 schemas/state.schema.json。
+ *
+ * 硬约束：整份文件渲染成 prompt 后 ≤1000 token。超了必须**合并或丢弃**，
+ * 不许"这一版先超一点"。
+ */
+export const STATE_SCHEMA_VERSION = 1;
+
+export type Stage = "模仿期" | "反抗期" | "回归期";
+
+export interface AgeState {
+  years: number;
+  stage: Stage;
+  /** 当前执念阶段，2–6 周一换；空字符串表示暂时没有。 */
+  phase: string;
+  /** ISO 日期（YYYY-MM-DD）。 */
+  since: string;
+}
+
+export interface MoodState {
+  /** -1..1。短半衰期（小时级）。她永远不会直接说出这些数字。 */
+  valence: number;
+  /** 0..1。 */
+  energy: number;
+  /** 第一人称短语，如「有点累」。不是分类枚举。 */
+  labels: string[];
+  since: string;
+}
+
+export interface DoingState {
+  /** ≤80 字符的一句话。 */
+  current: string;
+  since: string;
+}
+
+export interface Disposition {
+  /** 0..1。慢变（周级），有迟滞。 */
+  v: number;
+  as_of: string;
+  /** 必须非空，指向事件 id。没有证据的变更 = 损坏。 */
+  evidence: string[];
+}
+
+export interface NeedState {
+  what: string;
+  since: string;
+  unmet_days: number;
+}
+
+export interface RelationSummaryState {
+  warmth: number;
+  /** ISO 日期。 */
+  last: string;
+}
+
+export interface BudgetUsage {
+  day: string;
+  tokens: number;
+  calls: number;
+}
+
+/**
+ * 运行事实，不是人格。渲染进上下文时只取 age/mood/doing/needs，本段不参与。
+ */
+export interface RuntimeState {
+  /** 正常退出才写。为 null = 上次是崩溃，睡法叫「断了一截」。 */
+  last_slept: string | null;
+  last_wake: string;
+  last_tick: string;
+  last_turn_id: string | null;
+  budget: BudgetUsage;
+}
+
+export interface StateV1 {
+  v: 1;
+  age: AgeState;
+  mood: MoodState;
+  doing: DoingState;
+  dispositions: Record<string, Disposition>;
+  needs: NeedState[];
+  relations_summary: Record<string, RelationSummaryState>;
+  runtime: RuntimeState;
+  /** 本状态由哪条事件推导而来。恢复备份时用于一致性校验。 */
+  derived_from?: string;
+}
+
+export type State = StateV1;
+
+/** 渲染预算（token）。超了就是设计出了问题，不是"再调大一点"。 */
+export const STATE_TOKEN_BUDGET = 1000;
+export const MAX_DISPOSITIONS = 8;
+export const MAX_NEEDS = 5;
+export const MAX_RELATIONS_SUMMARY = 12;
+
+export interface StateBudgetReport {
+  ok: boolean;
+  problems: string[];
+}
+
+/**
+ * 结构性自检。**不是** JSON Schema 校验器，只抓那几条会让系统静默跑歪的约束。
+ * 真正的 schema 校验在 CI 里做（scripts/check.mjs 只是解析）。
+ */
+export function inspectState(state: State): StateBudgetReport {
+  const problems: string[] = [];
+
+  const dispositionCount = Object.keys(state.dispositions).length;
+  if (dispositionCount > MAX_DISPOSITIONS) {
+    problems.push(`dispositions 有 ${dispositionCount} 项，上限 ${MAX_DISPOSITIONS}`);
+  }
+
+  for (const [name, disposition] of Object.entries(state.dispositions)) {
+    if (disposition.evidence.length === 0) {
+      problems.push(`dispositions.${name} 没有 evidence：不可归因 = 损坏`);
+    }
+  }
+
+  if (state.needs.length > MAX_NEEDS) {
+    problems.push(`needs 有 ${state.needs.length} 项，上限 ${MAX_NEEDS}`);
+  }
+
+  const relationCount = Object.keys(state.relations_summary).length;
+  if (relationCount > MAX_RELATIONS_SUMMARY) {
+    problems.push(`relations_summary 有 ${relationCount} 项，上限 ${MAX_RELATIONS_SUMMARY}`);
+  }
+
+  if (state.doing.current.length > 80) {
+    problems.push(`doing.current 有 ${state.doing.current.length} 字符，上限 80`);
+  }
+
+  if (state.mood.labels.length > 3) {
+    problems.push(`mood.labels 有 ${state.mood.labels.length} 项，上限 3`);
+  }
+
+  return { ok: problems.length === 0, problems };
+}

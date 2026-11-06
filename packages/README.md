@@ -1,6 +1,18 @@
 # packages/
 
-**现在是空的。** 这个目录先定义"东西该放哪"，代码随 Phase 0 逐步进来。
+代码从这里开始长。每个包都是**独立可测**的，只有 `adapter/` 知道宿主存在。
+
+| 包 | 状态 | 内容 |
+|---|---|---|
+| `contracts` | ✅ M0.2 | 类型、规范化 JSON、哈希链、迁移、id |
+| `llm` | ✅ M0.2 | `LlmPort` / `Embedder` 接口 + 测试替身 |
+| `state` | ✅ M0.2 | 原子写、append-only 事件日志、哈希链校验、状态存储 |
+| `core` | ⏳ M0.5 | 本体 Mind：状态机、回合装配、单写者与锁 |
+| `memory` | ⏳ Phase 2 | 派生视图、衰减、三路召回 |
+| `relations` | ⏳ Phase 3 | 关系库、陌生人默认态、披露账本 |
+| `principles` | ⏳ Phase 1 | 原则账簿的读写与校验 |
+| `adapter` | ⏳ M0.4 | ★ 唯一允许 import `@deepseek-ai/*` 的地方 |
+| `plugins` | ⏳ M0.4 | 把 adapter 与 core 装成 DSH 插件的装配层 |
 
 ```
 packages/
