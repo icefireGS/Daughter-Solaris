@@ -157,6 +157,12 @@ export function connect(options: ClientOptions): ClientHandle {
     const action = buildReply(message, reply);
     try {
       ws.send(JSON.stringify(action));
+      log({
+        ts: new Date().toISOString(),
+        event: "sent",
+        thread: threadOf(message),
+        length: reply.length,
+      });
     } catch (error) {
       log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
     }
