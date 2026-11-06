@@ -129,3 +129,115 @@ const decision = await this.dispatch.waterfall("agent/pre-step", { messages, ...
 
 **但"她能在会话里出现，而且只在她自己的会话里出现"——这件事一旦成立，
 整个架构就从纸面走到了地上。**
+
+---
+
+## 源码核对结果（2026-11-06）
+
+读的是 `0.2.1-rc.2` 的 `dsh-agent-loop` / `dsh-agent` / `dsh-llm` / `cordis`。四条结论：
+
+### 1. 宿主级监听器**能**收到 `agent/pre-step`
+
+`dsh-agent` 的 dispatcher 用 `scopeTarget(agent, agent)` 做载体：
+
+```js
+// dsh-agent/lib/index.js:231, :255
+function agentCarrier(agent) { return scopeTarget(agent, agent); }
+waterfall(name, payload, ...rest) {
+  return ctx.waterfall(carrier, name, fused(payload), ...rest);
+}
+```
+
+而 `dsh-scope` 的过滤器对**未打作用域标签**的监听器一律放行：
+
+```js
+// dsh-scope/lib/index.js:329
+const tag = scopeOf(ctx);
+if (tag === void 0) return true;   // ← 宿主插件命中
+```
+
+**所以 `ctx.on("agent/pre-step", …)` 在宿主插件里会收到每一个 agent 的每一次 pre-step。**
+
+### 2. waterfall 的签名与"否决权"
+
+```js
+// cordis/lib/index.js:317
+waterfall(...args) {
+  const cbs = this.dispatch("waterfall", args);
+  const inner = args.pop();
+  const next = () => (cbs.shift() ?? inner)(...args);
+  args.push(next);
+  return next();
+}
+```
+
+- 监听器拿到 `(payload, next)`；
+- **不调用 `next()` 就等于否决整个后续链路，包括内置行为**——回合会直接坏掉。
+
+**所以监听器必须 `try { … } finally { return next() }` 或至少保证一定调 `next()`。**
+这条比什么都重要：写错的后果不是你功能不生效，是**她那个会话打不开**。
+
+### 3. payload 与消息的形状
+
+```js
+// dsh-agent-loop/lib/index.js:909
+const decision = await this.dispatch.waterfall("agent/pre-step", {
+  messages: claimed,     // 这一回合领到的消息
+  ...position,           // { turn, step }
+  signal
+}, () => { /* 内置 fallback */ });
+```
+
+payload 里还有 `agent`（`agentEvents` 的 `fused()` 会补上）。
+
+消息是冻结对象，形状可以从内置 fallback 反推：
+
+```js
+// dsh-agent-loop/lib/index.js:334-348
+createUserMessage({
+  content: [{ type: "text", text: snapshot }],
+  source: { kind: SOURCE, form: "snapshot", sections }
+});
+```
+
+即 `{ id, role, content: ContentBlock[], source: { kind, form?, sections? } }`。
+内置的 runtime context 是作为**一条 user 消息**追加进去的，不是 system。
+
+### 4. 注入要用 `dsh-llm` 的构造函数
+
+`@deepseek-ai/dsh-llm` 导出 `createDeveloperMessage` / `createSystemMessage` / `createUserMessage`，
+都会生成稳定 id 并深冻结：
+
+```js
+createDeveloperMessage({ content: [{ type: "text", text }], source: { kind: "…" } });
+```
+
+**不要手搓消息对象**——id 与冻结是宿主校验的一部分。
+
+---
+
+## 据此定的接线方案（还没写）
+
+```js
+ctx.on("agent/pre-step", (payload, next) => {
+  let decision;
+  try {
+    decision = next();                    // 先让内置行为跑
+  } catch (error) {
+    return;                               // 内置都炸了，别再添乱
+  }
+  return Promise.resolve(decision).then((d) => {
+    if (!isHers(payload.agent)) return d; // 不是她的会话，原样放行
+    return { ...d, messages: [...d.messages, personaMessage()] };
+  });
+});
+```
+
+**两个仍然不确定的点**（都只能重启后实测）：
+
+1. `payload.agent` 上有没有 `.ctx`，能不能 `agent.ctx.systemPrompt.section(…)` 做**后续回合**的注入。
+   如果拿不到，就退化成"每回合都注入一条消息"——那条消息会进可压缩通道，违反 A2。
+2. 一条 developer 消息在这条链路上会不会被历史/压缩逻辑收进去。
+
+**所以第一步仍然是"只观察、不改"的探针**：把 `payload` 的键、`messages` 的条数与 source.kind
+写进 `log/prestep.ndjson`，确认形状后再做上面的改写。
