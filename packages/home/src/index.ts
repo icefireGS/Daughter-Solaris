@@ -82,3 +82,11 @@ export {
   whoIs,
   writeBindings,
 } from "./bindings.js";
+
+export {
+  BudgetExhaustedError,
+  converse,
+  type ConverseInput,
+  type ConverseOptions,
+  type ConverseResult,
+} from "./converse.js";

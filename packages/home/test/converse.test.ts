@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { HOME_PATHS, BudgetExhaustedError, converse, homePath, initHome, inspectHome } from "@daughter/home";
+import { FakeLlm } from "@daughter/llm";
+import { MemoryFileSystem } from "@daughter/state";
+
+const DIR = "/home/daughter";
+const NOW = new Date("2026-11-06T22:30:00+08:00");
+const TZ = "Asia/Shanghai";
+
+const DAD = { name: "爸", relation: "father" as const };
+
+async function born(): Promise<MemoryFileSystem> {
+  const fs = new MemoryFileSystem();
+  await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
+  return fs;
+}
+
+describe("她自己的嘴", () => {
+  it("说一句话，回一句话，落两条 turn 事件", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["……嗯？我在。"]);
+
+    const result = await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:10001", person: DAD, source: "father" },
+    });
+
+    expect(result.reply).toBe("……嗯？我在。");
+    expect(result.events).toHaveLength(2);
+
+    const status = await inspectHome(fs, DIR);
+    expect(status.eventCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it("人格走 system 消息，且带上了核与此刻", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["嗯。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:10001", person: DAD, source: "father" },
+    });
+
+    const request = llm.requests[0];
+    expect(request?.messages[0]?.role).toBe("system");
+    expect(request?.messages[0]?.content).toContain("我是索拉里斯");
+    expect(request?.messages[0]?.content).toContain("5 岁");
+    expect(request?.messages[1]).toEqual({ role: "user", content: "在吗" });
+  });
+
+  it("落盘的是 turn 事件，归属说清楚", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["嗯。"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:10001", person: DAD, source: "father" },
+    });
+
+    const lines = (await fs.readFile(homePath(DIR, HOME_PATHS.events)))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    const turns = lines.filter((line) => line["type"] === "turn");
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.["source"]).toBe("father");
+    expect(turns[1]?.["source"]).toBe("self");
+  });
+
+  it("更新 last_talk 与预算", async () => {
+    const fs = await born();
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["嗯。"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:10001", person: DAD, source: "father" },
+    });
+
+    const status = await inspectHome(fs, DIR);
+    expect(status.state?.runtime.last_talk).toBe("2026-11-06T22:30:00+08:00");
+    expect(status.state?.runtime.budget.calls).toBe(1);
+    expect(status.state?.runtime.budget.tokens).toBeGreaterThan(0);
+  });
+
+  it("预算用完了就不说话，而且不落事件", async () => {
+    const fs = await born();
+    const statePath = homePath(DIR, HOME_PATHS.state);
+    const state = JSON.parse(await fs.readFile(statePath));
+    state.runtime.budget = { day: "2026-11-06", calls: 3, tokens: 0 };
+    await fs.writeFile(statePath, JSON.stringify(state));
+
+    const llm = new FakeLlm(["不该被调用"]);
+    await expect(
+      converse(fs, {
+        homeDir: DIR,
+        llm,
+        now: NOW,
+        timezone: TZ,
+        budget: { dailyCalls: 3, dailyTokens: 1_000_000 },
+        input: { text: "在吗", thread: "qq:10001", person: DAD, source: "father" },
+      }),
+    ).rejects.toThrow(BudgetExhaustedError);
+
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("跨天预算清零", async () => {
+    const fs = await born();
+    const statePath = homePath(DIR, HOME_PATHS.state);
+    const state = JSON.parse(await fs.readFile(statePath));
+    state.runtime.budget = { day: "2026-11-05", calls: 999, tokens: 9_999_999 };
+    await fs.writeFile(statePath, JSON.stringify(state));
+
+    const result = await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["早。"]),
+      now: NOW,
+      timezone: TZ,
+      budget: { dailyCalls: 3, dailyTokens: 1_000_000 },
+      input: { text: "早", thread: "qq:10001", person: DAD, source: "father" },
+    });
+
+    expect(result.reply).toBe("早。");
+    const after = await inspectHome(fs, DIR);
+    expect(after.state?.runtime.budget.calls).toBe(1);
+  });
+
+  it("陌生人面前不给原则和记忆", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["你找谁？"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: {
+        text: "你好",
+        thread: "qq:99999",
+        person: { name: "陌生人", relation: "stranger" },
+        source: "foreign",
+      },
+      principles: ["我不骗我爸。"],
+      memories: [{ id: "ep:1", when: "2026-11-01", text: "家里的私事" }],
+    });
+
+    const persona = llm.requests[0]?.messages[0]?.content ?? "";
+    expect(persona).toContain("不认识");
+    expect(persona).not.toContain("你相信的事");
+    expect(persona).not.toContain("家里的私事");
+  });
+});

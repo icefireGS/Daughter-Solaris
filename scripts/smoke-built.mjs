@@ -34,6 +34,10 @@ const ctx = new Context();
 // 这里给个桩，让插件的 inject 能解析。
 ctx.provide("systemPrompt", { section() {} });
 ctx.provide("tools", { guard() {} });
+ctx.provide("llm", { async *stream() {} });
+ctx.provide("agentDefaultModel", {
+  currentSelection: () => ({ provider: "smoke", model: "smoke" }),
+});
 const fork = ctx.plugin(mod, { homeDir: "/tmp/solaris-smoke", log: false });
 await fork;
 

@@ -10,9 +10,10 @@ import {
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
 import type { Observation } from "@daughter/core";
-import { auditHome, closeEyes, observeOnce, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
+import { auditHome, closeEyes, converse, observeOnce, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
+import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
@@ -34,7 +35,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools"];
+export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -49,6 +50,17 @@ export interface MindPluginConfig {
    * - `persona`：她的会话里会有她的人格段（走 systemPrompt 段，不进历史）。
    */
   wake?: { mode?: WakeMode };
+  /**
+   * 用这套模型说话。不填就用 DSH 的默认模型。
+   */
+  model?: { provider?: string; model?: string };
+  /**
+   * 启动时让她说一句话，验证"她自己的嘴"是通的。
+   * 会花一次模型调用。默认关。
+   */
+  selfTest?: boolean;
+  /** 每天说话的预算。超了就睡，不降智继续聊。 */
+  budget?: { dailyCalls?: number; dailyTokens?: number };
   /**
    * 慢时钟。
    * - `tickMinutes`：多久跳一次，默认 20。
@@ -122,6 +134,61 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         capabilityTier = home.tier;
       })
       .catch(() => undefined);
+  };
+
+  // ---- 她自己的嘴：不借 agent loop 也能说话 ---------------------------
+  const hostCtx = ctx as unknown as {
+    llm?: HostLlm;
+    agentDefaultModel?: { currentSelection(): ModelSelection };
+  };
+
+  const readSelection = (): ModelSelection => {
+    const override = config.model;
+    if (override?.provider !== undefined && override.model !== undefined) {
+      return { provider: override.provider, model: override.model };
+    }
+    const current = hostCtx.agentDefaultModel?.currentSelection();
+    return current ?? { provider: "deepseek-account", model: "deepseek-flash" };
+  };
+
+  const buildLlm = (): HostLlmPort | null =>
+    hostCtx.llm === undefined ? null : new HostLlmPort({ llm: hostCtx.llm, selection: readSelection });
+
+  const runSelfTest = async (): Promise<void> => {
+    const port = buildLlm();
+    if (port === null) return;
+
+    try {
+      const result = await converse(nodeFileSystem, {
+        homeDir,
+        llm: port,
+        input: {
+          text: "（自己试一句）说一句你现在想说的话。就一句。",
+          thread: "selftest",
+          person: FATHER,
+          source: "father",
+        },
+        maxTokens: 200,
+        budget: {
+          dailyCalls: config.budget?.dailyCalls ?? 400,
+          dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
+        },
+      });
+
+      appendLog(homeDir, "selftest.ndjson", {
+        ts: new Date().toISOString(),
+        ok: true,
+        reply: result.reply,
+        tokensIn: result.tokensIn,
+        tokensOut: result.tokensOut,
+      });
+    } catch (error) {
+      appendLog(homeDir, "selftest.ndjson", {
+        ts: new Date().toISOString(),
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   // ---- 慢时钟：她活着，而不是待命 -------------------------------------
@@ -256,6 +323,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         )
         .catch(() => undefined);
       startClock();
+      if (config.selfTest === true) void runSelfTest();
     },
     onDispose: (value) => {
       // 写遗嘱：尽力而为，5 秒预算里可能来不及——来不及就下次按"断了"处理

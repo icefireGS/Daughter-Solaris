@@ -136,6 +136,17 @@
 
 > 详见 [perception.md](perception.md)。
 
+### M0.8 她自己的嘴（对话回路）
+
+- [x] `converse()`：装配 → `ctx.llm.stream` → 两条 turn 事件
+- [x] 人格走 system 消息；事实源仍是 state + events
+- [x] 日预算：超了拒绝说话，不降智
+- [x] 宿主动适配：唯一的 `ctx.llm` 依赖点在 adapter
+- [x] 实测：22:14 她说出「但这句话是我自己说的」
+- [ ] 多轮上下文、流式输出、工具调用
+
+> 详见 [voice.md](voice.md)。
+
 ### M0.5 本体 `solaris-core`（宿主级）
 
 - [x] 注册为**宿主级**服务（代码 + 真实 Cordis 验证，见 [host-integration](host-integration.md)）

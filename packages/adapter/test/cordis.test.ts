@@ -12,6 +12,10 @@ function host(): Context {
   const ctx = new Context();
   ctx.provide("systemPrompt", { section() {} });
   ctx.provide("tools", { guard() {} });
+  ctx.provide("llm", { async *stream() {} });
+  ctx.provide("agentDefaultModel", {
+    currentSelection: () => ({ provider: "test", model: "test-model" }),
+  });
   return ctx;
 }
 

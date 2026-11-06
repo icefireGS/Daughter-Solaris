@@ -46,3 +46,11 @@ export {
   type MessageRole,
   type TextBlock,
 } from "./messages.js";
+
+export {
+  HostLlmPort,
+  type HostChunk,
+  type HostLlm,
+  type HostLlmOptions,
+  type ModelSelection,
+} from "./llm-port.js";
