@@ -16,12 +16,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "build": "tsdown",
+    "smoke": "node scripts/smoke-built.mjs",
+    "verify": "tsdown && node scripts/smoke-built.mjs",
     "daughter": "tsx packages/home/bin/daughter.ts"
   },
   "license": "Apache-2.0",
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.5",
     "@types/node": "^22.20.5",
+    "tsdown": "^0.23.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.0"

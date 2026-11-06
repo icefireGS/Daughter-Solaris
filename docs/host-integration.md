@@ -9,9 +9,12 @@
 | 项 | 状态 |
 |---|---|
 | 宿主级注册的**代码** | ✅ `packages/adapter` |
-| 在**真实 Cordis** 里验证单例 | ✅ 4 条测试通过 |
-| 装进 DSH（profile + 重启） | ⏳ 需要打包 + 重启 |
-| 打包成 Node 能加载的 `.js` | ❌ **还没做**（见文末） |
+| 在**真实 Cordis** 里验证单例 | ✅ 4 条单元测试 + 产物冒烟 |
+| 打包成 Node 能加载的 `.mjs` | ✅ `pnpm build`（tsdown，自包含，只依赖 node 内置） |
+| 装进 DSH profile | ✅ `link:` + `bundles` 已配置，`dsh-solaris/host` 解析正常 |
+| **重启 DSH 实测** | ⏳ **待你挑时间重启** |
+
+> 重启之后，把 `log/host.ndjson` 的结果补到本文末尾的"验证记录"里。
 
 ---
 
@@ -52,34 +55,25 @@ ctx.extend({}).get("solarisMind") === root   // true
 
 ---
 
-## 装进去的四步
+## 已经装好了（2026-11-06）
 
-前提：先把这个包装成 Node 能加载的 JS（见文末"缺口"）。
-
-1. **加依赖**（`~/.dsh/profiles/desktop/package.json`）：
+profile 被改了两处（`~/.dsh/profiles/desktop/package.json`，改之前已备份成 `package.json.bak-*`）：
 
 ```jsonc
 {
-  "dependencies": {
-    "dsh-solaris": "link:D:/Daughter-Solaris/packages/plugins"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": ["...", "dsh-solaris"]
-    }
-  }
+  "dependencies": { "dsh-solaris": "link:D:/Daughter-Solaris/packages/plugins" },
+  "dsh": { "profile": { "bundles": ["…", "dsh-solaris"] } }
 }
 ```
 
-2. 跑一次 `pnpm install`（在 profile 目录里），让 `link:` 生效。
+`pnpm install` 之后，从 profile 里已经能解析到它：
 
-3. **重启 DSH**（Cordis 热重载对宿主级服务不保证安全，作用域相关的改动一律重启）。
-
-4. 确认 `~/daughter/log/host.ndjson` 出现一行：
-
-```json
-{"ts":"…","event":"host-start","instanceId":"…","pid":12345,"homeDir":"C:/Users/USER/daughter"}
 ```
+$ node --input-type=module -e "import('dsh-solaris/host').then(m=>console.log(m.name, m.inject))"
+solaris-mind []
+```
+
+**现在只差重启。**
 
 ---
 
@@ -96,29 +90,27 @@ ctx.extend({}).get("solarisMind") === root   // true
 
 ---
 
-## 为什么现在没装
+## 回滚（一分钟）
 
-**重启 DSH 会中断你当前这个会话。**
+如果重启后 DSH 起不来：
 
-装进去本身不可怕，可怕的是装了一个有问题的插件后再也起不来。
-所以顺序是：先把包做成能加载的 `.js`，先在仓库里跑通，再找个你方便被打断的时间装。
+1. 编辑 `~/.dsh/profiles/desktop/package.json`，删掉 `dsh-solaris` 这一条依赖**和** `bundles` 里的那一项；
+2. 或者直接还原备份：`cp package.json.bak-20261106-204004 package.json`；
+3. 重启 DSH。
+
+仓库里什么都不用改——插件只是没被加载。
 
 ---
 
-## 缺口：打包
+## 打包是怎么做的
 
-`packages/plugins` 现在的 `exports` 指向 `.ts`——仓库内能跑（tsx / vitest），
-**但 DSH 用 Node 加载，不认 `.ts`**。
+1. `tsdown`（DSH 生态里 `dsh-context` / `dsh-ops` 都用它）；
+2. 把 `@daughter/adapter` **打进同一个产物**——workspace 包不能作为裸标识符留在里面；
+3. 产物 `packages/plugins/dist/host.mjs`，**只 import 三个 node 内置模块**（`crypto` / `os` / `fs/promises`）；
+4. `exports["./host"]` → `./dist/host.mjs`，`dsh.bundle.patch` → `./cordis.patch.yml`；
+5. `pnpm smoke` 会用**真实的 Cordis** 加载这个产物，断言服务注册 + 两个会话同一个实例 + 卸载干净。
 
-要补的：
-
-1. 加 `tsdown`（DSH 生态里 `dsh-context` / `dsh-ops` 都用它）；
-2. 把 `@daughter/adapter` 打进同一个 `dist/host.js`（workspace 依赖不能是裸标识符）；
-3. `package.json` 的 `exports["./host"]` 改成 `./dist/host.js`；
-4. `files: ["dist", "cordis.patch.yml"]`；
-5. 加一个"构建产物能被打包"的测试（至少能 export 出 `apply`）。
-
-做完这一步，`link:` 才真的能被 DSH 加载。
+CI 里也跑这一步：`pnpm build && pnpm smoke`。
 
 ---
 
@@ -128,3 +120,20 @@ ctx.extend({}).get("solarisMind") === root   // true
 她不说话、不记事、不睡觉——那些是 M0.6 之后的事。
 
 M0.5 只是把最危险的那个假设（"她能成为单例"）钉死。
+
+---
+
+## 验证记录
+
+每次重启后往这里追加一条。**没有这一步，M0.5 不算过。**
+
+| 日期 | instanceId | 启动时 host-start 行数 | 关窗口后新增 | 托盘退出 | 结论 |
+|---|---|---|---|---|---|
+| 2026-11-06 | （待填） | （待填） | （待填） | （待填） | ⏳ 待重启 |
+
+判断标准：
+
+- **启动 1 行** → 她是单例 ✅
+- **启动 2 行及以上** → 被挂到每个会话上了 ❌ 停下来查 `cordis.patch.yml` 和 bundle 位置
+- 关窗口后**没有**新增行 → 进程还在托盘里 ✅
+- 托盘退出后多一行 `host-dispose` → 正常睡觉 ✅

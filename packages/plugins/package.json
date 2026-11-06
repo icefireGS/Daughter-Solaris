@@ -7,16 +7,24 @@
   "exports": {
     "./host": {
       "types": "./src/host.ts",
-      "default": "./src/host.ts"
+      "default": "./dist/host.mjs"
     }
   },
   "types": "./src/host.ts",
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "README.md"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
   },
-  "dependencies": {
+  "scripts": {
+    "build": "tsdown"
+  },
+  "devDependencies": {
     "@daughter/adapter": "workspace:*"
   }
 }

@@ -93,15 +93,17 @@
 ### M0.5 本体 `solaris-core`（宿主级）
 
 - [x] 注册为**宿主级**服务（代码 + 真实 Cordis 验证，见 [host-integration](host-integration.md)）
-- [ ] 装进 DSH profile 并重启验证（待打包）
+- [x] 打包成自包含 `.mjs`（tsdown）+ 产物冒烟测试（CI 里跑）
+- [x] 装进 DSH profile（`link:` + `bundles`），`dsh-solaris/host` 从 profile 里解析正常
+- [ ] **重启 DSH 实测**（一条 `host-start`，不是两条）
 - [ ] 单写者 + 状态锁；读快照 → 生成 → 写增量，回合原子
 - [ ] `systemPrompt.section()` 注入不变核；`context()` 注入有界状态
 - [ ] 第二个 `dsh` 进程加载时**必须拒绝启动**（锁文件）
 
 > **2026-11-06 状态**：宿主级注册已在**真实的 Cordis 4.0.5**（与宿主同版本）上验证：
 > 两个会话看到同一个实例、嵌套上下文也是、卸载后不留残影、不同进程 instanceId 不同。
-> 还没做的：打包成 `.js`、装进 profile、重启 DSH 实测。
-> 后两步需要中断当前会话，所以留到你方便的时候。
+> 打包产物 `dist/host.mjs` 也只依赖 node 内置模块。
+> **只剩重启实测这一步**——重启会中断当前会话，留到你方便的时候。
 
 ### M0.6 慢时钟 `solaris-life`
 

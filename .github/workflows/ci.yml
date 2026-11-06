@@ -37,3 +37,10 @@ jobs:
       # 一条命令跑完：边界检查 + schema 解析 + 文档链接 + tsc + vitest
       - name: Check
         run: pnpm check
+
+      # 打包产物必须能被真实 Cordis 加载（这是 DSH 重启后要 import 的那个文件）
+      - name: Build plugin
+        run: pnpm build
+
+      - name: Smoke built artifact
+        run: pnpm smoke
