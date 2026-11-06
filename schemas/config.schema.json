@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daughter-solaris.dev/schemas/config.schema.json",
+  "title": "Solaris config (solaris.toml)",
+  "description": "只放部署信息。找不到 personality / patience / trust_score 这类键——她的人格不在配置里（A6）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["home", "life", "ports", "hand"],
+  "properties": {
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dir", "timezone"],
+      "properties": {
+        "dir": { "type": "string", "default": "~/daughter" },
+        "timezone": { "type": "string", "default": "Asia/Shanghai" }
+      }
+    },
+    "life": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tick_minutes", "idle_sleep_hours", "narrative_day"],
+      "properties": {
+        "tick_minutes": { "type": "integer", "minimum": 5, "maximum": 60, "default": 20 },
+        "idle_sleep_hours": { "type": "number", "minimum": 0, "default": 3 },
+        "narrative_day": { "type": "boolean", "default": true },
+        "max_gap_days_before_crash": {
+          "type": "number",
+          "minimum": 1,
+          "default": 30,
+          "description": "单次 gap 超过这个天数，一律按「断了一截」处理，不按比例补算。"
+        }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dsh": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "trust"],
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "trust": { "const": "father" }
+          }
+        },
+        "qq": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "trust"],
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "trust": { "enum": ["stranger", "acquaintance"] }
+          }
+        },
+        "inbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "hand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executor", "approval", "snapshot"],
+      "properties": {
+        "executor": { "const": "subagent" },
+        "approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["low", "high"],
+          "properties": {
+            "low": { "const": "self" },
+            "high": { "const": "ask_father" }
+          }
+        },
+        "snapshot": { "enum": ["git", "none"], "default": "git" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "description": "工程护栏，不是人格参数。超预算只降频，不改她。",
+      "additionalProperties": false,
+      "properties": {
+        "daily_calls": { "type": "integer", "minimum": 0, "default": 400 },
+        "daily_tokens": { "type": "integer", "minimum": 0, "default": 2000000 },
+        "turn_max_tokens": { "type": "integer", "minimum": 256, "default": 8000 },
+        "on_exhausted": { "enum": ["throttle", "nap"], "default": "nap" }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "redact_patterns": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "落盘前扫描的正则；命中即替换为 [REDACTED]。"
+        },
+        "deny_read": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "她从上下文层面不可见的路径（仍然拦不住她调工具，那是 guard 的事）。"
+        }
+      }
+    }
+  }
+}

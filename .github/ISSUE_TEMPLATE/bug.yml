@@ -1,0 +1,61 @@
+name: Bug
+description: 可运行之后，哪里坏了。设计阶段请用「设计讨论」。
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你期待发生什么
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 组件
+      options:
+        - wake（门铃）
+        - core（本体）
+        - life（慢时钟 / 睡醒）
+        - memory（事件 / 派生视图 / 检索）
+        - relations（关系 / 陌生人）
+        - hand（子代理 / 委托书）
+        - guard（权限 / 召唤权）
+        - audit（变更日志 / 探针）
+        - adapter（宿主适配）
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: 版本
+      placeholder: "DSH 0.2.1-rc.2 / Node 22.19 / daughter-solaris 0.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: trace
+    attributes:
+      label: trace / 日志
+      description: |
+        优先附 `~/daughter/memory/traces/<turn_id>.json` 或 `~/daughter/log/` 的相关片段。
+        **贴之前删掉个人内容**。
+      render: text
+
+  - type: checkboxes
+    id: leak
+    attributes:
+      label: 脱敏
+      options:
+        - label: 我已经移除了真实的人名、路径、token
+          required: true

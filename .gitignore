@@ -1,0 +1,44 @@
+# --- Node / build -----------------------------------------------------------
+node_modules/
+dist/
+lib/
+*.tsbuildinfo
+.turbo/
+coverage/
+.vitest/
+
+# --- DSH plugin packaging ---------------------------------------------------
+asar-out/
+*.asar
+
+# --- Local runtime data (never commit) --------------------------------------
+# 她的家目录不在仓库里。仓库只放"能长出她"的代码与规范。
+.daughter/
+daughter-home/
+**/state.local.json
+**/changes.local.log
+
+# --- Scratch / investigation ------------------------------------------------
+.tmp-*
+.dsh-src/
+tmp/
+scratch/
+*.log
+!docs/**/*.log
+
+# --- Editors / OS -----------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Secrets ----------------------------------------------------------------
+.env
+.env.*
+*.pem
+*.key
+credentials*
+.secrets/

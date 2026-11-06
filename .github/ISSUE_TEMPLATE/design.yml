@@ -1,0 +1,59 @@
+name: 设计讨论
+description: 对设计文档、公理、机制提出问题或异议。现在是这个仓库最有价值的贡献。
+title: "[design] "
+labels: ["design"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        在写代码之前，最有价值的事是**把设计挑出毛病**。
+        提交前请先读 [docs/REVIEW.md](https://github.com/) 与 [docs/open-questions.md](https://github.com/)，
+        你的问题可能已经有编号（G1–G26 / Q1–Q12）。
+
+  - type: textarea
+    id: claim
+    attributes:
+      label: 你认为哪里不对
+      description: 指向具体章节或公理，一句话说清。
+      placeholder: "§6.1 说'她的一天不需要是真的'，但这与 §6.9 和 core.md 的'我不骗我爸'冲突。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么这是问题
+      description: 不说"我觉得怪"，说清它会导到什么后果。
+      placeholder: "这会让它在第一天就违背核心承诺，而且难以察觉。"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 类型
+      options:
+        - 内部矛盾
+        - 机制缺口
+        - 与 DSH 接口事实不符
+        - 伦理 / 法律
+        - 纯粹不同意（价值判断）
+        - 实现顺序建议
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你建议怎么改
+      description: 可以只是"我倾向 A，因为……"，不需要完整方案。
+
+  - type: checkboxes
+    id: axioms
+    attributes:
+      label: 自检
+      options:
+        - label: 我没有提出"控制面板 / 亲密度数值 / 参与度指标"这类方案（§10 反模式清单）
+          required: true
+        - label: 如果我的建议会让某个指标变好看，我说清了它为什么仍然更好
+          required: false

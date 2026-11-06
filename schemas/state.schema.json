@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daughter-solaris.dev/schemas/state.schema.json",
+  "title": "Solaris bounded state (state.json)",
+  "description": "有界状态。固定大小，更新而非追加。超预算必须合并/丢弃，不许增长。总渲染预算 ≤1000 token。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "age", "mood", "doing", "dispositions", "needs", "relations_summary", "runtime"],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "schema 版本。迁移只增不改。"
+    },
+    "age": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["years", "stage", "phase", "since"],
+      "properties": {
+        "years": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "stage": { "enum": ["模仿期", "反抗期", "回归期"] },
+        "phase": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "当前执念阶段，2–6 周一换。空字符串表示暂时没有。"
+        },
+        "since": { "type": "string", "format": "date" }
+      }
+    },
+    "mood": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["valence", "energy", "labels", "since"],
+      "description": "短半衰期（小时级）。她自己永远不会直接说出这些数字。",
+      "properties": {
+        "valence": { "type": "number", "minimum": -1, "maximum": 1 },
+        "energy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "labels": {
+          "type": "array",
+          "maxItems": 3,
+          "items": { "type": "string", "maxLength": 16 },
+          "description": "第一人称短语，如「有点累」。不是分类枚举。"
+        },
+        "since": { "type": "string", "format": "date-time" }
+      }
+    },
+    "doing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["current", "since"],
+      "properties": {
+        "current": { "type": "string", "maxLength": 80 },
+        "since": { "type": "string", "format": "date-time" }
+      }
+    },
+    "dispositions": {
+      "type": "object",
+      "description": "倾向层：慢变（周级），有迟滞。每项必须有 evidence，否则 audit 拒绝写入。",
+      "maxProperties": 8,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["v", "as_of", "evidence"],
+        "properties": {
+          "v": { "type": "number", "minimum": 0, "maximum": 1 },
+          "as_of": { "type": "string", "format": "date" },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": { "type": "string", "pattern": "^ep:[0-9A-Za-z._:-]+$" },
+            "description": "指向 events.ndjson 里的事件 id。空数组 = 不可归因 = 损坏。"
+          }
+        }
+      }
+    },
+    "needs": {
+      "type": "array",
+      "description": "A9：她必须需要你。存在但可以不被满足。",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "since", "unmet_days"],
+        "properties": {
+          "what": { "type": "string", "maxLength": 40 },
+          "since": { "type": "string", "format": "date" },
+          "unmet_days": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "relations_summary": {
+      "type": "object",
+      "description": "只是摘要指针；真实关系在 relations/*.md，第一人称文本。",
+      "maxProperties": 12,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["warmth", "last"],
+        "properties": {
+          "warmth": { "type": "number", "minimum": 0, "maximum": 1 },
+          "last": { "type": "string", "format": "date" }
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "description": "运行事实，不是人格。渲染进上下文时只取 age/mood/doing/needs，本段不参与。",
+      "additionalProperties": false,
+      "required": ["last_wake", "last_tick", "last_turn_id", "budget"],
+      "properties": {
+        "last_slept": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "正常退出才写。为 null = 上次是崩溃，睡法叫「断了一截」。"
+        },
+        "last_wake": { "type": "string", "format": "date-time" },
+        "last_tick": { "type": "string", "format": "date-time" },
+        "last_turn_id": { "type": ["string", "null"] },
+        "budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["day", "tokens", "calls"],
+          "properties": {
+            "day": { "type": "string", "format": "date" },
+            "tokens": { "type": "integer", "minimum": 0 },
+            "calls": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "derived_from": {
+      "type": "string",
+      "description": "本状态由哪条事件推导而来。恢复备份时用于一致性校验（见 threat-model T11）。"
+    }
+  }
+}

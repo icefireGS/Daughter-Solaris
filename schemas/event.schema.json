@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daughter-solaris.dev/schemas/event.schema.json",
+  "title": "Solaris event (one line of events.ndjson)",
+  "description": "不可变事件日志。append-only，永不参与上下文。唯一真相源；所有摘要都是它的派生视图。每行带哈希链，用于检测篡改。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "ts", "type", "source", "data", "prev", "hash"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^ep:[0-9]{8}T[0-9]{6}-[0-9]{4}$",
+      "description": "ep:YYYYMMDDThhmmss-序号。排序即时间序。"
+    },
+    "ts": { "type": "string", "format": "date-time" },
+    "type": {
+      "enum": [
+        "birth",
+        "turn",
+        "state_change",
+        "teaching",
+        "relation",
+        "sleep",
+        "wake",
+        "tick",
+        "tool",
+        "visitor",
+        "unsent",
+        "note"
+      ]
+    },
+    "source": {
+      "enum": ["self", "father", "foreign", "system"],
+      "description": "归属。只有 self 能进入第一人称记忆；其余一律是「听说」。"
+    },
+    "thread": {
+      "type": ["string", "null"],
+      "description": "端口线程标识，如 dsh:session-<id> / im:qq:<user> / inbox。"
+    },
+    "turn_id": { "type": ["string", "null"] },
+    "data": { "type": "object" },
+    "prev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "上一行的 hash；第一行为 64 个 0。"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256(prev + '\\n' + canonical_json(本条去掉 hash 字段))"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "birth" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["core_version", "age_years", "timezone"],
+            "properties": {
+              "core_version": { "type": "string" },
+              "age_years": { "type": "integer" },
+              "timezone": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "state_change" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["path", "from", "to", "evidence", "by", "why"],
+            "properties": {
+              "path": { "type": "string" },
+              "from": {},
+              "to": {},
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              },
+              "by": { "enum": ["self", "teaching", "replay"] },
+              "why": { "type": "string", "maxLength": 200 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "sleep" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind", "gap_ms"],
+            "properties": {
+              "kind": { "enum": ["nap", "overnight", "crash"] },
+              "gap_ms": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "turn" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["role", "text"],
+            "properties": {
+              "role": { "enum": ["user", "assistant"] },
+              "text": { "type": "string" },
+              "model": { "type": "string" },
+              "tokens_in": { "type": "integer", "minimum": 0 },
+              "tokens_out": { "type": "integer", "minimum": 0 },
+              "latency_ms": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

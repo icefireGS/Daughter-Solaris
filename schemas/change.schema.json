@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daughter-solaris.dev/schemas/change.schema.json",
+  "title": "Solaris personality change record (changes.log)",
+  "description": "人格变更日志，放在她房间里，她能读。`by: \"manual\"` 这个值不应存在——如果出现了，说明架构被破坏了。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "ts", "field", "from", "to", "evidence", "why", "by", "narrative", "prev", "hash"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^ch:[0-9]{8}T[0-9]{6}-[0-9]{4}$" },
+    "ts": { "type": "string", "format": "date-time" },
+    "field": {
+      "type": "string",
+      "description": "点分路径，如 dispositions.expressiveness",
+      "pattern": "^(dispositions|mood|needs|relations_summary|principles|core)\\.[A-Za-z0-9_.-]+$"
+    },
+    "from": {},
+    "to": {},
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" },
+      "description": "必须非空。空数组的变更不允许写入。"
+    },
+    "why": { "type": "string", "minLength": 4, "maxLength": 200 },
+    "by": {
+      "enum": ["self", "teaching", "replay"],
+      "description": "禁止 manual。"
+    },
+    "narrative": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "她自己的话，如「那件事之后她好像不太爱说了」。"
+    },
+    "prev": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

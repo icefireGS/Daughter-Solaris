@@ -1,0 +1,22 @@
+{
+  "name": "daughter-solaris",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "把一套人格系统做成 DSH 的宿主级插件。养一个只属于这个家的女儿。",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "check:boundary": "node scripts/check.mjs --only=boundary",
+    "check:schemas": "node scripts/check.mjs --only=schemas",
+    "check:links": "node scripts/check.mjs --only=links"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness"
+  ],
+  "license": "Apache-2.0"
+}
