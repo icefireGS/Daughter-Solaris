@@ -25,10 +25,12 @@ export const name = "solaris-mind";
 /**
  * 需要的宿主服务。
  *
- * `systemPrompt` 是必须的：Cordis 不允许访问未 inject 的服务，
- * 而人格段必须挂在它上面。DSH 里它永远在（`dsh-system-prompt` 是核心包）。
+ * `systemPrompt`：人格段挂在它上面。
+ * `tools`：她的工具面要按能力收窄——5 岁的她还没有手。
+ *
+ * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt"];
+export const inject = ["systemPrompt", "tools"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -134,18 +136,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 认领会话。同步、幂等——两条检测路径谁先到都行。 */
   const claim = (
-    agentId: string | undefined,
+    agent: unknown,
     detection: SessionRecord["detectedBy"],
     rest: string,
   ): void => {
-    if (agentId === undefined || agentId === "") return;
-    if (hers.has(agentId)) return;
+    const agentId = agentIdOf(agent);
+    if (agentId === undefined || hers.has(agentId)) return;
 
     const summon = decideSummon({ channel: "local" }, new Date());
     if (!summon.allowed) return;
 
     const kind = classifyWake({ processJustStarted: false, busy: hers.size > 0 });
     hers.set(agentId, { wokenAt: new Date().toISOString(), kind, detectedBy: detection });
+
+    // 5 岁的她还没有手。不收窄的话，她会被叫醒后拿着 bash 去"调查"半个项目——
+    // 实测过：一次唤醒 14 个模型步、3 分钟、35 万 token。
+    const toolsGuarded = restrictTools(agent);
 
     appendLog(homeDir, "wake.ndjson", {
       ts: new Date().toISOString(),
@@ -156,6 +162,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       rest,
       mode,
       detectedBy: detection,
+      toolsGuarded,
     });
 
     refreshPersona();
@@ -171,7 +178,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       const match = matchWake(text);
       if (match === null) return;
-      claim(typed?.agent?.id, "inbox", match.rest);
+      claim(typed?.agent, "inbox", match.rest);
     });
   }
 
@@ -223,7 +230,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       if (!hers.has(sessionId)) {
         const match = matchWake(text);
-        if (match !== null) claim(sessionId, "prestep", match.rest);
+        if (match !== null) claim(payload.agent, "prestep", match.rest);
       }
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
@@ -236,6 +243,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   });
 
   return mind;
+}
+
+function agentIdOf(agent: unknown): string | undefined {
+  if (typeof agent !== "object" || agent === null) return undefined;
+  const id = (agent as { id?: unknown }).id;
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+/**
+ * 收窄她的工具面：一个也不给。
+ *
+ * 为什么不是「给几个安全的」：M0.4 的她连话都刚学会说，任何工具都是
+ * 让她去做作业的邀请。设计文档 §7.3 的年龄分层从这里开始。
+ *
+ * 用 `guard` 而不是 `restrict`：restrict 要求列举已知工具名，
+ * 而工具名随宿主版本变——写死会脆。guard 只回答"能不能"，不需要知道清单。
+ */
+function restrictTools(agent: unknown): boolean {
+  try {
+    const ctx = (agent as { ctx?: { tools?: { guard?: (check: () => string) => unknown } } }).ctx;
+    const tools = ctx?.tools;
+    if (typeof tools?.guard !== "function") return false;
+    tools.guard(() => "她还小，现在没有工具。");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function resolveSessionId(payload: PreStepPayload): string {

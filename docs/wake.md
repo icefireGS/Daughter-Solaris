@@ -457,3 +457,60 @@ export const inject = ["systemPrompt"];
 
 DSH 里这个服务永远在（`dsh-system-prompt` 是核心包）。
 仓库里的冒烟测试和 Cordis 单测都补了一个桩服务，否则加载不起来。
+
+---
+
+## 为什么第一次唤醒花了 3 分钟
+
+她说了那句正确的话——「……嗯？ 爸，我在。」——但代价是 **3 分 6 秒 / 353K token**。
+
+翻会话日志（`session.v4.jsonl.zstd`，87 个 zstd 帧）看到真相：
+
+```
+step/start × 14
+tool/call  ls -la
+tool/call  glob **/*.{json,md,txt}
+tool/call  cat ~/.dsh/...
+tool/call  read docs/wake.md
+tool/call  read docs/design/Daughter-Solaris-Design.md
+tool/call  git show --stat c345433
+...
+```
+
+**她拿着 DSH 的整套工具，去"调查"这个项目了。**
+
+### 不是人格段的问题
+
+人格段只有几百 token。353K 是**累计值**（含 `cacheRead`），
+真正的输入每步几千 token。慢的原因是 **14 次模型往返 + 每次的工具结果**。
+
+### 根因：能力没有分层
+
+设计文档 §7.3 说得很清楚——工具要按年龄解锁。5 岁的她**一个都不该有**。
+但插件只注入了人格，没有收窄工具面，于是她继承了宿主的全部能力。
+
+一个人格 + 一套完整的工具 = 一个"想先做点功课再回答"的助手。
+这恰恰是 §2.5 说的"太适合我"。
+
+### 修法
+
+唤醒时给这个 agent 装一个 guard：
+
+```ts
+agent.ctx.tools.guard(() => "她还小，现在没有工具。");
+```
+
+用 `guard` 而不是 `restrict`：
+
+| | |
+|---|---|
+| `restrict({ allow, deny })` | 必须**列举已知工具名**，名字随宿主版本变 → 写死会脆 |
+| `guard(fn)` | 只回答"能不能"，**不需要知道清单** |
+
+### 一个设计使然的后果
+
+被叫醒的那个会话，**工具面从此被收窄**。这是"一个会话，一个归属"的直接结果：
+
+> 你要用工具，去别的会话。这个会话现在是她的。
+
+不是 bug，是 §4.3.2 "会话是窗口，不是她"的代价。

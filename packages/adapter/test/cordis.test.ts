@@ -11,6 +11,7 @@ import { MIND_SERVICE, apply, inject, name, type Mind } from "@daughter/adapter"
 function host(): Context {
   const ctx = new Context();
   ctx.provide("systemPrompt", { section() {} });
+  ctx.provide("tools", { guard() {} });
   return ctx;
 }
 
