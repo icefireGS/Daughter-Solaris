@@ -27,4 +27,22 @@ export {
   name,
   resolveHomeDir,
   type MindPluginConfig,
+  type WakeMode,
 } from "./plugin.js";
+
+export {
+  observePreStep,
+  type PreStepHandler,
+  type PreStepNext,
+  type PreStepPayload,
+} from "./observe.js";
+
+export {
+  createPluginNotice,
+  deepFreeze,
+  lastUserText,
+  messageText,
+  type HostMessage,
+  type MessageRole,
+  type TextBlock,
+} from "./messages.js";

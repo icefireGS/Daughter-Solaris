@@ -14,6 +14,8 @@ export interface HostContextLike {
    * 这样真实的 `Context` 才能赋值进来——写死 `void | (() => void)` 会被拒。
    */
   effect?(execute: () => unknown, label?: string): unknown;
+  /** Cordis 的事件订阅。宿主级监听器会收到**所有** agent 的事件。 */
+  on?(name: string, listener: (...args: unknown[]) => unknown): unknown;
 }
 
 /** 服务名。别的插件通过 `ctx.get("solarisMind")` 拿到她。 */

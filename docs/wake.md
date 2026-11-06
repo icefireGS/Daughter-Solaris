@@ -241,3 +241,58 @@ ctx.on("agent/pre-step", (payload, next) => {
 
 **所以第一步仍然是"只观察、不改"的探针**：把 `payload` 的键、`messages` 的条数与 source.kind
 写进 `log/prestep.ndjson`，确认形状后再做上面的改写。
+
+---
+
+## 实现状态（2026-11-06）
+
+已接线，**默认观察模式**。
+
+| 项 | 状态 |
+|---|---|
+| 只读探针（`log/prestep.ndjson`） | ✅ 只在消息里出现 `solaris` 时记录 |
+| 唤醒检测 + 会话归属 | ✅ 宿主级 `ctx.on("agent/pre-step")` |
+| 人格注入 | ✅ 但**默认关闭**（`wake.mode = "observe"`） |
+| `next()` 保证 | ✅ 处理器抛错也会补调，不会把她的回合弄坏 |
+| 单元测试 | ✅ 10 条（含"别的会话不受影响""抛错仍继续"） |
+| 打包 | ✅ 12.8 kB，只依赖三个 node 内置模块 |
+
+### 三种日志（都在 `~/daughter/log/`）
+
+| 文件 | 什么时候写 |
+|---|---|
+| `host.ndjson` | 进程启动 / 关闭（M0.5 就有） |
+| `prestep.ndjson` | 消息里提到了 `solaris` —— 用来确认宿主 payload 的形状 |
+| `wake.ndjson` | 真的匹配上唤醒词并认领了会话 |
+| `wake-errors.ndjson` | 我们的处理逻辑出错（不影响她） |
+
+### 为什么默认 observe
+
+我们还有两个没验证的假设（见上一节）：
+
+1. `payload.agent` 上有没有 `.ctx`；
+2. 注入的 developer 消息会不会被历史/压缩收进去。
+
+**obsorve 模式跑一次重启，就能拿到这两件事的证据**，而且完全不改变任何行为。
+
+### 重启后要做的三件事
+
+1. 随便找两个会话，各说一句普通的话 → **不应**出现任何新文件（`prestep` 也不该有，
+   因为没提 solaris）；
+2. 在一个会话里说 `唤醒solaris` → 应出现一行 `wake.ndjson`，且 `prestep.ndjson`
+   里能看到 payload 的键和消息形状；
+3. 把 `prestep.ndjson` 发给我 —— 里面的 `agentKeys` 会告诉我们有没有 `ctx`。
+
+### 确认之后怎么打开
+
+改 profile 的 `cordis.patch.yml`：
+
+```yaml
+- id: solaris-mind
+  name: dsh-solaris/host
+  config:
+    wake:
+      mode: inject
+```
+
+重启，再说一次 `唤醒solaris`，她就会带着人格段回答。

@@ -18,5 +18,9 @@
     "@deepseek-ai/cordis": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@daughter/contracts": "workspace:*",
+    "@daughter/core": "workspace:*"
   }
 }

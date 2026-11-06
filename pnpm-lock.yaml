@@ -32,6 +32,13 @@ importers:
       '@deepseek-ai/cordis':
         specifier: ^4.0.5
         version: 4.0.5
+    devDependencies:
+      '@daughter/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@daughter/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/contracts: {}
 
