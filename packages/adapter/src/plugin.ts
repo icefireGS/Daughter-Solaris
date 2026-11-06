@@ -612,6 +612,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           source: "father",
         },
         maxTokens: 200,
+        ephemeral: true,
         budget: {
           dailyCalls: config.budget?.dailyCalls ?? 400,
           dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
@@ -656,6 +657,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           source: "father",
           images: [{ data: Buffer.from(bytes).toString("base64"), mediaType: "image/png" }],
         },
+        ephemeral: true,
         budget: {
           dailyCalls: config.budget?.dailyCalls ?? 400,
           dailyTokens: config.budget?.dailyTokens ?? 2_000_000,

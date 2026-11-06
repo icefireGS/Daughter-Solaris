@@ -65,6 +65,11 @@ export interface ConverseOptions {
   now?: Date;
   timezone?: string;
   maxTokens?: number;
+  /**
+   * 自检用：跑一次但不留痕——不动情绪、不动关系、不动预算。
+   * 否则每跑一次自检，就假装跟她亲了一次。
+   */
+  ephemeral?: boolean;
   /** 她的表情库（名字列表）。不传就是不能发表情。 */
   stickers?: readonly string[];
   /** 带几轮上下文。默认 6（三轮）。 */
@@ -237,7 +242,7 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
-  if (options.input.person.relation !== "stranger") {
+  if (options.ephemeral !== true && options.input.person.relation !== "stranger") {
     const talkedAt = Date.parse(state.runtime.last_talk ?? "");
     const gapHours = Number.isFinite(talkedAt) ? (now.getTime() - talkedAt) / 3_600_000 : 0;
     await feel(
@@ -257,15 +262,15 @@ export async function converse(
     });
   }
 
-  if (reported.feeling !== undefined) {
+  if (options.ephemeral !== true && reported.feeling !== undefined) {
     await feelSelf(fs, options.homeDir, reported.feeling, { now, timezone });
   }
 
-  if (learned.added.length > 0) {
+  if (options.ephemeral !== true && learned.added.length > 0) {
     await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone });
   }
 
-  if (options.input.person.relation !== "stranger") {
+  if (options.ephemeral !== true && options.input.person.relation !== "stranger") {
     await touchRelation(fs, options.homeDir, {
       person: relationKey,
       delta: TALK_WARMTH,

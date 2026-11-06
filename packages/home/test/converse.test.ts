@@ -250,3 +250,25 @@ describe("她读到的言外之意", () => {
     expect(status.state?.mood.valence).toBeLessThan(0);
   });
 });
+
+describe("自检不该假装跟她亲过", () => {
+  it("ephemeral 不动关系、不动情绪", async () => {
+    const fs = await born();
+    const before = await inspectHome(fs, DIR);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["嗯。"]),
+      now: NOW,
+      timezone: TZ,
+      ephemeral: true,
+      input: { text: "（自检）在吗", thread: "selftest", person: DAD, source: "father" },
+    });
+
+    const after = await inspectHome(fs, DIR);
+    expect(after.state?.relations_summary["father"]?.warmth).toBe(
+      before.state?.relations_summary["father"]?.warmth,
+    );
+    expect(after.state?.mood.valence).toBe(before.state?.mood.valence);
+  });
+});
