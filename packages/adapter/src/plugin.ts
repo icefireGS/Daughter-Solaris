@@ -34,6 +34,7 @@ import {
   feelLonelyIfQuiet,
   doingFrom,
   forPrompt,
+  listStickers,
   meet,
   dropWant,
   noteActivity,
@@ -47,6 +48,7 @@ import {
   recordNap,
   runBackup,
   settleMood,
+  stickerPath,
   tickLife,
   touchTalk,
   whoIs,
@@ -444,6 +446,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         const principles = forPrompt(await readPrinciples(nodeFileSystem, homeDir));
+        const stickers = await listStickers(nodeFileSystem, homeDir);
 
         const person: PersonaPerson =
           who.role === "father"
@@ -493,6 +496,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 },
                 ...(situation === undefined ? {} : { situation }),
                 ...(incomingImages.length === 0 ? {} : { images: incomingImages }),
+                ...(stickers.length === 0 ? {} : { stickers }),
                 principles,
                 ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
                 historyLimit: 6,
@@ -544,6 +548,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             qqHandle?.sendPrivate(message.userId, part);
           }
         })();
+
+        if (answer.sticker !== undefined) {
+          void (async () => {
+            await sleep(400 + chunks.length * 500);
+            const path = await stickerPath(nodeFileSystem, homeDir, answer.sticker as string);
+            if (path === null) return;
+            try {
+              const bytes = await readFile(path);
+              qqHandle?.sendImage(message.userId, Buffer.from(bytes).toString("base64"));
+            } catch {
+              // 读不到就不发——不假装发过
+            }
+          })();
+        }
 
         appendLog(homeDir, "qq.ndjson", {
           ts: new Date().toISOString(),

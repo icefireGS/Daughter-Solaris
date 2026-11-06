@@ -8,6 +8,7 @@ import {
 import {
   extractFeeling,
   extractReading,
+  extractSticker,
   extractTeaching,
   isSilence,
   TALK_WARMTH,
@@ -64,6 +65,8 @@ export interface ConverseOptions {
   now?: Date;
   timezone?: string;
   maxTokens?: number;
+  /** 她的表情库（名字列表）。不传就是不能发表情。 */
+  stickers?: readonly string[];
   /** 带几轮上下文。默认 6（三轮）。 */
   historyLimit?: number;
   /** 日预算。超了就睡，不降智继续聊。 */
@@ -85,6 +88,8 @@ export interface ConverseResult {
   silent: boolean;
   /** 这次她决定记下的原则（可能为空）。 */
   lessons: string[];
+  /** 她想发的表情（文件不存在时为空）。 */
+  sticker?: string;
   turnId: string;
   events: string[];
   tokensIn: number;
@@ -186,6 +191,8 @@ export async function converse(
   // 她可以自己说「<心里>委屈</心里>」——那是她自己承认的，不是别人判的
   const read = extractReading(extracted.reply);
   const reported = extractFeeling(read.reply);
+  // 她可以顺手要一个表情；文件不存在就不发
+  const stickered = extractSticker(reported.reply, options.stickers ?? []);
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -193,7 +200,7 @@ export async function converse(
 
   const assistantEventId = await appendTurn(log, now, timezone, {
     role: "assistant",
-    text: reported.reply,
+    text: stickered.reply,
     source: "self",
     thread: options.input.thread,
     turnId: userEventId,
@@ -267,16 +274,17 @@ export async function converse(
     });
   }
 
-  const silent = isSilence(reported.reply);
+  const silent = isSilence(stickered.reply);
 
   return {
-    reply: silent ? "" : reported.reply,
+    reply: silent ? "" : stickered.reply,
     silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],
     tokensIn,
     tokensOut,
     lessons: learned.added,
+    ...(stickered.sticker === undefined ? {} : { sticker: stickered.sticker }),
   };
 }
 

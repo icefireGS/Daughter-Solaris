@@ -12,6 +12,7 @@ export const HOME_DIRECTORIES = [
   "projects", // 她自己的项目，跟你的活无关
   "made", // 她做出来给你看的东西
   "observations", // 她观察到的「爸怎么办事」
+  "stickers", // 她的表情库：文件名就是名字
   "relations", // 每人一份，第一人称文本
   "disclosures", // 对每个人说过什么（隐私账本）
   "memory", // 事件日志与派生视图

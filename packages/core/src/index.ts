@@ -223,3 +223,10 @@ export {
   splitMessage,
   type SplitOptions,
 } from "./split.js";
+
+export {
+  STICKER_CLOSE,
+  STICKER_OPEN,
+  extractSticker,
+  type StickerExtract,
+} from "./sticker.js";

@@ -50,6 +50,8 @@ export interface ClientHandle {
   connected: () => boolean;
   /** 主动发一条私聊。没连上就返回 false，不排队。 */
   sendPrivate: (userId: string, text: string) => boolean;
+  /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
+  sendImage: (userId: string, base64: string) => boolean;
 }
 
 export function withToken(url: string, token?: string): string {
@@ -180,6 +182,25 @@ export function connect(options: ClientOptions): ClientHandle {
       socket = null;
     },
     connected: () => socket !== null,
+    sendImage: (userId, base64) => {
+      if (socket === null || base64 === "") return false;
+      try {
+        socket.send(
+          JSON.stringify({
+            action: "send_private_msg",
+            params: {
+              user_id: Number(userId),
+              message: [{ type: "image", data: { file: "base64://" + base64 } }],
+            },
+          }),
+        );
+        log({ ts: new Date().toISOString(), event: "sent-image", userId });
+        return true;
+      } catch (error) {
+        log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
+        return false;
+      }
+    },
     sendPrivate: (userId, text) => {
       if (socket === null || text.trim() === "") return false;
       try {
