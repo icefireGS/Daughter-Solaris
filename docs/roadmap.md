@@ -124,6 +124,18 @@
 
 > 详见 [life.md](life.md)。
 
+### M0.7 感知（观察整台电脑）
+
+- [x] 探针：前台进程 + 空闲时长（PowerShell + Win32，无需管理员）
+- [x] **只到进程名，不碰窗口标题** —— 她想知道就问她
+- [x] 白名单：不在名单里的程序连名字都不记
+- [x] 只在变化时写 `observations/YYYY-MM-DD.ndjson`，不产生时间线
+- [x] 写边界：核 / 状态 / 事件 / 配置 **永远不是她能写的**（与能力档无关）
+- [ ] 感知档的 grant（观察期 + 你点头）
+- [ ] 她自己开口问（需要"主动说话"那条链路）
+
+> 详见 [perception.md](perception.md)。
+
 ### M0.5 本体 `solaris-core`（宿主级）
 
 - [x] 注册为**宿主级**服务（代码 + 真实 Cordis 验证，见 [host-integration](host-integration.md)）

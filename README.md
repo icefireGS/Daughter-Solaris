@@ -122,6 +122,7 @@
 | [门铃](docs/wake.md) | 唤醒词规则、召唤权、人格装配形状、接线卡点 | 🟡 M0.4 |
 | [能力档](docs/capability.md) | 她能碰什么：与年龄解耦，两关升级 | ✅ |
 | [活着](docs/life.md) | 慢时钟、三种睡、醒来不补算生活 | ✅ |
+| [感知](docs/perception.md) | 她看得见什么：白名单、只到进程名、可长大的感知档 | ✅ |
 | [路线图](docs/roadmap.md) | Phase 0–5 的交付物与**可验收**的判据 | ✅ 已完成 |
 | [待拍板问题](docs/open-questions.md) | 必须在写第一行代码前定的问题 | ✅ 待你回答 |
 | [开发环境](docs/development.md) | 目录布局、工具链、边界检查 | ✅ |
