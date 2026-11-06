@@ -57,7 +57,18 @@
 **建议**：先用 **硅基流动 `bge-m3`**（便宜、OpenAI 兼容、中文好、国内直连），
 向量维度 1024。
 
-**决定**：＿＿＿＿＿＿　日期：＿＿＿＿
+**决定**：✅ **硅基流动 `BAAI/bge-m3`，1024 维**（2026-11-06）
+
+```toml
+base_url   = "https://api.siliconflow.cn/v1"
+model      = "BAAI/bge-m3"
+dimensions = 1024
+api_key_env = "EMBEDDING_API_KEY"
+```
+
+**日期**：2026-11-06
+**遗留**：`EMBEDDING_API_KEY` 还没配。M0.2 只需要接口，不调真接口；
+真跑之前去硅基流动控制台建一个 key，写进环境变量即可。
 
 ---
 

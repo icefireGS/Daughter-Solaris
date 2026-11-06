@@ -12,6 +12,8 @@
 | [`change.schema.json`](../schemas/change.schema.json) | 人格变更 `changes.log` |
 | [`config.schema.json`](../schemas/config.schema.json) | 部署配置 `solaris.toml` |
 
+配置示例（已按 2026-11-06 的决定填好）：[`config.example.toml`](config.example.toml)。
+
 ---
 
 ## 0. 四条总原则

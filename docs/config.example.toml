@@ -1,0 +1,63 @@
+# ~/daughter/solaris.toml —— 只放部署信息
+#
+# 校验口径：../schemas/config.schema.json
+# 找不到的东西就是找不到：没有 personality、没有 patience、没有 trust_score。
+# 她的人格在 ~/daughter/ 里，由时间和经历改写，不由配置文件决定（A6）。
+
+[home]
+dir = "~/daughter"
+timezone = "Asia/Shanghai"
+
+[life]
+tick_minutes = 20
+idle_sleep_hours = 3              # 软睡：空闲这么久就打盹
+narrative_day = true              # 「她的一天」：只复述真实 tick，不编造做过的事
+max_gap_days_before_crash = 30    # 超过这个 gap 一律按「断了一截」处理
+
+[ports]
+# 一个 dsh 进程，一个她。
+inbox = { enabled = true }
+qq = { enabled = false, trust = "stranger" }
+
+[ports.dsh]
+enabled = true
+trust = "father"
+
+[hand]
+executor = "subagent"
+snapshot = "git"
+
+[hand.approval]
+low = "self"        # 读、算、写自己的目录：她按原则自己定
+high = "ask_father" # 删、覆盖、动家里目录：转成一句话问父亲
+
+[budget]
+daily_calls = 400
+daily_tokens = 2000000
+turn_max_tokens = 8000
+on_exhausted = "nap"   # 超预算就睡，不「降智继续聊」
+
+# ---------------------------------------------------------------------------
+# 第三路召回：云 embedding（ADR-0009 / open-questions Q1b）
+# ---------------------------------------------------------------------------
+[embedding]
+enabled = true
+base_url = "https://api.siliconflow.cn/v1"
+model = "BAAI/bge-m3"
+dimensions = 1024                  # 锁死。与缓存不符时拒绝启动
+api_key_env = "EMBEDDING_API_KEY"  # 密钥只放环境变量，不进仓库、不进 ~/daughter
+daily_tokens = 1000000
+fallback = "keyword"               # 断网/超预算 → 静默降级为关键词 + 固定采样
+embed_scope = ["views", "relations", "principles"]  # 绝不嵌原始 events.ndjson
+vector_slot_ratio = 0.4            # 上限 0.5（硬约束）；固定采样保底 30%
+
+[privacy]
+redact_patterns = [
+  "(?i)ghp_[A-Za-z0-9]{36}",
+  "(?i)sk-[A-Za-z0-9]{20,}",
+  "(?i)AKIA[0-9A-Z]{16}",
+  "(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----([\\s\\S]*?)-----END [A-Z ]*PRIVATE KEY-----",
+]
+
+# 她从上下文层面不可见的路径。注意：这只影响「注入」，拦不住工具调用——那是 guard 的事。
+deny_read = ["~/.ssh", "~/.aws", "~/.git-credentials", "~/daughter/diary"]
