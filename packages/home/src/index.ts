@@ -21,7 +21,19 @@ export {
 } from "./templates.js";
 
 export { HomeInitError, initHome, type InitHomeOptions, type InitReport } from "./init.js";
-export { inspectHome, type HomeStatus } from "./status.js";
+export { inspectHome, type HomeStatus, type LastBackup } from "./status.js";
+export {
+  BackupSettingsError,
+  readBackupSettings,
+  writeBackupSettings,
+} from "./backup-settings.js";
+export {
+  BackupJobError,
+  backupFileName,
+  runBackup,
+  type BackupJobOptions,
+  type BackupJobReport,
+} from "./backup-job.js";
 export {
   BACKUP_FORMAT,
   BACKUP_VERSION,

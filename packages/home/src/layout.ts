@@ -30,6 +30,8 @@ export const HOME_PATHS = {
   principles: "principles.md",
   character: "character.md",
   config: "solaris.toml",
+  backupSettings: "backup.json",
+  backupLedger: "log/backup.ndjson",
   stranger: "relations/_stranger.md",
   events: "memory/events.ndjson",
   changes: "changes.log",

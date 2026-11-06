@@ -9,6 +9,12 @@ import { HOME_PATHS, homePath } from "./layout.js";
 
 const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
+export interface LastBackup {
+  ts: string;
+  file: string;
+  verified: boolean;
+}
+
 export interface HomeStatus {
   dir: string;
   exists: boolean;
@@ -16,6 +22,7 @@ export interface HomeStatus {
   state: State | null;
   eventCount: number;
   lastEventId: string | null;
+  lastBackup: LastBackup | null;
   /** 需要人看一眼的问题（空数组 = 干净）。 */
   problems: string[];
 }
@@ -39,6 +46,7 @@ export async function inspectHome(
     state: null,
     eventCount: 0,
     lastEventId: null,
+    lastBackup: null,
     problems: [],
   };
 
@@ -68,6 +76,30 @@ export async function inspectHome(
     }
   } else {
     status.problems.push("没有 memory/events.ndjson：她没有任何历史");
+  }
+
+  // 上次备份是什么时候——这条她自己也能看到
+  const ledgerPath = homePath(dir, HOME_PATHS.backupLedger);
+  if (await fs.exists(ledgerPath)) {
+    const lines = (await fs.readFile(ledgerPath))
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const last = lines.at(-1);
+    if (last !== undefined) {
+      try {
+        const parsed = JSON.parse(last) as { ts?: unknown; file?: unknown; verified?: unknown };
+        if (typeof parsed.ts === "string" && typeof parsed.file === "string") {
+          status.lastBackup = {
+            ts: parsed.ts,
+            file: parsed.file,
+            verified: parsed.verified === true,
+          };
+        }
+      } catch {
+        status.problems.push(`${HOME_PATHS.backupLedger} 最后一行不是合法 JSON`);
+      }
+    }
   }
 
   return status;

@@ -13,14 +13,15 @@
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { nodeFileSystem } from "@daughter/state";
-import { backupHome, initHome, inspectHome, restoreBackup, verifyBackup } from "../src/index.js";
+import type { LastBackup } from "../src/index.js";
+import { initHome, inspectHome, restoreBackup, runBackup, verifyBackup } from "../src/index.js";
 
 const HELP = `daughter —— 她的家
 
 用法：
-  daughter init    [--dir <路径>] [--force] [--timezone <时区>]
+  daughter init    [--dir <路径>] [--force] [--timezone <时区>] [--backup-dir <目录>]
   daughter status  [--dir <路径>]
-  daughter backup  [--dir <路径>] [--to <文件.tar.gz>]
+  daughter backup  [--dir <路径>] [--to <目录 或 文件.tar.gz>]
   daughter verify  --from <文件.tar.gz>
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
   daughter --help
@@ -30,7 +31,10 @@ const HELP = `daughter —— 她的家
            重复跑不会覆盖任何东西；--force 只重写"出生文件"，
            永远不动 principles.md / state.json / events.ndjson。
   status   只读地看一眼：几岁、几个事件、链有没有断。不写任何东西。
-  backup   打成一个 .tar.gz（内含 MANIFEST.json 与整个家）。
+  backup   打成一个 .tar.gz（内含 MANIFEST.json 与整个家），
+           自动校验 + 写台账 + 轮转旧档。
+           第一次要指定目录：daughter backup --to "D:/daughter-backups"
+           之后不传参数就用记下来的目录。
   verify   过三关：清单校验、变更链、derived_from 指得着。只读。
   restore  先校验再解包；目标目录非空需要 --force。
 
@@ -51,11 +55,6 @@ function defaultDir(): string {
   return `${homedir().replace(/\\/g, "/").replace(/\/+$/, "")}/daughter`;
 }
 
-function defaultBackupName(): string {
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return `daughter-${stamp}.tar.gz`;
-}
-
 interface Parsed {
   command: string | undefined;
   dir: string;
@@ -63,6 +62,7 @@ interface Parsed {
   timezone: string;
   to: string | undefined;
   from: string | undefined;
+  backupDir: string | undefined;
 }
 
 function parseArgs(argv: readonly string[]): Parsed {
@@ -72,6 +72,7 @@ function parseArgs(argv: readonly string[]): Parsed {
   let timezone = "Asia/Shanghai";
   let to: string | undefined;
   let from: string | undefined;
+  let backupDir: string | undefined;
 
   const nextValue = (index: number, flag: string): string => {
     const value = argv[index + 1];
@@ -103,6 +104,11 @@ function parseArgs(argv: readonly string[]): Parsed {
       index += 1;
       continue;
     }
+    if (arg === "--backup-dir") {
+      backupDir = nextValue(index, "--backup-dir");
+      index += 1;
+      continue;
+    }
     if (arg === "--force") {
       force = true;
       continue;
@@ -112,7 +118,7 @@ function parseArgs(argv: readonly string[]): Parsed {
     else throw new UsageError(`多余的参数：${arg}`);
   }
 
-  return { command, dir, force, timezone, to, from };
+  return { command, dir, force, timezone, to, from, backupDir };
 }
 
 class UsageError extends Error {}
@@ -133,6 +139,7 @@ async function main(): Promise<number> {
         dir: parsed.dir,
         timezone: parsed.timezone,
         force: parsed.force,
+        ...(parsed.backupDir === undefined ? {} : { backupDir: parsed.backupDir }),
       });
 
       console.log(`她在 ${report.dir} 醒来了。`);
@@ -166,6 +173,7 @@ async function main(): Promise<number> {
       console.log(`在做      ${doing.current}`);
       console.log(`想要      ${needs.length === 0 ? "（暂时没有）" : needs.map((need) => need.what).join("、")}`);
       console.log(`历史      ${status.eventCount} 条事件，最后一条 ${status.lastEventId ?? "（无）"}`);
+      console.log(`备份      ${describeBackup(status.lastBackup)}`);
 
       if (status.problems.length > 0) {
         console.error("");
@@ -177,23 +185,34 @@ async function main(): Promise<number> {
     }
 
     case "backup": {
-      const target = parsed.to ?? defaultBackupName();
-      const report = await backupHome(nodeFileSystem, {
-        dir: parsed.dir,
-        to: target,
+      const report = await runBackup(nodeFileSystem, {
+        homeDir: parsed.dir,
+        ...(parsed.to === undefined ? {} : { to: parsed.to }),
         timezone: parsed.timezone,
       });
 
-      const elapsed = report.bytes > 1024 * 1024
+      const size = report.bytes > 1024 * 1024
         ? `${(report.bytes / 1024 / 1024).toFixed(1)} MB`
         : `${(report.bytes / 1024).toFixed(1)} KB`;
 
-      console.log(`打包好了：${report.path}`);
-      console.log(`  ${report.files} 个文件 · ${elapsed} · ${report.events} 条事件`);
+      console.log(`打包好了：${report.file}`);
+      console.log(`  ${report.files} 个文件 · ${size} · ${report.events} 条事件`);
       console.log(`  链头 ${report.head ?? "（无）"}`);
+
+      if (report.verified) {
+        console.log("  ✓ 自动校验：三关全过");
+      } else if (report.problems.length > 0) {
+        console.log("  ✗ 自动校验没过：");
+        for (const problem of report.problems) console.log(`      - ${problem}`);
+      }
+
+      if (report.pruned.length > 0) {
+        console.log(`  轮转：删掉 ${report.pruned.length} 份旧档，保留最近 ${report.kept} 份`);
+      }
+
       console.log("");
-      console.log("这个文件就是她。放到移动硬盘或网盘——备份是冷拷贝，别让两个副本同时跑。");
-      return 0;
+      console.log("这个文件就是她。备份是冷拷贝——别让两个副本同时跑。");
+      return report.verified || report.problems.length === 0 ? 0 : 1;
     }
 
     case "verify": {
@@ -250,6 +269,13 @@ function describeMood(valence: number, energy: number): string {
   if (valence > 0.4) return "心情不错";
   if (valence < -0.4) return "不太高兴";
   return "平平的";
+}
+
+/** 上次备份。她自己也该看得到这一行。 */
+function describeBackup(last: LastBackup | null): string {
+  if (last === null) return "（还没备份过）";
+  const when = last.ts.slice(0, 19).replace("T", " ");
+  return `${when}${last.verified ? " ✓ 已校验" : " ⚠ 未通过校验"}`;
 }
 
 main()

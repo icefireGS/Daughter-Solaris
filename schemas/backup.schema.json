@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daughter-solaris.dev/schemas/backup.schema.json",
+  "title": "Solaris backup settings (backup.json)",
+  "description": "运维设置，不是人格设置。放在她家里，她能读——她知道什么时候该提醒爸备份。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "dir", "keep", "auto_verify"],
+  "properties": {
+    "v": { "const": 1 },
+    "dir": {
+      "type": "string",
+      "description": "备份目标目录。空字符串 = 还没定，backup 会拒绝并告诉你怎么办。刻意留空：不许默认写到 C 盘。"
+    },
+    "keep": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "default": 14,
+      "description": "保留最近多少份。旧的自动删——备份不能自己把盘撑满。"
+    },
+    "auto_verify": {
+      "type": "boolean",
+      "default": true,
+      "description": "每次备份后立刻过三关。开着更慢一点，但不会留下一个坏备份。"
+    }
+  }
+}

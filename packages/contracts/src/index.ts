@@ -109,9 +109,11 @@ export {
 
 export {
   CONFIG_SCHEMA_VERSION,
+  DEFAULT_BACKUP_SETTINGS,
   MAX_VECTOR_SLOT_RATIO,
   MIN_FIXED_SAMPLE_RATIO,
   inspectConfig,
+  type BackupSettings,
   type BudgetConfig,
   type ConfigProblem,
   type DshPortConfig,

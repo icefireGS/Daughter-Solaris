@@ -117,6 +117,20 @@ export const CHARACTER_MD = `# 索拉里斯 v0
 - unsent/ 里现在有 0 条。
 `;
 
+/** 备份设置模板。`dir` 默认空——刻意不替人决定写到哪块盘。 */
+export function backupSettingsJson(dir = ""): string {
+  return `${JSON.stringify(
+    {
+      v: 1,
+      dir,
+      keep: 14,
+      auto_verify: true,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
 /**
  * 部署配置模板。数据来自 docs/config.example.toml。
  *

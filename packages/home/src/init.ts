@@ -14,6 +14,7 @@ import {
   CORE_MD,
   PRINCIPLES_MD,
   STRANGER_MD,
+  backupSettingsJson,
   solarisToml,
 } from "./templates.js";
 
@@ -44,6 +45,8 @@ export interface InitHomeOptions {
    * 用之前先想清楚：核改变，她就不再是原来那个她。
    */
   force?: boolean;
+  /** 备份目录。不传就留空——刻意不替人决定写哪块盘。 */
+  backupDir?: string;
 }
 
 export interface InitReport {
@@ -168,6 +171,7 @@ export async function initHome(
   //    即使 force 也不碰——那三样是她自己长出来的，不是模板。
   const onceOnly: Array<{ relative: string; content: string }> = [
     { relative: HOME_PATHS.principles, content: PRINCIPLES_MD },
+    { relative: HOME_PATHS.backupSettings, content: backupSettingsJson(options.backupDir ?? "") },
     ...HOME_EMPTY_FILES.map((relative) => ({ relative, content: "" })),
   ];
 

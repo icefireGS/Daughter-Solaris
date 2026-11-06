@@ -97,6 +97,25 @@ export const MAX_VECTOR_SLOT_RATIO = 0.5;
 /** 固定采样必须保住的最低槽位比例（ADR-0009）。 */
 export const MIN_FIXED_SAMPLE_RATIO = 0.3;
 
+/**
+ * 备份设置（`backup.json`）。运维设置，不是人格设置。
+ *
+ * `dir` 默认**空**：刻意不默认写到 C 盘。她住在哪块盘，得人自己决定一次。
+ */
+export interface BackupSettings {
+  v: 1;
+  dir: string;
+  keep: number;
+  auto_verify: boolean;
+}
+
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+  v: 1,
+  dir: "",
+  keep: 14,
+  auto_verify: true,
+};
+
 export interface ConfigProblem {
   path: string;
   message: string;

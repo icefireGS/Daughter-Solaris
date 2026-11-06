@@ -78,6 +78,8 @@
 - [x] `daughter restore` —— 先校验再解包，目标非空需 `--force`
 - [x] 用系统 `tar -tzf` 验证过：**没有我们这个程序也能打开她**
 - [x] 在真实的 `~/daughter` 上跑过完整闭环（备份 → 校验 → 恢复 → status）
+- [x] 流程固化：`backup.json` 设置 / 自动校验 / `log/backup.ndjson` 台账 / `keep` 轮转
+- [x] 流程写成文档：[docs/backup.md](backup.md)（含恢复演练、谁能做什么、失败模式）
 
 ### M0.4 门铃 `solaris-wake`
 
