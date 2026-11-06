@@ -62,3 +62,23 @@ export {
   type MoodDrift,
   type SleepKind,
 } from "./sleep.js";
+
+export {
+  canWrite,
+  classifyPath,
+  describeWriteDenial,
+  isProtectedForHer,
+  type PathArea,
+} from "./writable.js";
+
+export {
+  DEFAULT_AWAY_MS,
+  classifySnapshot,
+  describeObservation,
+  isWatched,
+  shouldRecord,
+  type ForegroundSnapshot,
+  type Observation,
+  type PerceptionConfig,
+  type PerceptionTier,
+} from "./perception.js";

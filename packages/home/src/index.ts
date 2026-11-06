@@ -65,3 +65,13 @@ export {
   type TickResult,
   type WakeResult,
 } from "./life.js";
+
+export {
+  nullProbe,
+  observeOnce,
+  probeOnly,
+  windowsProbe,
+  type ForegroundProbe,
+  type ObservationRecord,
+  type RecordOptions,
+} from "./observe.js";

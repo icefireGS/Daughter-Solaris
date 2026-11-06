@@ -9,7 +9,8 @@ import {
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
-import { auditHome, closeEyes, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
+import type { Observation } from "@daughter/core";
+import { auditHome, closeEyes, observeOnce, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
@@ -55,6 +56,8 @@ export interface MindPluginConfig {
    * - `enabled`：默认 true。
    */
   life?: { tickMinutes?: number; idleSleepHours?: number; enabled?: boolean };
+  /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
+  observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence" };
 }
 
 export function resolveHomeDir(config: MindPluginConfig): string {
@@ -141,6 +144,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let napping = false;
   let snapshotDay: string | null = null;
 
+  // ---- 观察：只到进程名，不碰窗口标题 ---------------------------------
+  const observeConfig = {
+    tier: config.observe?.tier ?? "activity",
+    apps: config.observe?.apps ?? [],
+  };
+  let lastObservation: Observation | null = null;
+
+  const maybeObserve = async (): Promise<void> => {
+    if (config.observe?.enabled === false) return;
+    try {
+      const result = await observeOnce(nodeFileSystem, {
+        homeDir,
+        config: observeConfig,
+        previous: lastObservation,
+      });
+      lastObservation = result.observation;
+    } catch (error) {
+      appendLog(homeDir, "life-errors.ndjson", {
+        ts: new Date().toISOString(),
+        message: `观察失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  };
+
   /**
    * 每天第一次心跳时打一份本地快照。
    *
@@ -175,7 +202,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         .then((result) => {
           if (result.ticked) {
             napping = false;
-            return maybeSnapshot();
+            return maybeSnapshot().then(() => maybeObserve());
           }
           if (napping) return undefined;
           napping = true;

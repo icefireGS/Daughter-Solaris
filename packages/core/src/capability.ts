@@ -1,4 +1,5 @@
 import type { CapabilityState, CapabilityTier } from "@daughter/contracts";
+import { describeWriteDenial, isProtectedForHer } from "./writable.js";
 
 /**
  * 能力档：她能碰什么。
@@ -135,17 +136,25 @@ export function decideToolCall(
       return { allowed: false, reason: "这个我还没学会怎么用。", category: "unknown" };
     }
     const outside = extractPaths(request.args).find((path) => !isUnderHome(homeDir, path));
-    return outside === undefined
-      ? { allowed: true }
-      : { allowed: false, reason: "这个不在我家里。", category: "file-outside" };
+    if (outside !== undefined) {
+      return { allowed: false, reason: "这个不在我家里。", category: "file-outside" };
+    }
+    if (WRITE_TOOLS.has(tool)) {
+      const forbidden = checkWrites(request, homeDir);
+      if (forbidden !== null) return forbidden;
+    }
+    return { allowed: true };
   }
 
   if (READONLY_TOOLS.has(tool)) return { allowed: true };
 
   if (WRITE_TOOLS.has(tool)) {
-    return rank >= tierRank("sandbox")
-      ? { allowed: true }
-      : { allowed: false, reason: "我只能看，还不能动手。", category: "write" };
+    if (rank < tierRank("sandbox")) {
+      return { allowed: false, reason: "我只能看，还不能动手。", category: "write" };
+    }
+    // 即使到了沙箱档，**核与账本永远不是她能写的**
+    const forbidden = checkWrites(request, homeDir);
+    return forbidden ?? { allowed: true };
   }
 
   if (EXEC_TOOLS.has(tool)) {
@@ -160,10 +169,26 @@ export function decideToolCall(
       : { allowed: false, reason: "我还不能上网。", category: "net" };
   }
 
-  // 其余工具（子代理、任务、日程……）在 sandbox 及以上放行
+/** 其余工具（子代理、任务、日程……）在 sandbox 及以上放行 */
   return rank >= tierRank("sandbox")
     ? { allowed: true }
     : { allowed: false, reason: "这个我还不会用。", category: "unknown" };
+}
+
+/**
+ * 写工具再查一层：**她可以写自己的房间，不能写机械的东西。**
+ *
+ * 这条与能力档无关——`core.md`、`state.json`、`events.ndjson`
+ * 在任何档位下都不是她的。否则她可以自己改核心、伪造历史、给自己升档。
+ */
+function checkWrites(request: ToolRequest, homeDir: string): ToolDecision | null {
+  const forbidden = extractPaths(request.args).find((path) => isProtectedForHer(homeDir, path));
+  if (forbidden === undefined) return null;
+  return {
+    allowed: false,
+    reason: describeWriteDenial(forbidden),
+    category: "unknown",
+  };
 }
 
 export interface PromotionCheck {

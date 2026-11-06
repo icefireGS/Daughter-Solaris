@@ -16,6 +16,8 @@ import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
   auditHome,
+  nullProbe,
+  probeOnly,
   grantCapability,
   initHome,
   inspectHome,
@@ -35,6 +37,7 @@ const HELP = `daughter —— 她的家
   daughter verify  --from <文件.tar.gz>
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
   daughter capability [--dir <路径>]
+  daughter observe
   daughter audit [--dir <路径>]
   daughter grant <档位> [--dir <路径>]
   daughter --help
@@ -303,6 +306,14 @@ async function main(): Promise<number> {
             : `下一档    ${check.next}（还不能：${check.blockers.join("；")}）`,
         );
       }
+      return 0;
+    }
+
+    case "observe": {
+      const snapshot = await probeOnly();
+      console.log("前台    " + (snapshot.app ?? "（拿不到）"));
+      console.log("空闲    " + Math.round(snapshot.idleMs / 1000) + " 秒");
+      void nullProbe;
       return 0;
     }
 
