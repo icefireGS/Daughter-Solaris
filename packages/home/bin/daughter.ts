@@ -191,6 +191,8 @@ async function main(): Promise<number> {
       console.log(`想要      ${needs.length === 0 ? "（暂时没有）" : needs.map((need) => need.what).join("、")}`);
       console.log(`历史      ${status.eventCount} 条事件，最后一条 ${status.lastEventId ?? "（无）"}`);
       console.log(`备份      ${describeBackup(status.lastBackup)}`);
+      console.log(`心跳      ${describeHeartbeat(status.lastTick, status.quietMs)}`);
+      console.log(`错误      ${describeErrors(status.errors)}`);
 
       if (status.problems.length > 0) {
         console.error("");
@@ -354,6 +356,32 @@ function describeMood(valence: number, energy: number): string {
   if (valence > 0.4) return "心情不错";
   if (valence < -0.4) return "不太高兴";
   return "平平的";
+}
+
+/** 上次心跳 + 多久没人跟她说话。 */
+function describeHeartbeat(lastTick: string | null, quietMs: number | null): string {
+  if (lastTick === null) return "没有心跳";
+  const at = lastTick.slice(0, 19).replace("T", " ");
+  if (quietMs === null) return at;
+
+  const minutes = Math.round(quietMs / 60_000);
+  const quiet =
+    minutes < 60
+      ? `${minutes} 分钟`
+      : minutes < 1440
+        ? `${Math.round(minutes / 60)} 小时`
+        : `${Math.round(minutes / 1440)} 天`;
+
+  return `${at} · 已经 ${quiet} 没人跟她说话`;
+}
+
+/** 错误：不是 0 就该看一眼。 */
+function describeErrors(errors: { life: number; wake: number; denials: number }): string {
+  const parts: string[] = [];
+  if (errors.life > 0) parts.push(`life ${errors.life}`);
+  if (errors.wake > 0) parts.push(`wake ${errors.wake}`);
+  if (errors.denials > 0) parts.push(`工具被拒 ${errors.denials}`);
+  return parts.length === 0 ? "没有" : parts.join(" · ");
 }
 
 /** 上次备份。她自己也该看得到这一行。 */

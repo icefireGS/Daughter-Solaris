@@ -123,7 +123,9 @@ export async function tickLife(
 
   // 打盹看的是"多久没人跟她说话"，**不是**"多久没跳"。
   // 看心跳的话每次心跳都会重置它，她永远不会睡——违背 §6.9。
-  const lastTalkRaw = state.runtime.last_talk ?? state.runtime.last_tick ?? "";
+  // 没人说过话时用 last_wake：心跳会自己刷新，用它做基准就永远不会打盹
+  const lastTalkRaw =
+    state.runtime.last_talk ?? state.runtime.last_wake ?? state.runtime.last_tick ?? "";
   const lastTalk = Date.parse(lastTalkRaw);
   const quietMs = Number.isFinite(lastTalk) ? now.getTime() - lastTalk : gapMs;
 

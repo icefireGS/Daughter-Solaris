@@ -9,6 +9,12 @@ import { HOME_PATHS, homePath } from "./layout.js";
 
 const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
+async function countLines(fs: FileSystemPort, path: string): Promise<number> {
+  if (!(await fs.exists(path))) return 0;
+  const content = await fs.readFile(path);
+  return content.split("\n").filter((line) => line.trim() !== "").length;
+}
+
 export interface LastBackup {
   ts: string;
   file: string;
@@ -23,6 +29,12 @@ export interface HomeStatus {
   eventCount: number;
   lastEventId: string | null;
   lastBackup: LastBackup | null;
+  /** 最后一次心跳。 */
+  lastTick: string | null;
+  /** 距上次有人跟她说话多久（毫秒）。没有记录时为 null。 */
+  quietMs: number | null;
+  /** 各类错误日志的条数。不是 0 就该看一眼。 */
+  errors: { life: number; wake: number; denials: number };
   /** 需要人看一眼的问题（空数组 = 干净）。 */
   problems: string[];
 }
@@ -47,6 +59,9 @@ export async function inspectHome(
     eventCount: 0,
     lastEventId: null,
     lastBackup: null,
+    lastTick: null,
+    quietMs: null,
+    errors: { life: 0, wake: 0, denials: 0 },
     problems: [],
   };
 
@@ -77,6 +92,24 @@ export async function inspectHome(
   } else {
     status.problems.push("没有 memory/events.ndjson：她没有任何历史");
   }
+
+  // 心跳与安静时长
+  const runtime = status.state?.runtime;
+  if (runtime !== undefined) {
+    status.lastTick = runtime.last_tick ?? null;
+    const base = Date.parse(runtime.last_talk ?? runtime.last_wake ?? runtime.last_tick ?? "");
+    status.quietMs = Number.isFinite(base) ? Date.now() - base : null;
+    if (runtime.last_slept !== null) {
+      status.problems.push("last_slept 还没清掉：上次的退出记录没被下次启动消费");
+    }
+  }
+
+  // 错误日志：不是 0 就该看一眼
+  status.errors = {
+    life: await countLines(fs, homePath(dir, "log/life-errors.ndjson")),
+    wake: await countLines(fs, homePath(dir, "log/wake-errors.ndjson")),
+    denials: await countLines(fs, homePath(dir, HOME_PATHS.toolDenials)),
+  };
 
   // 上次备份是什么时候——这条她自己也能看到
   const ledgerPath = homePath(dir, HOME_PATHS.backupLedger);

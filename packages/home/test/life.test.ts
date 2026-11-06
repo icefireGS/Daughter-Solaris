@@ -90,6 +90,7 @@ describe("心跳", () => {
     const fs = await born();
     const state = JSON.parse(await fs.readFile(statePath()));
     state.runtime.last_tick = "2026-11-06T10:00:00+08:00";
+    state.runtime.last_wake = "2026-11-06T10:00:00+08:00";
     await fs.writeFile(statePath(), JSON.stringify(state));
 
     const result = await tickLife(fs, {

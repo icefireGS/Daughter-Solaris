@@ -8,8 +8,8 @@ import {
   renderPersona,
   type PersonaPerson,
 } from "@daughter/core";
-import type { CapabilityTier, State } from "@daughter/contracts";
-import { auditHome, closeEyes, openEyes, recordNap, tickLife, touchTalk } from "@daughter/home";
+import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
+import { auditHome, closeEyes, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
@@ -139,6 +139,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let clock: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
   let napping = false;
+  let snapshotDay: string | null = null;
+
+  /**
+   * 每天第一次心跳时打一份本地快照。
+   *
+   * **这不是"备份"**——备份必须有离机的一份，那是人的事（docs/backup.md）。
+   * 这只是本地保险：万一哪天手滑删了目录，当天的心血还在。
+   */
+  const maybeSnapshot = async (): Promise<void> => {
+    const now = new Date();
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    if (snapshotDay === day) return;
+    snapshotDay = day;
+
+    try {
+      await runBackup(nodeFileSystem, { homeDir, now });
+    } catch (error) {
+      appendLog(homeDir, "life-errors.ndjson", {
+        ts: new Date().toISOString(),
+        message: `本地快照失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  };
 
   const startClock = (): void => {
     if (!clockEnabled || clock !== null) return;
@@ -152,7 +175,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         .then((result) => {
           if (result.ticked) {
             napping = false;
-            return undefined;
+            return maybeSnapshot();
           }
           if (napping) return undefined;
           napping = true;

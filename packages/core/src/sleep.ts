@@ -65,6 +65,11 @@ export function classifyGap(input: ClassifyInput): GapInfo {
   }
 
   const gapMs = Math.max(0, now - lastTick);
+  // 一分钟的空洞不值得「 confessed 」——那是热重载，不是断了一截
+  if (gapMs < 5 * MINUTE) {
+    return { kind: "nap", gapMs, perceived: perceiveGap(gapMs) };
+  }
+
   const lastSlept = input.lastSlept === null ? null : Date.parse(input.lastSlept);
 
   const clean =
