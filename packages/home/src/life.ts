@@ -1,9 +1,7 @@
 import {
   MigrationRegistry,
   STATE_SCHEMA_VERSION,
-  formatEventId,
   isoZoned,
-  zonedParts,
   type State,
 } from "@daughter/contracts";
 import {
@@ -16,6 +14,7 @@ import {
   type SleepKind,
 } from "@daughter/core";
 import { NEGLECT_WARMTH } from "@daughter/core";
+import { appendEventSafe } from "./event-id.js";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { decayRelation } from "./relations.js";
 import { HOME_PATHS, homePath } from "./layout.js";
@@ -85,12 +84,12 @@ export async function openEyes(
   const sleepEventId =
     info.kind === "fresh"
       ? null
-      : await appendEvent(log, now, timezone, "sleep", {
+      : await appendEvent(fs, log, now, timezone, "sleep", {
           kind: sleepKindOf(info.kind),
           gap_ms: info.gapMs,
         });
 
-  const wakeEventId = await appendEvent(log, now, timezone, "wake", {
+  const wakeEventId = await appendEvent(fs, log, now, timezone, "wake", {
     gap_ms: info.gapMs,
     perceived: info.perceived,
   });
@@ -156,7 +155,7 @@ export async function tickLife(
   }
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
-  const eventId = await appendEvent(log, now, timezone, "tick", {
+  const eventId = await appendEvent(fs, log, now, timezone, "tick", {
     what: describeTick(now, state.doing.current, timezone),
   });
 
@@ -235,7 +234,7 @@ export async function recordNap(
   const now = options.now ?? new Date();
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
-  await appendEvent(log, now, timezone, "sleep", {
+  await appendEvent(fs, log, now, timezone, "sleep", {
     kind: "nap",
     gap_ms: options.gapMs,
   });
@@ -256,24 +255,20 @@ function sleepKindOf(kind: GapInfo["kind"]): SleepKind {
 }
 
 async function appendEvent(
+  fs: FileSystemPort,
   log: EventLog,
   now: Date,
   timezone: string,
   type: "tick" | "wake" | "sleep",
   data: Record<string, unknown>,
 ): Promise<string> {
-  const prefix = formatEventId(zonedParts(now, timezone), 0).slice(0, -5);
-  const seq = (await log.readAll()).filter((event) => event.id.startsWith(prefix)).length;
-  const id = formatEventId(zonedParts(now, timezone), seq);
-
-  await log.append({
+  // 走安全入口：每次重读链尾，避免和别的写入者分叉
+  return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
-    ts: isoZoned(now, timezone),
+    ts,
     type,
     source: "system",
     data,
-  } as unknown as Parameters<EventLog["append"]>[0]);
-
-  return id;
+  }));
 }

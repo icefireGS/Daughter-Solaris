@@ -99,7 +99,7 @@ export async function writeDiary(
   await fs.mkdirp(homePath(options.homeDir, HOME_PATHS.diary));
   await atomicWriteText(fs, path, `# ${options.day}\n\n${text}\n`);
 
-  await appendEventSafe(log, { now, timezone }, (id, ts) => ({
+  await appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
     ts,

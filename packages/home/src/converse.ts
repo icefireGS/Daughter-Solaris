@@ -153,7 +153,7 @@ export async function converse(
     ...(warmth === undefined ? {} : { warmth }),
   });
 
-  const userEventId = await appendTurn(log, now, timezone, {
+  const userEventId = await appendTurn(fs, log, now, timezone, {
     role: "user",
     text: options.input.text,
     source: options.input.source,
@@ -198,7 +198,7 @@ export async function converse(
       ? { added: [] as string[], principles: options.principles ?? [] }
       : await addPrinciples(fs, options.homeDir, extracted.lessons);
 
-  const assistantEventId = await appendTurn(log, now, timezone, {
+  const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",
     text: stickered.reply,
     source: "self",
@@ -211,7 +211,7 @@ export async function converse(
 
   // 学到的东西要留痕：以后能问"这条是哪次学会的"
   for (const lesson of learned.added) {
-    await appendTeaching(log, now, timezone, {
+    await appendTeaching(fs, log, now, timezone, {
       text: lesson,
       thread: options.input.thread,
       learnedFrom: userEventId,
@@ -250,7 +250,7 @@ export async function converse(
 
   // 她读到了什么，只记下来，不发给对方
   if (read.reading !== undefined) {
-    await appendReading(log, now, timezone, {
+    await appendReading(fs, log, now, timezone, {
       text: read.reading,
       thread: options.input.thread,
       turnId: assistantEventId,
@@ -288,12 +288,14 @@ export async function converse(
   };
 }
 
-async function appendTeaching(  log: EventLog,
+async function appendTeaching(
+  fs: FileSystemPort,
+  log: EventLog,
   now: Date,
   timezone: string,
   data: { text: string; thread: string; learnedFrom: string },
 ): Promise<string> {
-  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
+  return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
     ts,
@@ -339,6 +341,7 @@ function checkBudget(
 }
 
 async function appendTurn(
+  fs: FileSystemPort,
   log: EventLog,
   now: Date,
   timezone: string,
@@ -353,7 +356,7 @@ async function appendTurn(
     tokensOut?: number;
   },
 ): Promise<string> {
-  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
+  return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
     ts,
@@ -419,12 +422,13 @@ function renderHistory(history: readonly ChatMessage[]): string {
  * 日记会用到它，以后也能查"她那句话是怎么理解的"。
  */
 async function appendReading(
+  fs: FileSystemPort,
   log: EventLog,
   now: Date,
   timezone: string,
   data: { text: string; thread: string; turnId: string },
 ): Promise<string> {
-  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
+  return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
     ts,
