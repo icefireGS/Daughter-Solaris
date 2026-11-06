@@ -1,16 +1,15 @@
 import {
   MigrationRegistry,
   STATE_SCHEMA_VERSION,
-  formatEventId,
   isoZoned,
-  zonedParts,
   type EventSource,
   type State,
 } from "@daughter/contracts";
-import { renderPersona, type PersonaPerson } from "@daughter/core";
+import { isSilence, renderPersona, type PersonaPerson } from "@daughter/core";
 import type { ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
+import { appendEventSafe } from "./event-id.js";
 
 /**
  * Mind 的对话回路。
@@ -46,6 +45,8 @@ export interface ConverseOptions {
   /** 额外注入的原则与记忆（可选）。 */
   principles?: readonly string[];
   memories?: ReadonlyArray<{ id: string; when: string; text: string }>;
+  /** 此刻的场合：群聊、私聊、旁听。**告诉她，不替她决定。** */
+  situation?: string;
 }
 
 export class BudgetExhaustedError extends Error {
@@ -54,6 +55,8 @@ export class BudgetExhaustedError extends Error {
 
 export interface ConverseResult {
   reply: string;
+  /** 她自己决定不说话。**不是失败**——沉默也是一种回答。 */
+  silent: boolean;
   turnId: string;
   events: string[];
   tokensIn: number;
@@ -80,6 +83,7 @@ export async function converse(
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
     ...(options.memories === undefined ? {} : { memories: options.memories }),
+    ...(options.situation === undefined ? {} : { situation: options.situation }),
   });
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
@@ -131,8 +135,11 @@ export async function converse(
   };
   await store.save(next);
 
+  const silent = isSilence(result.text);
+
   return {
-    reply: result.text,
+    reply: silent ? "" : result.text,
+    silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],
     tokensIn,
@@ -188,14 +195,10 @@ async function appendTurn(
     tokensOut?: number;
   },
 ): Promise<string> {
-  const prefix = formatEventId(zonedParts(now, timezone), 0).slice(0, -5);
-  const seq = (await log.readAll()).filter((event) => event.id.startsWith(prefix)).length;
-  const id = formatEventId(zonedParts(now, timezone), seq);
-
-  await log.append({
+  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
     v: 1,
     id,
-    ts: isoZoned(now, timezone),
+    ts,
     type: "turn",
     source: data.source,
     thread: data.thread,
@@ -207,7 +210,5 @@ async function appendTurn(
       ...(data.tokensIn === undefined ? {} : { tokens_in: data.tokensIn }),
       ...(data.tokensOut === undefined ? {} : { tokens_out: data.tokensOut }),
     },
-  } as unknown as Parameters<EventLog["append"]>[0]);
-
-  return id;
+  }));
 }

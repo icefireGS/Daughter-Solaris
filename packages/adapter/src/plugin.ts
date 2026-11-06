@@ -11,8 +11,9 @@ import {
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
 import {
   GroupLimiter,
-  decideGroupReply,
+  decideGroupWake,
   describePerson,
+  groupSituation,
   isGroupAllowed,
   type Observation,
 } from "@daughter/core";
@@ -225,37 +226,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const who = whoIs(bindings, "qq", message.userId);
         const fromFather = who.role === "father";
 
-        // 群：白名单内的可以回别人，但要过频率闸
-        let speaker = fromFather;
+        // 群：这里只决定"叫不叫醒她"。回不回由她自己定。
+        let situation: string | undefined;
+        let proactive = false;
+
         if (message.kind === "group") {
           const limiter = limiterFor(message.groupId);
-          const rateAllowed = isGroupAllowed(groupPolicy, message.groupId)
-            ? limiter.canSpeak().allowed
-            : true;
+          const allowed = isGroupAllowed(groupPolicy, message.groupId);
 
-          const decision = decideGroupReply({
+          const wake = decideGroupWake({
             kind: "group",
             groupId: message.groupId,
             mentionedSelf: message.mentionedSelf,
             fromFather,
             policy: groupPolicy,
-            rateAllowed,
+            proactiveAvailable: allowed && limiter.canSpeak().allowed,
           });
 
-          if (!decision.answer) {
+          if (!wake.wake) {
             appendLog(homeDir, "qq.ndjson", {
               ts: new Date().toISOString(),
               event: "ignored",
-              reason: decision.reason,
+              reason: wake.reason,
               thread: threadOf(message),
               userId: message.userId,
             });
             return null;
           }
 
-          // 真的要说，才扣配额
-          if (isGroupAllowed(groupPolicy, message.groupId)) limiter.tryTake();
-          speaker = true;
+          proactive = wake.proactive;
+          situation = groupSituation({
+            proactive: wake.proactive,
+            mentioned: message.mentionedSelf,
+            speaker: message.nickname,
+          });
         } else if (who.role === "stranger") {
           // 私聊陌生人：门铃不响，只记一笔
           appendFile(
@@ -306,25 +310,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         const answer = await mouth.enqueue({
           label: threadOf(message),
-          run: () =>
-            converse(nodeFileSystem, {
-              homeDir,
-              llm: port,
-              input: {
-                text: message.text,
+          run: async () => {
+            try {
+              return await converse(nodeFileSystem, {
+                homeDir,
+                llm: port,
+                input: {
+                  text: message.text,
+                  thread: threadOf(message),
+                  person,
+                  source: who.role === "father" ? "father" : "foreign",
+                },
+                ...(situation === undefined ? {} : { situation }),
+                maxTokens: 400,
+                budget: {
+                  dailyCalls: config.budget?.dailyCalls ?? 400,
+                  dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
+                },
+              });
+            } catch (error) {
+              // 不说话可以，但不能不知道为什么——尤其别让错误悄悄消失在队列里
+              appendLog(homeDir, "qq-errors.ndjson", {
+                ts: new Date().toISOString(),
                 thread: threadOf(message),
-                person,
-                source: speaker && who.role === "father" ? "father" : "foreign",
-              },
-              maxTokens: 400,
-              budget: {
-                dailyCalls: config.budget?.dailyCalls ?? 400,
-                dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
-              },
-            }),
+                userId: message.userId,
+                message: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+              });
+              throw error;
+            }
+          },
         });
 
-        return answer?.reply ?? null;
+        // 她自己决定不说话：不扣主动额度，也不发消息
+        if (answer === undefined) return null;
+
+        if (message.kind === "group" && proactive && !answer.silent) {
+          limiterFor(message.groupId).tryTake();
+        }
+
+        return answer.silent ? null : answer.reply;
       },
     });
   };

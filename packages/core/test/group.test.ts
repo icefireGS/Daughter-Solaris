@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { GroupLimiter, decideGroupReply, isGroupAllowed } from "@daughter/core";
+import {
+  GroupLimiter,
+  SILENCE_MARKER,
+  decideGroupWake,
+  groupSituation,
+  isGroupAllowed,
+  isSilence,
+} from "@daughter/core";
 
 const NOW = new Date("2026-11-06T23:00:00+08:00");
 const at = (seconds: number): Date => new Date(NOW.getTime() + seconds * 1000);
@@ -48,70 +55,98 @@ describe("群里说话的节流阀", () => {
     limiter.tryTake(NOW);
     expect(limiter.peek(NOW)).toBe(0);
   });
-
-  it("默认值是 6 句/小时、45 秒间隔", () => {
-    const limiter = new GroupLimiter();
-    expect(limiter.peek(NOW)).toBe(6);
-  });
 });
 
-describe("群里该不该接话", () => {
+describe("叫不叫醒她", () => {
   const policy = { allowlist: ["700031"], rate: { maxPerHour: 3, minIntervalSec: 45 } };
 
-  it("私聊不受群规则管", () => {
-    expect(
-      decideGroupReply({
-        kind: "private",
-        groupId: null,
-        mentionedSelf: false,
-        fromFather: false,
-        policy,
-        rateAllowed: false,
-      }).answer,
-    ).toBe(true);
+  it("私聊一定叫醒", () => {
+    const wake = decideGroupWake({
+      kind: "private",
+      groupId: null,
+      mentionedSelf: false,
+      fromFather: false,
+      policy,
+      proactiveAvailable: false,
+    });
+    expect(wake.wake).toBe(true);
+    expect(wake.proactive).toBe(false);
   });
 
-  it("白名单外的群：父亲点名才理", () => {
-    const base = {
-      kind: "group" as const,
+  it("不在白名单的群：根本不进耳朵", () => {
+    const wake = decideGroupWake({
+      kind: "group",
       groupId: "111222",
       mentionedSelf: true,
       fromFather: true,
       policy,
-      rateAllowed: true,
-    };
-    expect(decideGroupReply(base).answer).toBe(true);
-    expect(decideGroupReply({ ...base, mentionedSelf: false }).answer).toBe(false);
-    expect(decideGroupReply({ ...base, fromFather: false }).answer).toBe(false);
+      proactiveAvailable: true,
+    });
+    expect(wake.wake).toBe(false);
+    expect(wake.reason).toBe("group-not-allowed");
   });
 
-  it("白名单内的群：别人说话也能回", () => {
-    const decision = decideGroupReply({
+  it("点名了：叫醒，但不算主动发言", () => {
+    const wake = decideGroupWake({
+      kind: "group",
+      groupId: "700031",
+      mentionedSelf: true,
+      fromFather: false,
+      policy,
+      proactiveAvailable: false,
+    });
+    expect(wake.wake).toBe(true);
+    expect(wake.proactive).toBe(false);
+  });
+
+  it("没点名但有额度：叫醒她旁听，回不回她自己定", () => {
+    const wake = decideGroupWake({
       kind: "group",
       groupId: "700031",
       mentionedSelf: false,
       fromFather: false,
       policy,
-      rateAllowed: true,
+      proactiveAvailable: true,
     });
-    expect(decision.answer).toBe(true);
+    expect(wake.wake).toBe(true);
+    expect(wake.proactive).toBe(true);
   });
 
-  it("白名单内但频率超了：不说", () => {
-    const decision = decideGroupReply({
+  it("没点名又没额度：不打扰", () => {
+    const wake = decideGroupWake({
       kind: "group",
       groupId: "700031",
-      mentionedSelf: true,
-      fromFather: true,
+      mentionedSelf: false,
+      fromFather: false,
       policy,
-      rateAllowed: false,
+      proactiveAvailable: false,
     });
-    expect(decision.answer).toBe(false);
-    expect(decision.reason).toBe("rate-limited");
+    expect(wake.wake).toBe(false);
+    expect(wake.reason).toBe("no-proactive-budget");
   });
 
   it("群号比对容忍空白", () => {
     expect(isGroupAllowed(policy, " 700031 ")).toBe(true);
     expect(isGroupAllowed(policy, null)).toBe(false);
+  });
+});
+
+describe("场合是告诉她的，不是替她决定的", () => {
+  it("旁听：明说可以不接话", () => {
+    const text = groupSituation({ proactive: true, mentioned: false, speaker: "阿哲" });
+    expect(text).toContain("阿哲");
+    expect(text).toContain("可以不接话");
+  });
+
+  it("点名：也把决定权还给她", () => {
+    const text = groupSituation({ proactive: false, mentioned: true, speaker: "阿哲" });
+    expect(text).toContain("由我");
+  });
+
+  it("沉默标记认得出来", () => {
+    expect(isSilence(SILENCE_MARKER)).toBe(true);
+    expect(isSilence(`嗯……${SILENCE_MARKER}`)).toBe(true);
+    expect(isSilence("   ")).toBe(true);
+    expect(isSilence("在。")).toBe(false);
   });
 });

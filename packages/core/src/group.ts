@@ -100,3 +100,11 @@ export class GroupLimiter {
     return Math.max(0, this.#maxPerHour - recent.length);
   }
 }
+
+/** 她选择不说话时输出的标记。**决定权在她**，系统只负责认这个标记。 */
+export const SILENCE_MARKER = "<不回复>";
+
+export function isSilence(reply: string): boolean {
+  const text = reply.trim();
+  return text === "" || text.includes(SILENCE_MARKER);
+}

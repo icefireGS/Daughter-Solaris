@@ -97,18 +97,21 @@ export {
 
 export {
   DEFAULT_GROUP_RATE,
+  SILENCE_MARKER,
+  isSilence,
   DEFAULT_GROUP_RATE as DEFAULT_RATE,
   GroupLimiter,
   type GroupRate,
   type TakeResult,
 } from "./group.js";
 export {
-  decideGroupReply,
+  decideGroupWake,
+  groupSituation,
   isGroupAllowed,
-  type GroupDecision,
-  type GroupDecisionInput,
   type GroupPolicy,
-  type GroupReason,
+  type GroupWake,
+  type GroupWakeInput,
+  type GroupWakeReason,
 } from "./group-policy.js";
 
 export {

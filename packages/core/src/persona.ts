@@ -39,6 +39,8 @@ export interface PersonaInput {
   principles?: readonly string[];
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
+  /** 此刻的场合，比如群聊里别人在说话。**告诉她，不替她决定。** */
+  situation?: string;
 }
 
 const MAX_PRINCIPLES = 4;
@@ -60,10 +62,15 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push(["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"));
   }
 
-  // 4. 她面前的人
+  // 4. 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
+  if (input.situation !== undefined && input.situation.trim() !== "") {
+    blocks.push(input.situation.trim());
+  }
+
+  // 5. 她面前的人
   blocks.push(renderPerson(person));
 
-  // 5. 她记得的事
+  // 6. 她记得的事
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
   if (person.relation !== "stranger" && memories.length > 0) {
     blocks.push(

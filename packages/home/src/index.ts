@@ -97,3 +97,5 @@ export {
   writePeople,
   type MeetResult,
 } from "./people.js";
+
+export { appendEventSafe } from "./event-id.js";
