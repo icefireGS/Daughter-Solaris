@@ -75,3 +75,10 @@ export {
   type ObservationRecord,
   type RecordOptions,
 } from "./observe.js";
+
+export {
+  BindingsError,
+  readBindings,
+  whoIs,
+  writeBindings,
+} from "./bindings.js";

@@ -184,6 +184,14 @@ export async function initHome(
   const onceOnly: Array<{ relative: string; content: string }> = [
     { relative: HOME_PATHS.principles, content: PRINCIPLES_MD },
     { relative: HOME_PATHS.backupSettings, content: backupSettingsJson(options.backupDir ?? "") },
+    {
+      relative: HOME_PATHS.bindings,
+      content: `${JSON.stringify(
+        { v: 1, father: { local: true, qq: [] }, acquaintances: {} },
+        null,
+        2,
+      )}\n`,
+    },
     ...HOME_EMPTY_FILES.map((relative) => ({ relative, content: "" })),
   ];
 

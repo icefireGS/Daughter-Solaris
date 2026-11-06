@@ -35,6 +35,7 @@ const PROTECTED_FILES = new Set([
   "solaris.toml",
   "backup.json",
   "perception.json",
+  "bindings.json",
   "changes.log",
   "visitors.log",
   ".lock",

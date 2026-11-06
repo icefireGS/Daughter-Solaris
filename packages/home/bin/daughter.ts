@@ -16,6 +16,8 @@ import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
   auditHome,
+  readBindings,
+  writeBindings,
   nullProbe,
   probeOnly,
   grantCapability,
@@ -25,7 +27,7 @@ import {
   runBackup,
   verifyBackup,
 } from "../src/index.js";
-import { evaluatePromotion } from "@daughter/core";
+import { addFatherQq, evaluatePromotion } from "@daughter/core";
 import type { CapabilityTier } from "@daughter/contracts";
 
 const HELP = `daughter —— 她的家
@@ -38,6 +40,7 @@ const HELP = `daughter —— 她的家
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
   daughter capability [--dir <路径>]
   daughter observe
+  daughter bind father <QQ号> | daughter bind list
   daughter audit [--dir <路径>]
   daughter grant <档位> [--dir <路径>]
   daughter --help
@@ -81,6 +84,7 @@ interface Parsed {
   backupDir: string | undefined;
   /** 第二个位置参数，如 `grant home` 里的 home。 */
   target: string | undefined;
+  extra: string | undefined;
 }
 
 function parseArgs(argv: readonly string[]): Parsed {
@@ -92,6 +96,7 @@ function parseArgs(argv: readonly string[]): Parsed {
   let from: string | undefined;
   let backupDir: string | undefined;
   let target: string | undefined;
+  let extra: string | undefined;
 
   const nextValue = (index: number, flag: string): string => {
     const value = argv[index + 1];
@@ -135,10 +140,11 @@ function parseArgs(argv: readonly string[]): Parsed {
     if (arg.startsWith("-")) throw new UsageError(`不认识的选项：${arg}`);
     if (command === undefined) command = arg;
     else if (target === undefined) target = arg;
+    else if (extra === undefined) extra = arg;
     else throw new UsageError(`多余的参数：${arg}`);
   }
 
-  return { command, dir, force, timezone, to, from, backupDir, target };
+  return { command, dir, force, timezone, to, from, backupDir, target, extra };
 }
 
 class UsageError extends Error {}
@@ -314,6 +320,26 @@ async function main(): Promise<number> {
       console.log("前台    " + (snapshot.app ?? "（拿不到）"));
       console.log("空闲    " + Math.round(snapshot.idleMs / 1000) + " 秒");
       void nullProbe;
+      return 0;
+    }
+
+    case "bind": {
+      const bindings = await readBindings(nodeFileSystem, parsed.dir);
+
+      if (parsed.target === "father") {
+        if (parsed.extra === undefined) {
+          throw new UsageError("bind father 需要一个 QQ 号");
+        }
+        const next = addFatherQq(bindings, parsed.extra);
+        await writeBindings(nodeFileSystem, parsed.dir, next);
+        console.log("父亲的 QQ：" + next.father.qq.join("、"));
+        console.log("这个号从此在这个通道上就是爸。她不用验证，她认得。");
+        return 0;
+      }
+
+      console.log("父亲（本地）  " + (bindings.father.local ? "是" : "否"));
+      console.log("父亲（QQ）    " + (bindings.father.qq.join("、") || "（还没绑）"));
+      console.log("熟人          " + (Object.keys(bindings.acquaintances).join("、") || "（没有）"));
       return 0;
     }
 

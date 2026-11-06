@@ -82,3 +82,15 @@ export {
   type PerceptionConfig,
   type PerceptionTier,
 } from "./perception.js";
+
+export {
+  EMPTY_BINDINGS,
+  addAcquaintance,
+  addFatherQq,
+  inspectBindings,
+  resolveRole,
+  type BindingProblem,
+  type Bindings,
+  type Channel,
+  type ResolvedRole,
+} from "./bindings.js";
