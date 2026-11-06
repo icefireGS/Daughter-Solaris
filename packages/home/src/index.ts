@@ -51,3 +51,5 @@ export {
 } from "./backup.js";
 
 export { GrantError, grantCapability, type GrantOptions, type GrantResult } from "./grant.js";
+
+export { auditHome, type AuditOptions, type AuditResult } from "./audit.js";

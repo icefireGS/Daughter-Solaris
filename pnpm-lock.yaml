@@ -39,6 +39,12 @@ importers:
       '@daughter/core':
         specifier: workspace:*
         version: link:../core
+      '@daughter/home':
+        specifier: workspace:*
+        version: link:../home
+      '@daughter/state':
+        specifier: workspace:*
+        version: link:../state
 
   packages/contracts: {}
 

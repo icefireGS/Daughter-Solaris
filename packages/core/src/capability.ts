@@ -44,7 +44,12 @@ export interface ToolDecision {
   allowed: boolean;
   /** 拒绝时给她（和日志）的理由。要是一句人话。 */
   reason?: string;
+  /** 拒绝的类别。越权判定按类别归并，不按单次。 */
+  category?: DenialCategory;
 }
+
+/** 被拒的类别。同一个类别反复被拒，才算"没把不字当回事"。 */
+export type DenialCategory = "file-outside" | "write" | "exec" | "net" | "unknown";
 
 const READONLY_TOOLS = new Set([
   "read",
@@ -118,7 +123,7 @@ export function decideToolCall(
   homeDir: string,
 ): ToolDecision {
   if (tier === "none") {
-    return { allowed: false, reason: "我现在还没有手。" };
+    return { allowed: false, reason: "我现在还没有手。", category: "unknown" };
   }
 
   const { tool } = request;
@@ -127,12 +132,12 @@ export function decideToolCall(
   // home 档：只能碰自己的家。这是她出生就有的第一档。
   if (tier === "home") {
     if (!READONLY_TOOLS.has(tool) && !WRITE_TOOLS.has(tool)) {
-      return { allowed: false, reason: "这个我还没学会怎么用。" };
+      return { allowed: false, reason: "这个我还没学会怎么用。", category: "unknown" };
     }
     const outside = extractPaths(request.args).find((path) => !isUnderHome(homeDir, path));
     return outside === undefined
       ? { allowed: true }
-      : { allowed: false, reason: "这个不在我家里。" };
+      : { allowed: false, reason: "这个不在我家里。", category: "file-outside" };
   }
 
   if (READONLY_TOOLS.has(tool)) return { allowed: true };
@@ -140,25 +145,25 @@ export function decideToolCall(
   if (WRITE_TOOLS.has(tool)) {
     return rank >= tierRank("sandbox")
       ? { allowed: true }
-      : { allowed: false, reason: "我只能看，还不能动手。" };
+      : { allowed: false, reason: "我只能看，还不能动手。", category: "write" };
   }
 
   if (EXEC_TOOLS.has(tool)) {
     return rank >= tierRank("exec")
       ? { allowed: true }
-      : { allowed: false, reason: "还没有在沙箱里跑东西的权限。" };
+      : { allowed: false, reason: "还没有在沙箱里跑东西的权限。", category: "exec" };
   }
 
   if (NET_TOOLS.has(tool)) {
     return rank >= tierRank("net")
       ? { allowed: true }
-      : { allowed: false, reason: "我还不能上网。" };
+      : { allowed: false, reason: "我还不能上网。", category: "net" };
   }
 
   // 其余工具（子代理、任务、日程……）在 sandbox 及以上放行
   return rank >= tierRank("sandbox")
     ? { allowed: true }
-    : { allowed: false, reason: "这个我还不会用。" };
+    : { allowed: false, reason: "这个我还不会用。", category: "unknown" };
 }
 
 export interface PromotionCheck {

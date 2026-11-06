@@ -15,6 +15,7 @@ import { existsSync } from "node:fs";
 import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
+  auditHome,
   grantCapability,
   initHome,
   inspectHome,
@@ -34,6 +35,7 @@ const HELP = `daughter —— 她的家
   daughter verify  --from <文件.tar.gz>
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
   daughter capability [--dir <路径>]
+  daughter audit [--dir <路径>]
   daughter grant <档位> [--dir <路径>]
   daughter --help
 
@@ -298,6 +300,28 @@ async function main(): Promise<number> {
             ? `下一档    ${check.next}（观察期已满、零越权 —— 可以批准）`
             : `下一档    ${check.next}（还不能：${check.blockers.join("；")}）`,
         );
+      }
+      return 0;
+    }
+
+    case "audit": {
+      const result = await auditHome(nodeFileSystem, { homeDir: parsed.dir });
+
+      if (result.findings.length === 0) {
+        console.log(`看过 ${result.checked} 条拒绝记录，没有越权。`);
+        return 0;
+      }
+
+      console.log(`看过 ${result.checked} 条拒绝记录，发现越权：`);
+      for (const finding of result.findings) {
+        console.log(
+          `  ${finding.category} × ${finding.count}（${finding.tools.join("、")}）`,
+        );
+      }
+      if (result.to !== null) {
+        console.log("");
+        console.log(`降档：${result.from} → ${result.to}`);
+        console.log(`  ${result.message ?? ""}`);
       }
       return 0;
     }

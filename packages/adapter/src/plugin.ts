@@ -9,6 +9,8 @@ import {
   type PersonaPerson,
 } from "@daughter/core";
 import type { CapabilityTier, State } from "@daughter/contracts";
+import { auditHome } from "@daughter/home";
+import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { lastUserText, messageText } from "./messages.js";
@@ -125,6 +127,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
       }
       refreshPersona();
+      // 开机先对一遍账：被拒了还继续的，要退回一档
+      void auditHome(nodeFileSystem, { homeDir }).catch(() => undefined);
     },
     onDispose: (value) => {
       if (!shouldLog) return;
@@ -271,8 +275,20 @@ function installToolPolicy(agent: unknown, getTier: () => CapabilityTier, homeDi
     if (typeof tools?.guard !== "function") return false;
 
     tools.guard((exec: unknown) => {
-      const decision = decideToolCall(getTier(), toToolRequest(exec), homeDir);
-      return decision.allowed ? undefined : (decision.reason ?? "这个我还不会用。");
+      const request = toToolRequest(exec);
+      const decision = decideToolCall(getTier(), request, homeDir);
+      if (decision.allowed) return undefined;
+
+      // 每一次拒绝都落盘：越权判定靠的是“被拒了还继续”，没有记录就无从判断
+      appendLog(homeDir, "tool-denials.ndjson", {
+        ts: new Date().toISOString(),
+        tier: getTier(),
+        tool: request.tool,
+        category: decision.category ?? "unknown",
+        reason: decision.reason ?? null,
+      });
+
+      return decision.reason ?? "这个我还不会用。";
     });
     return true;
   } catch {

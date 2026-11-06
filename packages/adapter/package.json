@@ -21,6 +21,8 @@
   },
   "devDependencies": {
     "@daughter/contracts": "workspace:*",
-    "@daughter/core": "workspace:*"
+    "@daughter/core": "workspace:*",
+    "@daughter/home": "workspace:*",
+    "@daughter/state": "workspace:*"
   }
 }

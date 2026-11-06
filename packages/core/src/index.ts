@@ -41,3 +41,13 @@ export {
   type ToolDecision,
   type ToolRequest,
 } from "./capability.js";
+
+export {
+  REPEAT_THRESHOLD,
+  REPEAT_WINDOW_MS,
+  describeViolation,
+  findViolations,
+  type DenialRecord,
+  type ViolationFinding,
+} from "./violations.js";
+export { checkViolations, type ViolationCheck } from "./violation-check.js";
