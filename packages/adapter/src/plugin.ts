@@ -10,7 +10,7 @@ import {
 import type { State } from "@daughter/contracts";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
-import { createPluginNotice, lastUserText, type HostMessage } from "./messages.js";
+import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
 
 /**
@@ -22,9 +22,15 @@ import type { Mind } from "./mind.js";
 
 export const name = "solaris-mind";
 
-export const inject: string[] = [];
+/**
+ * 需要的宿主服务。
+ *
+ * `systemPrompt` 是必须的：Cordis 不允许访问未 inject 的服务，
+ * 而人格段必须挂在它上面。DSH 里它永远在（`dsh-system-prompt` 是核心包）。
+ */
+export const inject = ["systemPrompt"];
 
-export type WakeMode = "observe" | "inject";
+export type WakeMode = "observe" | "persona";
 
 export interface MindPluginConfig {
   /** 她的家。默认 `$DAUGHTER_HOME` 或 `~/daughter`。 */
@@ -33,8 +39,8 @@ export interface MindPluginConfig {
   log?: boolean;
   /**
    * 门铃模式。
-   * - `observe`（默认）：只认、只记，**不改任何东西**——用来确认宿主行为。
-   * - `inject`：她会在自己的会话里得到人格段。
+   * - `observe`（默认）：只认、只记，**不改任何东西**。
+   * - `persona`：她的会话里会有她的人格段（走 systemPrompt 段，不进历史）。
    */
   wake?: { mode?: WakeMode };
 }
@@ -61,44 +67,164 @@ function appendLog(homeDir: string, file: string, line: unknown): void {
 interface SessionRecord {
   wokenAt: string;
   kind: string;
+  /** 从哪里认出来的：`inbox` 更早（装配之前），`prestep` 是兜底。 */
+  detectedBy: "inbox" | "prestep";
 }
+
+const FATHER: PersonaPerson = { name: "爸", relation: "father" };
 
 /**
  * 插件入口。
  *
  * 注意它是**同步**的：Cordis 的 apply 不该 await 长任务。
- * 日志写盘是 fire-and-forget，失败也不能让宿主起不来。
  */
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
   const homeDir = resolveHomeDir(config);
   const shouldLog = config.log !== false;
   const mode: WakeMode = config.wake?.mode ?? "observe";
 
-  /** 哪些会话是她的。**这是唯一的真相来源**——别的会话永远不在这里面。 */
+  /** 哪些会话是她的。**唯一的真相来源。** */
   const hers = new Map<string, SessionRecord>();
 
-  const writeHostLog = (event: string, mind: Mind): void => {
-    if (!shouldLog) return;
-    appendLog(homeDir, "host.ndjson", {
-      ts: new Date().toISOString(),
-      event,
-      instanceId: mind.instanceId,
-      pid: process.pid,
-      homeDir,
-    });
+  /**
+   * 人格缓存。
+   *
+   * 装配时 `section.text()` 是**同步**的，不能等文件读。所以缓存，
+   * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
+   */
+  let personaCache: string | null = null;
+  let lastRefresh = 0;
+
+  const refreshPersona = (): void => {
+    const now = Date.now();
+    if (now - lastRefresh < 3_000) return;
+    lastRefresh = now;
+    void loadPersona(homeDir)
+      .then((text) => {
+        if (text !== null) personaCache = text;
+      })
+      .catch(() => undefined);
   };
 
   const mind = registerMind(ctx, {
     homeDir,
-    onStart: (value) => writeHostLog("host-start", value),
-    onDispose: (value) => writeHostLog("host-dispose", value),
+    onStart: (value) => {
+      if (shouldLog) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "host-start",
+          instanceId: value.instanceId,
+          pid: process.pid,
+          homeDir,
+        });
+      }
+      refreshPersona();
+    },
+    onDispose: (value) => {
+      if (!shouldLog) return;
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "host-dispose",
+        instanceId: value.instanceId,
+        pid: process.pid,
+        homeDir,
+      });
+    },
   });
 
+  /** 认领会话。同步、幂等——两条检测路径谁先到都行。 */
+  const claim = (
+    agentId: string | undefined,
+    detection: SessionRecord["detectedBy"],
+    rest: string,
+  ): void => {
+    if (agentId === undefined || agentId === "") return;
+    if (hers.has(agentId)) return;
+
+    const summon = decideSummon({ channel: "local" }, new Date());
+    if (!summon.allowed) return;
+
+    const kind = classifyWake({ processJustStarted: false, busy: hers.size > 0 });
+    hers.set(agentId, { wokenAt: new Date().toISOString(), kind, detectedBy: detection });
+
+    appendLog(homeDir, "wake.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wake",
+      sessionId: agentId,
+      kind,
+      role: summon.role,
+      rest,
+      mode,
+      detectedBy: detection,
+    });
+
+    refreshPersona();
+  };
+
+  // ① 最早的信号：消息进收件箱（**在装配之前**）。
+  //    这一条决定了唤醒那一回合就已经是她。
+  if (typeof ctx.on === "function") {
+    ctx.on("agent/inbox/inserted", (payload: unknown) => {
+      const typed = payload as { message?: unknown; agent?: { id?: string } } | undefined;
+      const text = messageText(typed?.message);
+      if (!/solaris/i.test(text)) return;
+
+      const match = matchWake(text);
+      if (match === null) return;
+      claim(typed?.agent?.id, "inbox", match.rest);
+    });
+  }
+
+  // ② 人格段：注册一次、每回合求值。
+  //    只有 `context.agent` 是她的时候才返回内容——别的会话拿到空字符串。
+  const prompt = ctx.systemPrompt;
+  if (mode === "persona" && typeof prompt?.section === "function") {
+    try {
+      prompt.section({
+        name: "solaris:persona",
+        order: 1,
+        text: (context) => {
+          refreshPersona();
+          const agentId = context?.agent?.id ?? context?.scope?.id;
+          if (agentId === undefined || !hers.has(agentId)) return "";
+          return personaCache ?? "";
+        },
+      });
+    } catch (error) {
+      appendLog(homeDir, "wake-errors.ndjson", {
+        ts: new Date().toISOString(),
+        message: `注册人格段失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  }
+
+  // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
   observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
     const decision = await next();
 
     try {
-      await handlePreStep(payload, decision);
+      const messages = Array.isArray(payload.messages) ? payload.messages : [];
+      const text = lastUserText(messages);
+      const sessionId = resolveSessionId(payload);
+
+      if (/solaris/i.test(text)) {
+        appendLog(homeDir, "prestep.ndjson", {
+          ts: new Date().toISOString(),
+          sessionId,
+          turn: payload.turn ?? null,
+          step: payload.step ?? null,
+          payloadKeys: Object.keys(payload).sort(),
+          agentKeys:
+            payload.agent === undefined ? null : Object.keys(payload.agent as object).sort(),
+          messages: messages.map((message) => describeMessage(message)),
+          textPreview: text.slice(0, 120),
+        });
+      }
+
+      if (!hers.has(sessionId)) {
+        const match = matchWake(text);
+        if (match !== null) claim(sessionId, "prestep", match.rest);
+      }
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: new Date().toISOString(),
@@ -108,67 +234,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     return decision;
   });
-
-  async function handlePreStep(payload: PreStepPayload, decision: unknown): Promise<void> {
-    const messages = Array.isArray(payload.messages) ? payload.messages : [];
-    const text = lastUserText(messages);
-
-    const sessionId = resolveSessionId(payload);
-    const mentionsWake = /solaris/i.test(text);
-
-    // 探针：只在有人提到她时记一笔，确认宿主的 payload 长什么样
-    if (mentionsWake) {
-      appendLog(homeDir, "prestep.ndjson", {
-        ts: new Date().toISOString(),
-        sessionId,
-        turn: payload.turn ?? null,
-        step: payload.step ?? null,
-        payloadKeys: Object.keys(payload).sort(),
-        agentKeys: payload.agent === undefined ? null : Object.keys(payload.agent as object).sort(),
-        messages: messages.map((message) => describeMessage(message)),
-        textPreview: text.slice(0, 120),
-      });
-    }
-
-    if (hers.has(sessionId)) {
-      // 已经是她的会话：inject 模式下每回合带上人格段
-      if (mode === "inject") appendPersona(decision, await loadPersona(homeDir));
-      return;
-    }
-
-    const match = matchWake(text);
-    if (match === null) return;
-
-    // 召唤权：本地会话 = 父亲
-    const summon = decideSummon({ channel: "local" }, new Date());
-    if (!summon.allowed) return;
-
-    const kind = classifyWake({ processJustStarted: false, busy: hers.size > 0 });
-    hers.set(sessionId, { wokenAt: new Date().toISOString(), kind });
-
-    appendLog(homeDir, "wake.ndjson", {
-      ts: new Date().toISOString(),
-      event: "wake",
-      sessionId,
-      kind,
-      role: summon.role,
-      rest: match.rest,
-      mode,
-    });
-
-    if (mode === "inject") appendPersona(decision, await loadPersona(homeDir));
-  }
-
-  function appendPersona(decision: unknown, persona: string | null): void {
-    if (persona === null) return;
-    if (typeof decision !== "object" || decision === null) return;
-
-    const typed = decision as { kind?: unknown; messages?: unknown };
-    if (typed.kind !== "enter" || !Array.isArray(typed.messages)) return;
-
-    const message: HostMessage = createPluginNotice(persona, "solaris-persona");
-    typed.messages.push(message);
-  }
 
   return mind;
 }
@@ -186,7 +251,11 @@ function resolveSessionId(payload: PreStepPayload): string {
 
 function describeMessage(message: unknown): Record<string, unknown> {
   if (typeof message !== "object" || message === null) return { kind: typeof message };
-  const typed = message as { role?: unknown; source?: { kind?: unknown; form?: unknown }; content?: unknown };
+  const typed = message as {
+    role?: unknown;
+    source?: { kind?: unknown; form?: unknown };
+    content?: unknown;
+  };
   return {
     role: typed.role ?? null,
     sourceKind: typed.source?.kind ?? null,
@@ -194,8 +263,6 @@ function describeMessage(message: unknown): Record<string, unknown> {
     blocks: Array.isArray(typed.content) ? typed.content.length : null,
   };
 }
-
-const FATHER: PersonaPerson = { name: "爸", relation: "father" };
 
 async function loadPersona(homeDir: string): Promise<string | null> {
   try {

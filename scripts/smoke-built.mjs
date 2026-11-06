@@ -30,6 +30,9 @@ console.log(`✓ 产物导出齐全：name=${String(mod.name)} inject=[${String(
 // 用真实的 Cordis 加载这个产物
 const { Context } = await import("@deepseek-ai/cordis");
 const ctx = new Context();
+// 宿主里 systemPrompt 永远在（dsh-system-prompt 是核心包）；
+// 这里给个桩，让插件的 inject 能解析。
+ctx.provide("systemPrompt", { section() {} });
 const fork = ctx.plugin(mod, { homeDir: "/tmp/solaris-smoke", log: false });
 await fork;
 

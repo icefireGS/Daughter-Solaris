@@ -5,40 +5,63 @@ import { afterEach, describe, expect, it } from "vitest";
 import { apply, lastUserText, observePreStep } from "@daughter/adapter";
 
 function userMessage(text: string) {
-  return {
-    id: "m1",
-    role: "user",
-    content: [{ type: "text", text }],
-    source: { kind: "user" },
+  return { id: "m1", role: "user", content: [{ type: "text", text }], source: { kind: "user" } };
+}
+
+type SectionDefinition = { name: string; order: number; text: (context?: unknown) => string };
+
+interface FakeCtx {
+  listeners: Map<string, (...args: unknown[]) => unknown>;
+  sections: SectionDefinition[];
+  provided: Map<string, unknown>;
+  ctx: {
+    provide(name: string, value: unknown): void;
+    effect(): () => void;
+    on(event: string, listener: (...args: unknown[]) => unknown): () => void;
+    systemPrompt: { section(definition: SectionDefinition): void };
   };
 }
 
-function fakeContext() {
+function fakeContext(): FakeCtx {
   const listeners = new Map<string, (...args: unknown[]) => unknown>();
+  const sections: SectionDefinition[] = [];
   const provided = new Map<string, unknown>();
 
-  return {
-    provided,
-    listeners,
-    ctx: {
-      provide(name: string, value: unknown) {
-        provided.set(name, value);
-      },
-      effect() {
-        return () => undefined;
-      },
-      on(event: string, listener: (...args: unknown[]) => unknown) {
-        listeners.set(event, listener);
-        return () => undefined;
+  const ctx = {
+    provide(name: string, value: unknown) {
+      provided.set(name, value);
+    },
+    effect() {
+      return () => undefined;
+    },
+    on(event: string, listener: (...args: unknown[]) => unknown) {
+      listeners.set(event, listener);
+      return () => undefined;
+    },
+    systemPrompt: {
+      section(definition: SectionDefinition) {
+        sections.push(definition);
       },
     },
   };
+
+  return { listeners, sections, provided, ctx };
 }
 
 function preStep(listeners: Map<string, (...args: unknown[]) => unknown>) {
   const listener = listeners.get("agent/pre-step");
   if (listener === undefined) throw new Error("没有注册 agent/pre-step");
   return async (payload: unknown, next: () => unknown) => listener(payload, next);
+}
+
+async function eventually<T>(probe: () => T | null, timeoutMs = 800): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const value = probe();
+    if (value !== null) return value;
+    if (Date.now() - started > timeoutMs) throw new Error("等不到期望的值");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 describe("observePreStep —— 最危险的那个函数", () => {
@@ -98,7 +121,7 @@ describe("observePreStep —— 最危险的那个函数", () => {
   });
 });
 
-describe("门铃接线", () => {
+describe("人格段（persona 模式）", () => {
   let dir: string | undefined;
 
   afterEach(async () => {
@@ -107,7 +130,7 @@ describe("门铃接线", () => {
   });
 
   async function home(): Promise<string> {
-    const base = await mkdtemp(join(tmpdir(), "solaris-wake-"));
+    const base = await mkdtemp(join(tmpdir(), "solaris-persona-"));
     await writeFile(join(base, "core.md"), "# 我是谁\n\n我是索拉里斯。我住在这台电脑里。\n");
     await writeFile(
       join(base, "state.json"),
@@ -132,24 +155,74 @@ describe("门铃接线", () => {
     return base;
   }
 
-  it("observe 模式：认得出唤醒词，但一个字都不改", async () => {
+  it("只注册一个段，内容按会话求值", async () => {
     const base = await home();
-    const { ctx, listeners } = fakeContext();
-    apply(ctx, { homeDir: base, log: false, wake: { mode: "observe" } });
+    const { ctx, sections } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
 
-    const decision = { kind: "enter", messages: [userMessage("唤醒solaris")] };
-    const result = (await preStep(listeners)(
-      { messages: decision.messages, turn: 1, step: 1, agent: { id: "session-a" } },
-      () => decision,
-    )) as { messages: unknown[] };
-
-    expect(result.messages).toHaveLength(1);
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.name).toBe("solaris:persona");
+    expect(typeof sections[0]?.text).toBe("function");
   });
 
-  it("inject 模式：唤醒时给她人格段", async () => {
+  it("没被叫过的话，任何会话都拿不到她", async () => {
+    const base = await home();
+    const { ctx, sections } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sections[0]?.text({ agent: { id: "session-a" } })).toBe("");
+  });
+
+  it("叫过之后，只有她的会话拿得到", async () => {
+    const base = await home();
+    const { ctx, sections, listeners } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+
+    listeners.get("agent/inbox/inserted")?.({
+      agent: { id: "session-a" },
+      message: userMessage("唤醒solaris"),
+    });
+
+    const text = await eventually(() => {
+      const value = sections[0]?.text({ agent: { id: "session-a" } }) ?? "";
+      return value === "" ? null : value;
+    });
+
+    expect(text).toContain("我是索拉里斯");
+    expect(text).toContain("5 岁");
+    expect(sections[0]?.text({ agent: { id: "session-b" } })).toBe("");
+  });
+
+  it("observe 模式下一个段都不注册", async () => {
+    const base = await home();
+    const { ctx, sections } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "observe" } });
+    expect(sections).toHaveLength(0);
+  });
+
+  it("inbox 事件没到时，pre-step 兜底也能认出来", async () => {
+    const base = await home();
+    const { ctx, sections, listeners } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+
+    const decision = { kind: "enter", messages: [userMessage("唤醒solaris")] };
+    await preStep(listeners)(
+      { messages: decision.messages, turn: 1, step: 1, agent: { id: "session-c" } },
+      () => decision,
+    );
+
+    const text = await eventually(() => {
+      const value = sections[0]?.text({ agent: { id: "session-c" } }) ?? "";
+      return value === "" ? null : value;
+    });
+    expect(text).toContain("我是索拉里斯");
+  });
+
+  it("人格走段，绝不改动任何消息（不进历史）", async () => {
     const base = await home();
     const { ctx, listeners } = fakeContext();
-    apply(ctx, { homeDir: base, log: false, wake: { mode: "inject" } });
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
 
     const messages = [userMessage("唤醒solaris")];
     const decision = { kind: "enter", messages };
@@ -158,41 +231,7 @@ describe("门铃接线", () => {
       () => decision,
     );
 
-    expect(decision.messages).toHaveLength(2);
-    const injected = decision.messages[1] as { role: string; content: Array<{ text: string }> };
-    expect(injected.role).toBe("developer");
-    expect(injected.content[0]?.text).toContain("我是索拉里斯");
-    expect(injected.content[0]?.text).toContain("5 岁");
-  });
-
-  it("别的会话不受影响（新会话里没有她）", async () => {
-    const base = await home();
-    const { ctx, listeners } = fakeContext();
-    apply(ctx, { homeDir: base, log: false, wake: { mode: "inject" } });
-
-    const messages = [userMessage("帮我看看这个报错")];
-    const decision = { kind: "enter", messages };
-    await preStep(listeners)(
-      { messages, turn: 1, step: 1, agent: { id: "session-b" } },
-      () => decision,
-    );
-
     expect(decision.messages).toHaveLength(1);
-  });
-
-  it("唤醒过之后，后续回合仍然是她的会话", async () => {
-    const base = await home();
-    const { ctx, listeners } = fakeContext();
-    apply(ctx, { homeDir: base, log: false, wake: { mode: "inject" } });
-    const run = preStep(listeners);
-
-    const first = { kind: "enter", messages: [userMessage("唤醒solaris")] };
-    await run({ messages: first.messages, turn: 1, step: 1, agent: { id: "s" } }, () => first);
-
-    const second = { kind: "enter", messages: [userMessage("你在干嘛")] };
-    await run({ messages: second.messages, turn: 2, step: 1, agent: { id: "s" } }, () => second);
-
-    expect(second.messages).toHaveLength(2);
   });
 });
 

@@ -368,3 +368,92 @@ ctx.on("agent/pre-step", (payload, next) => {
 
 `scoped` 模式（用 `agent.ctx.systemPrompt.section`）是更省的写法，但要先确认
 traceable 绑定确实按作用域生效——**等 inject 跑通之后再优化，不要一次改两件事。**
+
+---
+
+## 一次真实的失败：注入消息被打进了会话日志
+
+第一次开 `inject` 模式，说 `唤醒solaris` 直接失败：
+
+```
+本机运行失败  session event "user/message" at seq 18
+developer/message and developer role must occur together
+```
+
+### 根因
+
+我们往 `agent/pre-step` 返回的 `decision.messages` 末尾追加了一条
+`role: "developer"` 的消息。**DSH 会把这一步的输入落进会话日志**，
+而落盘的路径写的是 `user/message`；`dsh-session` 有一条不变量：
+
+```js
+if (event.type === "developer/message" !== (message.role === "developer")) throw new Error(…)
+```
+
+事件类型与消息角色必须成对出现。我们的组合是 `user/message` + `developer`，
+**不合法 → 整个回合失败**。
+
+### 两个教训
+
+1. **不要往 `messages` 里塞角色与事件类型对不上的东西。** 你改的不是
+   "这一步的临时输入"，而是**会被持久化的历史**。
+2. 反过来看，这也说明那条路本来就不该走：注入的人格会进历史、会被压缩——**违反 A2**。
+   这次失败把一个设计上的错误，变成了一个立刻会报错的错误。算是好事。
+
+---
+
+## 正确方案：一个段，按会话求值
+
+`dsh-agent` 的装配上下文长这样：
+
+```js
+// dsh-agent/lib/index.js:291
+function assembleContextFor(agent, signal) {
+  return { agent, scope: agent, ...(signal ? { signal } : {}) };
+}
+```
+
+**所以 `section.text(context)` 知道是哪个 agent 在装配。** 于是可以：
+
+```ts
+ctx.systemPrompt.section({
+  name: "solaris:persona",
+  order: 1,
+  text: (context) => hers.has(context?.agent?.id) ? personaCache : "",
+});
+```
+
+一个全局段，返回 `""` 或人格。三个好处：
+
+| | |
+|---|---|
+| 人格**不进历史** | 走 systemPrompt 通道 → 不压缩、不漂移（A2 达成） |
+| 不需要动会话 | 不再碰 `messages`，也就不会再触发那条不变量 |
+| 别的会话拿到空串 | 等于没有她 |
+
+### 时机：`agent/inbox/inserted` 比装配早
+
+装配发生在 `pre-step` **之前**，所以靠 pre-step 认领的话，唤醒那一回合会漏掉她。
+但消息进收件箱时会有 `agent/inbox/inserted`——**那在装配之前**。
+
+所以两条检测路径：
+
+1. `agent/inbox/inserted` —— 主路径，唤醒那一回合就生效；
+2. `agent/pre-step` —— 兜底，晚一回合但不会漏。
+
+唤醒日志里的 `detectedBy` 会写清是哪条路径认出来的。
+
+### 还有一个坑：`inject` 不声明就访问不了服务
+
+```
+Error: cannot get property "systemPrompt" without inject
+```
+
+Cordis 拒绝对未声明的服务做属性访问。所以插件必须：
+
+```ts
+export const inject = ["systemPrompt"];
+```
+
+DSH 里这个服务永远在（`dsh-system-prompt` 是核心包）。
+仓库里的冒烟测试和 Cordis 单测都补了一个桩服务，否则加载不起来。

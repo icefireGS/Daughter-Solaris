@@ -16,6 +16,28 @@ export interface HostContextLike {
   effect?(execute: () => unknown, label?: string): unknown;
   /** Cordis 的事件订阅。宿主级监听器会收到**所有** agent 的事件。 */
   on?(name: string, listener: (...args: unknown[]) => unknown): unknown;
+  /** 系统提示注册表。宿主每次装配都会调用 `text(context)`。 */
+  systemPrompt?: {
+    section(definition: PromptSectionDefinition): unknown;
+  };
+}
+
+/** 装配上下文里能拿到的身份（见 `dsh-agent` 的 `assembleContextFor`）。 */
+export interface AssemblyContext {
+  agent?: { id?: string };
+  scope?: { id?: string };
+}
+
+/**
+ * 一个提示段。
+ *
+ * `text` 是**同步**求值的——每回合都会调一次，里面不能读文件。
+ * 这正是我们把人格缓存在内存里的原因。
+ */
+export interface PromptSectionDefinition {
+  name: string;
+  order: number;
+  text: (context?: AssemblyContext) => string;
 }
 
 /** 服务名。别的插件通过 `ctx.get("solarisMind")` 拿到她。 */
