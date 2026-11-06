@@ -11,3 +11,11 @@ export { MemoryFileSystem, type MemoryFsOptions } from "./memory-fs.js";
 export { atomicWriteText, updateJsonFile } from "./atomic.js";
 export { EventLog, EventLogError, type EventLogOpenOptions, type EventLogSnapshot } from "./event-log.js";
 export { StateStore, StateStoreError, type LoadResult, type StateStoreOptions } from "./state-store.js";
+export {
+  TarError,
+  createTar,
+  gunzipBytes,
+  gzipBytes,
+  readTar,
+  type TarEntry,
+} from "./tar.js";

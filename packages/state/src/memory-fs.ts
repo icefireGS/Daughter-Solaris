@@ -17,7 +17,10 @@ export interface MemoryFsOptions {
 }
 
 export class MemoryFileSystem implements FileSystemPort {
+  /** 文本文件。测试里直接读写这个 map 很方便（篡改事件日志就靠它）。 */
   readonly files = new Map<string, string>();
+  /** 二进制文件（备份包）。与 files 互斥：同一个路径只会在其中一边。 */
+  readonly binaries = new Map<string, Uint8Array>();
   readonly #dirs = new Set<string>(["/"]);
   #failure: MemoryFsOptions = {};
 
@@ -36,15 +39,29 @@ export class MemoryFileSystem implements FileSystemPort {
   }
 
   async readFile(path: string): Promise<string> {
-    const content = this.files.get(path);
-    if (content === undefined) {
-      throw new FileSystemError(`ENOENT: ${path}`);
-    }
-    return content;
+    const text = this.files.get(path);
+    if (text !== undefined) return text;
+    const bytes = this.binaries.get(path);
+    if (bytes !== undefined) return new TextDecoder().decode(bytes);
+    throw new FileSystemError(`ENOENT: ${path}`);
   }
 
   async writeFile(path: string, data: string): Promise<void> {
+    this.binaries.delete(path);
     this.files.set(path, data);
+  }
+
+  async readBytes(path: string): Promise<Uint8Array> {
+    const bytes = this.binaries.get(path);
+    if (bytes !== undefined) return bytes.slice();
+    const text = this.files.get(path);
+    if (text !== undefined) return new TextEncoder().encode(text);
+    throw new FileSystemError(`ENOENT: ${path}`);
+  }
+
+  async writeBytes(path: string, data: Uint8Array): Promise<void> {
+    this.files.delete(path);
+    this.binaries.set(path, data.slice());
   }
 
   async appendFile(path: string, data: string): Promise<void> {
@@ -67,6 +84,7 @@ export class MemoryFileSystem implements FileSystemPort {
 
   async remove(path: string): Promise<void> {
     this.files.delete(path);
+    this.binaries.delete(path);
   }
 
   async mkdirp(path: string): Promise<void> {
@@ -74,20 +92,27 @@ export class MemoryFileSystem implements FileSystemPort {
   }
 
   async exists(path: string): Promise<boolean> {
-    return this.files.has(path) || this.#dirs.has(path);
+    return this.files.has(path) || this.binaries.has(path) || this.#dirs.has(path);
   }
 
   async list(dir: string): Promise<DirEntry[]> {
     const prefix = dir.endsWith("/") ? dir : `${dir}/`;
-    const entries: DirEntry[] = [];
-    for (const [path, content] of this.files) {
+    const files = new Set<string>();
+    const directories = new Set<string>();
+
+    for (const path of [...this.files.keys(), ...this.binaries.keys()]) {
       if (!path.startsWith(prefix)) continue;
       const rest = path.slice(prefix.length);
-      if (rest.includes("/")) continue;
-      entries.push({ name: rest, kind: "file" });
-      void content;
+      const slash = rest.indexOf("/");
+      if (slash === -1) files.add(rest);
+      else directories.add(rest.slice(0, slash));
     }
-    return entries;
+
+    // 和真实文件系统一样：目录也是条目，否则递归遍历会漏掉嵌套文件
+    return [
+      ...[...directories].sort().map((name) => ({ name, kind: "directory" as const })),
+      ...[...files].sort().map((name) => ({ name, kind: "file" as const })),
+    ];
   }
 
   async syncFile(): Promise<void> {

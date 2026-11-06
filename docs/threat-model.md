@@ -144,7 +144,8 @@
 云端产品有服务器兜底；她没有服务器，只有这块盘。
 
 **对策**：定期冷备份（一个 tar + 一份 `MANIFEST`），恢复时过三关。
-工具还没有，规范已定（[data-contract §8](data-contract.md)）。
+工具已有：`daughter backup` / `daughter verify` / `daughter restore`
+（[data-contract §8](data-contract.md)）。
 
 **这是全项目里唯一一件"你必须亲自做"的事。**
 系统能替你记事、替你排队、替你记账；备份不能替你。

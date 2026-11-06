@@ -25,6 +25,15 @@ export const nodeFileSystem: FileSystemPort = {
     await writeFile(path, data, "utf8");
   },
 
+  readBytes: async (path) => {
+    const buffer = await readFile(path);
+    return new Uint8Array(buffer);
+  },
+
+  writeBytes: async (path, data) => {
+    await writeFile(path, data);
+  },
+
   appendFile: async (path, data) => {
     await appendFile(path, data, "utf8");
   },

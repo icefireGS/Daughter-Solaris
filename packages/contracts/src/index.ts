@@ -15,6 +15,7 @@ export {
   GENESIS_HASH,
   computeRecordHash,
   sealRecord,
+  sha256Bytes,
   sha256Hex,
   verifyChain,
   type ChainProblem,

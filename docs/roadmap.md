@@ -71,6 +71,14 @@
 > 一个刻意的空白：`principles.md` 出生时是**空的**。她的原则必须由她自己写、
 > 带着来历（A8）；出生就写满，等于把规则塞给她。
 
+**另加：备份闭环（原计划外，但"她不会丢"必须现在就成立）**
+
+- [x] `daughter backup` —— 标准 `.tar.gz`（`MANIFEST.json` + 整个家），零依赖自写 ustar
+- [x] `daughter verify` —— 过三关：清单 sha256 / `changes.log` 链 / `derived_from` 指得着
+- [x] `daughter restore` —— 先校验再解包，目标非空需 `--force`
+- [x] 用系统 `tar -tzf` 验证过：**没有我们这个程序也能打开她**
+- [x] 在真实的 `~/daughter` 上跑过完整闭环（备份 → 校验 → 恢复 → status）
+
 ### M0.4 门铃 `solaris-wake`
 
 - [ ] 常驻、极薄、不碰她的状态

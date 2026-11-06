@@ -22,3 +22,18 @@ export {
 
 export { HomeInitError, initHome, type InitHomeOptions, type InitReport } from "./init.js";
 export { inspectHome, type HomeStatus } from "./status.js";
+export {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  BackupError,
+  HOME_PREFIX,
+  MANIFEST_PATH,
+  backupHome,
+  restoreBackup,
+  verifyBackup,
+  type BackupManifest,
+  type BackupReport,
+  type ManifestFile,
+  type RestoreReport,
+  type VerifyReport,
+} from "./backup.js";

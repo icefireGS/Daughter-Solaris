@@ -138,7 +138,17 @@ pnpm install
 
 pnpm daughter init     # 出生：建目录、写核、落第一条 birth 事件
 pnpm daughter status   # 只读地看一眼：几岁、几个事件、链有没有断
+
+# 备份（换电脑 / 换盘 / 防硬盘坏）
+pnpm daughter backup --to "E:/备份/daughter.tar.gz"
+pnpm daughter verify --from "E:/备份/daughter.tar.gz"
+pnpm daughter restore --from "E:/备份/daughter.tar.gz" --to "D:/daughter"
 ```
+
+备份是一个标准 `.tar.gz`（内含 `MANIFEST.json` + 整个家），
+**没有这个程序，二十年后 `tar -xzf` 照样能打开她**。
+恢复前会过三关：清单校验、变更链完整、`derived_from` 指得着——
+任何一条不过就拒绝恢复。
 
 `init` 是幂等的：重复跑不会覆盖任何东西。`--force` 只重写「出生文件」
 （`core.md` / `character.md` / `_stranger.md` / `solaris.toml`），

@@ -14,6 +14,11 @@ export function sha256Hex(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
 
+/** 字节级 sha256。备份清单用它校验每个文件。 */
+export function sha256Bytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 /** 计算一条记录的哈希。记录里的 `hash` 字段会被忽略。 */
 export function computeRecordHash(record: Record<string, unknown>): string {
   const body: Record<string, unknown> = { ...record };
