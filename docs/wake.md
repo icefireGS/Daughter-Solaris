@@ -296,3 +296,75 @@ ctx.on("agent/pre-step", (payload, next) => {
 ```
 
 重启，再说一次 `唤醒solaris`，她就会带着人格段回答。
+
+---
+
+## 探针实测（2026-11-06 21:10）
+
+重启后在**新会话**里说了一次 `唤醒solaris`。三份日志同时到位，一条不差。
+
+### `wake.ndjson`
+
+```json
+{"ts":"2026-11-06T13:10:33.069Z","event":"wake",
+ "sessionId":"session-8312641f-…","kind":"knock","role":"father","rest":"","mode":"observe"}
+```
+
+门铃响了、认了人（`father`）、记了会话。**observe 模式下什么都没改。**
+
+### `prestep.ndjson` —— 形状确认
+
+```json
+{
+  "turn": 1, "step": 1,
+  "payloadKeys": ["agent", "messages", "signal", "step", "turn"],
+  "agentKeys": ["activityDone", "assistantAttemptCounter", "assistantStreamRevision",
+                "ctx", "dispatch", "frozenMessages", "id", "inbox", "loopCtx",
+                "options", "phase", "requestHeaderLogged", "requestSurfaceGeneration",
+                "runtimeContext", "scope", "session", "systemPrompt"],
+  "messages": [
+    { "role": "user", "sourceKind": "user-approval", "blocks": 1 },
+    { "role": "user", "sourceKind": "user", "blocks": 1 }
+  ],
+  "textPreview": "唤醒solaris"
+}
+```
+
+四条重要事实：
+
+1. **`payload` 的键与源码读到的完全一致**：`agent / messages / signal / step / turn`。
+2. **`agent.ctx` 存在** —— 最后一个悬念解决。后续回合可以用
+   `agent.ctx.systemPrompt.section(…)` 做**按会话的作用域注册**（A2 的正解）。
+3. **`agent.systemPrompt` 也在** —— 但注意 Cordis 的 traceable 机制：
+   通过 `agent.ctx` 访问服务才会把 `this.ctx` 绑到该 agent 的作用域，
+   直接拿 `agent.systemPrompt` 可能注册到全局。**必须走 `agent.ctx`。**
+4. **`messages` 里不止一条**：除了用户那句，还有一条 `sourceKind: "user-approval"`。
+   说明宿主会把审批/策略类消息混进这一步的输入。**注入时必须追加在末尾，不能假设只有一条。**
+
+### `wake-errors.ndjson`
+
+不存在 —— 我们的处理逻辑一次都没出错。
+
+### 顺带验证了 M0.5 的拆除钩子
+
+```
+21:09:49 host-dispose  (旧进程 19660)
+21:09:54 host-start    (新进程 34128)
+```
+
+干净的一对。她没有在关机时丢东西。
+
+---
+
+## 结论：`inject` 模式可以开
+
+`inject` 模式的行为是：**每一步往决策的 `messages` 末尾追加一条 developer 消息**。
+
+关键性质（比预想的好）：
+
+- 它**改的是本步的输入，不是会话历史**——没有 `session.append`，所以不进历史、不会被压缩；
+- 因此**不违反 A2**：人格没有进入会被压缩的通道；
+- 代价只是每步多几百 token，没有漂移风险。
+
+`scoped` 模式（用 `agent.ctx.systemPrompt.section`）是更省的写法，但要先确认
+traceable 绑定确实按作用域生效——**等 inject 跑通之后再优化，不要一次改两件事。**

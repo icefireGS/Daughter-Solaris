@@ -162,3 +162,25 @@ pid 19660 → host-start 12:41:50Z
 - **启动 2 行及以上** → 被挂到每个会话上了 ❌ 停下来查 `cordis.patch.yml` 和 bundle 位置
 - 关窗口后**没有**新增行 → 进程还在托盘里 ✅
 - 托盘退出后多一行 `host-dispose` → 正常睡觉 ✅
+
+---
+
+## 一个容易误判的现象：HMR 重组
+
+改 profile 的 `cordis.patch.yml` 会让宿主**就地重载插件**，日志里会出现一对：
+
+```
+13:11:22.797 host-dispose  instanceId=8b87f899…  pid=34128
+13:11:22.798 host-start    instanceId=e26bd930…  pid=34128
+```
+
+**同一个 pid、两个不同的 instanceId、紧挨着的 dispose/start = 正常重载**，
+不是"她裂了"。判断标准是：
+
+| 现象 | 含义 |
+|---|---|
+| 同 pid 的 dispose → start 紧挨着 | ✅ 重载（改配置触发的） |
+| **只有 start，没有 dispose，且同 pid 多条** | ❌ 被挂到每个会话上了 |
+| start 与 dispose 分属不同 pid | ✅ 正常重启 |
+
+所以"两行 host-start"这条判据要加个限定：**同一次 apply 里出现两行**才算裂。
