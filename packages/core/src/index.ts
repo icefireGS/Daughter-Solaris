@@ -51,3 +51,14 @@ export {
   type ViolationFinding,
 } from "./violations.js";
 export { checkViolations, type ViolationCheck } from "./violation-check.js";
+
+export {
+  classifyGap,
+  describeTick,
+  driftMood,
+  perceiveGap,
+  wakeSentence,
+  type GapInfo,
+  type MoodDrift,
+  type SleepKind,
+} from "./sleep.js";

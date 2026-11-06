@@ -112,6 +112,18 @@
 
 > 详见 [capability.md](capability.md)。
 
+### M0.6 慢时钟与睡醒
+
+- [x] 慢时钟：每 20 分钟一跳，默认不调模型，落 `tick` 事件 + 更新心跳
+- [x] 软睡：闲超 3 小时停跳，落 `sleep{kind:"nap"}`；有人说话就重新跳
+- [x] 三种睡：打盹 / 睡了一夜 / 断了一截（判据：有没有遗嘱）
+- [x] 醒来：算 gap → 体感 → 写 sleep+wake → **不补算生活**
+- [x] 正常退出写 `last_slept`（尽力而为）
+- [x] 实测：2 分钟一跳跑通，事件链连续
+- [ ] 醒来那句 `sentence` 注入到回复里
+
+> 详见 [life.md](life.md)。
+
 ### M0.5 本体 `solaris-core`（宿主级）
 
 - [x] 注册为**宿主级**服务（代码 + 真实 Cordis 验证，见 [host-integration](host-integration.md)）

@@ -1,0 +1,222 @@
+import {
+  MigrationRegistry,
+  STATE_SCHEMA_VERSION,
+  formatEventId,
+  isoZoned,
+  zonedParts,
+  type State,
+} from "@daughter/contracts";
+import {
+  classifyGap,
+  describeTick,
+  driftMood,
+  perceiveGap,
+  wakeSentence,
+  type GapInfo,
+  type SleepKind,
+} from "@daughter/core";
+import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
+import { HOME_PATHS, homePath } from "./layout.js";
+
+/**
+ * 她的生命周期：醒、跳、睡。
+ *
+ * 三条铁律：
+ * 1. **睡着的时候没有生活。** 醒来不补算漏掉的跳数——那会让她编故事。
+ * 2. **每次跳都落一条 `tick`**，所以 `log/` 里有一个真实的洞。
+ * 3. **正常退出写 `last_slept`**；没写成功 = 下次按"断了"处理。
+ */
+
+const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
+
+export interface LifeOptions {
+  homeDir: string;
+  now?: Date;
+  timezone?: string;
+  /** 超过这么久没动，算"断了一截"。默认 30 天。 */
+  maxGapDays?: number;
+  /** 软睡阈值。 */
+  idleSleepHours?: number;
+}
+
+export interface WakeResult {
+  info: GapInfo;
+  sentence: string;
+  sleepEventId: string | null;
+  wakeEventId: string;
+}
+
+export interface TickResult {
+  ticked: boolean;
+  eventId: string | null;
+  /** 这一跳的时长（毫秒），给调用方判断要不要停。 */
+  gapMs: number;
+}
+
+export async function openEyes(
+  fs: FileSystemPort,
+  options: LifeOptions,
+): Promise<WakeResult> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
+  const events = await log.readAll();
+
+  // 从来没醒过 = 刚出生。哪怕 last_tick 有值（出生时写的），也不该算"断了"。
+  const everWoke = events.some((event) => event.type === "wake");
+
+  const info = everWoke
+    ? classifyGap({
+        lastTick: state.runtime.last_tick ?? null,
+        lastSlept: state.runtime.last_slept,
+        now,
+        maxGapDays: options.maxGapDays ?? 30,
+      })
+    : { kind: "fresh" as const, gapMs: 0, perceived: perceiveGap(0) };
+
+  const ts = isoZoned(now, timezone);
+
+  const sleepEventId =
+    info.kind === "fresh"
+      ? null
+      : await appendEvent(log, now, timezone, "sleep", {
+          kind: sleepKindOf(info.kind),
+          gap_ms: info.gapMs,
+        });
+
+  const wakeEventId = await appendEvent(log, now, timezone, "wake", {
+    gap_ms: info.gapMs,
+    perceived: info.perceived,
+  });
+
+  const woke: State = {
+    ...state,
+    runtime: {
+      ...state.runtime,
+      last_wake: ts,
+      last_tick: ts,
+      last_slept: null,
+    },
+  };
+
+  await store.save(woke);
+
+  return { info, sentence: wakeSentence(info), sleepEventId, wakeEventId };
+}
+
+export async function tickLife(
+  fs: FileSystemPort,
+  options: LifeOptions,
+): Promise<TickResult> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const lastTick = Date.parse(state.runtime.last_tick ?? "");
+  const gapMs = Number.isFinite(lastTick) ? now.getTime() - lastTick : 0;
+
+  const idleSleepHours = options.idleSleepHours ?? 3;
+  const sleeping = gapMs > idleSleepHours * 3600_000;
+
+  if (sleeping) {
+    return { ticked: false, eventId: null, gapMs };
+  }
+
+  const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
+  const eventId = await appendEvent(log, now, timezone, "tick", {
+    what: describeTick(now, state.doing.current, timezone),
+  });
+
+  const drifted = driftMood({
+    valence: state.mood.valence,
+    energy: state.mood.energy,
+  });
+
+  const next: State = {
+    ...state,
+    mood: { ...state.mood, valence: drifted.valence, energy: drifted.energy, since: isoZoned(now, timezone) },
+    runtime: { ...state.runtime, last_tick: isoZoned(now, timezone) },
+  };
+
+  await store.save(next);
+
+  return { ticked: true, eventId, gapMs };
+}
+
+/** 正常退出：写遗嘱。**尽力而为**——5 秒预算，可能来不及。 */
+export async function closeEyes(
+  fs: FileSystemPort,
+  options: LifeOptions,
+): Promise<void> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  if (!(await store.exists())) return;
+
+  const { state } = await store.load();
+  const next: State = {
+    ...state,
+    runtime: { ...state.runtime, last_slept: isoZoned(now, timezone) },
+  };
+
+  await store.save(next);
+}
+
+/** 软睡：把"打盹"记下来。不写状态，只落事件。 */
+export async function recordNap(
+  fs: FileSystemPort,
+  options: LifeOptions & { gapMs: number },
+): Promise<void> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
+  await appendEvent(log, now, timezone, "sleep", {
+    kind: "nap",
+    gap_ms: options.gapMs,
+  });
+}
+
+/** 给 `status` 用：现在是不是睡着、睡了多久。 */
+export function describeIdle(lastTick: string | null, now: Date, idleSleepHours: number): string {
+  const parsed = lastTick === null ? Number.NaN : Date.parse(lastTick);
+  if (!Number.isFinite(parsed)) return "没有心跳";
+
+  const gap = now.getTime() - parsed;
+  if (gap > idleSleepHours * 3600_000) return `睡着（${perceiveGap(gap)}）`;
+  return `醒着（上次心跳 ${perceiveGap(gap)}前）`;
+}
+
+function sleepKindOf(kind: GapInfo["kind"]): SleepKind {
+  return kind === "fresh" ? "nap" : kind;
+}
+
+async function appendEvent(
+  log: EventLog,
+  now: Date,
+  timezone: string,
+  type: "tick" | "wake" | "sleep",
+  data: Record<string, unknown>,
+): Promise<string> {
+  const prefix = formatEventId(zonedParts(now, timezone), 0).slice(0, -5);
+  const seq = (await log.readAll()).filter((event) => event.id.startsWith(prefix)).length;
+  const id = formatEventId(zonedParts(now, timezone), seq);
+
+  await log.append({
+    v: 1,
+    id,
+    ts: isoZoned(now, timezone),
+    type,
+    source: "system",
+    data,
+  } as unknown as Parameters<EventLog["append"]>[0]);
+
+  return id;
+}

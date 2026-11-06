@@ -9,7 +9,7 @@ import {
   type PersonaPerson,
 } from "@daughter/core";
 import type { CapabilityTier, State } from "@daughter/contracts";
-import { auditHome } from "@daughter/home";
+import { auditHome, closeEyes, openEyes, recordNap, tickLife } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
@@ -48,6 +48,13 @@ export interface MindPluginConfig {
    * - `persona`：她的会话里会有她的人格段（走 systemPrompt 段，不进历史）。
    */
   wake?: { mode?: WakeMode };
+  /**
+   * 慢时钟。
+   * - `tickMinutes`：多久跳一次，默认 20。
+   * - `idleSleepHours`：闲这么久就打盹（慢时钟停），默认 3。
+   * - `enabled`：默认 true。
+   */
+  life?: { tickMinutes?: number; idleSleepHours?: number; enabled?: boolean };
 }
 
 export function resolveHomeDir(config: MindPluginConfig): string {
@@ -114,6 +121,54 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       .catch(() => undefined);
   };
 
+  // ---- 慢时钟：她活着，而不是待命 -------------------------------------
+  const tickMinutes = config.life?.tickMinutes ?? 20;
+  const idleSleepHours = config.life?.idleSleepHours ?? 3;
+  const clockEnabled = config.life?.enabled !== false;
+
+  let clock: ReturnType<typeof setInterval> | null = null;
+  let ticking = false;
+  let napping = false;
+
+  const startClock = (): void => {
+    if (!clockEnabled || clock !== null) return;
+    // 没有 effect 就没法保证清理——宁可不起，也不要留一个停不掉的时钟
+    if (typeof ctx.effect !== "function") return;
+
+    clock = setInterval(() => {
+      if (ticking) return;
+      ticking = true;
+      void tickLife(nodeFileSystem, { homeDir, idleSleepHours })
+        .then((result) => {
+          if (result.ticked) {
+            napping = false;
+            return undefined;
+          }
+          if (napping) return undefined;
+          napping = true;
+          return recordNap(nodeFileSystem, { homeDir, gapMs: result.gapMs });
+        })
+        .catch((error: unknown) => {
+          appendLog(homeDir, "life-errors.ndjson", {
+            ts: new Date().toISOString(),
+            message: error instanceof Error ? error.message : String(error),
+          });
+        })
+        .finally(() => {
+          ticking = false;
+        });
+    }, Math.max(1, tickMinutes) * 60_000);
+
+    clock.unref?.();
+    ctx.effect(
+      () => () => {
+        if (clock !== null) clearInterval(clock);
+        clock = null;
+      },
+      "solaris-life.clock()",
+    );
+  };
+
   const mind = registerMind(ctx, {
     homeDir,
     onStart: (value) => {
@@ -129,8 +184,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       refreshPersona();
       // 开机先对一遍账：被拒了还继续的，要退回一档
       void auditHome(nodeFileSystem, { homeDir }).catch(() => undefined);
+      void openEyes(nodeFileSystem, { homeDir })
+        .then((result) =>
+          appendLog(homeDir, "life.ndjson", {
+            ts: new Date().toISOString(),
+            event: "wake",
+            kind: result.info.kind,
+            gapMs: result.info.gapMs,
+            sentence: result.sentence,
+          }),
+        )
+        .catch(() => undefined);
+      startClock();
     },
     onDispose: (value) => {
+      // 写遗嘱：尽力而为，5 秒预算里可能来不及——来不及就下次按"断了"处理
+      void closeEyes(nodeFileSystem, { homeDir }).catch(() => undefined);
       if (!shouldLog) return;
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
@@ -216,6 +285,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
   observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
     const decision = await next();
+    // 有人在跟她说话 = 醒了；慢时钟可以重新跳起来
+    napping = false;
 
     try {
       const messages = Array.isArray(payload.messages) ? payload.messages : [];

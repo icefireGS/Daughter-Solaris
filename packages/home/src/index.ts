@@ -53,3 +53,14 @@ export {
 export { GrantError, grantCapability, type GrantOptions, type GrantResult } from "./grant.js";
 
 export { auditHome, type AuditOptions, type AuditResult } from "./audit.js";
+
+export {
+  closeEyes,
+  describeIdle,
+  openEyes,
+  recordNap,
+  tickLife,
+  type LifeOptions,
+  type TickResult,
+  type WakeResult,
+} from "./life.js";
