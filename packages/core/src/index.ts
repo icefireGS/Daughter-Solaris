@@ -199,6 +199,7 @@ export {
   MAX_FEELINGS,
   appraise,
   appraiseSelf,
+  temperatureFor,
   expireFeelings,
   extractFeeling,
   isCheerful,
@@ -208,5 +209,6 @@ export {
   type Feeling,
   type ReadingExtract,
   type SelfReport,
+  type TemperatureInput,
   type Mood,
 } from "./emotion.js";

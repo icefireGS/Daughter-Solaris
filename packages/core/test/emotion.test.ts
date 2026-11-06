@@ -7,6 +7,7 @@ import {
   MAX_READING_LENGTH,
   extractFeeling,
   extractReading,
+  temperatureFor,
   isCheerful,
   isSulking,
   type Mood,
@@ -180,5 +181,28 @@ describe("她先读一遍，再回答", () => {
   it("多行压成一行", () => {
     const read = extractReading("<读到>他心情不好。\n可能是累了。</读到>嗯。");
     expect(read.reading).toBe("他心情不好。 可能是累了。");
+  });
+});
+
+describe("心情影响怎么说话", () => {
+  it("中性心情是出厂温度", () => {
+    expect(temperatureFor({ valence: 0, energy: 0.5 })).toBe(0.7);
+  });
+
+  it("低落时收敛", () => {
+    expect(temperatureFor({ valence: -0.8, energy: 0.5 })).toBeLessThan(0.7);
+  });
+
+  it("高兴时发散", () => {
+    expect(temperatureFor({ valence: 0.8, energy: 0.7 })).toBeGreaterThan(0.7);
+  });
+
+  it("累的时候话会变呆", () => {
+    expect(temperatureFor({ valence: 0, energy: 0.1 })).toBeLessThan(0.7);
+  });
+
+  it("再极端也不越过 0.45–0.95——温度是表达，不是人格", () => {
+    expect(temperatureFor({ valence: 99, energy: 99 })).toBeLessThanOrEqual(0.95);
+    expect(temperatureFor({ valence: -99, energy: -99 })).toBeGreaterThanOrEqual(0.45);
   });
 });

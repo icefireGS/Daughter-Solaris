@@ -256,3 +256,29 @@ export function extractReading(raw: string): ReadingExtract {
     ...(reading === undefined ? {} : { reading }),
   };
 }
+
+/**
+ * 心情 → 采样温度。
+ *
+ * 这是情绪**真的**影响输出，而不只是描述：
+ * 低落时收敛（说得少、说得稳），高兴时发散（会跑题、会冒怪话）。
+ *
+ * 范围刻意窄（0.45–0.95）：温度是表达，不是人格。
+ * 拉太开她会变成两个人。
+ */
+export interface TemperatureInput {
+  valence: number;
+  energy: number;
+  /** 出厂基准，默认 0.7。 */
+  base?: number;
+}
+
+export function temperatureFor(input: TemperatureInput): number {
+  const base = input.base ?? 0.7;
+  const valence = Number.isFinite(input.valence) ? input.valence : 0;
+  const energy = Number.isFinite(input.energy) ? input.energy : 0.5;
+
+  // 心情占七成，精力占三成：累的时候话会变呆，但不会变高兴
+  const raw = base + valence * 0.2 + (energy - 0.5) * 0.15;
+  return Math.round(Math.min(0.95, Math.max(0.45, raw)) * 100) / 100;
+}

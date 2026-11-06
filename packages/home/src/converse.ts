@@ -11,6 +11,7 @@ import {
   extractTeaching,
   isSilence,
   TALK_WARMTH,
+  temperatureFor,
   recall,
   renderPersona,
   toCandidates,
@@ -172,6 +173,11 @@ export async function converse(
 
   const result = await options.llm.complete({
     messages,
+    // 心情真的影响输出：低落时收敛，高兴时发散
+    temperature: temperatureFor({
+      valence: state.mood.valence,
+      energy: state.mood.energy,
+    }),
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
   });
 
