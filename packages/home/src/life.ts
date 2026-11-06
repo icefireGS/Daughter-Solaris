@@ -15,7 +15,9 @@ import {
   type GapInfo,
   type SleepKind,
 } from "@daughter/core";
+import { NEGLECT_WARMTH } from "@daughter/core";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
+import { decayRelation } from "./relations.js";
 import { HOME_PATHS, homePath } from "./layout.js";
 
 /**
@@ -102,6 +104,23 @@ export async function openEyes(
       last_slept: null,
     },
   };
+
+  // 冷落：很久没说话，关系会淡。
+  // 退得慢（每天 0.02），因为"你一天没理我"不该让她立刻疏远你。
+  if (info.kind !== "fresh") {
+    const talked = Date.parse(state.runtime.last_talk ?? "");
+    const quietDays = Number.isFinite(talked) ? (now.getTime() - talked) / 86_400_000 : 0;
+    if (quietDays >= 1) {
+      await decayRelation(
+        fs,
+        options.homeDir,
+        "father",
+        -Math.min(quietDays, 7) * NEGLECT_WARMTH,
+        now,
+        timezone,
+      );
+    }
+  }
 
   await store.save(woke);
 

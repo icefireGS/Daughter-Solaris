@@ -1,4 +1,5 @@
 import type { State } from "@daughter/contracts";
+import { describeWarmth } from "./relations.js";
 
 /**
  * 装配她的人格段（A3）：
@@ -43,6 +44,8 @@ export interface PersonaInput {
   situation?: string;
   /** 说话的样子（style.md）。给样本，不给形容词。 */
   style?: string;
+  /** 她和他之间近不近（0..1）。只说状态，不说该怎么办。 */
+  warmth?: number;
 }
 
 const MAX_PRINCIPLES = 4;
@@ -88,6 +91,11 @@ export function renderPersona(input: PersonaInput): string {
 
   // 6. 她面前的人
   blocks.push(renderPerson(person));
+
+  // 6.5 她和他之间的远近：这是状态，不是要求
+  if (input.warmth !== undefined && person.relation !== "stranger") {
+    blocks.push(`你和${person.name}之间：${describeWarmth(input.warmth)}。`);
+  }
 
   // 7. 她记得的事
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);

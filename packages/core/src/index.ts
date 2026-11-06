@@ -145,3 +145,15 @@ export {
   toCandidates,
   type RecallCandidate,
 } from "./recall.js";
+
+export {
+  NEGLECT_WARMTH,
+  TALK_WARMTH,
+  WARMTH_MAX,
+  WARMTH_MIN,
+  bumpWarmth,
+  clampWarmth,
+  describeWarmth,
+  wantsToApproach,
+  type WarmthStep,
+} from "./relations.js";

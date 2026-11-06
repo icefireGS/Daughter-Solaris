@@ -1,0 +1,77 @@
+import { MigrationRegistry, STATE_SCHEMA_VERSION, isoZoned, type State } from "@daughter/contracts";
+import { bumpWarmth, clampWarmth } from "@daughter/core";
+import { StateStore, type FileSystemPort } from "@daughter/state";
+import { HOME_PATHS, homePath } from "./layout.js";
+
+/**
+ * 让关系真的动起来。
+ *
+ * 之前 `relations_summary.father.warmth = 0.7` 是个死数字——
+ * 写进档案以后从来不变。那样的"亲近"只是设定，不是关系。
+ */
+
+const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
+
+export interface RelationTouch {
+  person: string;
+  delta: number;
+  now?: Date;
+  timezone?: string;
+}
+
+export interface RelationResult {
+  before: number;
+  after: number;
+  changed: boolean;
+}
+
+export async function touchRelation(
+  fs: FileSystemPort,
+  homeDir: string,
+  touch: RelationTouch,
+): Promise<RelationResult> {
+  const timezone = touch.timezone ?? "Asia/Shanghai";
+  const now = touch.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const existing = state.relations_summary[touch.person];
+  const before = clampWarmth(existing?.warmth ?? 0.5);
+  const after = bumpWarmth(before, touch.delta);
+
+  if (Math.abs(after - before) < 1e-6) {
+    return { before, after, changed: false };
+  }
+
+  const next: State = {
+    ...state,
+    relations_summary: {
+      ...state.relations_summary,
+      [touch.person]: {
+        warmth: after,
+        last: isoZoned(now, timezone),
+      },
+    },
+  };
+  await store.save(next);
+
+  return { before, after, changed: true };
+}
+
+/**
+ * 冷落：超过一天没说话，退一点。
+ *
+ * 退得很慢（每天 0.02），因为"你一天没理我"不该让她立刻疏远你。
+ * 但一直不理，是真的会淡。
+ */
+export async function decayRelation(
+  fs: FileSystemPort,
+  homeDir: string,
+  person: string,
+  delta: number,
+  now: Date = new Date(),
+  timezone = "Asia/Shanghai",
+): Promise<RelationResult> {
+  return touchRelation(fs, homeDir, { person, delta, now, timezone });
+}

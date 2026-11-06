@@ -8,6 +8,7 @@ import {
 import {
   extractTeaching,
   isSilence,
+  TALK_WARMTH,
   recall,
   renderPersona,
   toCandidates,
@@ -18,6 +19,7 @@ import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
+import { touchRelation } from "./relations.js";
 
 /**
  * Mind 的对话回路。
@@ -109,6 +111,10 @@ export async function converse(
     content: turn.text,
   }));
 
+  const relationKey =
+    options.input.person.relation === "father" ? "father" : options.input.person.name;
+  const warmth = state.relations_summary[relationKey]?.warmth;
+
   // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
   const recalled = recall(options.input.text, toCandidates(turns.slice(0, Math.max(0, turns.length - limit))));
   const memories = [...(options.memories ?? []), ...recalled];
@@ -121,6 +127,7 @@ export async function converse(
     ...(memories.length === 0 ? {} : { memories }),
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
+    ...(warmth === undefined ? {} : { warmth }),
   });
 
   const userEventId = await appendTurn(log, now, timezone, {
@@ -191,6 +198,15 @@ export async function converse(
     },
   };
   await store.save(next);
+
+  if (options.input.person.relation !== "stranger") {
+    await touchRelation(fs, options.homeDir, {
+      person: relationKey,
+      delta: TALK_WARMTH,
+      now,
+      timezone,
+    });
+  }
 
   const silent = isSilence(extracted.reply);
 

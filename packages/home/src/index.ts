@@ -112,3 +112,10 @@ export {
   noteActivity,
   type NoteActivityResult,
 } from "./activity.js";
+
+export {
+  decayRelation,
+  touchRelation,
+  type RelationResult,
+  type RelationTouch,
+} from "./relations.js";
