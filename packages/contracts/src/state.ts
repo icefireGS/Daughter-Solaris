@@ -82,6 +82,8 @@ export interface StateV1 {
   needs: NeedState[];
   relations_summary: Record<string, RelationSummaryState>;
   runtime: RuntimeState;
+  /** 上一次给需求催老的日期，防止一天催两次。 */
+  needs_day?: string;
   /** 能力档。可选：出生时就该有，但老档案可能没有（视为 none）。 */
   capability?: CapabilityState;
   /** 本状态由哪条事件推导而来。恢复备份时用于一致性校验。 */

@@ -16,6 +16,7 @@ import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
   auditHome,
+  doctor,
   readBindings,
   writeBindings,
   nullProbe,
@@ -40,6 +41,7 @@ const HELP = `daughter —— 她的家
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
   daughter capability [--dir <路径>]
   daughter observe
+  daughter doctor
   daughter bind father <QQ号> | daughter bind list
   daughter audit [--dir <路径>]
   daughter grant <档位> [--dir <路径>]
@@ -323,6 +325,25 @@ async function main(): Promise<number> {
       return 0;
     }
 
+    case "doctor": {
+      const report = await doctor(nodeFileSystem, { homeDir: parsed.dir });
+
+      for (const item of report.items) {
+        const mark = item.level === "ok" ? "✓" : item.level === "warn" ? "!" : "✗";
+        console.log(mark + " " + item.label + "  " + item.detail);
+      }
+
+      // 端口检查只在 CLI 做——家那层不碰网络
+      const online = await isPortOpen(3001);
+      console.log(
+        (online ? "✓" : "✗") +
+          " QQ   " +
+          (online ? "3001 在听（NapCat 活着，能收消息）" : "3001 没在听（NapCat 死了，她收不到 QQ"),
+      );
+
+      return report.ok && online ? 0 : 1;
+    }
+
     case "bind": {
       const bindings = await readBindings(nodeFileSystem, parsed.dir);
 
@@ -442,3 +463,19 @@ main()
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   });
+
+/** 探一下本机端口。只给 doctor 用，家那层不碰网络。 */
+async function isPortOpen(port: number): Promise<boolean> {
+  const { createConnection } = await import("node:net");
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    const done = (result: boolean): void => {
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(500);
+    socket.once("connect", () => done(true));
+    socket.once("timeout", () => done(false));
+    socket.once("error", () => done(false));
+  });
+}

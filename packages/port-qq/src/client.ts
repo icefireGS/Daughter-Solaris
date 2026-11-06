@@ -48,6 +48,8 @@ export interface ClientHandle {
   stop: () => void;
   /** 现在连着没有。 */
   connected: () => boolean;
+  /** 主动发一条私聊。没连上就返回 false，不排队。 */
+  sendPrivate: (userId: string, text: string) => boolean;
 }
 
 export function withToken(url: string, token?: string): string {
@@ -178,5 +180,21 @@ export function connect(options: ClientOptions): ClientHandle {
       socket = null;
     },
     connected: () => socket !== null,
+    sendPrivate: (userId, text) => {
+      if (socket === null || text.trim() === "") return false;
+      try {
+        socket.send(
+          JSON.stringify({
+            action: "send_private_msg",
+            params: { user_id: Number(userId), message: [{ type: "text", data: { text } }] },
+          }),
+        );
+        log({ ts: new Date().toISOString(), event: "proactive", userId, length: text.length });
+        return true;
+      } catch (error) {
+        log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
+        return false;
+      }
+    },
   };
 }

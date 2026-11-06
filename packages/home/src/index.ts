@@ -115,7 +115,35 @@ export {
 
 export {
   decayRelation,
+  readWarmth,
   touchRelation,
   type RelationResult,
   type RelationTouch,
 } from "./relations.js";
+
+export {
+  addWant,
+  ageWants,
+  dropWant,
+  readNeeds,
+} from "./needs.js";
+
+export {
+  LOCK_STALE_MS,
+  LockError,
+  acquireLock,
+  readLock,
+  refreshLock,
+  releaseLock,
+  type AcquireInput,
+  type AcquireResult,
+  type LockInfo,
+} from "./lock.js";
+
+export {
+  doctor,
+  type CheckItem,
+  type CheckLevel,
+  type DoctorOptions,
+  type DoctorReport,
+} from "./doctor.js";

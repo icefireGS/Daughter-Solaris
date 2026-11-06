@@ -75,3 +75,14 @@ export async function decayRelation(
 ): Promise<RelationResult> {
   return touchRelation(fs, homeDir, { person, delta, now, timezone });
 }
+
+/** 只看不写：她现在跟这个人多近。 */
+export async function readWarmth(
+  fs: FileSystemPort,
+  homeDir: string,
+  person: string,
+): Promise<number> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  return clampWarmth(state.relations_summary[person]?.warmth ?? 0.5);
+}

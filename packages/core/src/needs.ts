@@ -1,0 +1,122 @@
+/**
+ * 她的"想要"。
+ *
+ * A9：**她必须需要你。存在但可以不被满足。**
+ *
+ * 没有"想要"的她，只能等你说话——那不是人，是应答机。
+ * 但"想要"不能是编的：每条都得从**真发生过的事**里长出来。
+ *
+ * 三种来源：
+ *   好奇  —— 爸在用一个我看不懂的东西
+ *   想念  —— 很久没人跟我说话了
+ *   没做完 —— 上次那件事没说完
+ */
+
+export interface Need {
+  what: string;
+  /** ISO 时间。 */
+  since: string;
+  unmet_days: number;
+}
+
+export const MAX_NEEDS = 5;
+
+/** 主动开口的冷却：两次之间至少隔多久。 */
+export const PROACTIVE_GAP_HOURS = 6;
+
+export interface NeedSeed {
+  what: string;
+  since: string;
+}
+
+/** 好奇：看见了什么就想弄明白。 */
+export function curiousAbout(app: string | null, since: string): NeedSeed {
+  return {
+    what: app === null ? "想知道爸在忙什么" : `想知道爸在用 ${app} 做什么`,
+    since,
+  };
+}
+
+/** 想念：太久没人说话了。 */
+export function missHim(since: string): NeedSeed {
+  return { what: "想跟爸说说话", since };
+}
+
+/** 没做完：上次那件事悬着。 */
+export function unfinished(what: string, since: string): NeedSeed {
+  return { what: `想弄明白${what}`, since };
+}
+
+/** 加一条需求。同一条不重复加；满了就挤掉最旧的。 */
+export function addNeed(needs: readonly Need[], seed: NeedSeed): Need[] {
+  const trimmed = seed.what.trim();
+  if (trimmed === "") return [...needs];
+  if (needs.some((need) => need.what === trimmed)) return [...needs];
+
+  const next = [...needs, { what: trimmed, since: seed.since, unmet_days: 0 }];
+  return next.length > MAX_NEEDS ? next.slice(next.length - MAX_NEEDS) : next;
+}
+
+/** 消解：这条不再想了。 */
+export function fulfilNeed(needs: readonly Need[], what: string): Need[] {
+  return needs.filter((need) => need.what !== what);
+}
+
+/** 时间过去，所有没被满足的都更急一点。 */
+export function ageNeeds(needs: readonly Need[], days: number): Need[] {
+  if (days <= 0) return [...needs];
+  return needs.map((need) => ({ ...need, unmet_days: need.unmet_days + days }));
+}
+
+export function mostUrgent(needs: readonly Need[]): Need | null {
+  if (needs.length === 0) return null;
+  return needs.reduce((worst, need) => (need.unmet_days > worst.unmet_days ? need : worst));
+}
+
+export interface SpeakInput {
+  need: Need | null;
+  /** 她和爸之间近不近。 */
+  warmth: number;
+  /** 上次她主动开口是什么时候。null = 从没说过。 */
+  lastSpokeAt: Date | null;
+  now: Date;
+}
+
+export interface SpeakDecision {
+  speak: boolean;
+  why: string;
+}
+
+/**
+ * 她要不要主动开口。
+ *
+ * 三个条件，缺一不可：
+ *   1. 确实有一件憋了至少一天的事
+ *   2. 她跟爸够近（不熟的人不会突然凑上去说话）
+ *   3. 上次开口不是刚说过的（别烦人）
+ */
+export function decideToSpeak(input: SpeakInput): SpeakDecision {
+  const { need } = input;
+  if (need === null) return { speak: false, why: "没有想要的事" };
+
+  if (need.unmet_days < 1) return { speak: false, why: "这件事还不够急" };
+
+  if (input.warmth < 0.6) return { speak: false, why: "跟他还不够近" };
+
+  if (input.lastSpokeAt !== null) {
+    const quietHours = (input.now.getTime() - input.lastSpokeAt.getTime()) / 3_600_000;
+    if (quietHours < PROACTIVE_GAP_HOURS) {
+      return { speak: false, why: "刚说过，别烦他" };
+    }
+  }
+
+  return { speak: true, why: need.what };
+}
+
+/** 主动开口时告诉她的那句话（是场合，不是命令）。 */
+export function proactiveSituation(need: Need): string {
+  return (
+    `你心里有件事：${need.what}，已经压了 ${Math.floor(need.unmet_days)} 天。` +
+    `他这会儿没跟你说话。想开口就开口，不想说也正常。`
+  );
+}

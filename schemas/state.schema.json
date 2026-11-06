@@ -133,6 +133,11 @@
         }
       }
     },
+    "needs_day": {
+      "type": "string",
+      "format": "date",
+      "description": "上一次给需求催老的日期，防止一天催两次。"
+    },
     "capability": {
       "type": "object",
       "description": "能力档。**与年龄无关**——她学得快，所以门锁不能写「五岁」。升级要过两关：观察期内零越权 + 父亲认可。",

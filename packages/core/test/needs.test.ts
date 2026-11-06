@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_NEEDS,
+  addNeed,
+  ageNeeds,
+  curiousAbout,
+  decideToSpeak,
+  fulfilNeed,
+  missHim,
+  mostUrgent,
+  proactiveSituation,
+  type Need,
+} from "@daughter/core";
+
+const NOW = new Date("2026-11-07T12:00:00+08:00");
+const SINCE = "2026-11-06T12:00:00+08:00";
+
+function need(overrides: Partial<Need> = {}): Need {
+  return { what: "想跟爸说说话", since: SINCE, unmet_days: 1, ...overrides };
+}
+
+describe("她的想要从哪来", () => {
+  it("好奇是有对象的", () => {
+    expect(curiousAbout("chrome", SINCE).what).toContain("chrome");
+    expect(curiousAbout(null, SINCE).what).toContain("忙什么");
+  });
+
+  it("同一个想头不会加两遍", () => {
+    const once = addNeed([], missHim(SINCE));
+    const twice = addNeed(once, missHim(SINCE));
+    expect(twice).toHaveLength(1);
+  });
+
+  it("想头太多就挤掉最旧的", () => {
+    let needs: Need[] = [];
+    for (let index = 0; index < MAX_NEEDS + 2; index += 1) {
+      needs = addNeed(needs, { what: `想第${index}件事`, since: SINCE });
+    }
+    expect(needs).toHaveLength(MAX_NEEDS);
+    expect(needs[0]?.what).toBe("想第2件事");
+  });
+
+  it("没被满足的会越来越急", () => {
+    const aged = ageNeeds([need({ unmet_days: 0 })], 3);
+    expect(aged[0]?.unmet_days).toBe(3);
+  });
+
+  it("满足了就放下", () => {
+    expect(fulfilNeed([need()], "想跟爸说说话")).toEqual([]);
+  });
+
+  it("最急的那条排前面", () => {
+    const urgent = mostUrgent([need({ unmet_days: 1 }), need({ what: "别的", unmet_days: 5 })]);
+    expect(urgent?.unmet_days).toBe(5);
+  });
+
+  it("没有想头就没有最急的", () => {
+    expect(mostUrgent([])).toBeNull();
+  });
+});
+
+describe("她什么时候会主动开口", () => {
+  const base = { warmth: 0.8, lastSpokeAt: null, now: NOW };
+
+  it("没有想头就不说", () => {
+    expect(decideToSpeak({ ...base, need: null }).speak).toBe(false);
+  });
+
+  it("刚想的还不急", () => {
+    expect(decideToSpeak({ ...base, need: need({ unmet_days: 0 }) }).speak).toBe(false);
+  });
+
+  it("还不够近，不凑上去", () => {
+    expect(decideToSpeak({ ...base, warmth: 0.4, need: need() }).speak).toBe(false);
+  });
+
+  it("刚说过就别烦他", () => {
+    const spoken = new Date(NOW.getTime() - 60 * 60_000);
+    expect(decideToSpeak({ ...base, lastSpokeAt: spoken, need: need() }).speak).toBe(false);
+  });
+
+  it("憋了一天、够近、六小时没开口 —— 说", () => {
+    const spoken = new Date(NOW.getTime() - 7 * 3_600_000);
+    expect(decideToSpeak({ ...base, lastSpokeAt: spoken, need: need() }).speak).toBe(true);
+  });
+
+  it("没说过话的时候不用等冷却", () => {
+    expect(decideToSpeak({ ...base, lastSpokeAt: null, need: need() }).speak).toBe(true);
+  });
+
+  it("场合是告诉她的，不是命令", () => {
+    const text = proactiveSituation(need());
+    expect(text).toContain("想跟爸说说话");
+    expect(text).toContain("不想说也正常");
+  });
+});

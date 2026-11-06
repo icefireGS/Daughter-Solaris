@@ -157,3 +157,21 @@ export {
   wantsToApproach,
   type WarmthStep,
 } from "./relations.js";
+
+export {
+  MAX_NEEDS,
+  PROACTIVE_GAP_HOURS,
+  addNeed,
+  ageNeeds,
+  curiousAbout,
+  decideToSpeak,
+  fulfilNeed,
+  missHim,
+  mostUrgent,
+  proactiveSituation,
+  unfinished,
+  type Need,
+  type NeedSeed,
+  type SpeakDecision,
+  type SpeakInput,
+} from "./needs.js";

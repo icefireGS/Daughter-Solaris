@@ -12,9 +12,12 @@ import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
 import {
   GroupLimiter,
   decideGroupWake,
+  decideToSpeak,
   describePerson,
   groupSituation,
   isGroupAllowed,
+  mostUrgent,
+  proactiveSituation,
   type Observation,
 } from "@daughter/core";
 import {
@@ -23,10 +26,17 @@ import {
   converse,
   observeOnce,
   openEyes,
+  acquireLock,
+  addWant,
+  ageWants,
   doingFrom,
   forPrompt,
   meet,
+  dropWant,
   noteActivity,
+  refreshLock,
+  releaseLock,
+  readWarmth,
   readBindings,
   readPrinciples,
   recordNap,
@@ -197,6 +207,64 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // ---- QQ 端口：她连出去见 NapCat，不开入站端口 -----------------------
   const mouth = new MouthQueue({ maxPending: 8 });
   let qqHandle: ClientHandle | null = null;
+  /** 她上次主动开口是什么时候。null = 还没说过。 */
+  let lastSpokeAt: Date | null = null;
+  /** 当前实例的 id，锁要用。 */
+  let instanceId = "";
+
+  /**
+   * 她主动开口。
+   *
+   * 不是定时问候，是**憋不住**：一件事在心里压了至少一天，
+   * 跟爸够近，而且上次开口不是刚说过的。
+   *
+   * 说什么也由她自己定——我们只把"你有件事"告诉她。
+   */
+  const maybeSpeak = async (): Promise<void> => {
+    if (qqHandle === null || !qqHandle.connected()) return;
+
+    const port = buildLlm();
+    if (port === null) return;
+
+    const bindings = await readBindings(nodeFileSystem, homeDir);
+    const fatherQq = bindings.father.qq[0];
+    if (fatherQq === undefined) return;
+
+    // 每天给"想要"催老一次
+    const aged = await ageWants(nodeFileSystem, homeDir, new Date());
+    const need = mostUrgent(aged.needs);
+    if (need === null) return;
+
+    const warmth = await readWarmth(nodeFileSystem, homeDir, "father");
+    const decision = decideToSpeak({ need, warmth, lastSpokeAt, now: new Date() });
+    if (!decision.speak) return;
+
+    const thread = `qq:${fatherQq}`;
+    const answer = await mouth.enqueue({
+      label: `proactive:${thread}`,
+      run: () =>
+        converse(nodeFileSystem, {
+          homeDir,
+          llm: port,
+          input: { text: "（他没说话。你自己想说的。）", thread, person: FATHER, source: "self" },
+          situation: proactiveSituation(need),
+          principles: [],
+        }),
+    });
+
+    if (answer === undefined || answer.silent) return;
+
+    if (qqHandle.sendPrivate(fatherQq, answer.reply)) {
+      lastSpokeAt = new Date();
+      await dropWant(nodeFileSystem, homeDir, need.what);
+      appendLog(homeDir, "qq.ndjson", {
+        ts: new Date().toISOString(),
+        event: "proactive",
+        need: need.what,
+        days: need.unmet_days,
+      });
+    }
+  };
 
   const startQq = (): void => {
     const qq = config.qq;
@@ -455,6 +523,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         result.observation.kind === "focus" ? result.observation.app : null,
       );
       if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
+
+      if (result.observation.kind === "focus") {
+        await addWant(nodeFileSystem, homeDir, {
+          what: `想知道爸在用 ${result.observation.app} 做什么`,
+          since: new Date().toISOString(),
+        });
+      }
     } catch (error) {
       appendLog(homeDir, "life-errors.ndjson", {
         ts: new Date().toISOString(),
@@ -497,7 +572,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         .then((result) => {
           if (result.ticked) {
             napping = false;
-            return maybeSnapshot().then(() => maybeObserve());
+            void refreshLock(nodeFileSystem, homeDir, { pid: process.pid, instanceId }).catch(
+              () => undefined,
+            );
+            return maybeSnapshot()
+              .then(() => maybeObserve())
+              .then(() => maybeSpeak());
           }
           if (napping) return undefined;
           napping = true;
@@ -539,24 +619,48 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       refreshPersona();
       // 开机先对一遍账：被拒了还继续的，要退回一档
       void auditHome(nodeFileSystem, { homeDir }).catch(() => undefined);
-      void openEyes(nodeFileSystem, { homeDir })
-        .then((result) =>
-          appendLog(homeDir, "life.ndjson", {
+
+      // 一个家里只能有一个她在跑：抢不到锁就不起时钟、不连 QQ，
+      // 否则两个写入者会把事件账本撞坏（有过一次）。
+      void (async () => {
+        const lock = await acquireLock(nodeFileSystem, homeDir, {
+          pid: process.pid,
+          instanceId: value.instanceId,
+        });
+
+        if (!lock.acquired) {
+          appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
-            event: "wake",
-            kind: result.info.kind,
-            gapMs: result.info.gapMs,
-            sentence: result.sentence,
-          }),
-        )
-        .catch(() => undefined);
-      startClock();
-      startQq();
-      if (config.selfTest === true) void runSelfTest();
+            event: "lock-refused",
+            instanceId: value.instanceId,
+            heldBy: lock.heldBy,
+          });
+          return;
+        }
+
+        instanceId = value.instanceId;
+
+        void openEyes(nodeFileSystem, { homeDir })
+          .then((result) =>
+            appendLog(homeDir, "life.ndjson", {
+              ts: new Date().toISOString(),
+              event: "wake",
+              kind: result.info.kind,
+              gapMs: result.info.gapMs,
+              sentence: result.sentence,
+            }),
+          )
+          .catch(() => undefined);
+
+        startClock();
+        startQq();
+        if (config.selfTest === true) void runSelfTest();
+      })().catch(() => undefined);
     },
     onDispose: (value) => {
       qqHandle?.stop();
       qqHandle = null;
+      void releaseLock(nodeFileSystem, homeDir, value.instanceId).catch(() => undefined);
       // 写遗嘱：尽力而为，5 秒预算里可能来不及——来不及就下次按"断了"处理
       void closeEyes(nodeFileSystem, { homeDir }).catch(() => undefined);
       if (!shouldLog) return;
