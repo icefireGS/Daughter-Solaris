@@ -138,3 +138,10 @@ export {
   renderPrinciples,
   type TeachingExtract,
 } from "./teaching.js";
+
+export {
+  recall,
+  scoreMemory,
+  toCandidates,
+  type RecallCandidate,
+} from "./recall.js";

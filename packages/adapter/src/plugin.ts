@@ -23,8 +23,10 @@ import {
   converse,
   observeOnce,
   openEyes,
+  doingFrom,
   forPrompt,
   meet,
+  noteActivity,
   readBindings,
   readPrinciples,
   recordNap,
@@ -92,6 +94,11 @@ export interface MindPluginConfig {
     /** 群里的发言节流。 */
     groupRate?: { maxPerHour?: number; minIntervalSec?: number };
   };
+  /**
+   * 单次回复的 token 上限。**默认不设**——
+   * reasoningEffort 高的时候，上限太低会把她的思考也截掉。
+   */
+  maxTokens?: number;
   /** 每天说话的预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls?: number; dailyTokens?: number };
   /**
@@ -327,7 +334,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 },
                 ...(situation === undefined ? {} : { situation }),
                 principles,
-                maxTokens: 150,
+                ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
                 historyLimit: 6,
                 budget: {
                   dailyCalls: config.budget?.dailyCalls ?? 400,
@@ -441,6 +448,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         previous: lastObservation,
       });
       lastObservation = result.observation;
+
+      // 看见了什么，就把手头在做改成什么——她不能永远刚到这里
+      const doing = doingFrom(
+        result.observation,
+        result.observation.kind === "focus" ? result.observation.app : null,
+      );
+      if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
     } catch (error) {
       appendLog(homeDir, "life-errors.ndjson", {
         ts: new Date().toISOString(),

@@ -1,0 +1,56 @@
+import { MigrationRegistry, STATE_SCHEMA_VERSION, isoZoned, type State } from "@daughter/contracts";
+import type { Observation } from "@daughter/core";
+import { StateStore, type FileSystemPort } from "@daughter/state";
+import { HOME_PATHS, homePath } from "./layout.js";
+
+/**
+ * 她手头在做什么。
+ *
+ * 出生时写的是"刚到这里，还在看"——那句话不能一直用到地老天荒。
+ * 她看见了什么，就该在做什么；做过的事变了，说出来才不像背台词。
+ *
+ * **只写真的**：观察到了才改，没观察到就保持原样。
+ */
+
+const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
+
+/** 观察 → 她手头在做的事。返回 null = 这次不用改。 */
+export function doingFrom(observation: Observation, app: string | null): string | null {
+  switch (observation.kind) {
+    case "focus":
+      return app === null ? "在看这台电脑" : `在看爸用 ${app}`;
+    case "away":
+      return "爸不在，我在发呆";
+    default:
+      return null;
+  }
+}
+
+export interface NoteActivityResult {
+  changed: boolean;
+  doing: string;
+}
+
+/** 更新 `doing.current`。**只在真的变了的时候写盘。** */
+export async function noteActivity(
+  fs: FileSystemPort,
+  homeDir: string,
+  doing: string,
+  now: Date = new Date(),
+  timezone = "Asia/Shanghai",
+): Promise<NoteActivityResult> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  if (state.doing.current.trim() === doing.trim()) {
+    return { changed: false, doing: state.doing.current };
+  }
+
+  const next: State = {
+    ...state,
+    doing: { current: doing, since: isoZoned(now, timezone) },
+  };
+  await store.save(next);
+
+  return { changed: true, doing };
+}

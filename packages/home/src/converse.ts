@@ -5,7 +5,14 @@ import {
   type EventSource,
   type State,
 } from "@daughter/contracts";
-import { extractTeaching, isSilence, renderPersona, type PersonaPerson } from "@daughter/core";
+import {
+  extractTeaching,
+  isSilence,
+  recall,
+  renderPersona,
+  toCandidates,
+  type PersonaPerson,
+} from "@daughter/core";
 import type { ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
@@ -24,6 +31,13 @@ import { addPrinciples } from "./principles.js";
  */
 
 const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
+
+interface TurnRecord {
+  id: string;
+  ts: string;
+  role: "user" | "assistant";
+  text: string;
+}
 
 export interface ConverseInput {
   text: string;
@@ -84,21 +98,30 @@ export async function converse(
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
   const style = await readStyle(fs, options.homeDir);
 
+  const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
+  const ts = isoZoned(now, timezone);
+
+  // 先取历史，再写这一条——否则她会在上下文里看见自己刚说的话
+  const limit = options.historyLimit ?? 6;
+  const turns = await readTurns(log, options.input.thread);
+  const history = turns.slice(-limit).map((turn) => ({
+    role: turn.role,
+    content: turn.text,
+  }));
+
+  // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
+  const recalled = recall(options.input.text, toCandidates(turns.slice(0, Math.max(0, turns.length - limit))));
+  const memories = [...(options.memories ?? []), ...recalled];
+
   const persona = renderPersona({
     core,
     state,
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
-    ...(options.memories === undefined ? {} : { memories: options.memories }),
+    ...(memories.length === 0 ? {} : { memories }),
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
   });
-
-  const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
-  const ts = isoZoned(now, timezone);
-
-  // 先取历史，再写这一条——否则她会在上下文里看见自己刚说的话
-  const history = await readHistory(log, options.input.thread, options.historyLimit ?? 6);
 
   const userEventId = await appendTurn(log, now, timezone, {
     role: "user",
@@ -107,9 +130,15 @@ export async function converse(
     thread: options.input.thread,
   });
 
+  // 历史走**人设**，不走 assistant 消息。
+  // DSH 的 provider 要求 assistant 消息带 source.replayState（推理回放元数据），
+  // 我们自己造的消息没有那个东西，一放进去就在 provider 里炸。
+  // 写进 system 反而更稳：她知道刚才说了什么，端口也不挑模型。
+  const withHistory =
+    history.length === 0 ? persona : `${persona}\n\n${renderHistory(history)}`;
+
   const messages: ChatMessage[] = [
-    { role: "system", content: persona },
-    ...history,
+    { role: "system", content: withHistory },
     { role: "user", content: options.input.text },
   ];
 
@@ -260,20 +289,11 @@ async function appendTurn(
 }
 
 /**
- * 之前的几轮对话。
- *
- * 没有它，她每句话都是冷启动——那正是"AI 味"最重的地方：
- * 一个不记得刚才说过什么的人，只能把设定重新念一遍。
+ * 这个线程里所有说过的话。**带 id 和时间**——检索要用，且必须是真事。
  */
-async function readHistory(
-  log: EventLog,
-  thread: string,
-  limit: number,
-): Promise<ChatMessage[]> {
-  if (limit <= 0) return [];
-
+async function readTurns(log: EventLog, thread: string): Promise<TurnRecord[]> {
   const events = await log.readAll();
-  const turns: ChatMessage[] = [];
+  const turns: TurnRecord[] = [];
 
   for (const event of events) {
     if (event.type !== "turn") continue;
@@ -285,11 +305,10 @@ async function readHistory(
     if (role !== "user" && role !== "assistant") continue;
     if (text.trim() === "") continue;
 
-    turns.push({ role, content: text });
+    turns.push({ id: event.id, ts: event.ts, role, text });
   }
 
-  // 只取最近几轮；太长的历史会把她压成复读机
-  return turns.slice(-limit);
+  return turns;
 }
 
 /** 她说话的样子。没有这个文件就什么都不加——不编一个默认人格。 */
@@ -297,4 +316,15 @@ async function readStyle(fs: FileSystemPort, homeDir: string): Promise<string> {
   const path = homePath(homeDir, HOME_PATHS.style);
   if (!(await fs.exists(path))) return "";
   return (await fs.readFile(path)).trim();
+}
+
+/** 把刚才的几轮渲染成一小段文字，塞进人设末尾。 */
+function renderHistory(history: readonly ChatMessage[]): string {
+  const lines = history.map((message) => {
+    const who = message.role === "user" ? "他" : "我";
+    const text = message.content.replace(/\s+/g, " ").trim().slice(0, 60);
+    return `${who}：${text}`;
+  });
+
+  return ["刚才说过：", ...lines].join("\n");
 }

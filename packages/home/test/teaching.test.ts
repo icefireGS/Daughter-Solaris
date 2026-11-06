@@ -133,10 +133,11 @@ describe("她记得刚才说过什么", () => {
     });
 
     const messages = second.requests[0]?.messages ?? [];
-    const roles = messages.map((m) => m.role);
-    expect(roles).toEqual(["system", "user", "assistant", "user"]);
-    expect(messages[1]?.content).toBe("在吗");
-    expect(messages[2]?.content).toBe("在。");
+    // 历史走人设，不走 assistant 消息（DSH provider 要 replayState）
+    expect(messages.map((m) => m.role)).toEqual(["system", "user"]);
+    expect(messages[0]?.content).toContain("刚才说过");
+    expect(messages[0]?.content).toContain("他：在吗");
+    expect(messages[0]?.content).toContain("我：在。");
   });
 
   it("别的线程不会串进来", async () => {

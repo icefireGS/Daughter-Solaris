@@ -106,3 +106,9 @@ export {
   readPrinciples,
   type AddPrinciplesResult,
 } from "./principles.js";
+
+export {
+  doingFrom,
+  noteActivity,
+  type NoteActivityResult,
+} from "./activity.js";

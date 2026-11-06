@@ -69,6 +69,7 @@ export class HostLlmPort implements LlmPort {
     let text = "";
     let usage: unknown;
     let failed = false;
+    let why = "";
 
     const stream = this.#llm.stream(options);
     for await (const chunk of stream) {
@@ -81,13 +82,22 @@ export class HostLlmPort implements LlmPort {
         continue;
       }
       if (chunk.type === "finish") {
-        const reason = chunk.reason as { kind?: unknown } | undefined;
+        const reason = chunk.reason as
+          | { kind?: unknown; failure?: { code?: unknown; message?: unknown } }
+          | undefined;
         failed = reason?.kind === "error" || reason?.kind === "aborted";
+        why = [
+          typeof reason?.kind === "string" ? reason.kind : "",
+          typeof reason?.failure?.code === "string" ? reason.failure.code : "",
+          typeof reason?.failure?.message === "string" ? reason.failure.message : "",
+        ]
+          .filter((part) => part !== "")
+          .join(" / ");
       }
     }
 
     if (failed) {
-      throw new Error("模型没有说完（请求失败或被中断）");
+      throw new Error(`模型没有说完：${why === "" ? "原因未知" : why}`);
     }
 
     return {
