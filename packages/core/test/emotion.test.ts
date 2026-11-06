@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   FEELING_TTL_HOURS,
   appraise,
+  appraiseSelf,
   expireFeelings,
+  extractFeeling,
   isCheerful,
   isSulking,
   type Mood,
@@ -111,5 +113,47 @@ describe("心情影响行为", () => {
     expect(isCheerful(mood({ valence: 0.5 }))).toBe(true);
     expect(isCheerful(mood({ labels: ["兴奋"] }))).toBe(true);
     expect(isCheerful(mood({ valence: -0.5 }))).toBe(false);
+  });
+});
+
+describe("她自己的说法", () => {
+  it("标记摘掉，心情留下来", () => {
+    const report = extractFeeling("嗯。<心里>委屈</心里>");
+    expect(report.reply).toBe("嗯。");
+    expect(report.feeling).toBe("委屈");
+  });
+
+  it("说了就说出口的话里不带标记", () => {
+    const report = extractFeeling("我不想去。<心里>难过</心里>");
+    expect(report.reply).not.toContain("心里");
+    expect(report.reply).toBe("我不想去。");
+  });
+
+  it("不在词表里的丢掉，不瞎认", () => {
+    const report = extractFeeling("嗯<心里>有点微妙</心里>");
+    expect(report.feeling).toBeUndefined();
+    expect(report.ignored).toEqual(["有点微妙"]);
+  });
+
+  it("只说一个——自己都没说清的不算", () => {
+    const report = extractFeeling("<心里>开心</心里><心里>难过</心里>");
+    expect(report.feeling).toBe("开心");
+  });
+
+  it("说了就当真：自述会改状态", () => {
+    const sad = appraiseSelf(mood(), "难过");
+    expect(sad.valence).toBeLessThan(0);
+    expect(sad.labels).toContain("难过");
+  });
+
+  it("自述比外部推断更重一点", () => {
+    const byEvent = appraise(mood(), { kind: "corrected" });
+    const bySelf = appraiseSelf(mood(), "委屈");
+    expect(Math.abs(bySelf.valence)).toBeGreaterThan(Math.abs(byEvent.valence));
+  });
+
+  it("说了委屈，就会闹别扭——表演会反噬", () => {
+    const next = appraiseSelf(mood(), "委屈");
+    expect(isSulking(next)).toBe(true);
   });
 });

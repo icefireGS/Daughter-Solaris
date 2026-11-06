@@ -160,6 +160,7 @@ export {
 export {
   feel,
   feelLonelyIfQuiet,
+  feelSelf,
   readMood,
   settleMood,
   type AppraiseOptions,

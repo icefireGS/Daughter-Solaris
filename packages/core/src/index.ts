@@ -189,14 +189,19 @@ export {
 } from "./diary.js";
 
 export {
+  FEELING_CLOSE,
+  FEELING_OPEN,
   FEELING_TTL_HOURS,
   MAX_FEELINGS,
   appraise,
+  appraiseSelf,
   expireFeelings,
+  extractFeeling,
   isCheerful,
   isSulking,
   type Appraisal,
   type AppraisalKind,
   type Feeling,
+  type SelfReport,
   type Mood,
 } from "./emotion.js";

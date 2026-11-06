@@ -1,5 +1,11 @@
 import { MigrationRegistry, STATE_SCHEMA_VERSION, isoZoned, type State } from "@daughter/contracts";
-import { appraise, expireFeelings, type Appraisal, type Mood } from "@daughter/core";
+import {
+  appraise,
+  appraiseSelf,
+  expireFeelings,
+  type Appraisal,
+  type Mood,
+} from "@daughter/core";
 import { StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 
@@ -150,4 +156,43 @@ export async function readMood(
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
   const { state } = await store.load();
   return currentMood(state);
+}
+
+/**
+ * 她自己的说法。
+ *
+ * 和 `feel()` 的区别：那个是**事实推出来的**，这个是**她承认的**。
+ * 两者都算，但只有她自己说的，才是"关于她自己"的第一手材料。
+ */
+export async function feelSelf(
+  fs: FileSystemPort,
+  homeDir: string,
+  feeling: string,
+  options: AppraiseOptions = {},
+): Promise<AppraiseResult> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const next = appraiseSelf(currentMood(state), feeling as never);
+  const changed =
+    Math.abs(next.valence - state.mood.valence) > 1e-6 ||
+    next.labels.join("|") !== state.mood.labels.join("|");
+
+  if (!changed) return { changed: false, mood: next };
+
+  await store.save({
+    ...state,
+    mood: {
+      valence: next.valence,
+      energy: next.energy,
+      labels: [...next.labels],
+      since: isoZoned(now, timezone),
+      labels_at: isoZoned(now, timezone),
+    },
+  } as State);
+
+  return { changed: true, mood: next };
 }

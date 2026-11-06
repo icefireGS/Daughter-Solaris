@@ -6,6 +6,7 @@ import {
   type State,
 } from "@daughter/contracts";
 import {
+  extractFeeling,
   extractTeaching,
   isSilence,
   TALK_WARMTH,
@@ -20,7 +21,7 @@ import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
 import { readDiaries } from "./diary.js";
-import { feel } from "./emotion.js";
+import { feel, feelSelf } from "./emotion.js";
 import { touchRelation } from "./relations.js";
 
 /**
@@ -175,6 +176,8 @@ export async function converse(
 
   // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
   const extracted = extractTeaching(result.text, options.principles ?? []);
+  // 她可以自己说「<心里>委屈</心里>」——那是她自己承认的，不是别人判的
+  const reported = extractFeeling(extracted.reply);
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -182,7 +185,7 @@ export async function converse(
 
   const assistantEventId = await appendTurn(log, now, timezone, {
     role: "assistant",
-    text: extracted.reply,
+    text: reported.reply,
     source: "self",
     thread: options.input.thread,
     turnId: userEventId,
@@ -230,6 +233,10 @@ export async function converse(
     );
   }
 
+  if (reported.feeling !== undefined) {
+    await feelSelf(fs, options.homeDir, reported.feeling, { now, timezone });
+  }
+
   if (learned.added.length > 0) {
     await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone });
   }
@@ -243,10 +250,10 @@ export async function converse(
     });
   }
 
-  const silent = isSilence(extracted.reply);
+  const silent = isSilence(reported.reply);
 
   return {
-    reply: silent ? "" : extracted.reply,
+    reply: silent ? "" : reported.reply,
     silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],

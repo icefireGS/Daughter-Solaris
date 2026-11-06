@@ -125,3 +125,90 @@ export function isSulking(mood: Mood): boolean {
 export function isCheerful(mood: Mood): boolean {
   return mood.valence > 0.3 || mood.labels.includes("开心") || mood.labels.includes("兴奋");
 }
+
+
+// ---------------------------------------------------------------------------
+// 她自己说的
+// ---------------------------------------------------------------------------
+
+const FEELINGS: readonly Feeling[] = [
+  "开心",
+  "兴奋",
+  "安心",
+  "难过",
+  "委屈",
+  "生气",
+  "闷",
+  "害怕",
+];
+
+export const FEELING_OPEN = "<心里>";
+export const FEELING_CLOSE = "</心里>";
+
+export interface SelfReport {
+  /** 去掉标记之后真正说出口的话。 */
+  reply: string;
+  /** 她自己承认的心情。没说就是 undefined。 */
+  feeling?: Feeling;
+  /** 写了但不在词表里的（会被丢掉）。 */
+  ignored: string[];
+}
+
+/**
+ * 她可以在回复里写 `<心里>委屈</心里>` —— 那是**她自己**的说法，
+ * 不是别人对她的判断。摘掉之后，说给对方的话里不会出现这串标记。
+ */
+export function extractFeeling(raw: string): SelfReport {
+  const pattern = new RegExp(
+    FEELING_OPEN + "([\\s\\S]*?)" + FEELING_CLOSE,
+    "g",
+  );
+
+  let feeling: Feeling | undefined;
+  const ignored: string[] = [];
+
+  const reply = raw.replace(pattern, (_match, body: string) => {
+    const text = String(body).trim();
+    if (text === "") return "";
+    if (FEELINGS.includes(text as Feeling)) {
+      // 一次只认一个：她自己都没说清的，不算
+      if (feeling === undefined) feeling = text as Feeling;
+      return "";
+    }
+    ignored.push(text);
+    return "";
+  });
+
+  return { reply: reply.trim(), ...(feeling === undefined ? {} : { feeling }), ignored };
+}
+
+/**
+ * 她的自述 → 心情变化。
+ *
+ * 强度比外部事件大一点：她自己承认的，比我们猜的更重。
+ * 而且**说了就当真**——表演会反噬表演者。
+ */
+export function appraiseSelf(mood: Mood, feeling: Feeling): Mood {
+  const effects: Record<Feeling, Effect> = {
+    开心: { valence: 0.15, energy: 0.05, label: "开心" },
+    兴奋: { valence: 0.1, energy: 0.15, label: "兴奋" },
+    安心: { valence: 0.08, energy: 0.02, label: "安心" },
+    难过: { valence: -0.2, energy: -0.06, label: "难过" },
+    委屈: { valence: -0.16, energy: -0.04, label: "委屈" },
+    生气: { valence: -0.18, energy: 0.06, label: "生气" },
+    闷: { valence: -0.12, energy: -0.05, label: "闷" },
+    害怕: { valence: -0.15, energy: -0.08, label: "害怕" },
+  };
+
+  const effect = effects[feeling];
+  const labels = [effect.label ?? feeling, ...mood.labels.filter((label) => label !== feeling)].slice(
+    0,
+    MAX_FEELINGS,
+  );
+
+  return {
+    valence: clamp(mood.valence + effect.valence, -1, 1),
+    energy: clamp(mood.energy + effect.energy, 0, 1),
+    labels,
+  };
+}
