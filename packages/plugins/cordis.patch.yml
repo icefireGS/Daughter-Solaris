@@ -1,0 +1,12 @@
+# 她的宿主级插件行。
+#
+# 用法：profile 的 package.json 里
+#   "dependencies": { "dsh-solaris": "link:D:/Daughter-Solaris/packages/plugins" }
+#   "dsh": { "profile": { "bundles": [..., "dsh-solaris"] } }
+#
+# 配置留空 = 用 $DAUGHTER_HOME，没有就用 ~/daughter。
+# **不要**在这里写死绝对路径：家是可以搬的。
+- insert:
+    - id: solaris-mind
+      name: dsh-solaris/host
+      config: {}

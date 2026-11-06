@@ -11,6 +11,7 @@ export default defineConfig({
       "@daughter/state": pkg("state"),
       "@daughter/llm": pkg("llm"),
       "@daughter/home": pkg("home"),
+      "@daughter/adapter": pkg("adapter"),
     },
   },
   test: {

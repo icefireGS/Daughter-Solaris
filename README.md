@@ -118,6 +118,7 @@
 | [伦理边界](docs/ethics.md) | 红线、灰区、权力不对称、如果开源 | ✅ 初版 |
 | [数据契约](docs/data-contract.md) | `core.md` / `state.json` / `events.ndjson` 的 schema、版本与迁移 | ✅ 初版 |
 | [备份](docs/backup.md) | 一份档案一个实例、三关校验、轮转、恢复演练、谁能做什么 | ✅ |
+| [装进 DSH](docs/host-integration.md) | 宿主级单例验证、安装四步、重启后怎么验、打包缺口 | 🟡 M0.5 |
 | [路线图](docs/roadmap.md) | Phase 0–5 的交付物与**可验收**的判据 | ✅ 已完成 |
 | [待拍板问题](docs/open-questions.md) | 必须在写第一行代码前定的问题 | ✅ 待你回答 |
 | [开发环境](docs/development.md) | 目录布局、工具链、边界检查 | ✅ |

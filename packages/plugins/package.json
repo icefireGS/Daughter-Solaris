@@ -1,0 +1,22 @@
+{
+  "name": "dsh-solaris",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Daughter-Solaris —— 她的宿主级插件（门铃 / 本体 / 慢时钟）。装配层，不含人格逻辑。",
+  "exports": {
+    "./host": {
+      "types": "./src/host.ts",
+      "default": "./src/host.ts"
+    }
+  },
+  "types": "./src/host.ts",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@daughter/adapter": "workspace:*"
+  }
+}

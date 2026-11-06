@@ -1,0 +1,30 @@
+/**
+ * @daughter/adapter
+ *
+ * ★ **唯一允许碰宿主的层。**
+ *
+ * 它把宿主（DSH / Cordis）的能力翻译成她世界里的接口：
+ * 服务注册、上下文形状、生命周期。别的地方一律不许 import `@deepseek-ai/*`（ADR-0003）。
+ */
+export {
+  createMind,
+  type CreateMindOptions,
+  type Mind,
+  type MindStatus,
+} from "./mind.js";
+
+export {
+  MIND_SERVICE,
+  registerMind,
+  type HostContextLike,
+  type MindHooks,
+  type RegisterMindOptions,
+} from "./register.js";
+
+export {
+  apply,
+  inject,
+  name,
+  resolveHomeDir,
+  type MindPluginConfig,
+} from "./plugin.js";

@@ -7,13 +7,13 @@
 | `contracts` | ✅ M0.2 | 类型、规范化 JSON、哈希链、迁移、id |
 | `llm` | ✅ M0.2 | `LlmPort` / `Embedder` 接口 + 测试替身 |
 | `state` | ✅ M0.2 | 原子写、append-only 事件日志、哈希链校验、状态存储 |
-| `home` | ✅ M0.3 | 目录树、出生（`daughter init`）、状态快照（`daughter status`） |
-| `core` | ⏳ M0.5 | 本体 Mind：状态机、回合装配、单写者与锁 |
+| `home` | ✅ M0.3 | 目录树、出生（`daughter init`）、状态快照（`daughter status`）、备份 |
+| `core` | ⏳ M0.6 | 本体 Mind 的状态机、回合装配、单写者与锁 |
 | `memory` | ⏳ Phase 2 | 派生视图、衰减、三路召回 |
 | `relations` | ⏳ Phase 3 | 关系库、陌生人默认态、披露账本 |
 | `principles` | ⏳ Phase 1 | 原则账簿的读写与校验 |
-| `adapter` | ⏳ M0.4 | ★ 唯一允许 import `@deepseek-ai/*` 的地方 |
-| `plugins` | ⏳ M0.4 | 把 adapter 与 core 装成 DSH 插件的装配层 |
+| `adapter` | ✅ M0.5 | ★ 唯一碰宿主的层：宿主级注册、结构类型、生命周期 |
+| `plugins` | 🟡 M0.5 | 装配入口 `dsh-solaris/host`；**待打包**成 DSH 能加载的 `.js` |
 
 ```
 packages/
