@@ -1,13 +1,19 @@
 import type { PersonaMemory } from "./persona.js";
+import { buildIndex, search } from "./bm25.js";
 
 /**
  * 检索：她"想得起来"的那几件事。
  *
- * 关键约束：**只从真实发生过的事件里取**，绝不生成、绝不编。
- * 想不起来就是空——空着比编一条假记忆好一万倍。
+ * 两条铁律（来自公开基准 hive-memory-bench 的结论）：
  *
- * 先做最朴素的版本：字面重合 + 时间新近。
- * 够用，而且可解释——你能说清"她为什么想起这一条"。
+ *   1. **只从真实发生过的事件里取**，绝不生成、绝不编。
+ *      想不起来就是空——空着比编一条假记忆好一万倍。
+ *
+ *   2. **交出来的必须是原文。** 摘要有方向性偏差：按相似度挑段，
+ *      而"对面那一块"恰恰与提问词面不重叠，于是被系统性丢掉。
+ *      所以检索只排原文，摘要（日记）只当指针用。
+ *
+ * 排序用 BM25——公开基准里那个"零智能基线"，证据轴 100% 可回源。
  */
 
 export interface RecallCandidate {
@@ -17,55 +23,44 @@ export interface RecallCandidate {
   text: string;
 }
 
-/** 中文也按二元组切，不需要分词器。 */
-function bigrams(text: string): Set<string> {
-  const clean = text.replace(/[\s\p{P}\p{S}]+/gu, "");
-  const grams = new Set<string>();
-  for (let index = 0; index < clean.length - 1; index += 1) {
-    grams.add(clean.slice(index, index + 2));
-  }
-  return grams;
-}
-
-export function scoreMemory(query: Set<string>, candidate: RecallCandidate): number {
-  if (query.size === 0) return 0;
-  const grams = bigrams(candidate.text);
-  let hits = 0;
-  for (const gram of grams) {
-    if (query.has(gram)) hits += 1;
-  }
-  return hits;
-}
+/**
+ * 默认交付条数。
+ *
+ * 刻意**不是 3**：基准里"给得越多找得回越多——前提是给原文"。
+ * 少给会漏掉对面那一块；多给只是贵一点，漏了是错。
+ */
+export const DEFAULT_RECALL_LIMIT = 8;
 
 /**
  * 想起与这次对话有关的几件事。
  *
  * - 一条都不重合就不拿出来（宁可她"没想起来"）
  * - 同分时取新的（近的事更容易被想起）
- * - 最多 `limit` 条，多了反而稀释
+ * - 只回**原文**：调用方拿到的 `text` 就是当时那句话
  */
 export function recall(
   query: string,
   candidates: readonly RecallCandidate[],
-  limit = 3,
+  limit = DEFAULT_RECALL_LIMIT,
 ): PersonaMemory[] {
-  const grams = bigrams(query);
-  if (grams.size === 0) return [];
+  if (candidates.length === 0) return [];
 
-  const scored = candidates
-    .map((candidate) => ({ candidate, score: scoreMemory(grams, candidate) }))
-    .filter((entry) => entry.score > 0)
+  const index = buildIndex(candidates.map((candidate) => ({ id: candidate.id, text: candidate.text })));
+  const hits = search(index, query, limit);
+  if (hits.length === 0) return [];
+
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const scoreOf = new Map(hits.map((hit) => [hit.id, hit.score]));
+
+  // 同分时取新的：近的事更容易被想起
+  return hits
+    .map((hit) => byId.get(hit.id))
+    .filter((candidate): candidate is RecallCandidate => candidate !== undefined)
     .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return b.candidate.when.localeCompare(a.candidate.when);
+      const diff = (scoreOf.get(b.id) ?? 0) - (scoreOf.get(a.id) ?? 0);
+      return diff !== 0 ? diff : b.when.localeCompare(a.when);
     })
-    .slice(0, limit);
-
-  return scored.map((entry) => ({
-    id: entry.candidate.id,
-    when: entry.candidate.when,
-    text: entry.candidate.text,
-  }));
+    .map((candidate) => ({ id: candidate.id, when: candidate.when, text: candidate.text }));
 }
 
 /**

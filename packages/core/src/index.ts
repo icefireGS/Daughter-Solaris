@@ -138,8 +138,8 @@ export {
 } from "./teaching.js";
 
 export {
+  DEFAULT_RECALL_LIMIT,
   recall,
-  scoreMemory,
   toCandidates,
   type RecallCandidate,
 } from "./recall.js";
@@ -230,3 +230,12 @@ export {
   extractSticker,
   type StickerExtract,
 } from "./sticker.js";
+
+export {
+  buildIndex,
+  search,
+  tokenize,
+  type Bm25Doc,
+  type Bm25Hit,
+  type Bm25Index,
+} from "./bm25.js";

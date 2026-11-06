@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recall, scoreMemory, toCandidates } from "@daughter/core";
+import { recall, toCandidates } from "@daughter/core";
 
 const A = {
   id: "ep:1",
@@ -26,11 +26,6 @@ describe("她想起什么", () => {
     const older = { id: "old", when: "2026-11-01T00:00:00+08:00", text: "在看书。" };
     const newer = { id: "new", when: "2026-11-06T00:00:00+08:00", text: "在看书。" };
     expect(recall("在看书", [older, newer]).map((m) => m.id)).toEqual(["new", "old"]);
-  });
-
-  it("score 是重合的二元组数目", () => {
-    const query = new Set(["我爸", "爸很", "很累"]);
-    expect(scoreMemory(query, { id: "x", when: "", text: "爸很累" })).toBeGreaterThan(0);
   });
 
   it("最多取几条，多了稀释", () => {
