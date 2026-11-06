@@ -146,7 +146,7 @@ export async function initHome(
     { relative: HOME_PATHS.core, content: CORE_MD },
     { relative: HOME_PATHS.character, content: CHARACTER_MD },
     { relative: HOME_PATHS.stranger, content: STRANGER_MD },
-    { relative: HOME_PATHS.config, content: solarisToml(dir) },
+    { relative: HOME_PATHS.config, content: solarisToml() },
   ];
 
   for (const document of birthDocuments) {

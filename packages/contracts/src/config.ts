@@ -10,7 +10,10 @@ export const CONFIG_SCHEMA_VERSION = 1;
 export type TrustLevel = "father" | "acquaintance" | "stranger";
 
 export interface HomeConfig {
-  dir: string;
+  /**
+   * 家就是 `solaris.toml` 所在的目录。
+   * **这里不记录家在哪里**——绝对路径一写进来，家就搬不动了。
+   */
   timezone: string;
 }
 

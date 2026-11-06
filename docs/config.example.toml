@@ -5,7 +5,8 @@
 # 她的人格在 ~/daughter/ 里，由时间和经历改写，不由配置文件决定（A6）。
 
 [home]
-dir = "~/daughter"
+# 这里**故意没有 dir**：家就是这份文件所在的目录。
+# 绝对路径一旦写进来，家就搬不动了——而换盘是迟早的事。
 timezone = "Asia/Shanghai"
 
 [life]

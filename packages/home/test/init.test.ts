@@ -163,3 +163,50 @@ describe("状态检查", () => {
     expect(status.problems.join("\n")).toContain("还没有出生");
   });
 });
+
+describe("搬家", () => {
+  it("出生文件里不含任何绝对路径", async () => {
+    const fs = new MemoryFileSystem();
+    await initHome(fs, options);
+
+    for (const [path, content] of fs.files) {
+      // 盘符前面不能紧挨着字母，否则 https:// 会被误判成 "s:/"
+      expect(content, `${path} 里不该有盘符`).not.toMatch(/(^|[^A-Za-z0-9])[A-Za-z]:[\\/]/m);
+      expect(content, `${path} 里不该有旧家路径`).not.toContain(DIR);
+    }
+  });
+
+  it("整个目录搬到别处，她照常认得自己", async () => {
+    const fs = new MemoryFileSystem();
+    const report = await initHome(fs, options);
+
+    const moved = "/mnt/big-disk/solaris-home";
+    const movedFiles = new Map<string, string>();
+    for (const [path, content] of fs.files) {
+      movedFiles.set(path.replace(DIR, moved), content);
+    }
+    fs.files.clear();
+    for (const [path, content] of movedFiles) fs.files.set(path, content);
+
+    const status = await inspectHome(fs, moved);
+    expect(status.problems).toEqual([]);
+    expect(status.state?.age.years).toBe(5);
+    expect(status.state?.derived_from).toBe(report.birthEventId);
+    expect(status.eventCount).toBe(1);
+
+    // 链在新位置照样完整
+    const log = await EventLog.open(fs, `${moved}/memory/events.ndjson`);
+    expect(await log.verify()).toEqual([]);
+
+    // 而且还能继续往下写
+    await log.append({
+      v: 1,
+      id: "ep:20261107T090000-0000",
+      ts: "2026-11-07T09:00:00+08:00",
+      type: "tick",
+      source: "system",
+      data: { what: "搬家之后的第一跳" },
+    });
+    expect(await log.verify()).toEqual([]);
+  });
+});

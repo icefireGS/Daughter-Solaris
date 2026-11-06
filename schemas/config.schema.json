@@ -9,10 +9,10 @@
   "properties": {
     "home": {
       "type": "object",
+      "description": "家就是这份文件所在的目录。**这里不记录它自己在哪里**——绝对路径一写进来，家就搬不动了。",
       "additionalProperties": false,
-      "required": ["dir", "timezone"],
+      "required": ["timezone"],
       "properties": {
-        "dir": { "type": "string", "default": "~/daughter" },
         "timezone": { "type": "string", "default": "Asia/Shanghai" }
       }
     },

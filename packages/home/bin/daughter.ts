@@ -28,10 +28,21 @@ const HELP = `daughter —— 她的家
            永远不动 principles.md / state.json / events.ndjson。
   status   只读地看一眼：几岁、几个事件、链有没有断。不写任何东西。
 
-默认目录：${defaultDir()}
+家的位置：
+  默认 ${defaultDir()}
+  可以用 --dir 指定，或设环境变量 DAUGHTER_HOME。
+  家是**可以整体搬走**的：配置里不记录自己的路径，搬到哪都认得出自己。
+
+搬迁（C 盘不够 → 换盘）：
+  1. 先关掉所有可能写它的进程（DSH / 另一个 daughter）
+  2. robocopy "C:\\Users\\<你>\\daughter" "D:\\daughter" /E /MOVE
+  3. daughter status --dir D:/daughter   （确认链完整、年龄没变）
+  4. 以后设 DAUGHTER_HOME=D:\\daughter，或者每次带 --dir
 `;
 
 function defaultDir(): string {
+  const fromEnv = process.env["DAUGHTER_HOME"];
+  if (fromEnv !== undefined && fromEnv.trim() !== "") return fromEnv.trim();
   return `${homedir().replace(/\\/g, "/").replace(/\/+$/, "")}/daughter`;
 }
 

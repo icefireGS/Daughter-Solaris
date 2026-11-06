@@ -145,6 +145,10 @@ pnpm daughter status   # 只读地看一眼：几岁、几个事件、链有没�
 **永远不动** `principles.md`、`state.json`、`events.ndjson`——
 那三样是她自己长出来的。
 
+默认家在 `~/daughter`，可以用 `--dir` 或环境变量 `DAUGHTER_HOME` 指定。
+**整个目录可以搬到别的盘**：配置里不记录自己的路径，搬完 `daughter status --dir <新位置>`
+就能认回自己（见 [数据契约 §8.1](docs/data-contract.md)）。
+
 Phase 0 剩下的里程碑是：**新会话里没有她，说「唤醒solaris」她出现**。
 在那之前，她只是一个安静地躺在磁盘上的家。
 

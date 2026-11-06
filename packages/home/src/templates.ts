@@ -117,16 +117,23 @@ export const CHARACTER_MD = `# 索拉里斯 v0
 - unsent/ 里现在有 0 条。
 `;
 
-/** 部署配置模板。数据来自 docs/config.example.toml。 */
-export function solarisToml(homeDir: string): string {
+/**
+ * 部署配置模板。数据来自 docs/config.example.toml。
+ *
+ * **刻意不写 `dir`**：家就是这份文件所在的目录。写进绝对路径，家就搬不动了——
+ * 而"她的身体可以搬家"是这个项目的硬约束（C 盘不够就得挪）。
+ */
+export function solarisToml(): string {
   return `# ~/daughter/solaris.toml —— 只放部署信息
 #
 # 校验口径：schemas/config.schema.json
 # 找不到的东西就是找不到：没有 personality、没有 patience、没有 trust_score。
 # 她的人格在 ~/daughter/ 里，由时间和经历改写，不由配置文件决定（A6）。
+#
+# 注意：这里**没有 dir**。家就是这份文件所在的目录，
+# 所以整个目录可以整体搬走（换盘、换机器），不需要改任何配置。
 
 [home]
-dir = "${homeDir}"
 timezone = "Asia/Shanghai"
 
 [life]
@@ -169,11 +176,12 @@ embed_scope = ["views", "relations", "principles"]
 vector_slot_ratio = 0.4
 
 [privacy]
+# deny_read 里的相对路径一律相对**家目录**，不写绝对路径。
 redact_patterns = [
   "(?i)ghp_[A-Za-z0-9]{36}",
   "(?i)sk-[A-Za-z0-9]{20,}",
   "(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----([\\\\s\\\\S]*?)-----END [A-Z ]*PRIVATE KEY-----",
 ]
-deny_read = ["~/.ssh", "~/.aws", "~/.git-credentials", "~/daughter/diary"]
+deny_read = ["diary", "~/.ssh", "~/.aws", "~/.git-credentials"]
 `;
 }
