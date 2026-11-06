@@ -104,6 +104,8 @@ export interface MindPluginConfig {
    * 会花一次模型调用。默认关。
    */
   selfTest?: boolean;
+  /** 启动时跑一次"她能不能看图"的自检（读 room/.selftest-red.png）。 */
+  selfTestImage?: boolean;
   /** QQ 端口。方向是我们连出去见 NapCat，不需要开入站端口。 */
   qq?: {
     enabled?: boolean;
@@ -632,6 +634,50 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /**
+   * 看图自检：把一张已知颜色的图喂给她，问她是什么颜色。
+   * 这条链路覆盖"读字节 → base64 → 宿主附件库 → 模型"，
+   * **不含 NapCat 那一跳**（那一跳要真实 QQ 图才能验）。
+   */
+  const runImageSelfTest = async (): Promise<void> => {
+    const port = buildLlm();
+    if (port === null) return;
+
+    const path = `${homeDir}/room/.selftest-red.png`;
+    try {
+      const bytes = await readFile(path);
+      const result = await converse(nodeFileSystem, {
+        homeDir,
+        llm: port,
+        input: {
+          text: "（自检）这张图是什么颜色？只回答颜色。",
+          thread: "selftest-image",
+          person: FATHER,
+          source: "father",
+          images: [{ data: Buffer.from(bytes).toString("base64"), mediaType: "image/png" }],
+        },
+        budget: {
+          dailyCalls: config.budget?.dailyCalls ?? 400,
+          dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
+        },
+      });
+
+      appendLog(homeDir, "selftest.ndjson", {
+        ts: new Date().toISOString(),
+        ok: true,
+        kind: "image",
+        reply: result.reply,
+      });
+    } catch (error) {
+      appendLog(homeDir, "selftest.ndjson", {
+        ts: new Date().toISOString(),
+        ok: false,
+        kind: "image",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   // ---- 慢时钟：她活着，而不是待命 -------------------------------------
   const tickMinutes = config.life?.tickMinutes ?? 20;
   const idleSleepHours = config.life?.idleSleepHours ?? 3;
@@ -813,6 +859,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         startClock();
         startQq();
         if (config.selfTest === true) void runSelfTest();
+        if (config.selfTestImage === true) void runImageSelfTest();
       })().catch(() => undefined);
     },
     onDispose: (value) => {
