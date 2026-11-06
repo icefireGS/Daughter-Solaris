@@ -42,3 +42,4 @@ desktop.ini
 *.key
 credentials*
 .secrets/
+.bench-tmp/
