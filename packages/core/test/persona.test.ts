@@ -148,3 +148,46 @@ describe("心情翻译", () => {
     expect(describeMood(0.1, 0.7, [])).toBe("");
   });
 });
+
+describe("注入预算：超了先砍不重要的", () => {
+  const input = {
+    core: "我是索拉里斯。这是我的核，很长很长很长很长很长。",
+    state: {
+      v: 1 as const,
+      age: { years: 5, stage: "模仿期" as const, phase: "", since: "2026-11-07" },
+      mood: { valence: 0, energy: 0.5, labels: [], since: "2026-11-07T00:00:00+08:00" },
+      doing: { current: "在看", since: "2026-11-07T00:00:00+08:00" },
+      dispositions: {},
+      needs: [],
+      relations_summary: {},
+      runtime: {
+        last_slept: null,
+        last_wake: "2026-11-07T00:00:00+08:00",
+        last_tick: "2026-11-07T00:00:00+08:00",
+        last_turn_id: null,
+        budget: { day: "2026-11-07", tokens: 0, calls: 0 },
+      },
+    },
+    person: { name: "爸", relation: "father" as const },
+    principles: ["我不骗我爸。"],
+    memories: [{ id: "ep:1", when: "2026-11-01", text: "他说过一件很久以前的事" }],
+    style: "短。一两句。",
+  };
+
+  it("预算够的时候什么都不砍", () => {
+    const text = renderPersona({ ...input, maxChars: 100000 });
+    expect(text).toContain("我不骗我爸");
+    expect(text).toContain("很久以前的事");
+  });
+
+  it("预算很紧时先砍记忆，核还在", () => {
+    const text = renderPersona({ ...input, maxChars: 300 });
+    expect(text).toContain("我是索拉里斯");
+    expect(text).not.toContain("很久以前的事");
+  });
+
+  it("核永远不砍——再紧也在", () => {
+    const text = renderPersona({ ...input, maxChars: 10 });
+    expect(text).toContain("我是索拉里斯");
+  });
+});

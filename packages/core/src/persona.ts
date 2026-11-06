@@ -44,6 +44,11 @@ export interface PersonaInput {
   situation?: string;
   /** 说话的样子（style.md）。给样本，不给形容词。 */
   style?: string;
+  /**
+   * 人设总字数上限。超了从**最不重要的块**开始砍，核永远不砍。
+   * 每轮都在付这个成本——这是淋雨家那句注入层必须极短的落地。
+   */
+  maxChars?: number;
   /** 她和他之间近不近（0..1）。只说状态，不说该怎么办。 */
   warmth?: number;
 }
@@ -53,29 +58,34 @@ const MAX_MEMORIES = 6;
 
 export function renderPersona(input: PersonaInput): string {
   const { state, person } = input;
-  const blocks: string[] = [];
+  // 每块带一个优先级：超预算时从数值大的开始砍
+  const blocks: Array<{ text: string; drop: number }> = [];
 
   // 1. 身份：逐字，最前
-  blocks.push(input.core.trimEnd());
+  blocks.push({ text: input.core.trimEnd(), drop: 0 });
 
   // 1.5 说话的样子：样本比形容词有用得多
   if (input.style !== undefined && input.style.trim() !== "") {
-    blocks.push(input.style.trim());
+    blocks.push({ text: input.style.trim(), drop: 6 });
   }
 
   // 2. 她此刻是谁
-  blocks.push(renderNow(state));
+  blocks.push({ text: renderNow(state), drop: 1 });
 
   // 3. 她相信的事：只有熟人才给——陌生人那条路径上，她的原则不该暴露
   const principles = (input.principles ?? []).slice(0, MAX_PRINCIPLES);
   if (person.relation !== "stranger" && principles.length > 0) {
-    blocks.push(["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"));
+    blocks.push({
+      drop: 2,
+      text: ["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"),
+    });
   }
 
   // 4. 怎么学：话告诉她，记不记住由她自己定
   if (person.relation === "father") {
-    blocks.push(
-      [
+    blocks.push({
+      drop: 4,
+      text: [
         "如果我这次做得不对，爸会直接说。",
         "要不要记住、记成什么样，由我自己定——",
         "想记住就写一句：<记下>我……</记下>。",
@@ -84,34 +94,52 @@ export function renderPersona(input: PersonaInput): string {
         "他说话有时候不是字面意思。先在心里读一下他什么意思，再回答——",
         "读的时候可以写 <读到>……</读到>，只给自己看。",
       ].join("\n"),
-    );
+    });
   }
 
   // 5. 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
   if (input.situation !== undefined && input.situation.trim() !== "") {
-    blocks.push(input.situation.trim());
+    blocks.push({ text: input.situation.trim(), drop: 5 });
   }
 
   // 6. 她面前的人
-  blocks.push(renderPerson(person));
+  blocks.push({ text: renderPerson(person), drop: 2 });
 
   // 6.5 她和他之间的远近：这是状态，不是要求
   if (input.warmth !== undefined && person.relation !== "stranger") {
-    blocks.push(`你和${person.name}之间：${describeWarmth(input.warmth)}。`);
+    blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
   }
 
   // 7. 她记得的事
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
   if (person.relation !== "stranger" && memories.length > 0) {
-    blocks.push(
-      [
+    blocks.push({
+      drop: 7,
+      text: [
         "你记得相关的事：",
         ...memories.map((memory) => `- ${memory.when.slice(0, 10)}　${memory.text.trim()}`),
       ].join("\n"),
-    );
+    });
   }
 
-  return `${blocks.join("\n\n")}\n`;
+  // 超预算就从最不重要的块开始砍——**核永远不砍**（drop 0）
+  const maxChars = input.maxChars ?? 6000;
+  let kept = blocks;
+  const size = (list: Array<{ text: string }>): number =>
+    list.reduce((sum, block) => sum + block.text.length + 2, 0);
+
+  if (size(kept) > maxChars) {
+    const droppable = [...new Set(kept.map((block) => block.drop))]
+      .filter((priority) => priority > 0)
+      .sort((a, b) => b - a); // 先砍最不重要的
+
+    for (const priority of droppable) {
+      if (size(kept) <= maxChars) break;
+      kept = kept.filter((block) => block.drop !== priority);
+    }
+  }
+
+  return `${kept.map((block) => block.text).join("\n\n")}\n`;
 }
 
 function renderNow(state: State): string {

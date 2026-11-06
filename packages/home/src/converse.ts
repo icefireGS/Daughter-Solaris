@@ -70,6 +70,8 @@ export interface ConverseOptions {
    * 否则每跑一次自检，就假装跟她亲了一次。
    */
   ephemeral?: boolean;
+  /** 人设总量上限（字符）。默认 6000，超了先砍记忆与风格，核不砍。 */
+  maxPersonaChars?: number;
   /** 她的表情库（名字列表）。不传就是不能发表情。 */
   stickers?: readonly string[];
   /** 带几轮上下文。默认 6（三轮）。 */
@@ -155,6 +157,7 @@ export async function converse(
     ...(memories.length === 0 ? {} : { memories }),
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
+    ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     ...(warmth === undefined ? {} : { warmth }),
   });
 
