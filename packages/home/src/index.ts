@@ -49,3 +49,5 @@ export {
   type RestoreReport,
   type VerifyReport,
 } from "./backup.js";
+
+export { GrantError, grantCapability, type GrantOptions, type GrantResult } from "./grant.js";

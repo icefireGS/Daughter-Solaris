@@ -13,6 +13,7 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@daughter/contracts": "workspace:*",
-    "@daughter/state": "workspace:*"
+    "@daughter/state": "workspace:*",
+    "@daughter/core": "workspace:*"
   }
 }

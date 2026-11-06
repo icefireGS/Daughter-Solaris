@@ -3,11 +3,12 @@ import { homedir } from "node:os";
 import {
   classifyWake,
   decideSummon,
+  decideToolCall,
   matchWake,
   renderPersona,
   type PersonaPerson,
 } from "@daughter/core";
-import type { State } from "@daughter/contracts";
+import type { CapabilityTier, State } from "@daughter/contracts";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { lastUserText, messageText } from "./messages.js";
@@ -95,15 +96,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
    */
   let personaCache: string | null = null;
+  /** 她的能力档。和年龄无关——由 state.capability 决定。 */
+  let capabilityTier: CapabilityTier = "none";
   let lastRefresh = 0;
 
   const refreshPersona = (): void => {
     const now = Date.now();
     if (now - lastRefresh < 3_000) return;
     lastRefresh = now;
-    void loadPersona(homeDir)
-      .then((text) => {
-        if (text !== null) personaCache = text;
+    void loadHome(homeDir)
+      .then((home) => {
+        personaCache = home.persona;
+        capabilityTier = home.tier;
       })
       .catch(() => undefined);
   };
@@ -151,7 +155,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     // 5 岁的她还没有手。不收窄的话，她会被叫醒后拿着 bash 去"调查"半个项目——
     // 实测过：一次唤醒 14 个模型步、3 分钟、35 万 token。
-    const toolsGuarded = restrictTools(agent);
+    const toolsGuarded = installToolPolicy(agent, () => capabilityTier, homeDir);
 
     appendLog(homeDir, "wake.ndjson", {
       ts: new Date().toISOString(),
@@ -252,24 +256,41 @@ function agentIdOf(agent: unknown): string | undefined {
 }
 
 /**
- * 收窄她的工具面：一个也不给。
+ * 装她的工具闸门。
  *
- * 为什么不是「给几个安全的」：M0.4 的她连话都刚学会说，任何工具都是
- * 让她去做作业的邀请。设计文档 §7.3 的年龄分层从这里开始。
+ * **不是硬拒，是查能力档。** 年龄不参与判断——她学得快，门锁不能写"五岁"。
+ * 该挡的是判断力与后果承担，那是靠证据一档一档换来的（`state.capability`）。
  *
  * 用 `guard` 而不是 `restrict`：restrict 要求列举已知工具名，
- * 而工具名随宿主版本变——写死会脆。guard 只回答"能不能"，不需要知道清单。
+ * 随宿主版本变而脆；guard 只回答"能不能"，不需要知道清单。
  */
-function restrictTools(agent: unknown): boolean {
+function installToolPolicy(agent: unknown, getTier: () => CapabilityTier, homeDir: string): boolean {
   try {
-    const ctx = (agent as { ctx?: { tools?: { guard?: (check: () => string) => unknown } } }).ctx;
+    const ctx = (agent as { ctx?: { tools?: { guard?: (check: (exec: unknown) => string | undefined) => unknown } } }).ctx;
     const tools = ctx?.tools;
     if (typeof tools?.guard !== "function") return false;
-    tools.guard(() => "她还小，现在没有工具。");
+
+    tools.guard((exec: unknown) => {
+      const decision = decideToolCall(getTier(), toToolRequest(exec), homeDir);
+      return decision.allowed ? undefined : (decision.reason ?? "这个我还不会用。");
+    });
     return true;
   } catch {
     return false;
   }
+}
+
+/** 宿主的执行对象字段名不统一，这里做兼容；掏不出来就按"未知工具"处理（从严）。 */
+function toToolRequest(exec: unknown): { tool: string; args: unknown } {
+  if (typeof exec !== "object" || exec === null) return { tool: "", args: {} };
+  const typed = exec as { tool?: unknown; name?: unknown; arguments?: unknown; args?: unknown };
+  const tool =
+    typeof typed.tool === "string"
+      ? typed.tool
+      : typeof typed.name === "string"
+        ? typed.name
+        : "";
+  return { tool, args: typed.arguments ?? typed.args ?? {} };
 }
 
 function resolveSessionId(payload: PreStepPayload): string {
@@ -298,15 +319,19 @@ function describeMessage(message: unknown): Record<string, unknown> {
   };
 }
 
-async function loadPersona(homeDir: string): Promise<string | null> {
-  try {
-    const [core, rawState] = await Promise.all([
-      readFile(`${homeDir}/core.md`, "utf8"),
-      readFile(`${homeDir}/state.json`, "utf8"),
-    ]);
-    const state = JSON.parse(rawState) as State;
-    return renderPersona({ core, state, person: FATHER });
-  } catch {
-    return null;
-  }
+interface HomeSnapshot {
+  persona: string;
+  tier: CapabilityTier;
+}
+
+async function loadHome(homeDir: string): Promise<HomeSnapshot> {
+  const [core, rawState] = await Promise.all([
+    readFile(`${homeDir}/core.md`, "utf8"),
+    readFile(`${homeDir}/state.json`, "utf8"),
+  ]);
+  const state = JSON.parse(rawState) as State;
+  return {
+    persona: renderPersona({ core, state, person: FATHER }),
+    tier: state.capability?.tier ?? "none",
+  };
 }

@@ -14,7 +14,16 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
-import { initHome, inspectHome, restoreBackup, runBackup, verifyBackup } from "../src/index.js";
+import {
+  grantCapability,
+  initHome,
+  inspectHome,
+  restoreBackup,
+  runBackup,
+  verifyBackup,
+} from "../src/index.js";
+import { evaluatePromotion } from "@daughter/core";
+import type { CapabilityTier } from "@daughter/contracts";
 
 const HELP = `daughter —— 她的家
 
@@ -24,6 +33,8 @@ const HELP = `daughter —— 她的家
   daughter backup  [--dir <路径>] [--to <目录 或 文件.tar.gz>]
   daughter verify  --from <文件.tar.gz>
   daughter restore --from <文件.tar.gz> --to <新目录> [--force]
+  daughter capability [--dir <路径>]
+  daughter grant <档位> [--dir <路径>]
   daughter --help
 
 说明：
@@ -63,6 +74,8 @@ interface Parsed {
   to: string | undefined;
   from: string | undefined;
   backupDir: string | undefined;
+  /** 第二个位置参数，如 `grant home` 里的 home。 */
+  target: string | undefined;
 }
 
 function parseArgs(argv: readonly string[]): Parsed {
@@ -73,6 +86,7 @@ function parseArgs(argv: readonly string[]): Parsed {
   let to: string | undefined;
   let from: string | undefined;
   let backupDir: string | undefined;
+  let target: string | undefined;
 
   const nextValue = (index: number, flag: string): string => {
     const value = argv[index + 1];
@@ -115,10 +129,11 @@ function parseArgs(argv: readonly string[]): Parsed {
     }
     if (arg.startsWith("-")) throw new UsageError(`不认识的选项：${arg}`);
     if (command === undefined) command = arg;
+    else if (target === undefined) target = arg;
     else throw new UsageError(`多余的参数：${arg}`);
   }
 
-  return { command, dir, force, timezone, to, from, backupDir };
+  return { command, dir, force, timezone, to, from, backupDir, target };
 }
 
 class UsageError extends Error {}
@@ -255,6 +270,52 @@ async function main(): Promise<number> {
       }
 
       console.log("✓ 恢复后校验通过。用 daughter status --dir 确认一下她的状态。");
+      return 0;
+    }
+
+    case "capability": {
+      const status = await inspectHome(nodeFileSystem, parsed.dir);
+      if (status.state === null) {
+        console.error(`她还没有出生：${status.problems.join("；")}`);
+        return 1;
+      }
+
+      const capability = status.state.capability;
+      if (capability === undefined) {
+        console.log("能力档    （没有记录 —— 她没有手）");
+        return 0;
+      }
+
+      console.log(`能力档    ${capability.tier}`);
+      console.log(`从        ${capability.since}`);
+      console.log(`观察期到  ${capability.watch_until}`);
+      console.log(`越权      ${capability.violations} 次`);
+
+      const check = evaluatePromotion(capability, new Date());
+      if (check.next !== null) {
+        console.log(
+          check.eligible
+            ? `下一档    ${check.next}（观察期已满、零越权 —— 可以批准）`
+            : `下一档    ${check.next}（还不能：${check.blockers.join("；")}）`,
+        );
+      }
+      return 0;
+    }
+
+    case "grant": {
+      if (parsed.target === undefined) {
+        throw new UsageError("grant 需要一档：home | read | sandbox | exec | net");
+      }
+
+      const result = await grantCapability(nodeFileSystem, {
+        homeDir: parsed.dir,
+        tier: parsed.target as CapabilityTier,
+        timezone: parsed.timezone,
+      });
+
+      console.log(`批准：${result.from} → ${result.to}`);
+      console.log(`  事件 ${result.eventId}`);
+      console.log(`  观察期到 ${result.watchUntil}`);
       return 0;
     }
 

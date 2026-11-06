@@ -53,6 +53,8 @@ export {
   inspectState,
   type AgeState,
   type BudgetUsage,
+  type CapabilityState,
+  type CapabilityTier,
   type Disposition,
   type DoingState,
   type MoodState,

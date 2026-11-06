@@ -100,6 +100,16 @@
 > 把 `mode` 改成 `inject` 再重启，她才真的会说话。
 > 详见 [wake.md](wake.md) 的「实现状态」。
 
+### M0.4b 能力档（原 §7.3 的更正）
+
+- [x] 与年龄**解耦**：`state.capability` 六档（none/home/read/sandbox/exec/net）
+- [x] 工具判定纯函数 + 路径判定（越出家门的读写一律拒绝）
+- [x] 升级两关：观察期满 + 零越权（自动），父亲认可（`daughter grant`）
+- [x] 出生即 `home` 档：她能动自己的房间
+- [ ] 越权检测与自动降档（现在 `violations` 永远是 0）
+
+> 详见 [capability.md](capability.md)。
+
 ### M0.5 本体 `solaris-core`（宿主级）
 
 - [x] 注册为**宿主级**服务（代码 + 真实 Cordis 验证，见 [host-integration](host-integration.md)）

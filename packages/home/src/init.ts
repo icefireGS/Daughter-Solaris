@@ -122,6 +122,8 @@ export async function initHome(
   if (await store.exists()) {
     report.skipped.push(HOME_PATHS.state);
   } else {
+    const watchUntil = dateZoned(new Date(now.getTime() + 7 * 24 * 3600 * 1000), timezone);
+
     const state: State = {
       v: 1,
       age: { years: ageYears, stage: "模仿期", phase: "", since: day },
@@ -136,6 +138,16 @@ export async function initHome(
         last_tick: ts,
         last_turn_id: null,
         budget: { day, tokens: 0, calls: 0 },
+      },
+      // 出生时父亲给的第一档：只动她自己的房间。观察期七天。
+      // 注意这和年龄无关——她五岁也好、五十岁也好，门锁写的是"证明过边界"。
+      capability: {
+        tier: "home",
+        since: day,
+        evidence: [report.birthEventId ?? `birth:${day}`],
+        watch_until: watchUntil,
+        granted_by: "father",
+        violations: 0,
       },
       ...(report.birthEventId === null ? {} : { derived_from: report.birthEventId }),
     };

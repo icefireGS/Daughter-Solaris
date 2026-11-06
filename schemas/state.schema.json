@@ -128,6 +128,36 @@
         }
       }
     },
+    "capability": {
+      "type": "object",
+      "description": "能力档。**与年龄无关**——她学得快，所以门锁不能写「五岁」。升级要过两关：观察期内零越权 + 父亲认可。",
+      "additionalProperties": false,
+      "required": ["tier", "since", "evidence", "watch_until", "granted_by", "violations"],
+      "properties": {
+        "tier": {
+          "enum": ["none", "home", "read", "sandbox", "exec", "net"],
+          "description": "none 没有手；home 只动自己的房间；read 全盘只读；sandbox 沙箱内写；exec 沙箱内跑；net 联网。"
+        },
+        "since": { "type": "string", "format": "date" },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "谁批准的、依据是什么。和 dispositions 一样：没有证据的升级不允许。"
+        },
+        "watch_until": {
+          "type": "string",
+          "format": "date",
+          "description": "观察期截止。期满且零越权才谈得上再升一档。"
+        },
+        "granted_by": { "enum": ["father", "self"] },
+        "violations": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "观察期内的越权次数。>0 时不许升级，且要退回一档。"
+        }
+      }
+    },
     "derived_from": {
       "type": "string",
       "description": "本状态由哪条事件推导而来。恢复备份时用于一致性校验（见 threat-model T11）。"

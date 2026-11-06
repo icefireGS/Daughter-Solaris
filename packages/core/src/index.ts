@@ -27,3 +27,17 @@ export {
   type PersonaPerson,
   type PersonaRelation,
 } from "./persona.js";
+
+export {
+  CAPABILITY_TIERS,
+  decideToolCall,
+  evaluatePromotion,
+  extractPaths,
+  isUnderHome,
+  nextTier,
+  previousTier,
+  tierRank,
+  type PromotionCheck,
+  type ToolDecision,
+  type ToolRequest,
+} from "./capability.js";

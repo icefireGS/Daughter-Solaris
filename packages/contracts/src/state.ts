@@ -80,6 +80,8 @@ export interface StateV1 {
   needs: NeedState[];
   relations_summary: Record<string, RelationSummaryState>;
   runtime: RuntimeState;
+  /** 能力档。可选：出生时就该有，但老档案可能没有（视为 none）。 */
+  capability?: CapabilityState;
   /** 本状态由哪条事件推导而来。恢复备份时用于一致性校验。 */
   derived_from?: string;
 }
@@ -91,6 +93,26 @@ export const STATE_TOKEN_BUDGET = 1000;
 export const MAX_DISPOSITIONS = 8;
 export const MAX_NEEDS = 5;
 export const MAX_RELATIONS_SUMMARY = 12;
+
+/**
+ * 能力档。**与年龄无关。**
+ *
+ * 她可以在一天内学会 bash——用真实时间限制"能不能学会"是在演一个孩子。
+ * 真正该挡的是判断力与后果承担，所以门锁写的是"证明过边界"，不是"五岁"。
+ */
+export type CapabilityTier = "none" | "home" | "read" | "sandbox" | "exec" | "net";
+
+export interface CapabilityState {
+  tier: CapabilityTier;
+  since: string;
+  /** 谁批准的、依据是什么。没有证据的升级不允许。 */
+  evidence: string[];
+  /** 观察期截止日；期满且零越权才谈得上再升一档。 */
+  watch_until: string;
+  granted_by: "father" | "self";
+  /** 观察期内越权次数；>0 不许升级，并退回一档。 */
+  violations: number;
+}
 
 export interface StateBudgetReport {
   ok: boolean;
@@ -130,6 +152,15 @@ export function inspectState(state: State): StateBudgetReport {
 
   if (state.mood.labels.length > 3) {
     problems.push(`mood.labels 有 ${state.mood.labels.length} 项，上限 3`);
+  }
+
+  if (state.capability !== undefined) {
+    if (state.capability.evidence.length === 0) {
+      problems.push("capability 没有 evidence：没有证据的升级不允许");
+    }
+    if (!Number.isInteger(state.capability.violations) || state.capability.violations < 0) {
+      problems.push("capability.violations 必须是非负整数");
+    }
   }
 
   return { ok: problems.length === 0, problems };
