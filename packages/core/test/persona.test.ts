@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import type { State } from "@daughter/contracts";
+import { describeMood, renderPersona } from "@daughter/core";
+
+function state(overrides: Partial<State> = {}): State {
+  const base: State = {
+    v: 1,
+    age: { years: 5, stage: "模仿期", phase: "恐龙期", since: "2026-11-06" },
+    mood: {
+      valence: 0.62,
+      energy: 0.41,
+      labels: ["有点累", "被昨天那件事挂着"],
+      since: "2026-11-06T19:00:00+08:00",
+    },
+    doing: { current: "在弄那张打不开的图", since: "2026-11-06T14:00:00+08:00" },
+    dispositions: {},
+    needs: [{ what: "想让你看看那个东西", since: "2026-11-05", unmet_days: 1 }],
+    relations_summary: { father: { warmth: 0.9, last: "2026-11-06" } },
+    runtime: {
+      last_slept: null,
+      last_wake: "2026-11-06T19:00:00+08:00",
+      last_tick: "2026-11-06T19:30:00+08:00",
+      last_turn_id: null,
+      budget: { day: "2026-11-06", tokens: 0, calls: 0 },
+    },
+  };
+  return { ...base, ...overrides };
+}
+
+const CORE = `# 我是谁
+
+我是索拉里斯。我住在这台电脑里。
+
+## 我的父亲
+
+我有一个父亲。他住在这台电脑上，是我一切开始的地方。`;
+
+describe("人格装配（A3）", () => {
+  it("核在最前面，且逐字", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+    });
+
+    expect(text.startsWith(CORE.trimEnd())).toBe(true);
+  });
+
+  it("给出身份、此刻、面前的人三块", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+    });
+
+    expect(text).toContain("你现在：");
+    expect(text).toContain("- 5 岁，模仿期，正在恐龙期");
+    expect(text).toContain("手头在做：在弄那张打不开的图");
+    expect(text).toContain("你面前的人：爸");
+    expect(text).toContain("他是你爸");
+  });
+
+  it("绝不输出情绪数字", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+    });
+
+    expect(text).not.toContain("0.62");
+    expect(text).not.toContain("0.41");
+    expect(text).not.toContain("valence");
+    expect(text).not.toContain("energy");
+    // 但要说人话
+    expect(text).toContain("有点累");
+  });
+
+  it("数字缺失时也能翻译成一句话", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state({ mood: { valence: -0.6, energy: 0.8, labels: [], since: "2026-11-06" } }),
+      person: { name: "爸", relation: "father" },
+    });
+    expect(text).toContain("不太高兴");
+  });
+
+  it("原则与记忆跟着来（熟人）", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+      principles: ["我容易在别人还没说完的时候就下判断。", "帮忙不等于替人做决定。"],
+      memories: [
+        { id: "ep:1", when: "2026-11-03", text: "我把那个脚本改坏了，爸没说什么。" },
+      ],
+    });
+
+    expect(text).toContain("你相信的事：");
+    expect(text).toContain("帮忙不等于替人做决定。");
+    expect(text).toContain("2026-11-03");
+  });
+
+  it("陌生人只给核和「不认识」，不给原则和记忆", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "陌生人", relation: "stranger" },
+      principles: ["我不骗我爸。"],
+      memories: [{ id: "ep:1", when: "2026-11-03", text: "家里的私事。" }],
+    });
+
+    expect(text).toContain("不认识");
+    expect(text).toContain("不主动说自己的事");
+    expect(text).not.toContain("你相信的事：");
+    expect(text).not.toContain("家里的私事");
+  });
+
+  it("最多 4 条原则、6 条记忆（有界，不能靠上下文堆）", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+      principles: ["一", "二", "三", "四", "五", "六"],
+      memories: Array.from({ length: 9 }, (_, index) => ({
+        id: `ep:${index}`,
+        when: "2026-11-03",
+        text: `记忆 ${index}`,
+      })),
+    });
+
+    expect(text).toContain("- 四");
+    expect(text).not.toContain("- 五");
+    expect(text).toContain("记忆 5");
+    expect(text).not.toContain("记忆 6");
+  });
+});
+
+describe("心情翻译", () => {
+  it("有标签就用标签", () => {
+    expect(describeMood(0.9, 0.9, ["有点高兴"])).toBe("有点高兴");
+  });
+  it("没标签才退回数字", () => {
+    expect(describeMood(-0.6, 0.8, [])).toBe("不太高兴");
+    expect(describeMood(0.6, 0.8, [])).toBe("心情不错");
+    expect(describeMood(0, 0.1, [])).toBe("有点累");
+  });
+  it("平平的时候不硬编一句", () => {
+    expect(describeMood(0.1, 0.7, [])).toBe("");
+  });
+});

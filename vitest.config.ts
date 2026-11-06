@@ -12,6 +12,7 @@ export default defineConfig({
       "@daughter/llm": pkg("llm"),
       "@daughter/home": pkg("home"),
       "@daughter/adapter": pkg("adapter"),
+      "@daughter/core": pkg("core"),
     },
   },
   test: {

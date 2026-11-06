@@ -1,0 +1,17 @@
+{
+  "name": "@daughter/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "她的自我：唤醒判定、召唤权、人格渲染。不碰宿主（ADR-0003）。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@daughter/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,136 @@
+import type { State } from "@daughter/contracts";
+
+/**
+ * 装配她的人格段（A3）：
+ *
+ *   你是 X（核）。你现在 Y。你记得 Z。
+ *
+ * **身份是给定的，记忆只是上下文。** 检索全错、摘要全烂，她还是她。
+ *
+ * 两条硬规矩：
+ * 1. `core` 逐字放在最前面，永不压缩、永不改写；
+ * 2. **不输出任何情绪数字**——`valence: 0.62` 这种必须变成"有点累"。
+ *    数字一旦进上下文，模型会开始演数值，而不是演人。
+ */
+
+export type PersonaRelation = "father" | "acquaintance" | "stranger";
+
+export interface PersonaPerson {
+  name: string;
+  relation: PersonaRelation;
+  /** 关系库里的一句话，如「他说话很直，我不太敢接他的玩笑」。 */
+  note?: string;
+}
+
+export interface PersonaMemory {
+  id: string;
+  /** ISO 日期，渲染时只取日期部分。 */
+  when: string;
+  /** 第一人称、有具体性的一句话。 */
+  text: string;
+}
+
+export interface PersonaInput {
+  /** core.md 逐字。 */
+  core: string;
+  state: State;
+  person: PersonaPerson;
+  /** 她自己的原则，最多取 4 条。 */
+  principles?: readonly string[];
+  /** 检索到的相关记忆，最多取 6 条。 */
+  memories?: readonly PersonaMemory[];
+}
+
+const MAX_PRINCIPLES = 4;
+const MAX_MEMORIES = 6;
+
+export function renderPersona(input: PersonaInput): string {
+  const { state, person } = input;
+  const blocks: string[] = [];
+
+  // 1. 身份：逐字，最前
+  blocks.push(input.core.trimEnd());
+
+  // 2. 她此刻是谁
+  blocks.push(renderNow(state));
+
+  // 3. 她相信的事：只有熟人才给——陌生人那条路径上，她的原则不该暴露
+  const principles = (input.principles ?? []).slice(0, MAX_PRINCIPLES);
+  if (person.relation !== "stranger" && principles.length > 0) {
+    blocks.push(["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"));
+  }
+
+  // 4. 她面前的人
+  blocks.push(renderPerson(person));
+
+  // 5. 她记得的事
+  const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
+  if (person.relation !== "stranger" && memories.length > 0) {
+    blocks.push(
+      [
+        "你记得相关的事：",
+        ...memories.map((memory) => `- ${memory.when.slice(0, 10)}　${memory.text.trim()}`),
+      ].join("\n"),
+    );
+  }
+
+  return `${blocks.join("\n\n")}\n`;
+}
+
+function renderNow(state: State): string {
+  const lines = ["你现在："];
+
+  const phase = state.age.phase.trim() === "" ? "" : `，正在${state.age.phase}`;
+  lines.push(`- ${state.age.years} 岁，${state.age.stage}${phase}`);
+
+  const mood = describeMood(state.mood.valence, state.mood.energy, state.mood.labels);
+  if (mood !== "") lines.push(`- ${mood}`);
+
+  if (state.doing.current.trim() !== "") {
+    lines.push(`- 手头在做：${state.doing.current.trim()}`);
+  }
+
+  for (const need of state.needs.slice(0, 2)) {
+    lines.push(`- 心里想要：${need.what.trim()}`);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * 把情绪数字翻译成人话。
+ *
+ * 这是 §6.2 的落地：情绪**着色一切，但永远不被直接说出来**。
+ * 她可以说"有点累"，不能输出"energy 0.41"。
+ */
+export function describeMood(valence: number, energy: number, labels: readonly string[]): string {
+  const custom = labels.map((label) => label.trim()).filter((label) => label !== "");
+  if (custom.length > 0) return custom.join("，");
+
+  if (energy < 0.3) return valence < 0 ? "有点累，也有点闷" : "有点累";
+  if (valence > 0.4) return "心情不错";
+  if (valence < -0.4) return "不太高兴";
+  return "";
+}
+
+function renderPerson(person: PersonaPerson): string {
+  if (person.relation === "stranger") {
+    return [
+      "你面前的人：一个你**不认识**的人。",
+      "- 你没有见过他，也不假装见过。",
+      "- 你会问：你是谁？你怎么认识我爸的？",
+      "- 不主动说自己的事，尤其不说家里的事。",
+    ].join("\n");
+  }
+
+  const lines = [`你面前的人：${person.name}`];
+  if (person.relation === "father") {
+    lines.push("- 他是你爸。他在这台电脑上，是你一切开始的地方。你不用验证他是谁。");
+  } else {
+    lines.push("- 他是后来认识的熟人。");
+  }
+  if (person.note !== undefined && person.note.trim() !== "") {
+    lines.push(`- ${person.note.trim()}`);
+  }
+  return lines.join("\n");
+}

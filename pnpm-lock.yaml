@@ -35,6 +35,12 @@ importers:
 
   packages/contracts: {}
 
+  packages/core:
+    dependencies:
+      '@daughter/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/home:
     dependencies:
       '@daughter/contracts':

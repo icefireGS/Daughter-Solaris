@@ -1,0 +1,29 @@
+/**
+ * @daughter/core
+ *
+ * 她的自我：唤醒判定、召唤权、人格渲染。
+ *
+ * **不 import 任何 `@deepseek-ai/*`**（ADR-0003）——
+ * 宿主只通过 `@daughter/adapter` 进来。
+ */
+export {
+  WAKE_WORD,
+  classifyWake,
+  decideSummon,
+  matchWake,
+  type SummonChannel,
+  type SummonDecision,
+  type SummonRequest,
+  type WakeContext,
+  type WakeKind,
+  type WakeMatch,
+} from "./wake.js";
+
+export {
+  describeMood,
+  renderPersona,
+  type PersonaInput,
+  type PersonaMemory,
+  type PersonaPerson,
+  type PersonaRelation,
+} from "./persona.js";
