@@ -32,7 +32,9 @@ export {
 } from "./ids.js";
 
 export {
+  dateZoned,
   fixedClock,
+  isoZoned,
   manualClock,
   systemClock,
   zonedParts,

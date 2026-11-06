@@ -10,14 +10,15 @@
 | 依赖 | 版本 | 说明 |
 |---|---|---|
 | Node | `>= 22.19.0` | DSH 的 `engines` 要求；本仓库同理 |
-| pnpm | `>= 10` | 目前只用来跑脚本；M0.1 之后管依赖 |
+| pnpm | `>= 10` | workspace + 依赖管理 |
 | DSH | `>= 0.2.1-rc.2` | 宿主。她是宿主级插件，没宿主跑不起来 |
-| Git | 任意近版本 | 快照与回滚用 |
 
-暂时**零依赖**即可跑自检：
+三条常用命令：
 
 ```bash
-node scripts/check.mjs
+pnpm install          # 装依赖 + 链接 workspace 包
+pnpm check            # 文档检查 + tsc + vitest（CI 跑的就是这个）
+pnpm daughter init    # 出生 / status 看她的状态
 ```
 
 ---

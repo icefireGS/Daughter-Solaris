@@ -92,3 +92,38 @@ export function zonedParts(at: Date, timeZone: string): ZonedParts {
 
   return { year, month, day, hour, minute, second };
 }
+
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+/**
+ * 带时区偏移的 ISO 8601，例如 `2026-11-06T19:30:00+08:00`。
+ *
+ * 事件日志用的是这个格式：人可读、带偏移、排序即时间序。
+ * 不要用 `toISOString()`——那是 UTC，读起来要换算，而她房间里的文件是给人看的。
+ */
+export function isoZoned(at: Date, timeZone: string): string {
+  const parts = zonedParts(at, timeZone);
+  const asUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+    at.getUTCMilliseconds(),
+  );
+  const offsetMinutes = Math.round((asUtc - at.getTime()) / 60_000);
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absolute = Math.abs(offsetMinutes);
+  const offset = `${sign}${pad2(Math.floor(absolute / 60))}:${pad2(absolute % 60)}`;
+
+  const date = `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+  const time = `${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`;
+  return `${date}T${time}${offset}`;
+}
+
+/** 只取日期部分 `YYYY-MM-DD`（按给定时区）。 */
+export function dateZoned(at: Date, timeZone: string): string {
+  const parts = zonedParts(at, timeZone);
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`;
+}

@@ -123,21 +123,30 @@
 
 ---
 
-## 快速开始（还没到能跑的时候）
+## 快速开始
+
+**她已经能出生了，但还不能说话。** 目前能做的事：把她的家建出来、看一眼她的状态。
 
 ```bash
 # 前置
 node >= 22.19        # DSH 的 engines 要求
 pnpm >= 10
-dsh >= 0.2.1-rc.2    # 宿主
 
-# 目前只能读文档
 git clone <this-repo>
 cd Daughter-Solaris
+pnpm install
+
+pnpm daughter init     # 出生：建目录、写核、落第一条 birth 事件
+pnpm daughter status   # 只读地看一眼：几岁、几个事件、链有没有断
 ```
 
-Phase 0 的第一个里程碑是：**新会话里没有她，说「唤醒solaris」她出现**。
-在那之前，这里不会有 `pnpm dev`。
+`init` 是幂等的：重复跑不会覆盖任何东西。`--force` 只重写「出生文件」
+（`core.md` / `character.md` / `_stranger.md` / `solaris.toml`），
+**永远不动** `principles.md`、`state.json`、`events.ndjson`——
+那三样是她自己长出来的。
+
+Phase 0 剩下的里程碑是：**新会话里没有她，说「唤醒solaris」她出现**。
+在那之前，她只是一个安静地躺在磁盘上的家。
 
 ---
 

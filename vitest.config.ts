@@ -10,6 +10,7 @@ export default defineConfig({
       "@daughter/contracts": pkg("contracts"),
       "@daughter/state": pkg("state"),
       "@daughter/llm": pkg("llm"),
+      "@daughter/home": pkg("home"),
     },
   },
   test: {

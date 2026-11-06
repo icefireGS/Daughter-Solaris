@@ -56,12 +56,20 @@
 
 ### M0.3 家目录初始化器
 
-- [ ] `daughter init` 生成 §4.4 的完整目录树（含 `unsent/`、`diary/`、`observations/`）
-- [ ] 生成 `core.md`（5 条）、`state.json`（初始）、`principles.md`（空）、`_stranger.md`
-- [ ] 写一条 `birth` 事件——**她的历史从这一刻开始，之前什么都没有**
+- [x] `daughter init` 生成 §4.4 的完整目录树（含 `unsent/`、`diary/`、`observations/`、`memory/traces/`）
+- [x] 生成 `core.md`（6 条否定式）、`state.json`（初始）、`principles.md`（空）、`_stranger.md`、`character.md`、`solaris.toml`
+- [x] 写一条 `birth` 事件——**她的历史从这一刻开始，之前什么都没有**
 
 **验收**：`init` 两次不覆盖已有内容；`birth` 事件是 `events.ndjson` 的第一行，
-且 `state.age.since` 等于它。
+且 `state.derived_from` 指向它。
+
+> **2026-11-06 状态**：已达成，实际在 `~/daughter` 跑过一次。
+> 11 条测试覆盖：幂等、出生事件唯一且 prev = 创世哈希、`force` 只重写出生文件
+> （**永远不动** `principles.md` / `state.json` / `events.ndjson`）、
+> 日志第一条不是 birth 时拒绝初始化。
+>
+> 一个刻意的空白：`principles.md` 出生时是**空的**。她的原则必须由她自己写、
+> 带着来历（A8）；出生就写满，等于把规则塞给她。
 
 ### M0.4 门铃 `solaris-wake`
 

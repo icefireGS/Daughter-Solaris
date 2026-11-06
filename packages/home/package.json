@@ -1,0 +1,18 @@
+{
+  "name": "@daughter/home",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "她的家：目录树、出生、初始文档与状态。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@daughter/contracts": "workspace:*",
+    "@daughter/state": "workspace:*"
+  }
+}

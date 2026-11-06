@@ -7,6 +7,7 @@
 | `contracts` | ✅ M0.2 | 类型、规范化 JSON、哈希链、迁移、id |
 | `llm` | ✅ M0.2 | `LlmPort` / `Embedder` 接口 + 测试替身 |
 | `state` | ✅ M0.2 | 原子写、append-only 事件日志、哈希链校验、状态存储 |
+| `home` | ✅ M0.3 | 目录树、出生（`daughter init`）、状态快照（`daughter status`） |
 | `core` | ⏳ M0.5 | 本体 Mind：状态机、回合装配、单写者与锁 |
 | `memory` | ⏳ Phase 2 | 派生视图、衰减、三路召回 |
 | `relations` | ⏳ Phase 3 | 关系库、陌生人默认态、披露账本 |
