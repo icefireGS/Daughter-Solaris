@@ -104,6 +104,34 @@ describe("心跳", () => {
   });
 });
 
+  it("打盹看的是没人说话多久，不是心跳多久", async () => {
+    const fs = await born();
+    const state = JSON.parse(await fs.readFile(statePath()));
+    // 心跳很新（刚要跳），但已经一整天没人跟她说话了
+    state.runtime.last_tick = "2026-11-06T20:59:00+08:00";
+    state.runtime.last_talk = "2026-11-05T18:00:00+08:00";
+    await fs.writeFile(statePath(), JSON.stringify(state));
+
+    const result = await tickLife(fs, {
+      homeDir: DIR,
+      timezone: TZ,
+      now: NOW,
+      idleSleepHours: 3,
+    });
+
+    expect(result.ticked).toBe(false);
+  });
+
+  it("刚有人说话就继续跳", async () => {
+    const fs = await born();
+    const state = JSON.parse(await fs.readFile(statePath()));
+    state.runtime.last_talk = "2026-11-06T20:58:00+08:00";
+    await fs.writeFile(statePath(), JSON.stringify(state));
+
+    const result = await tickLife(fs, { homeDir: DIR, timezone: TZ, now: NOW, idleSleepHours: 3 });
+    expect(result.ticked).toBe(true);
+  });
+
 describe("闭眼", () => {
   it("正常退出会留下遗嘱", async () => {
     const fs = await born();

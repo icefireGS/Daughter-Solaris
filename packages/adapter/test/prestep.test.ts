@@ -125,7 +125,11 @@ describe("人格段（persona 模式）", () => {
   let dir: string | undefined;
 
   afterEach(async () => {
-    if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+    // 后台的 touchTalk 可能还在写，Windows 上 rm 会 ENOTEMPTY；重试几次
+    if (dir !== undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
     dir = undefined;
   });
 

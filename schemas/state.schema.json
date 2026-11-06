@@ -116,6 +116,11 @@
         "last_wake": { "type": "string", "format": "date-time" },
         "last_tick": { "type": "string", "format": "date-time" },
         "last_turn_id": { "type": ["string", "null"] },
+        "last_talk": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "最后有人跟她说话的时间。打盹看这个——看心跳的话永远不会打盹。"
+        },
         "budget": {
           "type": "object",
           "additionalProperties": false,

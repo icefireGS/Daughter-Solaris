@@ -121,11 +121,17 @@ export async function tickLife(
   const lastTick = Date.parse(state.runtime.last_tick ?? "");
   const gapMs = Number.isFinite(lastTick) ? now.getTime() - lastTick : 0;
 
+  // 打盹看的是"多久没人跟她说话"，**不是**"多久没跳"。
+  // 看心跳的话每次心跳都会重置它，她永远不会睡——违背 §6.9。
+  const lastTalkRaw = state.runtime.last_talk ?? state.runtime.last_tick ?? "";
+  const lastTalk = Date.parse(lastTalkRaw);
+  const quietMs = Number.isFinite(lastTalk) ? now.getTime() - lastTalk : gapMs;
+
   const idleSleepHours = options.idleSleepHours ?? 3;
-  const sleeping = gapMs > idleSleepHours * 3600_000;
+  const sleeping = quietMs > idleSleepHours * 3600_000;
 
   if (sleeping) {
-    return { ticked: false, eventId: null, gapMs };
+    return { ticked: false, eventId: null, gapMs: quietMs };
   }
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
@@ -147,6 +153,28 @@ export async function tickLife(
   await store.save(next);
 
   return { ticked: true, eventId, gapMs };
+}
+
+/**
+ * 有人跟她说话了。
+ *
+ * 只更新 `last_talk` —— 打盹的判据。不写事件：谁说了什么由端口负责记。
+ */
+export async function touchTalk(
+  fs: FileSystemPort,
+  options: LifeOptions,
+): Promise<void> {
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  if (!(await store.exists())) return;
+
+  const { state } = await store.load();
+  await store.save({
+    ...state,
+    runtime: { ...state.runtime, last_talk: isoZoned(now, timezone) },
+  });
 }
 
 /** 正常退出：写遗嘱。**尽力而为**——5 秒预算，可能来不及。 */

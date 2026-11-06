@@ -60,6 +60,7 @@ export {
   openEyes,
   recordNap,
   tickLife,
+  touchTalk,
   type LifeOptions,
   type TickResult,
   type WakeResult,

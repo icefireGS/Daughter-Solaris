@@ -68,6 +68,8 @@ export interface RuntimeState {
   last_wake: string;
   last_tick: string;
   last_turn_id: string | null;
+  /** 最后有人跟她说话的时间。打盹看这个，不看心跳。 */
+  last_talk?: string | null;
   budget: BudgetUsage;
 }
 

@@ -9,7 +9,7 @@ import {
   type PersonaPerson,
 } from "@daughter/core";
 import type { CapabilityTier, State } from "@daughter/contracts";
-import { auditHome, closeEyes, openEyes, recordNap, tickLife } from "@daughter/home";
+import { auditHome, closeEyes, openEyes, recordNap, tickLife, touchTalk } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
@@ -125,6 +125,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const tickMinutes = config.life?.tickMinutes ?? 20;
   const idleSleepHours = config.life?.idleSleepHours ?? 3;
   const clockEnabled = config.life?.enabled !== false;
+
+  let lastTalkAt = 0;
+
+  /** 有人说话 = 她醒着。写 last_talk，打盹的判据才对。 */
+  const markTalking = (): void => {
+    const now = Date.now();
+    if (now - lastTalkAt < 30_000) return;
+    lastTalkAt = now;
+    void touchTalk(nodeFileSystem, { homeDir }).catch(() => undefined);
+  };
 
   let clock: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
@@ -287,6 +297,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const decision = await next();
     // 有人在跟她说话 = 醒了；慢时钟可以重新跳起来
     napping = false;
+    markTalking();
 
     try {
       const messages = Array.isArray(payload.messages) ? payload.messages : [];
