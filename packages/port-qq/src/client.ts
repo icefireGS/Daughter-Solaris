@@ -1,0 +1,176 @@
+import {
+  buildReply,
+  parseInbound,
+  threadOf,
+  type InboundMessage,
+  type OneBotEvent,
+} from "./onebot.js";
+
+/**
+ * OneBot v11 客户端。
+ *
+ * **方向很重要**：是她连出去见 NapCat，不是 NapCat 连进来。
+ * 这样 DSH 不需要开任何入站端口——A5 的"出网白名单"那条路走得更干净。
+ *
+ * 传输层可注入：测试里不需要真的 WebSocket 服务端。
+ */
+
+export interface WebSocketLike {
+  send(data: string): void;
+  close(): void;
+  onopen: (() => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: (() => void) | null;
+  onerror: ((error: unknown) => void) | null;
+}
+
+export type Transport = (url: string) => WebSocketLike;
+
+export interface ClientOptions {
+  /** 例：`ws://127.0.0.1:3001` */
+  url: string;
+  /** NapCat 的 access_token，走 query 参数（浏览器兼容的 WS 设不了头）。 */
+  token?: string;
+  /** 她自己的 QQ 号。事件里没带 self_id 时用它。 */
+  selfId?: string;
+  /**
+   * 收到一句话，回一句话。
+   * 返回 null = 不回复（陌生人 / 被门铃挡掉）。
+   */
+  onMessage: (message: InboundMessage) => Promise<string | null>;
+  transport?: Transport;
+  onLog?: (entry: Record<string, unknown>) => void;
+  /** 重连间隔（毫秒），指数退避到 60 秒。 */
+  reconnectMs?: number;
+}
+
+export interface ClientHandle {
+  stop: () => void;
+  /** 现在连着没有。 */
+  connected: () => boolean;
+}
+
+export function withToken(url: string, token?: string): string {
+  if (token === undefined || token === "") return url;
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}access_token=${encodeURIComponent(token)}`;
+}
+
+/** 默认传输：Node 22+ 的全局 WebSocket。 */
+const defaultTransport: Transport = (url) => new WebSocket(url) as unknown as WebSocketLike;
+
+export function connect(options: ClientOptions): ClientHandle {
+  const transport = options.transport ?? defaultTransport;
+  const baseDelay = options.reconnectMs ?? 5_000;
+
+  let socket: WebSocketLike | null = null;
+  let stopped = false;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const log = (entry: Record<string, unknown>): void => options.onLog?.(entry);
+
+  const scheduleReconnect = (): void => {
+    if (stopped || timer !== null) return;
+    attempt += 1;
+    const delay = Math.min(60_000, baseDelay * 2 ** Math.min(attempt, 4));
+    timer = setTimeout(() => {
+      timer = null;
+      open();
+    }, delay);
+    // 不让它拖住进程退出
+    (timer as unknown as { unref?: () => void }).unref?.();
+  };
+
+  const open = (): void => {
+    if (stopped) return;
+
+    let ws: WebSocketLike;
+    try {
+      ws = transport(withToken(options.url, options.token));
+    } catch (error) {
+      log({ ts: new Date().toISOString(), event: "connect-failed", message: String(error) });
+      scheduleReconnect();
+      return;
+    }
+
+    socket = ws;
+
+    ws.onopen = () => {
+      attempt = 0;
+      log({ ts: new Date().toISOString(), event: "connected", url: options.url });
+    };
+
+    ws.onclose = () => {
+      socket = null;
+      log({ ts: new Date().toISOString(), event: "closed" });
+      scheduleReconnect();
+    };
+
+    ws.onerror = (error) => {
+      log({ ts: new Date().toISOString(), event: "error", message: String(error) });
+    };
+
+    ws.onmessage = (frame) => {
+      void handleFrame(ws, frame.data);
+    };
+  };
+
+  const handleFrame = async (ws: WebSocketLike, data: unknown): Promise<void> => {
+    let event: OneBotEvent;
+    try {
+      event = JSON.parse(typeof data === "string" ? data : String(data)) as OneBotEvent;
+    } catch {
+      return;
+    }
+
+    // 心跳包之类：记一笔就走
+    if (event.post_type === "meta_event") return;
+    if (event.post_type !== "message") return;
+
+    const message = parseInbound(event, options.selfId ?? "");
+    if (message === null) return;
+
+    log({
+      ts: new Date().toISOString(),
+      event: "inbound",
+      thread: threadOf(message),
+      userId: message.userId,
+      kind: message.kind,
+      mentionedSelf: message.mentionedSelf,
+      length: message.text.length,
+    });
+
+    let reply: string | null = null;
+    try {
+      reply = await options.onMessage(message);
+    } catch (error) {
+      log({ ts: new Date().toISOString(), event: "handle-failed", message: String(error) });
+      return;
+    }
+
+    if (reply === null) {
+      log({ ts: new Date().toISOString(), event: "ignored", thread: threadOf(message) });
+      return;
+    }
+
+    const action = buildReply(message, reply);
+    try {
+      ws.send(JSON.stringify(action));
+    } catch (error) {
+      log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
+    }
+  };
+
+  open();
+
+  return {
+    stop: () => {
+      stopped = true;
+      if (timer !== null) clearTimeout(timer);
+      socket?.close();
+      socket = null;
+    },
+    connected: () => socket !== null,
+  };
+}

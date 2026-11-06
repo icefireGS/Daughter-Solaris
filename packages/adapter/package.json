@@ -24,6 +24,7 @@
     "@daughter/core": "workspace:*",
     "@daughter/home": "workspace:*",
     "@daughter/state": "workspace:*",
-    "@daughter/llm": "workspace:*"
+    "@daughter/llm": "workspace:*",
+    "@daughter/port-qq": "workspace:*"
   }
 }

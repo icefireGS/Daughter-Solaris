@@ -10,10 +10,23 @@ import {
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
 import type { Observation } from "@daughter/core";
-import { auditHome, closeEyes, converse, observeOnce, openEyes, recordNap, runBackup, tickLife, touchTalk } from "@daughter/home";
+import {
+  auditHome,
+  closeEyes,
+  converse,
+  observeOnce,
+  openEyes,
+  readBindings,
+  recordNap,
+  runBackup,
+  tickLife,
+  touchTalk,
+  whoIs,
+} from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
+import { MouthQueue, connect, threadOf, type ClientHandle } from "@daughter/port-qq";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
@@ -59,6 +72,8 @@ export interface MindPluginConfig {
    * 会花一次模型调用。默认关。
    */
   selfTest?: boolean;
+  /** QQ 端口。方向是我们连出去见 NapCat，不需要开入站端口。 */
+  qq?: { enabled?: boolean; url?: string; token?: string };
   /** 每天说话的预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls?: number; dailyTokens?: number };
   /**
@@ -153,6 +168,77 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const buildLlm = (): HostLlmPort | null =>
     hostCtx.llm === undefined ? null : new HostLlmPort({ llm: hostCtx.llm, selection: readSelection });
+
+  // ---- QQ 端口：她连出去见 NapCat，不开入站端口 -----------------------
+  const mouth = new MouthQueue({ maxPending: 8 });
+  let qqHandle: ClientHandle | null = null;
+
+  const startQq = (): void => {
+    const qq = config.qq;
+    if (qq?.enabled !== true || qq.url === undefined || qq.url === "") return;
+
+    const port = buildLlm();
+    if (port === null) {
+      appendLog(homeDir, "qq.ndjson", {
+        ts: new Date().toISOString(),
+        event: "skipped",
+        reason: "没有 llm 服务，她张不了嘴",
+      });
+      return;
+    }
+
+    qqHandle = connect({
+      url: qq.url,
+      ...(qq.token === undefined ? {} : { token: qq.token }),
+      onLog: (entry) => appendLog(homeDir, "qq.ndjson", entry),
+      onMessage: async (message) => {
+        const bindings = await readBindings(nodeFileSystem, homeDir);
+        const who = whoIs(bindings, "qq", message.userId);
+
+        // 门铃不响：陌生人不唤醒她，只记一笔
+        if (who.role === "stranger") {
+          appendFile(
+            `${homeDir}/visitors.log`,
+            `${JSON.stringify({
+              ts: new Date().toISOString(),
+              channel: "qq",
+              userId: message.userId,
+              nickname: message.nickname,
+              preview: message.text.slice(0, 80),
+            })}\n`,
+          ).catch(() => undefined);
+          return null;
+        }
+
+        const person: PersonaPerson =
+          who.role === "father"
+            ? FATHER
+            : { name: message.nickname ?? "熟人", relation: "acquaintance" };
+
+        const answer = await mouth.enqueue({
+          label: threadOf(message),
+          run: () =>
+            converse(nodeFileSystem, {
+              homeDir,
+              llm: port,
+              input: {
+                text: message.text,
+                thread: threadOf(message),
+                person,
+                source: who.role === "father" ? "father" : "foreign",
+              },
+              maxTokens: 400,
+              budget: {
+                dailyCalls: config.budget?.dailyCalls ?? 400,
+                dailyTokens: config.budget?.dailyTokens ?? 2_000_000,
+              },
+            }),
+        });
+
+        return answer?.reply ?? null;
+      },
+    });
+  };
 
   const runSelfTest = async (): Promise<void> => {
     const port = buildLlm();
@@ -323,9 +409,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         )
         .catch(() => undefined);
       startClock();
+      startQq();
       if (config.selfTest === true) void runSelfTest();
     },
     onDispose: (value) => {
+      qqHandle?.stop();
+      qqHandle = null;
       // 写遗嘱：尽力而为，5 秒预算里可能来不及——来不及就下次按"断了"处理
       void closeEyes(nodeFileSystem, { homeDir }).catch(() => undefined);
       if (!shouldLog) return;

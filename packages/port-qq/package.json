@@ -1,0 +1,17 @@
+{
+  "name": "@daughter/port-qq",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "QQ 端口：OneBot v11 客户端、消息归一化、单嘴队列。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@daughter/core": "workspace:*"
+  }
+}
