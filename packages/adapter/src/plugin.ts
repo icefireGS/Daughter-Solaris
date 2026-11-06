@@ -19,6 +19,7 @@ import {
   isGroupAllowed,
   mostUrgent,
   proactiveSituation,
+  splitMessage,
   type Observation,
 } from "@daughter/core";
 import {
@@ -155,6 +156,9 @@ interface SessionRecord {
 }
 
 const FATHER: PersonaPerson = { name: "爸", relation: "father" };
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * 插件入口。
@@ -526,7 +530,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
 
-        return answer.silent ? null : answer.reply;
+        if (answer.silent) return null;
+
+        // 人不会一次发一大段：拆成几条，一条一条发
+        const chunks = splitMessage(answer.reply);
+        if (chunks.length <= 1) return answer.reply;
+
+        const [first, ...rest] = chunks;
+        void (async () => {
+          for (const part of rest) {
+            // 打一会儿字再发，别一秒三条
+            await sleep(600 + Math.min(900, part.length * 25));
+            qqHandle?.sendPrivate(message.userId, part);
+          }
+        })();
+
+        appendLog(homeDir, "qq.ndjson", {
+          ts: new Date().toISOString(),
+          event: "split",
+          thread: threadOf(message),
+          chunks: chunks.length,
+        });
+
+        return first ?? null;
       },
     });
   };

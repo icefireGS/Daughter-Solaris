@@ -215,3 +215,11 @@ export {
   type TemperatureInput,
   type Mood,
 } from "./emotion.js";
+
+export {
+  SPLIT_MAX_CHUNK,
+  SPLIT_MAX_CHUNKS,
+  SPLIT_MIN_TOTAL,
+  splitMessage,
+  type SplitOptions,
+} from "./split.js";
