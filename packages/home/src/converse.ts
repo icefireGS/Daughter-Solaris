@@ -19,6 +19,7 @@ import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
+import { readDiaries } from "./diary.js";
 import { touchRelation } from "./relations.js";
 
 /**
@@ -116,7 +117,18 @@ export async function converse(
   const warmth = state.relations_summary[relationKey]?.warmth;
 
   // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
-  const recalled = recall(options.input.text, toCandidates(turns.slice(0, Math.max(0, turns.length - limit))));
+  // 日记也是她的记忆：那天她写下来的，比一条对话重
+  const diaries = await readDiaries(fs, options.homeDir, 7);
+  const diaryCandidates = diaries.map((entry) => ({
+    id: `diary:${entry.day}`,
+    when: `${entry.day}T21:00:00+08:00`,
+    text: entry.text,
+  }));
+
+  const recalled = recall(options.input.text, [
+    ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
+    ...diaryCandidates,
+  ]);
   const memories = [...(options.memories ?? []), ...recalled];
 
   const persona = renderPersona({

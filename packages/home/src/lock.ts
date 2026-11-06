@@ -59,7 +59,7 @@ export interface AcquireResult {
   /** 抢不到的时候，锁在谁手上。 */
   heldBy: LockInfo | null;
   /** 抢不到的原因。 */
-  reason: "free" | "taken" | "took-over-stale";
+  reason: "free" | "taken" | "took-over-stale" | "took-over-same-process";
 }
 
 export async function acquireLock(
@@ -69,6 +69,17 @@ export async function acquireLock(
 ): Promise<AcquireResult> {
   const now = input.now ?? new Date();
   const existing = await readLock(fs, homeDir);
+
+  // 同一个进程里的重载（HMR）：进程只有一个，谁拿着都无所谓，直接接管。
+  // 不加这条，每次热重载都会因为旧实例还没来得及让锁而起不来。
+  if (
+    existing !== null &&
+    existing.pid === input.pid &&
+    existing.instanceId !== input.instanceId
+  ) {
+    await write(fs, homeDir, input, now);
+    return { acquired: true, heldBy: null, reason: "took-over-same-process" };
+  }
 
   if (existing !== null && existing.instanceId !== input.instanceId) {
     const beat = Date.parse(existing.heartbeat);

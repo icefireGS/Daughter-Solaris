@@ -34,6 +34,7 @@ export const HOME_PATHS = {
   bindings: "bindings.json",
   people: "relations/people.json",
   style: "style.md",
+  diary: "diary",
   backupLedger: "log/backup.ndjson",
   toolDenials: "log/tool-denials.ndjson",
   auditCursor: "log/audit.json",

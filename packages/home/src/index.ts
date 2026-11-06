@@ -147,3 +147,12 @@ export {
   type DoctorOptions,
   type DoctorReport,
 } from "./doctor.js";
+
+export {
+  pendingDiaryDay,
+  readDiaries,
+  writeDiary,
+  type DiaryEntry,
+  type DiaryOptions,
+  type DiaryResult,
+} from "./diary.js";

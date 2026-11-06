@@ -34,6 +34,7 @@ import {
   meet,
   dropWant,
   noteActivity,
+  pendingDiaryDay,
   refreshLock,
   releaseLock,
   readWarmth,
@@ -44,6 +45,7 @@ import {
   tickLife,
   touchTalk,
   whoIs,
+  writeDiary,
 } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
@@ -264,6 +266,34 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         days: need.unmet_days,
       });
     }
+  };
+
+  /**
+   * 写日记。
+   *
+   * 只在晚上写今天的，或者第二天补昨天的——中午写今天的等于写半篇。
+   * 写不写是她的决定：她说"无"就是不想写。
+   */
+  const maybeWriteDiary = async (): Promise<void> => {
+    const port = buildLlm();
+    if (port === null) return;
+
+    const now = new Date();
+    const today = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const day = await pendingDiaryDay(nodeFileSystem, homeDir, now);
+    if (day === null) return;
+
+    // 今天的日子还没过完，晚上再写
+    if (day === today && now.getHours() < 22) return;
+
+    const result = await writeDiary(nodeFileSystem, { homeDir, llm: port, day });
+    appendLog(homeDir, "diary.ndjson", {
+      ts: new Date().toISOString(),
+      day,
+      written: result.written,
+      reason: result.reason,
+      text: result.text ?? null,
+    });
   };
 
   const startQq = (): void => {
@@ -577,7 +607,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             );
             return maybeSnapshot()
               .then(() => maybeObserve())
-              .then(() => maybeSpeak());
+              .then(() => maybeSpeak())
+              .then(() => maybeWriteDiary());
           }
           if (napping) return undefined;
           napping = true;

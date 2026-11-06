@@ -95,3 +95,34 @@ describe("一个家里只能有一个她", () => {
     expect((await acquireLock(fs, DIR, A)).acquired).toBe(true);
   });
 });
+
+describe("热重载不能把锁卡死", () => {
+  it("同一个进程换了实例号，直接接管", async () => {
+    const fs = await born();
+    await acquireLock(fs, DIR, A);
+
+    // HMR：同一个 pid，新的 instanceId
+    const reloaded = await acquireLock(fs, DIR, {
+      pid: 111,
+      instanceId: "instance-a2",
+      now: new Date(NOW.getTime() + 1000),
+    });
+
+    expect(reloaded.acquired).toBe(true);
+    expect(reloaded.reason).toBe("took-over-same-process");
+    expect((await readLock(fs, DIR))?.instanceId).toBe("instance-a2");
+  });
+
+  it("不同进程、心跳还新，还是要拦", async () => {
+    const fs = await born();
+    await acquireLock(fs, DIR, A);
+
+    const other = await acquireLock(fs, DIR, {
+      pid: 222,
+      instanceId: "instance-b",
+      now: new Date(NOW.getTime() + 1000),
+    });
+
+    expect(other.acquired).toBe(false);
+  });
+});
