@@ -190,6 +190,10 @@ export {
 
 export {
   FEELING_CLOSE,
+  MAX_READING_LENGTH,
+  READING_CLOSE,
+  READING_OPEN,
+  extractReading,
   FEELING_OPEN,
   FEELING_TTL_HOURS,
   MAX_FEELINGS,
@@ -202,6 +206,7 @@ export {
   type Appraisal,
   type AppraisalKind,
   type Feeling,
+  type ReadingExtract,
   type SelfReport,
   type Mood,
 } from "./emotion.js";

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { HOME_PATHS, BudgetExhaustedError, converse, homePath, initHome, inspectHome } from "@daughter/home";
+import {
+  HOME_PATHS,
+  BudgetExhaustedError,
+  converse,
+  homePath,
+  initHome,
+  inspectHome,
+} from "@daughter/home";
 import { FakeLlm } from "@daughter/llm";
 import { MemoryFileSystem } from "@daughter/state";
 
@@ -197,5 +204,49 @@ describe("图能不能进到模型那", () => {
     });
 
     expect(llm.requests[0]?.messages[1]?.images).toBeUndefined();
+  });
+});
+
+describe("她读到的言外之意", () => {
+  it("读到的话落进账本，不进对话", async () => {
+    const fs = await born();
+    const result = await converse(fs, {
+      homeDir: DIR,
+      llm: new FakeLlm(["<读到>他今天话很少。</读到>嗯，你歇会儿。"]),
+      now: NOW,
+      timezone: TZ,
+      input: { text: "我有点累", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(result.reply).toBe("嗯，你歇会儿。");
+    expect(result.reply).not.toContain("读到");
+
+    const events = (await fs.readFile(homePath(DIR, HOME_PATHS.events)))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    const reading = events.find(
+      (event) => (event["data"] as { kind?: string } | undefined)?.kind === "reading",
+    );
+    expect(reading).toBeDefined();
+    expect((reading?.["data"] as { text?: string }).text).toBe("他今天话很少。");
+  });
+
+  it("自己说委屈会真的进状态", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["<心里>委屈</心里>……嗯。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "刚才那样不对", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    const status = await inspectHome(fs, DIR);
+    expect(status.state?.mood.labels).toContain("委屈");
+    expect(status.state?.mood.valence).toBeLessThan(0);
   });
 });

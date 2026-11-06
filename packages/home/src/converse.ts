@@ -7,6 +7,7 @@ import {
 } from "@daughter/contracts";
 import {
   extractFeeling,
+  extractReading,
   extractTeaching,
   isSilence,
   TALK_WARMTH,
@@ -177,7 +178,8 @@ export async function converse(
   // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
   const extracted = extractTeaching(result.text, options.principles ?? []);
   // 她可以自己说「<心里>委屈</心里>」——那是她自己承认的，不是别人判的
-  const reported = extractFeeling(extracted.reply);
+  const read = extractReading(extracted.reply);
+  const reported = extractFeeling(read.reply);
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -231,6 +233,15 @@ export async function converse(
       { kind: gapHours > 24 ? "reunion" : "talked" },
       { now, timezone },
     );
+  }
+
+  // 她读到了什么，只记下来，不发给对方
+  if (read.reading !== undefined) {
+    await appendReading(log, now, timezone, {
+      text: read.reading,
+      thread: options.input.thread,
+      turnId: assistantEventId,
+    });
   }
 
   if (reported.feeling !== undefined) {
@@ -385,4 +396,28 @@ function renderHistory(history: readonly ChatMessage[]): string {
   });
 
   return ["刚才说过：", ...lines].join("\n");
+}
+
+/**
+ * 她读到的言外之意。
+ *
+ * 不发给对方，只留在她自己的账本里——
+ * 日记会用到它，以后也能查"她那句话是怎么理解的"。
+ */
+async function appendReading(
+  log: EventLog,
+  now: Date,
+  timezone: string,
+  data: { text: string; thread: string; turnId: string },
+): Promise<string> {
+  return appendEventSafe(log, { now, timezone }, (id, ts) => ({
+    v: 1,
+    id,
+    ts,
+    type: "note",
+    source: "self",
+    thread: data.thread,
+    turn_id: data.turnId,
+    data: { kind: "reading", text: data.text },
+  }));
 }

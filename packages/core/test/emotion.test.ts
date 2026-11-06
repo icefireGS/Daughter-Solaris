@@ -4,7 +4,9 @@ import {
   appraise,
   appraiseSelf,
   expireFeelings,
+  MAX_READING_LENGTH,
   extractFeeling,
+  extractReading,
   isCheerful,
   isSulking,
   type Mood,
@@ -155,5 +157,28 @@ describe("她自己的说法", () => {
   it("说了委屈，就会闹别扭——表演会反噬", () => {
     const next = appraiseSelf(mood(), "委屈");
     expect(isSulking(next)).toBe(true);
+  });
+});
+
+describe("她先读一遍，再回答", () => {
+  it("读到的话被摘掉，对方看不到", () => {
+    const read = extractReading("<读到>他今天话很少。</读到>嗯，我在。");
+    expect(read.reading).toBe("他今天话很少。");
+    expect(read.reply).toBe("嗯，我在。");
+    expect(read.reply).not.toContain("读到");
+  });
+
+  it("没读就没读，不硬凑", () => {
+    expect(extractReading("在。").reading).toBeUndefined();
+  });
+
+  it("太长的不是读到，是本日记——丢掉", () => {
+    const long = "他".repeat(MAX_READING_LENGTH + 10);
+    expect(extractReading(`<读到>${long}</读到>嗯。`).reading).toBeUndefined();
+  });
+
+  it("多行压成一行", () => {
+    const read = extractReading("<读到>他心情不好。\n可能是累了。</读到>嗯。");
+    expect(read.reading).toBe("他心情不好。 可能是累了。");
   });
 });

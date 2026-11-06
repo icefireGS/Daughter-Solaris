@@ -16,6 +16,8 @@ export interface DiarySource {
   text?: string;
   /** 醒来的那种句子（"睡了一阵子"）。 */
   note?: string;
+  /** note 事件的细分类型，如 reading。 */
+  kind?: string;
 }
 
 /** 一天至少发生这么多件事，才值得写。 */
@@ -57,6 +59,8 @@ export function summarizeDay(
       lines.push(`${time} 我记下：${trimmed}`);
     } else if (source.type === "wake") {
       lines.push(`${time} 我醒过来：${trimmed}`);
+    } else if (source.kind === "reading") {
+      lines.push(`${time} 我心里读到：${trimmed}`);
     } else {
       lines.push(`${time} ${trimmed}`);
     }

@@ -212,3 +212,47 @@ export function appraiseSelf(mood: Mood, feeling: Feeling): Mood {
     labels,
   };
 }
+
+// ---------------------------------------------------------------------------
+// 她先读一下，再回答
+// ---------------------------------------------------------------------------
+
+export const READING_OPEN = "<读到>";
+export const READING_CLOSE = "</读到>";
+/** 一句内心话最长多少字。太长的不是"读到"，是日记。 */
+export const MAX_READING_LENGTH = 100;
+
+export interface ReadingExtract {
+  reply: string;
+  /** 她对这句话的理解。不一定会说出口。 */
+  reading?: string;
+}
+
+/**
+ * 她可以写 `<读到>他今天话很少，像不太想说。</读到>`。
+ *
+ * 这是**读言外之意**的那一层：先理解，再回应。
+ * 只给自己看——摘掉之后对方看不到。
+ *
+ * 关键是它由她写，不是由另一个模型判。读错了也是她的读法。
+ */
+export function extractReading(raw: string): ReadingExtract {
+  const pattern = new RegExp(
+    READING_OPEN + "([\\s\\S]*?)" + READING_CLOSE,
+    "g",
+  );
+
+  let reading: string | undefined;
+
+  const reply = raw.replace(pattern, (_match, body: string) => {
+    const text = String(body).replace(/\s+/g, " ").trim();
+    if (text === "") return "";
+    if (reading === undefined && text.length <= MAX_READING_LENGTH) reading = text;
+    return "";
+  });
+
+  return {
+    reply: reply.replace(/\n{3,}/g, "\n\n").trim(),
+    ...(reading === undefined ? {} : { reading }),
+  };
+}
