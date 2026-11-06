@@ -16,6 +16,11 @@ import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
   auditHome,
+  feel,
+  readMood,
+  readStop,
+  resume,
+  stop,
   doctor,
   readBindings,
   writeBindings,
@@ -42,6 +47,8 @@ const HELP = `daughter —— 她的家
   daughter capability [--dir <路径>]
   daughter observe
   daughter doctor
+  daughter stop [原因] | daughter resume
+  daughter simulate <情绪事件>
   daughter bind father <QQ号> | daughter bind list
   daughter audit [--dir <路径>]
   daughter grant <档位> [--dir <路径>]
@@ -325,12 +332,41 @@ async function main(): Promise<number> {
       return 0;
     }
 
+    case "stop": {
+      const why = parsed.target ?? "爸让她停的";
+      await stop(nodeFileSystem, parsed.dir, why);
+      console.log("已停：" + why);
+      console.log("她不跳、不回、不主动。家、账本、备份都还在。");
+      console.log("恢复：pnpm daughter resume");
+      return 0;
+    }
+
+    case "resume": {
+      const was = await resume(nodeFileSystem, parsed.dir);
+      console.log(was ? "已恢复" : "她本来就没停");
+      return 0;
+    }
+
+    case "simulate": {
+      const kind = (parsed.target ?? "corrected") as never;
+      const before = await readMood(nodeFileSystem, parsed.dir);
+      const after = await feel(nodeFileSystem, parsed.dir, { kind });
+      console.log("前：" + JSON.stringify(before));
+      console.log("后：" + JSON.stringify(after.mood));
+      return 0;
+    }
+
     case "doctor": {
       const report = await doctor(nodeFileSystem, { homeDir: parsed.dir });
 
       for (const item of report.items) {
         const mark = item.level === "ok" ? "✓" : item.level === "warn" ? "!" : "✗";
         console.log(mark + " " + item.label + "  " + item.detail);
+      }
+
+      const halted = await readStop(nodeFileSystem, parsed.dir);
+      if (halted.stopped) {
+        console.log("✗ 停着  " + (halted.why ?? "") + "（" + (halted.since ?? "") + "）");
       }
 
       // 端口检查只在 CLI 做——家那层不碰网络

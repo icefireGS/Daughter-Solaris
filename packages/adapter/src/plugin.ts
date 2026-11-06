@@ -42,6 +42,7 @@ import {
   refreshLock,
   releaseLock,
   readMood,
+  readStop,
   readWarmth,
   readBindings,
   readPrinciples,
@@ -254,7 +255,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    *
    * 说什么也由她自己定——我们只把"你有件事"告诉她。
    */
+  /** 急停中：她不跳、不回、不主动。**这是父亲的手刹。** */
+  const halted = async (): Promise<boolean> => {
+    try {
+      return (await readStop(nodeFileSystem, homeDir)).stopped;
+    } catch {
+      return false;
+    }
+  };
+
   const maybeSpeak = async (): Promise<void> => {
+    if (await halted()) return;
     if (qqHandle === null || !qqHandle.connected()) return;
 
     const port = buildLlm();
@@ -380,6 +391,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qq.token === undefined ? {} : { token: qq.token }),
       onLog: (entry) => appendLog(homeDir, "qq.ndjson", entry),
       onMessage: async (message) => {
+        if (await halted()) {
+          appendLog(homeDir, "qq.ndjson", {
+            ts: new Date().toISOString(),
+            event: "ignored",
+            reason: "急停中",
+            thread: threadOf(message),
+          });
+          return null;
+        }
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "qq", message.userId);
         const fromFather = who.role === "father";
@@ -697,36 +717,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 没有 effect 就没法保证清理——宁可不起，也不要留一个停不掉的时钟
     if (typeof ctx.effect !== "function") return;
 
-    clock = setInterval(() => {
-      if (ticking) return;
-      ticking = true;
-      void tickLife(nodeFileSystem, { homeDir, idleSleepHours })
-        .then((result) => {
-          if (result.ticked) {
-            napping = false;
-            void refreshLock(nodeFileSystem, homeDir, { pid: process.pid, instanceId }).catch(
-              () => undefined,
-            );
-            return maybeSnapshot()
-              .then(() => maybeObserve())
-              .then(() => settleFeelings())
-              .then(() => maybeSpeak())
-              .then(() => maybeWriteDiary());
+        const run = async (): Promise<void> => {
+          if (ticking) return;
+          if (await halted()) return;
+          ticking = true;
+          try {
+            const result = await tickLife(nodeFileSystem, { homeDir, idleSleepHours });
+            if (result.ticked) {
+              napping = false;
+              void refreshLock(nodeFileSystem, homeDir, { pid: process.pid, instanceId }).catch(
+                () => undefined,
+              );
+              await maybeSnapshot();
+              await maybeObserve();
+              await settleFeelings();
+              await maybeSpeak();
+              await maybeWriteDiary();
+              return;
+            }
+            if (napping) return;
+            napping = true;
+            await recordNap(nodeFileSystem, { homeDir, gapMs: result.gapMs });
+          } catch (error) {
+            appendLog(homeDir, "life-errors.ndjson", {
+              ts: new Date().toISOString(),
+              message: error instanceof Error ? error.message : String(error),
+            });
+          } finally {
+            ticking = false;
           }
-          if (napping) return undefined;
-          napping = true;
-          return recordNap(nodeFileSystem, { homeDir, gapMs: result.gapMs });
-        })
-        .catch((error: unknown) => {
-          appendLog(homeDir, "life-errors.ndjson", {
-            ts: new Date().toISOString(),
-            message: error instanceof Error ? error.message : String(error),
-          });
-        })
-        .finally(() => {
-          ticking = false;
-        });
-    }, Math.max(1, tickMinutes) * 60_000);
+        };
+
+        clock = setInterval(() => {
+          void run();
+        }, Math.max(1, tickMinutes) * 60_000);
 
     clock.unref?.();
     ctx.effect(
