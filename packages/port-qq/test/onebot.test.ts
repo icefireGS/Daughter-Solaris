@@ -88,6 +88,20 @@ describe("谁能说话", () => {
     expect(parseInbound(privateEvent({ message: [] }), SELF)).toBeNull();
   });
 
+  it("记得有几张图——她看不见，但得知道有", () => {
+    const message = parseInbound(
+      privateEvent({
+        message: [
+          { type: "text", data: { text: "看这个" } },
+          { type: "image", data: { url: "http://x/1.png" } },
+          { type: "image", data: { url: "http://x/2.png" } },
+        ],
+      }),
+      SELF,
+    );
+    expect(message?.images).toBe(2);
+  });
+
   it("群消息认得出来，带群号", () => {
     const message = parseInbound(
       privateEvent({ message_type: "group", group_id: 123, message: [

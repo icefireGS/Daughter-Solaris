@@ -382,6 +382,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return null;
         }
 
+        // 图她看不见——但得知道有这回事，而且可以说出口
+        if (message.images > 0) {
+          const hint =
+            message.images === 1
+              ? "这条消息里有张图，我看不到内容。想知道是什么就问他。"
+              : "这条消息里有 " + message.images + " 张图，我看不到内容。想知道就问他。";
+          situation = situation === undefined ? hint : `${situation}\n${hint}`;
+        }
+
         const principles = forPrompt(await readPrinciples(nodeFileSystem, homeDir));
 
         const person: PersonaPerson =

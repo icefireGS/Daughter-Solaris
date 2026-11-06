@@ -39,6 +39,8 @@ export interface InboundMessage {
   nickname: string | null;
   /** 这条消息里有没有 @她。 */
   mentionedSelf: boolean;
+  /** 有几张图。她看不见图，但得知道有。 */
+  images: number;
 }
 
 const PLACEHOLDER: Record<string, string> = {
@@ -134,6 +136,10 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
   // 自己发的消息不能喂回给她
   if (userId === ownId) return null;
 
+  const images = Array.isArray(event.message)
+    ? event.message.filter((segment) => segment.type === "image").length
+    : (event.raw_message ?? "").includes("[CQ:image") ? 1 : 0;
+
   const parsed = Array.isArray(event.message)
     ? segmentsToText(event.message, ownId)
     : stripCqCodes(event.raw_message ?? (typeof event.message === "string" ? event.message : ""), ownId);
@@ -149,6 +155,7 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     groupId: kind === "group" ? String(event.group_id ?? "") : null,
     nickname: event.sender?.nickname ?? null,
     mentionedSelf: parsed.mentionedSelf,
+    images,
   };
 }
 
