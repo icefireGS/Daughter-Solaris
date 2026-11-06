@@ -14,9 +14,10 @@
 | [0003](0003-relocatable-boundary.md) | 可搬迁边界：核心包不 import 宿主 | ✅ 已采纳 |
 | [0004](0004-slow-clock-timer.md) | 慢时钟用宿主定时器，不用 `dsh-schedule` | ✅ 已采纳 |
 | [0005](0005-event-sourcing.md) | 记忆 = 事件溯源 + 派生视图；禁止迭代摘要 | ✅ 已采纳 |
-| [0006](0006-no-vector-search-v1.md) | v1 不做向量检索 | ✅ 已采纳 |
+| [0006](0006-no-vector-search-v1.md) | v1 不做向量检索 | ⛔ 已被 0009 取代 |
 | [0007](0007-prompt-injection-points.md) | 人格注入用 `systemPrompt.section/context` 分段 | ✅ 已采纳 |
-| [0008](0008-single-package-distribution.md) | 单包多发，先本地 `link:` | 🟡 待定 |
+| [0008](0008-single-package-distribution.md) | 单包多发，先本地 `link:` | ✅ 已采纳 |
+| [0009](0009-cloud-embedding-third-channel.md) | 云 embedding 作为**第三路**召回 | ✅ 已采纳 |
 
 ---
 

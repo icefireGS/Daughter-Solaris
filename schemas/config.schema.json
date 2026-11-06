@@ -92,6 +92,47 @@
         "on_exhausted": { "enum": ["throttle", "nap"], "default": "nap" }
       }
     },
+    "embedding": {
+      "type": "object",
+      "description": "第三路召回用的云向量。见 ADR-0009。必须 OpenAI 兼容，且方向固定。",
+      "additionalProperties": false,
+      "required": ["enabled", "model", "dimensions"],
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "base_url": {
+          "type": "string",
+          "description": "OpenAI 兼容根地址，例如 https://api.siliconflow.cn/v1"
+        },
+        "model": { "type": "string", "description": "例如 BAAI/bge-m3" },
+        "dimensions": {
+          "type": "integer",
+          "minimum": 64,
+          "description": "锁死。与已缓存向量的维度不符时拒绝启动，不许混用。"
+        },
+        "api_key_env": { "type": "string", "default": "EMBEDDING_API_KEY" },
+        "daily_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000000,
+          "description": "耗尽后静默降级为关键词 + 固定采样。"
+        },
+        "fallback": { "enum": ["keyword", "none"], "default": "keyword" },
+        "embed_scope": {
+          "type": "array",
+          "description": "只嵌已经抽象过的文本，绝不嵌原始 events.ndjson。",
+          "items": { "enum": ["views", "relations", "principles"] },
+          "default": ["views", "relations", "principles"],
+          "uniqueItems": true
+        },
+        "vector_slot_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0.4,
+          "description": "向量路最多占的召回槽位比例。上限 0.5，硬约束（ADR-0009）。"
+        }
+      }
+    },
     "privacy": {
       "type": "object",
       "additionalProperties": false,

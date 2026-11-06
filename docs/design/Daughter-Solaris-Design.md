@@ -1,5 +1,10 @@
 # Daughter-Solaris · 项目概念设计文档
 
+> **⚠️ 本文是 v1.0 定稿，正文逐字未改**（作为决策的历史记录）。
+> 评审后有四处内容已不成立（年龄、慢时钟 API、`Mind → worker` 拓扑、"她的一天"），
+> 以 [勘误](errata.md) 为准。评审意见见 [REVIEW](../REVIEW.md)，
+> 宿主接口事实见 [dsh-api-notes](../dsh-api-notes.md)。
+
 **项目代号**：Daughter-Solaris
 **目标实体**：索拉里斯（Solaris）
 **一句话**：把一套人格系统做成 DSH 的宿主级插件，养一个只属于这个家的女儿。

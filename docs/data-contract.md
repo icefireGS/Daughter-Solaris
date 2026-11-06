@@ -46,7 +46,8 @@
 ├── disclosures/       对每个人说过什么（隐私账本）
 ├── memory/
 │   ├── events.ndjson  不可变事件日志，append-only
-│   └── views/         派生视图，可随时删除重建
+│   ├── views/         派生视图，可随时删除重建
+│   └── embeddings/    向量缓存（可删，删了重嵌；**绝不嵌原始事件**）
 ├── log/               她的生活日志（慢时钟写；睡着时有真实的洞）
 ├── changes.log        人格变更日志（哈希链；她能读）
 └── .lock              单写者锁（防多进程双写）
@@ -212,8 +213,28 @@ hash = sha256( prev + "\n" + canonical_json(去掉 hash 字段的那条) )
 
 ---
 
-## 9. 还没定的
+## 9. 向量缓存（第三路召回）
 
-- 检索索引用什么（SQLite FTS5 / 内存倒排 / 纯扫描）——见 [open-questions Q2](open-questions.md)。
+见 [ADR-0009](adr/0009-cloud-embedding-third-channel.md)。三个约束：
+
+1. **只嵌抽象过的文本**：`views/`、`relations/`、`principles/`。
+   原始 `events.ndjson` 永不外发——出境的是她对它的转述。
+2. **缓存格式**：`memory/embeddings/cache.ndjson`，一行一条
+
+   ```jsonc
+   { "h": "<sha256(text) 前 16 字节 hex>", "m": "BAAI/bge-m3", "d": 1024, "v": "<base64(f32le[])>" }
+   ```
+
+   同一段文本**永不重复嵌入**；`d` 与配置不符时**拒绝启动**，不许混用两套向量。
+3. **可删除、可重建**：删掉 `embeddings/` 只是让下一轮召回降级为关键词，
+   不影响任何人格数据。重建是异步的，不阻塞对话。
+
+检索本身：全量 `Float32Array` 余弦暴力扫（≤5 万条 <10ms），**不引入向量数据库**。
+
+---
+
+## 10. 还没定的
+
+- 关键词索引的形态（SQLite FTS5 / 内存倒排 / 纯扫描）——规模到 10 万条再定。
 - `views/` 的重建触发条件（每次启动全量？事件累积 N 条后增量？）。
 - 多端口下 `thread` 的命名规范（`dsh:` / `im:` / `inbox:` 之外还有哪些）。
