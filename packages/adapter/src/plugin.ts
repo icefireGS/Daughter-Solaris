@@ -72,7 +72,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel"];
+export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel", "attachments"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -192,6 +192,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const hostCtx = ctx as unknown as {
     llm?: HostLlm;
     agentDefaultModel?: { currentSelection(): ModelSelection };
+    attachments?: {
+      admitPromptContent: (
+        parts: Array<Record<string, unknown>>,
+      ) => Promise<Array<Record<string, unknown>>>;
+    };
   };
 
   const readSelection = (): ModelSelection => {
@@ -204,7 +209,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const buildLlm = (): HostLlmPort | null =>
-    hostCtx.llm === undefined ? null : new HostLlmPort({ llm: hostCtx.llm, selection: readSelection });
+    hostCtx.llm === undefined
+      ? null
+      : new HostLlmPort({
+          llm: hostCtx.llm,
+          selection: readSelection,
+          admitImages: async (images) => {
+            const store = hostCtx.attachments;
+            if (store === undefined) throw new Error("宿主没有附件库");
+            return store.admitPromptContent(
+              images.map((image) => ({
+                type: "image",
+                data: image.data,
+                ...(image.mediaType === undefined ? {} : { mediaType: image.mediaType }),
+                ...(image.name === undefined ? {} : { name: image.name }),
+              })),
+            );
+          },
+        });
 
   // ---- QQ 端口：她连出去见 NapCat，不开入站端口 -----------------------
   const mouth = new MouthQueue({ maxPending: 8 });
@@ -382,8 +404,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return null;
         }
 
-        // 图她看不见——但得知道有这回事，而且可以说出口
-        if (message.images > 0) {
+        // 先把图弄到手；弄不到才告诉她看不见
+        const incomingImages =
+          message.imageSources.length === 0 ? [] : await loadImages(message.imageSources);
+
+        if (message.images > 0 && incomingImages.length === 0) {
           const hint =
             message.images === 1
               ? "这条消息里有张图，我看不到内容。想知道是什么就问他。"
@@ -440,6 +465,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   source: who.role === "father" ? "father" : "foreign",
                 },
                 ...(situation === undefined ? {} : { situation }),
+                ...(incomingImages.length === 0 ? {} : { images: incomingImages }),
                 principles,
                 ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
                 historyLimit: 6,
@@ -925,4 +951,54 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
     persona: renderPersona({ core, state, person: FATHER }),
     tier: state.capability?.tier ?? "none",
   };
+}
+
+/** 把 OneBot 给的图读成字节。读不到就是 null——不猜、不编。 */
+async function readImageBytes(source: string): Promise<Uint8Array | null> {
+  try {
+    if (source.startsWith("file://")) {
+      let path = decodeURIComponent(source.replace(/^file:\/\//i, ""));
+      // Windows 的 file:///D:/x.png 会多一个前导斜杠，Node 认不出来
+      if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+      return new Uint8Array(await readFile(path));
+    }
+    if (!/^https?:/i.test(source)) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch(source, { signal: controller.signal });
+      if (!response.ok) return null;
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength > 8 * 1024 * 1024) return null;
+      return new Uint8Array(buffer);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function guessMediaType(source: string): string | undefined {
+  const lower = source.toLowerCase();
+  if (lower.includes(".png")) return "image/png";
+  if (lower.includes(".webp")) return "image/webp";
+  if (lower.includes(".gif")) return "image/gif";
+  if (lower.includes(".jpg") || lower.includes(".jpeg")) return "image/jpeg";
+  return undefined;
+}
+
+/** 最多取两张：多了既慢又贵。 */
+async function loadImages(sources: readonly string[]): Promise<Array<{ data: string; mediaType?: string }>> {
+  const out: Array<{ data: string; mediaType?: string }> = [];
+  for (const source of sources.slice(0, 2)) {
+    const bytes = await readImageBytes(source);
+    if (bytes === null) continue;
+    out.push({
+      data: Buffer.from(bytes).toString("base64"),
+      ...(guessMediaType(source) === undefined ? {} : { mediaType: guessMediaType(source) }),
+    });
+  }
+  return out;
 }

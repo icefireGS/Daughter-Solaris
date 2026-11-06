@@ -14,7 +14,7 @@ import {
   toCandidates,
   type PersonaPerson,
 } from "@daughter/core";
-import type { ChatMessage, LlmPort } from "@daughter/llm";
+import type { ChatImage, ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
@@ -49,6 +49,8 @@ export interface ConverseInput {
   person: PersonaPerson;
   /** 这话是谁说的。她的回答永远是 `self`。 */
   source: EventSource;
+  /** 这条消息附带的图。宿主收不了就当没有。 */
+  images?: readonly ChatImage[];
 }
 
 export interface ConverseOptions {
@@ -158,7 +160,11 @@ export async function converse(
 
   const messages: ChatMessage[] = [
     { role: "system", content: withHistory },
-    { role: "user", content: options.input.text },
+    {
+      role: "user",
+      content: options.input.text,
+      ...(options.input.images === undefined ? {} : { images: options.input.images }),
+    },
   ];
 
   const result = await options.llm.complete({

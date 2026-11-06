@@ -38,6 +38,7 @@ ctx.provide("llm", { async *stream() {} });
 ctx.provide("agentDefaultModel", {
   currentSelection: () => ({ provider: "smoke", model: "smoke" }),
 });
+ctx.provide("attachments", { admitPromptContent: async (parts) => parts });
 const fork = ctx.plugin(mod, { homeDir: "/tmp/solaris-smoke", log: false });
 await fork;
 

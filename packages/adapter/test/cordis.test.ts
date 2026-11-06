@@ -16,6 +16,9 @@ function host(): Context {
   ctx.provide("agentDefaultModel", {
     currentSelection: () => ({ provider: "test", model: "test-model" }),
   });
+  ctx.provide("attachments", {
+    admitPromptContent: async (parts: unknown[]) => parts,
+  });
   return ctx;
 }
 

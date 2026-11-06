@@ -159,3 +159,43 @@ describe("她自己的嘴", () => {
     expect(persona).not.toContain("家里的私事");
   });
 });
+
+describe("图能不能进到模型那", () => {
+  it("带图的消息把图一起交给模型层", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["看到了。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: {
+        text: "看这个",
+        thread: "qq:1",
+        person: DAD,
+        source: "father",
+        images: [{ data: "AAAA", mediaType: "image/png" }],
+      },
+    });
+
+    const user = llm.requests[0]?.messages[1];
+    expect(user?.role).toBe("user");
+    expect(user?.images?.[0]?.mediaType).toBe("image/png");
+  });
+
+  it("没有图就不带那个字段", async () => {
+    const fs = await born();
+    const llm = new FakeLlm(["嗯。"]);
+
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    });
+
+    expect(llm.requests[0]?.messages[1]?.images).toBeUndefined();
+  });
+});

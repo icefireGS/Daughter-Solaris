@@ -7,6 +7,7 @@
 export {
   cosineSimilarity,
   l2Normalize,
+  type ChatImage,
   type ChatMessage,
   type ChatRequest,
   type ChatResult,

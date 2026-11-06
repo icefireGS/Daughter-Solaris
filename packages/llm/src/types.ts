@@ -7,9 +7,19 @@
 
 export type ChatRole = "system" | "user" | "assistant";
 
+export interface ChatImage {
+  /** base64（不带 data: 前缀）。 */
+  data: string;
+  /** 如 image/png。 */
+  mediaType?: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   role: ChatRole;
   content: string;
+  /** 这一条附带的图。宿主能收就收，不能收就退回纯文本。 */
+  images?: readonly ChatImage[];
 }
 
 export interface ChatRequest {

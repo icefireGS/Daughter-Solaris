@@ -41,6 +41,8 @@ export interface InboundMessage {
   mentionedSelf: boolean;
   /** 有几张图。她看不见图，但得知道有。 */
   images: number;
+  /** 图在哪（file:// 或 http(s)://）。取不到的为空。 */
+  imageSources: string[];
 }
 
 const PLACEHOLDER: Record<string, string> = {
@@ -136,9 +138,15 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
   // 自己发的消息不能喂回给她
   if (userId === ownId) return null;
 
+  const imageSegments = Array.isArray(event.message)
+    ? event.message.filter((segment) => segment.type === "image")
+    : [];
   const images = Array.isArray(event.message)
-    ? event.message.filter((segment) => segment.type === "image").length
+    ? imageSegments.length
     : (event.raw_message ?? "").includes("[CQ:image") ? 1 : 0;
+  const imageSources = imageSegments
+    .map((segment) => segment.data?.["url"] ?? segment.data?.["file"])
+    .filter((value): value is string => typeof value === "string" && value !== "");
 
   const parsed = Array.isArray(event.message)
     ? segmentsToText(event.message, ownId)
@@ -156,6 +164,7 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     nickname: event.sender?.nickname ?? null,
     mentionedSelf: parsed.mentionedSelf,
     images,
+    imageSources,
   };
 }
 

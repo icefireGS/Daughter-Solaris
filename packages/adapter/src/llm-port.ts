@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRequest, ChatResult, LlmPort } from "@daughter/llm";
+import type { ChatImage, ChatMessage, ChatRequest, ChatResult, LlmPort } from "@daughter/llm";
 
 /**
  * 把宿主的 `ctx.llm` 包成她世界里的 `LlmPort`。
@@ -34,23 +34,49 @@ export interface ModelSelection {
 export interface HostLlmOptions {
   llm: HostLlm;
   selection: () => ModelSelection;
+  /**
+   * 把图片交给宿主的附件库，换回可以直接塞进 messages 的块。
+   * 不提供就只能发纯文本——图会被丢掉，而不是发一张模型看不懂的东西。
+   */
+  admitImages?: (images: readonly ChatImage[]) => Promise<Array<Record<string, unknown>>>;
 }
 
 /** 宿主消息：[{ role, content: [{type:"text", text}] }] */
-function toHostMessages(messages: readonly ChatMessage[]): Array<Record<string, unknown>> {
-  return messages.map((message) => ({
-    role: message.role,
-    content: [{ type: "text", text: message.content }],
-  }));
+async function toHostMessages(
+  messages: readonly ChatMessage[],
+  admitImages: HostLlmOptions["admitImages"],
+): Promise<Array<Record<string, unknown>>> {
+  const out: Array<Record<string, unknown>> = [];
+
+  for (const message of messages) {
+    const content: Array<Record<string, unknown>> = [];
+    if (message.content !== "") content.push({ type: "text", text: message.content });
+
+    if (message.images !== undefined && message.images.length > 0 && admitImages !== undefined) {
+      try {
+        content.push(...(await admitImages(message.images)));
+      } catch {
+        // 图送不进去就当没发——**不要**让她看见 "收到一张图" 然后编内容
+        content.push({ type: "text", text: "（有一张图我没收到）" });
+      }
+    }
+
+    out.push({ role: message.role, content: content.length === 0 ? [{ type: "text", text: "" }] : content });
+  }
+
+  return out;
 }
 
 export class HostLlmPort implements LlmPort {
   readonly #llm: HostLlm;
   readonly #selection: () => ModelSelection;
 
+  readonly #admitImages: HostLlmOptions["admitImages"];
+
   constructor(options: HostLlmOptions) {
     this.#llm = options.llm;
     this.#selection = options.selection;
+    this.#admitImages = options.admitImages;
   }
 
   async complete(request: ChatRequest): Promise<ChatResult> {
@@ -58,7 +84,7 @@ export class HostLlmPort implements LlmPort {
     const options: Record<string, unknown> = {
       provider: selection.provider,
       model: selection.model,
-      messages: toHostMessages(request.messages),
+      messages: await toHostMessages(request.messages, this.#admitImages),
     };
 
     if (selection.reasoningEffort !== undefined) options["reasoningEffort"] = selection.reasoningEffort;
