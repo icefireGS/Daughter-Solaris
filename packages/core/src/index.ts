@@ -336,3 +336,5 @@ export {
   quietSituation,
   type FarewellExtract,
 } from "./quiet.js";
+
+export { describeHost, type HostMetrics } from "./host.js";

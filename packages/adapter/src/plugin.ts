@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
   classifyWake,
   decideSummon,
@@ -17,6 +17,7 @@ import {
   QUIET_START_HOUR,
   isSulking,
   quietSituation,
+  describeHost,
   describePerson,
   nameIn,
   groupSituation,
@@ -511,6 +512,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           situation = situation === undefined ? hint : `${situation}\n${hint}`;
         }
 
+        // 她住在这台电脑里：机器累不累，她感觉得到
+        const hostLine = describeHost({
+          memoryUsed: 1 - freemem() / totalmem(),
+          uptimeHours: osUptime() / 3600,
+        });
+
         const principles = forPrompt(await readPrinciples(nodeFileSystem, homeDir));
         const stickers = await listStickers(nodeFileSystem, homeDir);
 
@@ -575,6 +582,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
                 } satisfies PersonaPerson;
               })();
+
+        if (hostLine !== null) {
+          situation = situation === undefined ? hostLine : `${situation}
+${hostLine}`;
+        }
 
         const answer = await mouth.enqueue({
           label: threadOf(message),
