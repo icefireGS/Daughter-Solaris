@@ -25,7 +25,6 @@ import {
   bodyMoodCeiling,
   bodyOf,
   computeBody,
-  describeBody,
   personOf,
   TALK_WARMTH,
   temperatureFor,
@@ -263,10 +262,23 @@ export async function converse(
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
     ...(memories.length === 0 ? {} : { memories }),
-    ...(options.situation === undefined ? {} : { situation: options.situation }),
+    situation: [
+      state.doing.current.trim() === "" ? "" : `我手头在做：${state.doing.current.trim()}。`,
+      options.situation ?? "",
+    ]
+      .filter((part) => part !== "")
+      .join("\n"),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
-    hunger: describeBody(body).join("\n"),
+    // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
+    vitals: {
+      now: isoZoned(now, timezone),
+      stamina: body.stamina,
+      fullness: body.fullness,
+      fatigue: body.fatigue,
+      usedCalls: budget.calls,
+      limitCalls: (options.budget?.dailyCalls ?? 400) + bonus,
+    },
     ...(warmth === undefined ? {} : { warmth }),
   });
 

@@ -55,7 +55,8 @@ describe("人格装配（A3）", () => {
 
     expect(text).toContain("你现在：");
     expect(text).toContain("- 5 岁，模仿期，正在恐龙期");
-    expect(text).toContain("手头在做：在弄那张打不开的图");
+    // "手头在做"是世界的事，由 situation 给，不进"你现在"
+    expect(text).not.toContain("手头在做");
     expect(text).toContain("你面前的人：爸");
     expect(text).toContain("他是你爸");
   });

@@ -163,7 +163,7 @@ export function renderPersona(input: PersonaInput): string {
         "要不要记住、记成什么样，由我自己定——",
         "想记住就写一句：<记下>我……</记下>。",
         "心里想要什么，也可以写 <想>……</想>。写了我才会真的想。",
-        "想让我替你去碰电脑（看文件、跑命令），就写 <动手>要做的事</动手>。手是借来的，起一个窗口要等十几秒。",
+        "手：能通过 DSH 的工具窗口读写文件、跑命令。想动手就写 <动手>要做的事</动手>；起一个窗口大约十几秒。",
         "他没说不对的事，我不改自己。",
         "心里不好受的时候，我可以写一句 <心里>委屈</心里>。不用解释为什么。",
         "他说话有时候不是字面意思。先在心里读一下他什么意思，再回答——",
@@ -243,14 +243,9 @@ function renderNow(state: State): string {
     (labels.length === 0 ? "" : `（她自己写的：${labels.join("、")}）`);
   lines.push(moodLine);
 
-  if (state.doing.current.trim() !== "") {
-    lines.push(`- 手头在做：${state.doing.current.trim()}`);
-  }
-
-  for (const need of state.needs.slice(0, 2)) {
-    lines.push(`- 想要弄明白：${need.what.trim()}`);
-  }
-
+  // 这里**只放她身体上的事**。
+  // "手头在做" 是世界那边的事实（她看到什么），由 situation 给；
+  // "想要" 统一在 wants 块里渲染一次，不重复。
   return lines.join("\n");
 }
 
