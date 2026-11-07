@@ -289,3 +289,12 @@ export {
   type HungerInput,
   type HungerLevel,
 } from "./hunger.js";
+
+export {
+  bodyMoodCeiling,
+  bodyOf,
+  computeBody,
+  describeBody,
+  restBody,
+  type BodyFacts,
+} from "./body.js";

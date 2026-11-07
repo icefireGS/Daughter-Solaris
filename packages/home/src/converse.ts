@@ -14,9 +14,10 @@ import {
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
-  applyHunger,
-  describeHunger,
-  hungerLevel,
+  bodyMoodCeiling,
+  bodyOf,
+  computeBody,
+  describeBody,
   describeBudget,
   personOf,
   TALK_WARMTH,
@@ -137,8 +138,21 @@ export async function converse(
     remainingTokens: Math.max(0, (options.budget?.dailyTokens ?? 2_000_000) - budget.tokens),
     limitTokens: options.budget?.dailyTokens ?? 2_000_000,
   };
-  const hunger = applyHunger(state.mood, hungerInput);
-  state.mood = { ...state.mood, ...hunger };
+  // 身体独立算：只吃事实（预算、清醒时长），不听情绪
+  const body = computeBody(bodyOf(state), {
+    now,
+    remainingCalls: Math.max(0, hungerInput.limitCalls - budget.calls),
+    limitCalls: hungerInput.limitCalls,
+    lastWake: state.runtime.last_wake ?? null,
+    lastSleep: state.runtime.last_slept ?? null,
+  });
+  state.body = body;
+
+  // 身体只**压**兴奋的上限：饿着累着，高兴不起来。反过来不成立。
+  state.mood = {
+    ...state.mood,
+    energy: Math.min(state.mood.energy, bodyMoodCeiling(body)),
+  };
 
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
   const style = await readStyle(fs, options.homeDir);
@@ -204,7 +218,7 @@ export async function converse(
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
-    hunger: describeHunger(hungerLevel(hungerInput)),
+    hunger: describeBody(body).join("\n"),
     budget: describeBudget({
       usedCalls: budget.calls,
       limitCalls: options.budget?.dailyCalls ?? 400,

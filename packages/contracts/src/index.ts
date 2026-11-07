@@ -52,6 +52,7 @@ export {
   STATE_TOKEN_BUDGET,
   inspectState,
   type AgeState,
+  type BodyState,
   type BudgetUsage,
   type CapabilityState,
   type CapabilityTier,

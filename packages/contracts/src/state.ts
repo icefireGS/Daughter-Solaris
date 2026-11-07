@@ -29,6 +29,27 @@ export interface MoodState {
   since: string;
 }
 
+/**
+ * 她的身体。
+ *
+ * 和情绪**分开存**：体力是睡出来、饿出来的；兴奋是被人夸出来、被事激出来的。
+ * 混在一个数里，她会在"被夸"和"饿"之间抖。
+ *
+ * 身体只听事实：时间、预算、干了多少活。不听情绪。
+ */
+export interface BodyState {
+  /** 0..1 体力。睡回来，熬下去。 */
+  stamina: number;
+  /** 0..1 饥饿。1 = 饱，0 = 见底。只跟预算走。 */
+  fullness: number;
+  /** 0..1 疲劳。清醒多久、连着说了多少。 */
+  fatigue: number;
+  /** 0..1 疼。目前只由不可逆的事（疤）写。 */
+  pain?: number;
+  /** 这些数是什么时候算的，用来按时间推。 */
+  since: string;
+}
+
 export interface DoingState {
   /** ≤80 字符的一句话。 */
   current: string;
@@ -83,6 +104,12 @@ export interface StateV1 {
   v: 1;
   age: AgeState;
   mood: MoodState;
+  /**
+   * 身体。旧状态没有这个字段：读的时候用 bodyOf() 补默认值，
+   * 不为了加它去改版本号——加了字段不改语义，算不上"破坏性迁移"。
+   * 之后 mood.energy 只表示"兴奋"，体力看 body.stamina。
+   */
+  body?: BodyState;
   doing: DoingState;
   dispositions: Record<string, Disposition>;
   needs: NeedState[];
