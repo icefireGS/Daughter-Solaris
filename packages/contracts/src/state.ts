@@ -56,6 +56,8 @@ export interface RelationSummaryState {
 }
 
 export interface BudgetUsage {
+  /** 爸今天额外给的份。她饿了会开口要。 */
+  bonus?: number;
   day: string;
   tokens: number;
   calls: number;

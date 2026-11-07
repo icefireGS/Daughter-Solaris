@@ -277,3 +277,15 @@ export {
   type BudgetLevel,
   type BudgetView,
 } from "./budget.js";
+
+export {
+  applyHunger,
+  describeHunger,
+  energyCeiling,
+  hungerLevel,
+  moodFloor,
+  satiety,
+  type HungerEffect,
+  type HungerInput,
+  type HungerLevel,
+} from "./hunger.js";

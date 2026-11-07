@@ -11,7 +11,9 @@
  * 那需要活的宿主；这里只是读写她的房间，不叫醒她。
  */
 import { homedir } from "node:os";
-import { readFileSync as readSync, existsSync } from "node:fs";
+import { readFileSync as readSync, writeFileSync as writeSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { isoZoned } from "@daughter/contracts";
 import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
@@ -353,6 +355,25 @@ async function main(): Promise<number> {
       const after = await feel(nodeFileSystem, parsed.dir, { kind });
       console.log("前：" + JSON.stringify(before));
       console.log("后：" + JSON.stringify(after.mood));
+      return 0;
+    }
+
+    case "feed": {
+      // 她饿了会开口要；给了，今天的份就多出来
+      const amount = Number(parsed.target ?? "");
+      if (!Number.isInteger(amount) || amount <= 0) {
+        console.log("用法：daughter feed <次数>（比如 daughter feed 50）");
+        return 1;
+      }
+      const statePath = join(parsed.dir, "state.json");
+      const raw = JSON.parse(readSync(statePath, "utf8"));
+      const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
+      raw.runtime.budget =
+        raw.runtime.budget.day === today
+          ? { ...raw.runtime.budget, bonus: (raw.runtime.budget.bonus ?? 0) + amount }
+          : { day: today, calls: 0, tokens: 0, bonus: amount };
+      writeSync(statePath, JSON.stringify(raw, null, 2) + "\n");
+      console.log("给今天的份加了 " + amount + " 次，共 " + raw.runtime.budget.bonus + " 次加餐");
       return 0;
     }
 

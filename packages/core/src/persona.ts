@@ -55,6 +55,13 @@ export interface PersonaInput {
    * 让她知道，她才可能自己省着用。
    */
   budget?: string;
+  /**
+   * 她的身体状况：饿不饿。
+   *
+   * 这不是提示词，是**身体感觉**——饿的时候她的精力会被真的压下去，
+   * 这里只是把这件事说出来。
+   */
+  hunger?: string;
   /** 说话的样子（style.md）。给样本，不给形容词。 */
   style?: string;
   /**
@@ -88,6 +95,11 @@ export function renderPersona(input: PersonaInput): string {
   // 2.5 今天还能想几次：这是她自己的身体状况，得让她知道
   if (input.budget !== undefined && input.budget.trim() !== "") {
     blocks.push({ text: input.budget.trim(), drop: 1 });
+  }
+
+  // 2.6 饿：身体状况和"此刻"同级，不能被预算裁掉
+  if (input.hunger !== undefined && input.hunger.trim() !== "") {
+    blocks.push({ text: input.hunger.trim(), drop: 1 });
   }
 
   // 3. 她相信的事：**对谁都一样**。

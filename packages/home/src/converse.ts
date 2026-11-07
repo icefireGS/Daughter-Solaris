@@ -14,6 +14,9 @@ import {
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
+  applyHunger,
+  describeHunger,
+  hungerLevel,
   describeBudget,
   personOf,
   TALK_WARMTH,
@@ -126,6 +129,17 @@ export async function converse(
 
   const budget = checkBudget(state, options.budget, now, timezone);
 
+  // 饿是**身体**，不是账本：进人设之前先落到她身上
+  const bonus = budget.day === isoZoned(now, timezone).slice(0, 10) ? (state.runtime.budget.bonus ?? 0) : 0;
+  const hungerInput = {
+    usedCalls: budget.calls,
+    limitCalls: (options.budget?.dailyCalls ?? 400) + bonus,
+    remainingTokens: Math.max(0, (options.budget?.dailyTokens ?? 2_000_000) - budget.tokens),
+    limitTokens: options.budget?.dailyTokens ?? 2_000_000,
+  };
+  const hunger = applyHunger(state.mood, hungerInput);
+  state.mood = { ...state.mood, ...hunger };
+
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
   const style = await readStyle(fs, options.homeDir);
 
@@ -190,6 +204,7 @@ export async function converse(
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
+    hunger: describeHunger(hungerLevel(hungerInput)),
     budget: describeBudget({
       usedCalls: budget.calls,
       limitCalls: options.budget?.dailyCalls ?? 400,
@@ -394,7 +409,8 @@ function checkBudget(
 
   if (limit === undefined) return snapshot;
 
-  if (snapshot.calls >= limit.dailyCalls) {
+  const bonus = current.day === day ? (current.bonus ?? 0) : 0;
+  if (snapshot.calls >= limit.dailyCalls + bonus) {
     throw new BudgetExhaustedError("今天说过的话够多了，我先睡。");
   }
   if (snapshot.tokens >= limit.dailyTokens) {
