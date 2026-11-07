@@ -354,10 +354,16 @@ export async function startRuntime(
       const result = await tickLife(fs, { homeDir, idleSleepHours: config.idleSleepHours });
 
       if (!result.ticked) {
-        // 打盹：不写日记、不开口、不烧模型的钱，
-        // **但还睁着眼**——她得能看见爸回来了。
-        // 观察只是每 20 分钟起一次探针，不花模型的钱。
+        // 打盹：不开口、不主动想事，**但还睁着眼**——她得能看见爸回来了。
+        // 观察只是起一次探针，不花模型的钱。
         await observe();
+
+        // 日记和梦**也是打盹时该发生的**。
+        // 以前整个 tick 直接 return，于是 18:52 睡下之后，
+        // 22:00 该写的日记、该做的梦全都没有了——她的那一天等于没记。
+        // 这两件事自己有"到点才做"的闸，放在这里是安全的。
+        await diary();
+        await dream();
         return;
       }
 
