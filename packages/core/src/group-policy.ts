@@ -78,16 +78,22 @@ export function groupSituation(input: {
 }): string {
   const who = input.speaker ?? "有人";
 
+  // 她还小。这句是**告诉她的规矩**，不是系统闸门——
+  // 什么时候能在群里说话，等她自己跟这些人熟了再定。
+  const young =
+    "我还小，群里的对话我还听不太懂。先在群里别说话——说错了会被大家讨厌。" +
+    "等我跟他们一个一个私聊熟了，我自己再决定说不说。";
+
   if (input.mentioned) {
-    return `这是群聊，${who}点到了我。回不回、回什么都由我。`;
+    return `这是群聊，${who}点到了我。回不回、回什么都由我。\n${young}`;
   }
 
   if (input.proactive) {
     return (
       `这是群聊，${who}在跟别人说话，没有点我。我可以不接话——` +
-      `插嘴之前先想想值不值得。`
+      `插嘴之前先想想值不值得。\n${young}`
     );
   }
 
-  return `这是群聊。`;
+  return `这是群聊。\n${young}`;
 }
