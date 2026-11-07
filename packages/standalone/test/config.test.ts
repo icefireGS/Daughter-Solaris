@@ -25,7 +25,8 @@ describe("独立运行的配置", () => {
     const dir = homeWith({ llm: { apiKey: "sk-test" } });
     const config = loadConfig(dir);
     expect(config.llm.baseUrl).toBe("https://api.deepseek.com");
-    expect(config.llm.model).toBe("deepseek-chat");
+    expect(config.llm.model).toBe("deepseek-flash");
+    expect(config.llm.reasoningEffort).toBe("max");
     expect(config.qq.url).toBe("ws://127.0.0.1:3001");
   });
 

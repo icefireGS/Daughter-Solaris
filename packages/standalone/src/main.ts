@@ -12,7 +12,13 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 export interface StandaloneConfig {
   homeDir: string;
-  llm: { baseUrl: string; apiKey: string; model: string };
+  llm: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    /** 思考挡位：none | low | high | max（默认 max——她要真想事情）。 */
+    reasoningEffort?: "none" | "low" | "high" | "max";
+  };
   qq: { url: string; token?: string; selfId?: string; groups?: string[] };
   tickMinutes: number;
   idleSleepHours: number;
@@ -21,7 +27,12 @@ export interface StandaloneConfig {
 }
 
 interface RawConfig {
-  llm?: { baseUrl?: string; apiKey?: string; model?: string };
+  llm?: {
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+    reasoningEffort?: "none" | "low" | "high" | "max";
+  };
   qq?: { url?: string; token?: string; selfId?: string; groups?: string[] };
   tickMinutes?: number;
   idleSleepHours?: number;
@@ -57,7 +68,8 @@ export function loadConfig(homeDir: string): StandaloneConfig {
     llm: {
       baseUrl: parsed.llm?.baseUrl ?? "https://api.deepseek.com",
       apiKey,
-      model: parsed.llm?.model ?? "deepseek-chat",
+      model: parsed.llm?.model ?? "deepseek-flash",
+      reasoningEffort: parsed.llm?.reasoningEffort ?? "max",
     },
     qq: {
       url: parsed.qq?.url ?? "ws://127.0.0.1:3001",
@@ -85,6 +97,9 @@ export async function serve(config: StandaloneConfig): Promise<ServeHandle> {
       baseUrl: config.llm.baseUrl,
       apiKey: config.llm.apiKey,
       model: config.llm.model,
+      ...(config.llm.reasoningEffort === undefined
+        ? {}
+        : { reasoningEffort: config.llm.reasoningEffort }),
     }),
     qq: config.qq,
     tickMinutes: config.tickMinutes,

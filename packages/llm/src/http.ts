@@ -16,6 +16,8 @@ export interface HttpLlmOptions {
   /** 测试用：替换 fetch。 */
   fetchImpl?: typeof fetch;
   maxTokens?: number;
+  /** 官方挡位：none | low | high | max（默认 high）。 */
+  reasoningEffort?: "none" | "low" | "high" | "max";
 }
 
 interface CompletionBody {
@@ -50,6 +52,9 @@ export function createHttpLlm(options: HttpLlmOptions): {
             model: options.model,
             messages: request.messages.map(toWire),
             ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+            ...(options.reasoningEffort === undefined
+              ? {}
+              : { reasoning_effort: options.reasoningEffort }),
             ...(options.maxTokens === undefined
               ? {}
               : { max_tokens: options.maxTokens }),
