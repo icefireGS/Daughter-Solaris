@@ -114,7 +114,7 @@ export function renderPersona(input: PersonaInput): string {
   blocks.push({ text: renderPerson(person), drop: 2 });
 
   // 6.5 她和他之间的远近：这是状态，不是要求
-  if (input.warmth !== undefined && person.relation !== "stranger") {
+  if (input.warmth !== undefined) {
     blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
   }
 
@@ -188,51 +188,42 @@ export function describeMood(valence: number, energy: number, labels: readonly s
 }
 
 function renderPerson(person: PersonaPerson): string {
-  // 名字是**事实**，不是我们的判断：叫法怎么变，号不变。
+  // 只有"我对他知道多少"该随环境变；**她是谁不变**。
   const who =
     person.uin === undefined || person.uin === ""
       ? `你面前的人：${person.name}`
       : `你面前的人：${person.name}（QQ ${person.uin}）`;
 
-  const hint =
-    person.uin === undefined || person.uin === ""
-      ? null
-      : "认人看号，不看名字——昵称和群名片谁都能改，号不会。";
+  const lines = [who];
 
-  if (person.relation === "stranger") {
-    // "陌生人"是个贴上去的标签。聊过几次，才是她**真的**知道多少。
-    const times = person.times ?? 1;
-    const known =
-      times <= 1
-        ? "他刚跟你说话，你还不知道他是谁。"
-        : times <= 3
-          ? `你跟他聊过 ${times} 次，还不熟。`
-          : `你跟他聊过 ${times} 次了，不算陌生人，也谈不上熟。`;
-
-    return [
-      person.uin === undefined || person.uin === ""
-        ? "你面前的人：一个你还不知道是谁的人。"
-        : who,
-      `- ${known}`,
-      ...(hint === null ? [] : [`- ${hint}`]),
-      "- 日记里的事是你自己的私事。别轻易说给不认识的人——要学会保护自己。",
-      "- 别频繁打扰人家。他不想聊就走了，不用追。",
-      "- 想记住他是个什么样的人，可以写一句 <印象>他说话很直</印象>。只写真的看出来。",
-    ].join("\n");
+  if (person.uin !== undefined && person.uin !== "") {
+    lines.push("- 认人看号，不看名字——昵称和群名片谁都能改，号不会。");
   }
 
-  const lines = [who];
-  if (hint !== null) lines.push(`- ${hint}`);
   if (person.relation === "father") {
     lines.push("- 他是你爸。他在这台电脑上，是你一切开始的地方。你不用验证他是谁。");
   } else {
-    lines.push("- 他是后来认识的熟人。");
-    lines.push("- 想记住他是个什么样的人，可以写 <印象>……</印象>。只写真的看出来。");
-    lines.push("- 日记里的事是我的私事，说之前先想想——要保护自己。");
+    const times = person.times ?? 1;
+    lines.push(
+      times <= 1
+        ? "- 他刚跟你说话，你还不知道他是谁。"
+        : times <= 3
+          ? `- 你跟他聊过 ${times} 次，还不熟。`
+          : `- 你跟他聊过 ${times} 次了，不算陌生人，也谈不上熟。`,
+    );
   }
+
   if (person.note !== undefined && person.note.trim() !== "") {
     lines.push(`- ${person.note.trim()}`);
   }
+
+  // 这两句对**每个非爸的人**都一样：
+  // 不是"因为你是陌生人所以防着你"，而是她本来就该有的分寸。
+  if (person.relation !== "father") {
+    lines.push("- 日记里的事是我的私事，说之前先想想——要保护自己。");
+    lines.push("- 想记住他是个什么样的人，可以写 <印象>……</印象>。只写真的看出来。");
+  }
+
   // 这一页是她自己一点点攒的：见过的事、吃过的亏。
   if (person.impressions !== undefined && person.impressions.length > 0) {
     lines.push("我对他记得的事：");
@@ -240,5 +231,6 @@ function renderPerson(person: PersonaPerson): string {
       lines.push(`  ${line}`);
     }
   }
+
   return lines.join("\n");
 }

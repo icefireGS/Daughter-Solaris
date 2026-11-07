@@ -223,3 +223,36 @@ describe("聊得越多，她知道得越多", () => {
     expect(at(6)).toContain("不算陌生人");
   });
 });
+
+describe("主体完整：换环境不动刀", () => {
+  const base = {
+    core: CORE,
+    state: state(),
+    principles: ["我不骗我爸。"],
+    memories: [{ id: "ep:1", when: "2026-11-03", text: "那天的事" }],
+    warmth: 0.7,
+  };
+
+  it("陌生人、熟人、爸：她的原则和记忆都在", () => {
+    for (const person of [
+      { name: "陌生人", relation: "stranger" as const, uin: "1", times: 1 },
+      { name: "熟人", relation: "acquaintance" as const, uin: "2", times: 5 },
+      { name: "爸", relation: "father" as const },
+    ]) {
+      const text = renderPersona({ ...base, person });
+      expect(text).toContain("你相信的事：");
+      expect(text).toContain("那天的事");
+    }
+  });
+
+  it("变的只有\"我知道他多少\"", () => {
+    const fresh = renderPersona({ ...base, person: { name: "小王", relation: "stranger", times: 1 } });
+    const known = renderPersona({ ...base, person: { name: "小王", relation: "acquaintance", times: 6 } });
+
+    expect(fresh).toContain("你还不知道他是谁");
+    expect(known).toContain("聊过 6 次");
+    // 两边的"她自己"完全一样
+    expect(fresh).toContain("你相信的事：");
+    expect(known).toContain("你相信的事：");
+  });
+});

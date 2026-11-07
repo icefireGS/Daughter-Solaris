@@ -292,7 +292,8 @@ export async function converse(
     await setToldName(fs, options.homeDir, options.input.thread, named.name).catch(() => false);
   }
 
-  if (options.ephemeral !== true && options.input.person.relation !== "stranger") {
+  // 谁来跟她说话都是**事件**。不能因为"是个陌生人"就不心动——那是在替她关机。
+  if (options.ephemeral !== true) {
     const talkedAt = Date.parse(state.runtime.last_talk ?? "");
     const gapHours = Number.isFinite(talkedAt) ? (now.getTime() - talkedAt) / 3_600_000 : 0;
     await feel(
@@ -320,7 +321,8 @@ export async function converse(
     await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone });
   }
 
-  if (options.ephemeral !== true && options.input.person.relation !== "stranger") {
+  // 亲近感对谁都长：不然她永远不可能跟一个"陌生人"变熟。
+  if (options.ephemeral !== true) {
     await touchRelation(fs, options.homeDir, {
       person: relationKey,
       delta: TALK_WARMTH,
