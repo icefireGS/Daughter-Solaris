@@ -179,6 +179,14 @@ export async function startRuntime(
     const principles = forPrompt(await readPrinciples(fs, homeDir));
     const thread = message === null ? `qq:${fatherQq ?? ""}` : threadOf(message);
 
+    // 主动开口时，**把她想说的那件事交到她手上**。
+    // 以前这里只写"（他没说话。你自己想说的。）"——太空了，
+    // 她只能做出本能反应，回一个"在。"，像被人叫了一声。
+    const selfText =
+      need === null
+        ? "（他没说话。你想跟他说点什么，就自己起个头。）"
+        : `（他没说话。你心里那句「${need.what}」压了有一会儿了。你想说就自己开口，不想说就算了。）`;
+
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -186,7 +194,7 @@ export async function startRuntime(
           homeDir,
           llm: config.llm,
           input: {
-            text: message?.text ?? "（他没说话。你自己想说的。）",
+            text: message?.text ?? selfText,
             thread,
             person,
             source: message === null ? "self" : fromFather ? "father" : "foreign",
