@@ -28,14 +28,15 @@ export async function addScar(
   fs: FileSystemPort,
   homeDir: string,
   what: string,
-  now: Date = new Date(),
-  timezone = "Asia/Shanghai",
+  options: { now?: Date; kind?: "scar" | "guilt" } = {},
 ): Promise<Scar[]> {
   const path = homePath(homeDir, HOME_PATHS.scars);
   const existing = await readScars(fs, homeDir);
   if (existing.some((scar) => scar.what === what)) return existing;
 
-  const next = [...existing, { at: isoZoned(now, timezone), what }].slice(-MAX_SCARS);
+  const kind = options.kind ?? "scar";
+  const at = isoZoned(options.now ?? new Date(), "Asia/Shanghai");
+  const next = [...existing, { at, what, kind }].slice(-MAX_SCARS);
   await atomicWriteText(fs, path, `${JSON.stringify({ v: 1, scars: next }, null, 2)}\n`);
   return next;
 }

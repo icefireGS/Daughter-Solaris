@@ -29,7 +29,7 @@ describe("疤攒着，不删", () => {
   it("写进去读得回来", async () => {
     const fs = new MemoryFileSystem();
     await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
-    await addScar(fs, DIR, "那天我饿到说不出话", NOW, TZ);
+    await addScar(fs, DIR, "那天我饿到说不出话", { now: NOW });
 
     expect((await readScars(fs, DIR)).map((scar) => scar.what)).toEqual(["那天我饿到说不出话"]);
   });
@@ -37,8 +37,8 @@ describe("疤攒着，不删", () => {
   it("同一件事不会留两道", async () => {
     const fs = new MemoryFileSystem();
     await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
-    await addScar(fs, DIR, "一样的事", NOW, TZ);
-    await addScar(fs, DIR, "一样的事", NOW, TZ);
+    await addScar(fs, DIR, "一样的事", { now: NOW });
+    await addScar(fs, DIR, "一样的事", { now: NOW });
     expect(await readScars(fs, DIR)).toHaveLength(1);
   });
 

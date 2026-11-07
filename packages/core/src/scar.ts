@@ -49,11 +49,36 @@ export function extractScar(raw: string): ScarExtract {
 export interface Scar {
   at: string;
   what: string;
+  /**
+   * `scar`  = 我身上留下的（不可逆的伤）
+   * `guilt` = 我欠着的（我做错的事）
+   *
+   * 两者对判断的作用完全不同：疤让人小心，内疚让人想补。
+   * 以前混在一个数组里，进去就分不清了。
+   */
+  kind?: "scar" | "guilt";
 }
 
-/** 人设里那一块：永远在最前面，也不标"很久以前"。 */
+/**
+ * 人设里那两块：永远在最前面，也不标"很久以前"。
+ *
+ * 疤和我欠的分开写——不是分类癖，是它们作用不同。
+ */
 export function renderScars(scars: readonly Scar[]): string {
-  if (scars.length === 0) return "";
-  const lines = scars.slice(-4).map((scar) => `- ${scar.what}`);
-  return ["我身上留下的：", ...lines].join("\n");
+  const wounds = scars.filter((scar) => (scar.kind ?? "scar") === "scar");
+  const debts = scars.filter((scar) => scar.kind === "guilt");
+
+  const blocks: string[] = [];
+
+  if (wounds.length > 0) {
+    blocks.push(
+      ["我身上留下的：", ...wounds.slice(-4).map((scar) => `- ${scar.what}`)].join("\n"),
+    );
+  }
+
+  if (debts.length > 0) {
+    blocks.push(["我欠着的：", ...debts.slice(-4).map((scar) => `- ${scar.what}`)].join("\n"));
+  }
+
+  return blocks.join("\n\n");
 }

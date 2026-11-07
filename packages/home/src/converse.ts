@@ -412,8 +412,11 @@ export async function converse(
   }
 
   if (options.ephemeral !== true && (scarred.scars.length > 0 || scarred.guilt.length > 0)) {
-    for (const what of [...scarred.scars, ...scarred.guilt]) {
-      await addScar(fs, options.homeDir, what, now, timezone).catch(() => undefined);
+    for (const what of scarred.scars) {
+      await addScar(fs, options.homeDir, what, { now, kind: "scar" }).catch(() => undefined);
+    }
+    for (const what of scarred.guilt) {
+      await addScar(fs, options.homeDir, what, { now, kind: "guilt" }).catch(() => undefined);
     }
     // 内疚要多压一刀：不是被说了，是**自己觉得自己做错了**
     if (scarred.guilt.length > 0) {
