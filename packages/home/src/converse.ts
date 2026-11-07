@@ -11,6 +11,7 @@ import {
   extractSticker,
   extractTeaching,
   isSilence,
+  DEFAULT_RECALL_LIMIT,
   TALK_WARMTH,
   temperatureFor,
   recall,
@@ -137,16 +138,23 @@ export async function converse(
   // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
   // 日记也是她的记忆：那天她写下来的，比一条对话重
   const diaries = await readDiaries(fs, options.homeDir, 7);
+  // 日记是**摘要**：会丢掉"对面那一块"，所以标成 summary 压低权重
   const diaryCandidates = diaries.map((entry) => ({
     id: `diary:${entry.day}`,
     when: `${entry.day}T21:00:00+08:00`,
     text: entry.text,
+    summary: true,
   }));
 
-  const recalled = recall(options.input.text, [
-    ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
-    ...diaryCandidates,
-  ]);
+  const recalled = recall(
+    options.input.text,
+    [
+      ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
+      ...diaryCandidates,
+    ],
+    DEFAULT_RECALL_LIMIT,
+    { now, currentValence: state.mood.valence },
+  );
   const memories = [...(options.memories ?? []), ...recalled];
 
   const persona = renderPersona({
@@ -209,6 +217,7 @@ export async function converse(
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",
     text: stickered.reply,
+    mood: { valence: state.mood.valence, energy: state.mood.energy },
     source: "self",
     thread: options.input.thread,
     turnId: userEventId,
@@ -362,6 +371,7 @@ async function appendTurn(
     model?: string;
     tokensIn?: number;
     tokensOut?: number;
+    mood?: { valence: number; energy: number };
   },
 ): Promise<string> {
   return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
@@ -393,13 +403,13 @@ async function readTurns(log: EventLog, thread: string): Promise<TurnRecord[]> {
     if (event.type !== "turn") continue;
     if ((event as { thread?: string | null }).thread !== thread) continue;
 
-    const data = (event as { data?: { role?: string; text?: string } }).data;
+    const data = (event as { data?: { role?: string; text?: string; mood?: { valence: number; energy: number } } }).data;
     const role = data?.role;
     const text = data?.text ?? "";
     if (role !== "user" && role !== "assistant") continue;
     if (text.trim() === "") continue;
 
-    turns.push({ id: event.id, ts: event.ts, role, text });
+    turns.push({ id: event.id, ts: event.ts, role, text, ...(data?.mood === undefined ? {} : { mood: data.mood }) });
   }
 
   return turns;

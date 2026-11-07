@@ -54,6 +54,8 @@ export interface TurnData {
   tokens_in?: number;
   tokens_out?: number;
   latency_ms?: number;
+  /** 说这句话时她的心情。用来做"心情像的事更容易想起来"。 */
+  mood?: { valence: number; energy: number };
 }
 
 export interface StateChangeData {

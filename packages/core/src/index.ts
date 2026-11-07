@@ -140,6 +140,7 @@ export {
 export {
   DEFAULT_RECALL_LIMIT,
   recall,
+  recallWeight,
   toCandidates,
   type RecallCandidate,
 } from "./recall.js";

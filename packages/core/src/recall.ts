@@ -21,6 +21,8 @@ export interface RecallCandidate {
   /** ISO 时间。 */
   when: string;
   text: string;
+  /** 说这句话时她的心情（老的记录可能没有）。 */
+  mood?: { valence: number; energy: number };
 }
 
 /**
@@ -38,10 +40,43 @@ export const DEFAULT_RECALL_LIMIT = 8;
  * - 同分时取新的（近的事更容易被想起）
  * - 只回**原文**：调用方拿到的 `text` 就是当时那句话
  */
+/**
+ * 一条记忆在"此刻"值多少权重。
+ *
+ * 两条规则，都是软加权、**不删任何东西**：
+ *   1. **记忆会旧**：三十天减半（公开基准里那个"三十天减一半"）。
+ *      旧不等于没用，只是排在后面。
+ *   2. **心情像的事更容易想起来**：说那句话时的心情和此刻越接近，权重越高。
+ *
+ * 刻意只影响排序——她被问起来想不起来可以，但数据永远在。
+ */
+export function recallWeight(input: {
+  when: string;
+  now: Date;
+  memoryValence?: number;
+  currentValence?: number;
+}): number {
+  const at = Date.parse(input.when);
+  const ageDays = Number.isFinite(at) ? Math.max(0, input.now.getTime() - at) / 86_400_000 : 0;
+
+  // 三十天减一半
+  const freshness = 0.5 ** (ageDays / 30);
+
+  // 心情一致度：差 0 → +30%，差 2（最远）→ -30%
+  let congruence = 1;
+  if (input.memoryValence !== undefined && input.currentValence !== undefined) {
+    const gap = Math.min(2, Math.abs(input.memoryValence - input.currentValence));
+    congruence = 1 + 0.3 * (1 - gap);
+  }
+
+  return freshness * congruence;
+}
+
 export function recall(
   query: string,
   candidates: readonly RecallCandidate[],
   limit = DEFAULT_RECALL_LIMIT,
+  context: { now?: Date; currentValence?: number } = {},
 ): PersonaMemory[] {
   if (candidates.length === 0) return [];
 
@@ -50,7 +85,19 @@ export function recall(
   if (hits.length === 0) return [];
 
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  const scoreOf = new Map(hits.map((hit) => [hit.id, hit.score]));
+  const now = context.now ?? new Date();
+  const scoreOf = new Map(
+    hits.map((hit) => {
+      const candidate = byId.get(hit.id);
+      const weight = recallWeight({
+        when: candidate?.when ?? "",
+        now,
+        ...(candidate?.mood === undefined ? {} : { memoryValence: candidate.mood.valence }),
+        ...(context.currentValence === undefined ? {} : { currentValence: context.currentValence }),
+      });
+      return [hit.id, hit.score * weight];
+    }),
+  );
 
   // 同分时取新的：近的事更容易被想起
   return hits
@@ -70,9 +117,20 @@ export function recall(
  * 不是我们替她写的人设。
  */
 export function toCandidates(
-  turns: ReadonlyArray<{ id: string; ts: string; role: string; text: string }>,
+  turns: ReadonlyArray<{
+    id: string;
+    ts: string;
+    role: string;
+    text: string;
+    mood?: { valence: number; energy: number };
+  }>,
 ): RecallCandidate[] {
   return turns
     .filter((turn) => turn.role === "assistant" && turn.text.trim() !== "")
-    .map((turn) => ({ id: turn.id, when: turn.ts, text: turn.text }));
+    .map((turn) => ({
+      id: turn.id,
+      when: turn.ts,
+      text: turn.text,
+      ...(turn.mood === undefined ? {} : { mood: turn.mood }),
+    }));
 }
