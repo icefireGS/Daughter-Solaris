@@ -283,19 +283,27 @@ async function appendEvent(
   }));
 }
 
-/** 把磁盘上更新的 last_talk 合并进来，别用旧快照覆盖掉。 */
+/** 把磁盘上更新、而快照里没有的 runtime 字段合并进来。 */
 async function withFreshTalk(
   store: StateStore,
   snapshot: State,
 ): Promise<State> {
   try {
     const { state: fresh } = await store.load();
-    if (fresh.runtime.last_talk === undefined) return snapshot;
-    if (snapshot.runtime.last_talk === fresh.runtime.last_talk) return snapshot;
-    return {
-      ...snapshot,
-      runtime: { ...snapshot.runtime, last_talk: fresh.runtime.last_talk },
-    };
+
+    // 快照是"睁眼前"读的；这期间别人可能写了 last_talk / last_inbound / last_words。
+    // 只补**快照里没有的**字段，不覆盖它自己算出来的值。
+    const merged: Record<string, unknown> = { ...snapshot.runtime };
+    let changed = false;
+    for (const [key, value] of Object.entries(fresh.runtime as unknown as Record<string, unknown>)) {
+      if (value === undefined) continue;
+      if (merged[key] === undefined) {
+        merged[key] = value;
+        changed = true;
+      }
+    }
+    if (!changed) return snapshot;
+    return { ...snapshot, runtime: merged as unknown as typeof snapshot.runtime };
   } catch {
     return snapshot;
   }
