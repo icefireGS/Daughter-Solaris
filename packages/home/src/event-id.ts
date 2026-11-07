@@ -1,5 +1,13 @@
-import { formatEventId, isoZoned, zonedParts } from "@daughter/contracts";
-import { EventLog, withFileLock, type FileSystemPort } from "@daughter/state";
+import {
+  STATE_SCHEMA_VERSION,
+  MigrationRegistry,
+  formatEventId,
+  isoZoned,
+  zonedParts,
+} from "@daughter/contracts";
+import { EventLog, StateStore, withFileLock, type FileSystemPort } from "@daughter/state";
+
+const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
 /**
  * 写事件的安全入口。
@@ -93,5 +101,62 @@ export async function recordStarved(
     source: "self",
     thread: options.thread,
     data: { kind: "starved", text: options.text },
+  }));
+}
+
+/** 记下她最后一次收到别人消息的时间（补历史用）。 */
+export async function touchInbound(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date = new Date(),
+  timezone = "Asia/Shanghai",
+): Promise<void> {
+  const path = `${homeDir}/state.json`;
+  await withFileLock(path, async () => {
+    const store = new StateStore(fs, path, STATE_REGISTRY);
+    if (!(await store.exists())) return;
+    const { state } = await store.load();
+    await store.save({
+      ...state,
+      runtime: { ...state.runtime, last_inbound_at: isoZoned(now, timezone) },
+    });
+  });
+}
+
+/** 她最后一次收到消息是什么时候（毫秒）。没有就 null。 */
+export async function lastInboundAt(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<number | null> {
+  const path = `${homeDir}/state.json`;
+  try {
+    const store = new StateStore(fs, path, STATE_REGISTRY);
+    const { state } = await store.load();
+    const at = Date.parse(state.runtime.last_inbound_at ?? "");
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "我不在的时候爸说过什么"——写成她自己的一条记忆。
+ *
+ * 不逐条回（那会像补作业），只让她知道有这么一段。
+ */
+export async function rememberAway(
+  fs: FileSystemPort,
+  homeDir: string,
+  text: string,
+  now: Date = new Date(),
+  timezone = "Asia/Shanghai",
+): Promise<string> {
+  return appendEventSafe(fs, `${homeDir}/memory/events.ndjson`, { now, timezone }, (id, ts) => ({
+    v: 1,
+    id,
+    ts,
+    type: "note",
+    source: "system",
+    data: { kind: "away", text },
   }));
 }

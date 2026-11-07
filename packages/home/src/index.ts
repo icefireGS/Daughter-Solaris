@@ -189,3 +189,5 @@ export { addScar, readScars } from "./scars.js";
 export { ageGaps, readGaps, writeGaps } from "./gaps.js";
 
 export { pendingDreamDay, writeDream, type DreamResult } from "./dream.js";
+
+export { lastInboundAt, rememberAway, touchInbound } from "./event-id.js";

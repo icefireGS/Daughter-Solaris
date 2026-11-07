@@ -33,6 +33,8 @@ export interface ClientOptions {
   token?: string;
   /** 她自己的 QQ 号。事件里没带 self_id 时用它。 */
   selfId?: string;
+  /** 每次连上（含重连）之后喊一声。补历史用。 */
+  onConnected?: () => Promise<void>;
   /**
    * 收到一句话，回一句话。
    * 返回 null = 不回复（陌生人 / 被门铃挡掉）。
@@ -52,6 +54,8 @@ export interface ClientHandle {
   sendPrivate: (userId: string, text: string) => boolean;
   /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
   sendImage: (userId: string, base64: string) => boolean;
+  /** 发一个 OneBot 请求并等回应。 */
+  call: (action: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
 }
 
 export function withToken(url: string, token?: string): string {
@@ -86,6 +90,8 @@ export function connect(options: ClientOptions): ClientHandle {
     (timer as unknown as { unref?: () => void }).unref?.();
   };
 
+  const pendingCalls = new Map<string, (payload: unknown) => void>();
+
   const open = (): void => {
     if (stopped) return;
 
@@ -103,6 +109,7 @@ export function connect(options: ClientOptions): ClientHandle {
     ws.onopen = () => {
       attempt = 0;
       log({ ts: new Date().toISOString(), event: "connected", url: options.url });
+      void options.onConnected?.().catch(() => undefined);
     };
 
     ws.onclose = () => {
@@ -120,11 +127,45 @@ export function connect(options: ClientOptions): ClientHandle {
     };
   };
 
+  /** 发一个请求，等它的回应（靠 echo 对上）。断线就超时。 */
+  const call = (action: string, params: Record<string, unknown>, timeoutMs = 8000): Promise<unknown> => {
+    return new Promise((resolve, reject) => {
+      if (socket === null) {
+        reject(new Error("没连上"));
+        return;
+      }
+      const echo = `${action}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const timer = setTimeout(() => {
+        pendingCalls.delete(echo);
+        reject(new Error("等不到回应"));
+      }, timeoutMs);
+      (timer as unknown as { unref?: () => void }).unref?.();
+      pendingCalls.set(echo, (payload) => {
+        clearTimeout(timer);
+        resolve(payload);
+      });
+      try {
+        socket.send(JSON.stringify({ action, params, echo }));
+      } catch (error) {
+        clearTimeout(timer);
+        pendingCalls.delete(echo);
+        reject(error);
+      }
+    });
+  };
+
   const handleFrame = async (ws: WebSocketLike, data: unknown): Promise<void> => {
     let event: OneBotEvent;
     try {
       event = JSON.parse(typeof data === "string" ? data : String(data)) as OneBotEvent;
     } catch {
+      return;
+    }
+
+    const echo = (event as { echo?: unknown }).echo;
+    if (typeof echo === "string" && pendingCalls.has(echo)) {
+      pendingCalls.get(echo)?.(event);
+      pendingCalls.delete(echo);
       return;
     }
 
@@ -182,6 +223,7 @@ export function connect(options: ClientOptions): ClientHandle {
       socket = null;
     },
     connected: () => socket !== null,
+    call,
     sendImage: (userId, base64) => {
       if (socket === null || base64 === "") return false;
       try {

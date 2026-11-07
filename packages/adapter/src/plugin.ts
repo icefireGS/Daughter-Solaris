@@ -42,6 +42,9 @@ import {
   importOne,
   readImpression,
   recordStarved,
+  rememberAway,
+  touchInbound,
+  lastInboundAt,
   listImports,
   listStickers,
   meet,
@@ -69,7 +72,14 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
-import { MouthQueue, connect, threadOf, type ClientHandle } from "@daughter/port-qq";
+import {
+  MouthQueue,
+  connect,
+  filterMissed,
+  formatMissed,
+  threadOf,
+  type ClientHandle,
+} from "@daughter/port-qq";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
@@ -277,6 +287,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /**
+   * 补历史：她不在的时候，爸说过的话。
+   *
+   * 断线八小时，这八小时里的话她一个字都不知道——那段时间就等于不存在。
+   * 连回来先捞一次，写成她自己的一条记忆（进检索池），不逐条回。
+   */
+  const backfill = async (): Promise<void> => {
+    if (qqHandle === null) return;
+    const bindings = await readBindings(nodeFileSystem, homeDir);
+    const fatherQq = bindings.father.qq[0];
+    if (fatherQq === undefined) return;
+
+    const since = await lastInboundAt(nodeFileSystem, homeDir);
+    if (since === null) return;
+
+    try {
+      const response = (await qqHandle.call("get_friend_msg_history", {
+        user_id: Number(fatherQq),
+        count: 20,
+      })) as { data?: { messages?: unknown[] } };
+
+      const raw = Array.isArray(response.data?.messages) ? response.data.messages : [];
+      const missed = filterMissed(raw as never[], { sinceMs: since, fromUserId: fatherQq });
+      const line = formatMissed(missed);
+      if (line === null) return;
+
+      await rememberAway(nodeFileSystem, homeDir, line);
+      appendLog(homeDir, "qq.ndjson", {
+        ts: new Date().toISOString(),
+        event: "backfill",
+        count: missed.length,
+      });
+    } catch (error) {
+      appendLog(homeDir, "qq.ndjson", {
+        ts: new Date().toISOString(),
+        event: "backfill-failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   const maybeSpeak = async (): Promise<void> => {
     if (await halted()) return;
     if (qqHandle === null || !qqHandle.connected()) return;
@@ -437,6 +488,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       url: qq.url,
       ...(qq.token === undefined ? {} : { token: qq.token }),
       onLog: (entry) => appendLog(homeDir, "qq.ndjson", entry),
+      onConnected: async () => {
+        await backfill();
+      },
+
       onMessage: async (message) => {
         if (await halted()) {
           appendLog(homeDir, "qq.ndjson", {
@@ -448,6 +503,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return null;
         }
         const bindings = await readBindings(nodeFileSystem, homeDir);
+        await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
         const who = whoIs(bindings, "qq", message.userId);
         const fromFather = who.role === "father";
 
