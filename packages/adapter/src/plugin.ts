@@ -18,6 +18,8 @@ import {
   isSulking,
   quietSituation,
   describeHost,
+  shouldSkipObservation,
+  skippedObservationLine,
   describePerson,
   nameIn,
   groupSituation,
@@ -650,6 +652,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 } satisfies PersonaPerson;
               })();
 
+        if (skippedObservation) {
+          situation =
+            situation === undefined
+              ? skippedObservationLine()
+              : `${situation}\n${skippedObservationLine()}`;
+        }
+
         if (hostLine !== null) {
           situation = situation === undefined ? hostLine : `${situation}
 ${hostLine}`;
@@ -893,6 +902,8 @@ ${hostLine}`;
   let ticking = false;
   let napping = false;
   let snapshotDay: string | null = null;
+  /** 上一轮观察因为机器忙跳过了——她该知道。 */
+  let skippedObservation = false;
 
   // ---- 观察：只到进程名，不碰窗口标题 ---------------------------------
   const observeConfig = {
@@ -903,6 +914,24 @@ ${hostLine}`;
 
   const maybeObserve = async (): Promise<void> => {
     if (config.observe?.enabled === false) return;
+
+    // 观察要起一个 PowerShell，瞬时吃几十上百兆。
+    // 机器本来就紧的时候，这一下可能就把它推过线——紧就不看。
+    const guard = {
+      freeRatio: freemem() / totalmem(),
+      freeMb: freemem() / 1024 / 1024,
+    };
+    if (shouldSkipObservation(guard)) {
+      skippedObservation = true;
+      appendLog(homeDir, "observe.ndjson", {
+        ts: new Date().toISOString(),
+        event: "observe-skipped",
+        freeMb: Math.round(guard.freeMb),
+      });
+      return;
+    }
+    skippedObservation = false;
+
     try {
       const result = await observeOnce(nodeFileSystem, {
         homeDir,

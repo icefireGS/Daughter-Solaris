@@ -31,3 +31,31 @@ export function describeHost(metrics: HostMetrics): string | null {
 
   return lines.length === 0 ? null : lines.join("\n");
 }
+
+/**
+ * 观察要不要跳过。
+ *
+ * 观察一次要起一个 PowerShell，瞬时吃掉几十上百兆。
+ * 机器本来就紧的时候，这一下可能就把它推过线。
+ *
+ * 所以：**紧的时候不看**——不是砍功能，是知道什么时候该省。
+ */
+export interface ObservationGuard {
+  /** 空闲内存占总量的比例（0..1）。 */
+  freeRatio: number;
+  /** 空闲内存多少 MB。 */
+  freeMb: number;
+}
+
+export const OBSERVE_MIN_FREE_MB = 1500;
+export const OBSERVE_MIN_FREE_RATIO = 0.08;
+
+export function shouldSkipObservation(guard: ObservationGuard): boolean {
+  if (!Number.isFinite(guard.freeMb) || !Number.isFinite(guard.freeRatio)) return false;
+  return guard.freeMb < OBSERVE_MIN_FREE_MB || guard.freeRatio < OBSERVE_MIN_FREE_RATIO;
+}
+
+/** 跳过的时候告诉她一句——不解释技术细节。 */
+export function skippedObservationLine(): string {
+  return "这会儿机器很忙，我没顾上看你在做什么。";
+}

@@ -337,4 +337,12 @@ export {
   type FarewellExtract,
 } from "./quiet.js";
 
-export { describeHost, type HostMetrics } from "./host.js";
+export {
+  OBSERVE_MIN_FREE_MB,
+  OBSERVE_MIN_FREE_RATIO,
+  describeHost,
+  shouldSkipObservation,
+  skippedObservationLine,
+  type HostMetrics,
+  type ObservationGuard,
+} from "./host.js";
