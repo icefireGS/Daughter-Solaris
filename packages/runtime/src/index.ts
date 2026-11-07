@@ -31,6 +31,7 @@ import {
   doingFrom,
   dropWant,
   feelLonelyIfQuiet,
+  missIfQuiet,
   forPrompt,
   lastInboundAt,
   listStickers,
@@ -310,6 +311,8 @@ export async function startRuntime(
     try {
       await settleMood(fs, homeDir);
       await feelLonelyIfQuiet(fs, homeDir, 6);
+      // 太久没人说话 → 她开始想他（"想"这条路的唯一入口）
+      await missIfQuiet(fs, homeDir, { afterHours: 8 });
     } catch (error) {
       log("life-errors.ndjson", { message: `情绪维护失败：${String(error)}` });
     }

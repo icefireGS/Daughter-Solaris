@@ -47,13 +47,19 @@ export function unfinished(what: string, since: string): NeedSeed {
   return { what: `想弄明白${what}`, since };
 }
 
-/** 加一条需求。同一条不重复加；满了就挤掉最旧的。 */
-export function addNeed(needs: readonly Need[], seed: NeedSeed): Need[] {
+/**
+ * 加一条想要。
+ *
+ * `ageDays`：这条念头**已经存在多久了**。
+ * 想念不该从零开始算——静了三天才想到找你，那不是"刚想到"，是"想了三天"。
+ */
+export function addNeed(needs: readonly Need[], seed: NeedSeed, ageDays = 0): Need[] {
   const trimmed = seed.what.trim();
   if (trimmed === "") return [...needs];
   if (needs.some((need) => need.what === trimmed)) return [...needs];
 
-  const next = [...needs, { what: trimmed, since: seed.since, unmet_days: 0 }];
+  const days = Number.isFinite(ageDays) ? Math.max(0, Math.floor(ageDays)) : 0;
+  const next = [...needs, { what: trimmed, since: seed.since, unmet_days: days }];
   return next.length > MAX_NEEDS ? next.slice(next.length - MAX_NEEDS) : next;
 }
 

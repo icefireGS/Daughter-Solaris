@@ -4,7 +4,7 @@ import {
   isoZoned,
   type NeedState,
 } from "@daughter/contracts";
-import { addNeed, ageNeeds, fulfilNeed, type NeedSeed } from "@daughter/core";
+import { addNeed, ageNeeds, fulfilNeed, missHim, type NeedSeed } from "@daughter/core";
 import { StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 
@@ -85,4 +85,49 @@ export async function ageWants(
   await store.save({ ...state, needs: aged, needs_day: today });
 
   return { aged: true, needs: aged };
+}
+
+/**
+ * 太久没人说话 → 她开始想他。
+ *
+ * 这是"想"这条路的**唯一入口**：以前 `missHim` 在核心里写好了，
+ * 但没有任何地方调用它——她有想念的能力，却永远不会想。
+ *
+ * 关键：念头带着"已经想了多久"出生。静了三天才想到找你，
+ * 那不是"刚想到"，是"想了三天"。
+ */
+export async function missIfQuiet(
+  fs: FileSystemPort,
+  homeDir: string,
+  options: { afterHours?: number; now?: Date } = {},
+): Promise<NeedState[]> {
+  const afterHours = options.afterHours ?? 8;
+  const now = options.now ?? new Date();
+
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const lastSeen = Date.parse(state.runtime.last_talk ?? state.runtime.last_wake ?? "");
+  if (!Number.isFinite(lastSeen)) return state.needs;
+
+  const quietHours = (now.getTime() - lastSeen) / 3_600_000;
+  if (quietHours < afterHours) return state.needs;
+
+  const days = Math.floor(quietHours / 24);
+  const added = addNeed(state.needs, missHim(new Date(lastSeen).toISOString()), days);
+
+  // 已经有了这条：让它的"等了多久"跟着静默时长走，而不是停在被创建的那天。
+  const next = added.map((need) =>
+    need.what === "想跟爸说说话" && need.unmet_days < days
+      ? { ...need, unmet_days: days }
+      : need,
+  );
+
+  const unchanged =
+    next.length === state.needs.length &&
+    next.every((need, index) => need.unmet_days === state.needs[index]?.unmet_days);
+  if (unchanged) return state.needs;
+
+  await store.save({ ...state, needs: next as NeedState[] });
+  return next as NeedState[];
 }
