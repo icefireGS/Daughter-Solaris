@@ -131,7 +131,7 @@ describe("人格装配（A3）", () => {
     expect(text).toContain("认人看号");
   });
 
-  it("最多 4 条原则、6 条记忆（有界，不能靠上下文堆）", () => {
+  it("原则要完整召回，记忆有上限", () => {
     const text = renderPersona({
       core: CORE,
       state: state(),
@@ -144,8 +144,10 @@ describe("人格装配（A3）", () => {
       })),
     });
 
-    expect(text).toContain("- 四");
-    expect(text).not.toContain("- 五");
+    // 原则要**完整召回**——她信的事不该被裁掉一半
+    expect(text).toContain("- 一");
+    expect(text).toContain("- 六");
+    // 记忆仍是有界的
     expect(text).toContain("记忆 5");
     expect(text).not.toContain("记忆 6");
   });

@@ -92,7 +92,7 @@ export interface PersonaInput {
   warmth?: number;
 }
 
-const MAX_PRINCIPLES = 4;
+const MAX_PRINCIPLES = 20; // 原则要完整召回：她信的事不该被裁掉一半
 const MAX_MEMORIES = 6;
 
 export function renderPersona(input: PersonaInput): string {
