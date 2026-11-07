@@ -141,7 +141,7 @@ describe("她自己的嘴", () => {
     expect(after.state?.runtime.budget.calls).toBe(1);
   });
 
-  it("陌生人面前不给原则和记忆", async () => {
+  it("陌生人面前她也是她：原则和记忆都在", async () => {
     const fs = await born();
     const llm = new FakeLlm(["你找谁？"]);
 
@@ -162,8 +162,8 @@ describe("她自己的嘴", () => {
 
     const persona = llm.requests[0]?.messages[0]?.content ?? "";
     expect(persona).toContain("你还不知道他是谁");
-    expect(persona).not.toContain("你相信的事");
-    expect(persona).not.toContain("家里的私事");
+    expect(persona).toContain("你相信的事");
+    expect(persona).toContain("家里的私事");
   });
 });
 

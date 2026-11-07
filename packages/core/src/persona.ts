@@ -78,9 +78,11 @@ export function renderPersona(input: PersonaInput): string {
   // 2. 她此刻是谁
   blocks.push({ text: renderNow(state), drop: 1 });
 
-  // 3. 她相信的事：只有熟人才给——陌生人那条路径上，她的原则不该暴露
+  // 3. 她相信的事：**对谁都一样**。
+  //    以前对陌生人不给——那等于她站在陌生人面前就没有立场了。
+  //    她是谁不随对面是谁而变；该说的不该说的，由那句"保护自己"提醒。
   const principles = (input.principles ?? []).slice(0, MAX_PRINCIPLES);
-  if (person.relation !== "stranger" && principles.length > 0) {
+  if (principles.length > 0) {
     blocks.push({
       drop: 2,
       text: ["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"),
@@ -116,9 +118,10 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
   }
 
-  // 7. 她记得的事
+  // 7. 她记得的事：同样对谁都给。
+  //    记忆是她的，不是按听话人分配的。
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
-  if (person.relation !== "stranger" && memories.length > 0) {
+  if (memories.length > 0) {
     blocks.push({
       drop: 7,
       text: [

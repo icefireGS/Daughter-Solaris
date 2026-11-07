@@ -100,7 +100,7 @@ describe("人格装配（A3）", () => {
     expect(text).toContain("2026-11-03");
   });
 
-  it("陌生人只给核和「不认识」，不给原则和记忆", () => {
+  it("陌生人面前她也是她：原则和记忆都还在", () => {
     const text = renderPersona({
       core: CORE,
       state: state(),
@@ -111,8 +111,8 @@ describe("人格装配（A3）", () => {
 
     expect(text).toContain("你还不知道他是谁");
     expect(text).toContain("保护自己");
-    expect(text).not.toContain("你相信的事：");
-    expect(text).not.toContain("家里的私事");
+    expect(text).toContain("你相信的事：");
+    expect(text).toContain("家里的私事");
   });
 
   it("陌生人也告诉她是哪个号——认人看号不看名字", () => {
