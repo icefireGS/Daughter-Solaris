@@ -355,7 +355,14 @@ export async function startRuntime(
       await refreshLock(fs, homeDir, { pid: process.pid, instanceId }).catch(() => undefined);
 
       const result = await tickLife(fs, { homeDir, idleSleepHours: config.idleSleepHours });
-      if (!result.ticked) return;
+
+      if (!result.ticked) {
+        // 打盹：不写日记、不开口、不烧模型的钱，
+        // **但还睁着眼**——她得能看见爸回来了。
+        // 观察只是每 20 分钟起一次探针，不花模型的钱。
+        await observe();
+        return;
+      }
 
       await snapshot();
       await observe();
