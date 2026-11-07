@@ -770,12 +770,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (await halted()) return;
           ticking = true;
           try {
+            // 心跳在**每次尝试**都刷，不管她是不是在打盹。
+            // 只在真的跳了的时候刷的话，打盹三小时后 doctor 会说"已经算死了"——
+            // 她明明活着，只是睡着。
+            void refreshLock(nodeFileSystem, homeDir, { pid: process.pid, instanceId }).catch(
+              () => undefined,
+            );
+
             const result = await tickLife(nodeFileSystem, { homeDir, idleSleepHours });
             if (result.ticked) {
               napping = false;
-              void refreshLock(nodeFileSystem, homeDir, { pid: process.pid, instanceId }).catch(
-                () => undefined,
-              );
               await maybeSnapshot();
               await maybeObserve();
               await settleFeelings();

@@ -11,7 +11,7 @@
  * 那需要活的宿主；这里只是读写她的房间，不叫醒她。
  */
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { readFileSync as readSync, existsSync } from "node:fs";
 import { nodeFileSystem } from "@daughter/state";
 import type { LastBackup } from "../src/index.js";
 import {
@@ -369,12 +369,24 @@ async function main(): Promise<number> {
         console.log("✗ 停着  " + (halted.why ?? "") + "（" + (halted.since ?? "") + "）");
       }
 
+      // 看门狗留下的信号：NapCat 在跑但掉登录了
+      const markerPath = parsed.dir + "/log/napcat-needs-login.json";
+      try {
+        if (existsSync(markerPath)) {
+          const marker = JSON.parse(readSync(markerPath, "utf8"));
+          console.log("! 掉登录  " + (marker.hint ?? "") );
+          console.log("          " + (marker.webui ?? ""));
+        }
+      } catch {
+        // 标记坏了就当没有
+      }
+
       // 端口检查只在 CLI 做——家那层不碰网络
       const online = await isPortOpen(3001);
       console.log(
         (online ? "✓" : "✗") +
           " QQ   " +
-          (online ? "3001 在听（NapCat 活着，能收消息）" : "3001 没在听（NapCat 死了，她收不到 QQ"),
+          (online ? "3001 在听（能收消息）" : "3001 没在听（她收不到 QQ 消息）"),
       );
 
       return report.ok && online ? 0 : 1;
