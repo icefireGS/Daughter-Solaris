@@ -169,7 +169,18 @@ export function renderPersona(input: PersonaInput): string {
 
   // 5. 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
   if (input.situation !== undefined && input.situation.trim() !== "") {
-    blocks.push({ text: input.situation.trim(), drop: 5 });
+    const inGroup = input.situation.includes("在群里");
+    const lines = [input.situation.trim()];
+
+    // 教她，不替她按：群里的规矩是她的判断，我们只提醒这是规矩
+    if (inGroup) {
+      lines.push(
+        "- 群里的话，大多不是说给你的。不用每句都接——接多了惹人烦。",
+        "- 想接就接，不想接就别说。不接不算失礼。",
+      );
+    }
+
+    blocks.push({ text: lines.join("\n"), drop: 5 });
   }
 
   // 6. 她面前的人

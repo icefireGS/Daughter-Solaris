@@ -153,8 +153,13 @@ export async function startRuntime(
       : { name: message?.nickname ?? STRANGER, relation: "stranger" as const };
 
     const parts: string[] = [];
-    // 群里被叫到：这是场合，不是命令
-    if (message?.kind === "group") parts.push("这是在群里，有人叫到你了。");
+    // 群里的场合：**说清楚，不说教**。回不回她自己定。
+    if (message?.kind === "group") {
+      const called = message.mentionedSelf === true ? "有人叫到你了" : "这条没叫你";
+      parts.push(
+        `这是在群里（${message.groupId ?? ""}），${called}。群里人多，大多不是说给你的。`,
+      );
+    }
     if (need !== null) parts.push(proactiveSituation(need));
     const quiet = quietLine();
     if (quiet !== null) parts.push(quiet);
@@ -219,26 +224,14 @@ export async function startRuntime(
       if (stopping) return null;
       await touchInbound(fs, homeDir).catch(() => undefined);
 
-      // 群：只有爸允许的群才听得到。
+      // 白名单管的是**她能不能看见**，不是"她能不能回"。
       if (message.kind === "group" && !(config.qq.groups ?? []).includes(message.groupId ?? "")) {
         log("qq.ndjson", { event: "ignored", reason: "group-not-allowed", thread: threadOf(message) });
         return null;
       }
 
-      // 群里**被叫到**才接话。
-      //
-      // 不是替她决定"别说"——是她根本没被叫到：一群人在聊天，
-      // 她每句都插嘴既吵又容易招风控。被 @ 或被回复，才算跟她说话。
-      // 她自己想不想说，仍然由她在这一轮里决定（可以回 <不回复>）。
-      if (message.kind === "group" && message.mentionedSelf !== true) {
-        log("qq.ndjson", {
-          event: "overheard",
-          thread: threadOf(message),
-          length: message.text.length,
-        });
-        return null;
-      }
-
+      // 群里的每条话她都听得见；回不回是她自己的事。
+      // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
       const { reply } = await answerOf(message, null);
       if (reply === null) return null;
 
