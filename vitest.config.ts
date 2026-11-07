@@ -14,6 +14,7 @@ export default defineConfig({
       "@daughter/adapter": pkg("adapter"),
       "@daughter/core": pkg("core"),
       "@daughter/standalone": pkg("standalone"),
+      "@daughter/runtime": pkg("runtime"),
     },
   },
   test: {

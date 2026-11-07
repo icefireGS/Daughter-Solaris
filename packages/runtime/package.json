@@ -1,0 +1,22 @@
+{
+  "name": "@daughter/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "她活着的那个循环。**不依赖任何宿主**：DSH 只是其中一个窗口。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "devDependencies": {
+    "@daughter/contracts": "workspace:*",
+    "@daughter/core": "workspace:*",
+    "@daughter/home": "workspace:*",
+    "@daughter/llm": "workspace:*",
+    "@daughter/port-qq": "workspace:*",
+    "@daughter/state": "workspace:*"
+  }
+}

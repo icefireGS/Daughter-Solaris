@@ -1,0 +1,383 @@
+import { freemem, totalmem } from "node:os";
+import type { LlmPort } from "@daughter/llm";
+import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
+import {
+  decideToSpeak,
+  isQuietHour,
+  isSulking,
+  mostUrgent,
+  proactiveSituation,
+  quietSituation,
+  shouldSkipObservation,
+  splitMessage,
+  type ForegroundSnapshot,
+  type Observation,
+  type PerceptionConfig,
+} from "@daughter/core";
+import {
+  MouthQueue,
+  connect,
+  filterMissed,
+  formatMissed,
+  threadOf,
+  type InboundMessage,
+} from "@daughter/port-qq";
+import {
+  acquireLock,
+  addWant,
+  ageWants,
+  closeEyes,
+  converse,
+  doingFrom,
+  dropWant,
+  feelLonelyIfQuiet,
+  forPrompt,
+  lastInboundAt,
+  listStickers,
+  noteActivity,
+  observeOnce,
+  openEyes,
+  pendingDiaryDay,
+  pendingDreamDay,
+  readBindings,
+  readMood,
+  readPrinciples,
+  readWarmth,
+  refreshLock,
+  releaseLock,
+  rememberAway,
+  runBackup,
+  settleMood,
+  tickLife,
+  touchInbound,
+  writeDiary,
+  writeDream,
+} from "@daughter/home";
+
+/**
+ * 她活着的那个循环。
+ *
+ * **不依赖任何宿主。** DSH 插件、独立进程，跑的都是这一份：
+ * 心跳、睡醒、观察、主动开口、日记、梦、收发消息、补历史。
+ *
+ * 宿主只负责给两样东西：一个模型端口、一个 QQ 地址。
+ * 其余都是她自己的。
+ */
+
+export interface RuntimeConfig {
+  homeDir: string;
+  /** 模型端口。DSH 里是 ctx.llm，独立运行时是 HTTP。 */
+  llm: LlmPort;
+  qq: { url: string; token?: string; selfId?: string; groups?: string[] };
+  tickMinutes: number;
+  idleSleepHours: number;
+  timezone: string;
+  /** 看得到什么。不给就不看——探针由宿主提供。 */
+  observe?: { enabled: boolean; apps: readonly string[]; tier?: PerceptionConfig["tier"] };
+  budget?: { dailyCalls: number; dailyTokens: number };
+}
+
+export interface RuntimeOptions {
+  fs?: FileSystemPort;
+  /** 观察探针（宿主提供）。不提供就跳过观察。 */
+  probe?: () => Promise<ForegroundSnapshot>;
+  onLog?: (file: string, payload: Record<string, unknown>) => void;
+  /** 测试用：不真连 QQ。 */
+  connect?: typeof connect;
+}
+
+export interface RuntimeHandle {
+  stop(): Promise<void>;
+  readonly mouth: MouthQueue;
+  connected(): boolean;
+  /** 手动跳一次（测试与宿主复用）。 */
+  tick(): Promise<void>;
+}
+
+const FATHER = { name: "爸", relation: "father" as const };
+const STRANGER = "一个不认识的人";
+
+export async function startRuntime(
+  config: RuntimeConfig,
+  options: RuntimeOptions = {},
+): Promise<RuntimeHandle> {
+  const fs = options.fs ?? nodeFileSystem;
+  const { homeDir, timezone } = config;
+  let stopping = false;
+
+  const log = (file: string, payload: Record<string, unknown>): void => {
+    options.onLog?.(file, { ts: new Date().toISOString(), ...payload });
+  };
+
+  // ---- 单写者：两个进程不能同时跑 --------------------------------
+  const instanceId = `runtime-${process.pid}-${Date.now()}`;
+  const lock = await acquireLock(fs, homeDir, { pid: process.pid, instanceId });
+  if (!lock.acquired) {
+    throw new Error(
+      `她已经在一个进程里跑着了（pid ${lock.heldBy?.pid ?? "?"}）。两个同时跑会把家写坏。`,
+    );
+  }
+
+  const mouth = new MouthQueue({ maxPending: 8 });
+  const stickers = await listStickers(fs, homeDir);
+  const bindings = await readBindings(fs, homeDir);
+  const fatherQq = bindings.father.qq[0];
+
+  await openEyes(fs, { homeDir, timezone });
+
+  let lastObservation: Observation | null = null;
+  let skippedObservation = false;
+  let lastSpokeAt: Date | null = null;
+  let snapshotDay: string | null = null;
+
+  const quietLine = (): string | null =>
+    isQuietHour(new Date().getHours()) ? quietSituation() : null;
+
+  const answerOf = async (
+    message: InboundMessage | null,
+    need: ReturnType<typeof mostUrgent>,
+  ): Promise<{ reply: string | null }> => {
+    const fromFather =
+      message !== null && fatherQq !== undefined && message.userId === fatherQq;
+    const person = fromFather
+      ? FATHER
+      : { name: message?.nickname ?? STRANGER, relation: "stranger" as const };
+
+    const parts: string[] = [];
+    if (need !== null) parts.push(proactiveSituation(need));
+    const quiet = quietLine();
+    if (quiet !== null) parts.push(quiet);
+    if (skippedObservation) parts.push("这会儿机器很忙，我没顾上看你在做什么。");
+
+    const principles = forPrompt(await readPrinciples(fs, homeDir));
+    const thread = message === null ? `qq:${fatherQq ?? ""}` : threadOf(message);
+
+    const answer = await mouth.enqueue({
+      label: thread,
+      run: () =>
+        converse(fs, {
+          homeDir,
+          llm: config.llm,
+          input: {
+            text: message?.text ?? "（他没说话。你自己想说的。）",
+            thread,
+            person,
+            source: message === null ? "self" : fromFather ? "father" : "foreign",
+          },
+          principles: message === null ? [] : principles,
+          ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
+          ...(stickers.length === 0 ? {} : { stickers }),
+          ...(config.budget === undefined ? {} : { budget: config.budget }),
+        }),
+    });
+
+    if (answer === undefined || answer.silent) return { reply: null };
+    return { reply: answer.reply };
+  };
+
+  // ---- QQ --------------------------------------------------------
+  const start = options.connect ?? connect;
+  let qqHandle: ReturnType<typeof connect> | null = null;
+
+  qqHandle = start({
+    url: config.qq.url,
+    ...(config.qq.token === undefined ? {} : { token: config.qq.token }),
+    ...(config.qq.selfId === undefined ? {} : { selfId: config.qq.selfId }),
+    onLog: (entry) => log("qq.ndjson", entry as Record<string, unknown>),
+    onConnected: async () => {
+      if (fatherQq === undefined) return;
+      const since = await lastInboundAt(fs, homeDir);
+      if (since === null) {
+        await touchInbound(fs, homeDir).catch(() => undefined);
+        return;
+      }
+      try {
+        const response = (await qqHandle?.call("get_friend_msg_history", {
+          user_id: Number(fatherQq),
+          count: 20,
+        })) as { data?: { messages?: unknown[] } } | undefined;
+        const raw = Array.isArray(response?.data?.messages) ? response.data.messages : [];
+        const missed = filterMissed(raw as never[], { sinceMs: since, fromUserId: fatherQq });
+        const line = formatMissed(missed);
+        if (line !== null) await rememberAway(fs, homeDir, line);
+      } catch {
+        // 补不到就算了，别挡着说话
+      }
+    },
+    onMessage: async (message) => {
+      if (stopping) return null;
+      await touchInbound(fs, homeDir).catch(() => undefined);
+
+      // 群：默认不说话（白名单为空）。要开，填 groups。
+      if (message.kind === "group" && !(config.qq.groups ?? []).includes(message.groupId ?? "")) {
+        log("qq.ndjson", { event: "ignored", reason: "group-not-allowed", thread: threadOf(message) });
+        return null;
+      }
+
+      const { reply } = await answerOf(message, null);
+      if (reply === null) return null;
+
+      const chunks = splitMessage(reply);
+      if (chunks.length <= 1) return reply;
+
+      const [first, ...rest] = chunks;
+      setTimeout(() => {
+        for (const part of rest) qqHandle?.sendPrivate(message.userId, part);
+      }, 800);
+      return first ?? null;
+    },
+  });
+
+  // ---- 心跳 -------------------------------------------------------
+  const snapshot = async (): Promise<void> => {
+    const day = new Date().toISOString().slice(0, 10);
+    if (snapshotDay === day) return;
+    snapshotDay = day;
+    try {
+      await runBackup(fs, { homeDir, now: new Date() });
+    } catch (error) {
+      log("life-errors.ndjson", { message: `快照失败：${String(error)}` });
+    }
+  };
+
+  const observe = async (): Promise<void> => {
+    if (config.observe?.enabled === false) return;
+    if (options.probe === undefined) return;
+
+    const freeMb = freemem() / 1024 / 1024;
+    const freeRatio = totalmem() === 0 ? 1 : freemem() / totalmem();
+    if (shouldSkipObservation({ freeMb, freeRatio })) {
+      skippedObservation = true;
+      log("observe.ndjson", { event: "observe-skipped", freeMb: Math.round(freeMb) });
+      return;
+    }
+    skippedObservation = false;
+
+    try {
+      const result = await observeOnce(fs, {
+        homeDir,
+        config: { apps: [...(config.observe?.apps ?? [])], tier: config.observe?.tier ?? "names" } as PerceptionConfig,
+        previous: lastObservation,
+        probe: options.probe,
+      });
+      lastObservation = result.observation;
+
+      const doing = doingFrom(
+        result.observation,
+        result.observation.kind === "focus" ? result.observation.app : null,
+      );
+      if (doing !== null) await noteActivity(fs, homeDir, doing);
+
+      if (result.observation.kind === "focus") {
+        await addWant(fs, homeDir, {
+          what: `想知道爸在用 ${result.observation.app} 做什么`,
+          since: new Date().toISOString(),
+        });
+      }
+    } catch (error) {
+      log("life-errors.ndjson", { message: `观察失败：${String(error)}` });
+    }
+  };
+
+  const speak = async (): Promise<void> => {
+    if (qqHandle === null || !qqHandle.connected() || fatherQq === undefined) return;
+
+    const aged = await ageWants(fs, homeDir, new Date());
+    const need = mostUrgent(aged.needs);
+    if (need === null) return;
+
+    const warmth = await readWarmth(fs, homeDir, "father");
+    const decision = decideToSpeak({
+      need,
+      warmth,
+      lastSpokeAt,
+      now: new Date(),
+      sulking: isSulking(await readMood(fs, homeDir)),
+    });
+    if (!decision.speak) return;
+
+    const { reply } = await answerOf(null, need);
+    if (reply === null) return;
+
+    if (qqHandle.sendPrivate(fatherQq, reply)) {
+      lastSpokeAt = new Date();
+      await dropWant(fs, homeDir, need.what);
+      log("qq.ndjson", { event: "proactive", need: need.what, days: need.unmet_days });
+    }
+  };
+
+  const settle = async (): Promise<void> => {
+    try {
+      await settleMood(fs, homeDir);
+      await feelLonelyIfQuiet(fs, homeDir, 6);
+    } catch (error) {
+      log("life-errors.ndjson", { message: `情绪维护失败：${String(error)}` });
+    }
+  };
+
+  const diary = async (): Promise<void> => {
+    const now = new Date();
+    const day = await pendingDiaryDay(fs, homeDir, now, timezone);
+    if (day === null) return;
+
+    // 今天的日子还没过完，晚上再写
+    const today = now.toISOString().slice(0, 10);
+    if (day === today && now.getHours() < 22) return;
+
+    const result = await writeDiary(fs, { homeDir, llm: config.llm, day, timezone });
+    log("diary.ndjson", { day, written: result.written, reason: result.reason });
+  };
+
+  const dream = async (): Promise<void> => {
+    const now = new Date();
+    const day = await pendingDreamDay(fs, homeDir, now, timezone);
+    if (day === null) return;
+
+    const result = await writeDream(fs, { homeDir, llm: config.llm, day, now, timezone });
+    log("dream.ndjson", { day: result.day, len: result.text.length, relieved: result.relieved });
+  };
+
+  let ticking = false;
+  const tick = async (): Promise<void> => {
+    if (stopping || ticking) return;
+    ticking = true;
+    try {
+      await refreshLock(fs, homeDir, { pid: process.pid, instanceId }).catch(() => undefined);
+
+      const result = await tickLife(fs, { homeDir, idleSleepHours: config.idleSleepHours });
+      if (!result.ticked) return;
+
+      await snapshot();
+      await observe();
+      await settle();
+      await speak();
+      await diary();
+      await dream();
+    } catch (error) {
+      log("life-errors.ndjson", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      ticking = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), Math.max(1, config.tickMinutes) * 60_000);
+  timer.unref?.();
+
+  log("host.ndjson", { event: "runtime-start", pid: process.pid });
+
+  return {
+    mouth,
+    connected: () => qqHandle?.connected() ?? false,
+    tick,
+    async stop(): Promise<void> {
+      stopping = true;
+      clearInterval(timer);
+      qqHandle?.stop();
+      await closeEyes(fs, { homeDir, timezone }).catch(() => undefined);
+      await releaseLock(fs, homeDir, instanceId).catch(() => undefined);
+      log("host.ndjson", { event: "runtime-stop" });
+    },
+  };
+}
