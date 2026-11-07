@@ -185,3 +185,5 @@ export { appendImpression, impressionFile, readImpression } from "./impressions.
 export { recordStarved } from "./event-id.js";
 
 export { addScar, readScars } from "./scars.js";
+
+export { ageGaps, readGaps, writeGaps } from "./gaps.js";

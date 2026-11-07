@@ -42,6 +42,8 @@ export interface PersonaMemory {
 export interface PersonaInput {
   /** core.md 逐字。 */
   core: string;
+  /** 她一直想弄明白的一件事（最紧的那个）。 */
+  gap?: string;
   /** 她心里想要的事。和原则放在一起，打架不打架她自己判断。 */
   wants?: readonly string[];
   /** 她身上不可逆的事。永远排在核心之后，永远不被预算砍掉。 */
@@ -123,6 +125,11 @@ export function renderPersona(input: PersonaInput): string {
       text: ["我心里想要的：", ...input.wants.slice(0, 3).map((want) => `- ${want}`)].join("\n"),
       drop: 2,
     });
+  }
+
+  // 2.8 一直想弄明白的事
+  if (input.gap !== undefined && input.gap.trim() !== "") {
+    blocks.push({ text: input.gap.trim(), drop: 2 });
   }
 
   // 3. 她相信的事：**对谁都一样**。

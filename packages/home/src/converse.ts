@@ -9,7 +9,12 @@ import {
   extractFeeling,
   extractReading,
   extractImpression,
+  addGap,
+  closeUnderstood,
+  describeGap,
+  extractGapMarkers,
   extractScar,
+  mostTense,
   extractSticker,
   extractToldName,
   extractTeaching,
@@ -36,6 +41,8 @@ import { addPrinciples } from "./principles.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
+import { ageGaps, readGaps, writeGaps } from "./gaps.js";
+import { recordStarved as appendStarvedNote } from "./event-id.js";
 import { readDiaries } from "./diary.js";
 import { feel, feelSelf } from "./emotion.js";
 import { touchRelation } from "./relations.js";
@@ -214,10 +221,18 @@ export async function converse(
   const scars = await readScars(fs, options.homeDir);
   const wants = state.needs.map((need) => need.what);
 
+  // 缺口：她一直想弄明白的事。只给最紧的那个，不铺开。
+  await ageGaps(fs, options.homeDir, 0);
+  const gaps = await readGaps(fs, options.homeDir);
+  const topGap = mostTense(gaps);
+
+  const describedGap = describeGap(topGap, now);
+
   const persona = renderPersona({
     core,
     ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
     ...(wants.length === 0 ? {} : { wants }),
+    ...(describedGap === null ? {} : { gap: describedGap }),
     state,
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
@@ -278,7 +293,8 @@ export async function converse(
   // 她可以记住"他告诉我他叫什么"——和平台显示的名字分开存
   const named = extractToldName(stickered.reply);
   const impressed = extractImpression(named.reply);
-  const scarred = extractScar(impressed.reply);
+  const gapped = extractGapMarkers(extractScar(impressed.reply).reply);
+  const scarred = { ...extractScar(impressed.reply), reply: gapped.reply };
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -324,6 +340,29 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  if (options.ephemeral !== true && (gapped.wants.length > 0 || gapped.understood.length > 0)) {
+    let nextGaps = await readGaps(fs, options.homeDir);
+
+    for (const what of gapped.wants) nextGaps = addGap(nextGaps, what, isoZoned(now, timezone));
+
+    // 顿悟：她说出来的话如果真答上了，对应的缺口自己闭合
+    for (const said of gapped.understood) {
+      const { gaps: after, closed } = closeUnderstood(nextGaps, said);
+      nextGaps = after;
+      for (const gap of closed) {
+        void appendStarvedNote(fs, {
+          homeDir: options.homeDir,
+          thread: options.input.thread,
+          text: `想明白了一件事：${gap.what}`,
+          now,
+          timezone,
+        }).catch(() => undefined);
+      }
+    }
+
+    await writeGaps(fs, options.homeDir, nextGaps);
+  }
+
   if (options.ephemeral !== true && (scarred.scars.length > 0 || scarred.guilt.length > 0)) {
     for (const what of [...scarred.scars, ...scarred.guilt]) {
       await addScar(fs, options.homeDir, what, now, timezone).catch(() => undefined);

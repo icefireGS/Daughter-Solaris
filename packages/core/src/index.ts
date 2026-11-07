@@ -310,3 +310,19 @@ export {
   type Scar,
   type ScarExtract,
 } from "./scar.js";
+
+export {
+  GAP_CLOSE,
+  GAP_OPEN,
+  GAP_TENSION_PER_DAY,
+  MAX_GAPS,
+  UNDERSTOOD_CLOSE,
+  UNDERSTOOD_OPEN,
+  addGap,
+  closeUnderstood,
+  describeGap,
+  extractGapMarkers,
+  growGaps,
+  mostTense,
+  type Gap,
+} from "./gap.js";
