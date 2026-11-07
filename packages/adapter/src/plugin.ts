@@ -444,7 +444,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             speaker: message.nickname,
           });
         } else if (who.role === "stranger") {
-          // 私聊陌生人：门铃不响，只记一笔
+          // 私聊是**完全开放**的：谁跟她说话，她都能回。
+          // 我们只记一笔（谁来过），不拦——怎么应对是她的判断，不是我们的闸门。
           appendFile(
             `${homeDir}/visitors.log`,
             `${JSON.stringify({
@@ -455,7 +456,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               preview: message.text.slice(0, 80),
             })}\n`,
           ).catch(() => undefined);
-          return null;
         }
 
         // 先把图弄到手；弄不到才告诉她看不见
