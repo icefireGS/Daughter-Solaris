@@ -60,28 +60,30 @@ describe("人格装配（A3）", () => {
     expect(text).toContain("他是你爸");
   });
 
-  it("绝不输出情绪数字", () => {
+  it("情绪只给刻度，不给形容词", () => {
     const text = renderPersona({
       core: CORE,
       state: state(),
       person: { name: "爸", relation: "father" },
     });
 
-    expect(text).not.toContain("0.62");
-    expect(text).not.toContain("0.41");
-    expect(text).not.toContain("valence");
-    expect(text).not.toContain("energy");
-    // 但要说人话
-    expect(text).toContain("有点累");
+    // 数值是事实
+    expect(text).toContain("愉悦 0.62");
+    expect(text).toContain("精力 0.41");
+    // 标签是她自己写的，允许出现；但"心情不错""有点闷"这种我们替她形容的话不许有
+    expect(text).toContain("她自己写的：");
+    expect(text).not.toContain("心情不错");
+    expect(text).not.toContain("不太高兴");
   });
 
-  it("数字缺失时也能翻译成一句话", () => {
+  it("她自己写的标签才显示", () => {
     const text = renderPersona({
       core: CORE,
-      state: state({ mood: { valence: -0.6, energy: 0.8, labels: [], since: "2026-11-06" } }),
+      state: state({ mood: { valence: -0.6, energy: 0.8, labels: ["说不上来"], since: "2026-11-06" } }),
       person: { name: "爸", relation: "father" },
     });
-    expect(text).toContain("不太高兴");
+    expect(text).toContain("说不上来");
+    expect(text).toContain("愉悦 -0.60");
   });
 
   it("原则与记忆跟着来（熟人）", () => {

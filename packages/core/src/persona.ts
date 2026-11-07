@@ -11,7 +11,7 @@ import { describeWarmth } from "./relations.js";
  *
  * 两条硬规矩：
  * 1. `core` 逐字放在最前面，永不压缩、永不改写；
- * 2. **不输出任何情绪数字**——`valence: 0.62` 这种必须变成"有点累"。
+ * 2. **只给状态事实，不给叙事**——情绪是刻度（愉悦 0.62 / 精力 0.41），不是"有点累"。
  *    数字一旦进上下文，模型会开始演数值，而不是演人。
  */
 
@@ -236,15 +236,19 @@ function renderNow(state: State): string {
   const phase = state.age.phase.trim() === "" ? "" : `，正在${state.age.phase}`;
   lines.push(`- ${state.age.years} 岁，${state.age.stage}${phase}`);
 
-  const mood = describeMood(state.mood.valence, state.mood.energy, state.mood.labels);
-  if (mood !== "") lines.push(`- ${mood}`);
+  // 情绪给刻度，不给形容词。她写过标签才显示标签（那是她自己的话）。
+  const labels = state.mood.labels.map((label) => label.trim()).filter((label) => label !== "");
+  const moodLine =
+    `- 情绪 愉悦 ${state.mood.valence.toFixed(2)} / 精力 ${state.mood.energy.toFixed(2)}` +
+    (labels.length === 0 ? "" : `（她自己写的：${labels.join("、")}）`);
+  lines.push(moodLine);
 
   if (state.doing.current.trim() !== "") {
     lines.push(`- 手头在做：${state.doing.current.trim()}`);
   }
 
   for (const need of state.needs.slice(0, 2)) {
-    lines.push(`- 心里想要：${need.what.trim()}`);
+    lines.push(`- 想要弄明白：${need.what.trim()}`);
   }
 
   return lines.join("\n");
@@ -254,7 +258,7 @@ function renderNow(state: State): string {
  * 把情绪数字翻译成人话。
  *
  * 这是 §6.2 的落地：情绪**着色一切，但永远不被直接说出来**。
- * 她可以说"有点累"，不能输出"energy 0.41"。
+ * 她读到的只有刻度；怎么说出来，是她的事。
  */
 export function describeMood(valence: number, energy: number, labels: readonly string[]): string {
   const custom = labels.map((label) => label.trim()).filter((label) => label !== "");
