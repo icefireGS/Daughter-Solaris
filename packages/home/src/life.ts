@@ -125,7 +125,10 @@ export async function openEyes(
 
   // 保存前再读一次：她睁眼这会儿，可能正好有人跟她说话（last_talk 由别处写）。
   // 直接存旧快照会把那句话的痕迹抹掉。
-  await store.save(await withFreshTalk(store, woke));
+  // 和 touchTalk 共用同一把锁：读和写之间不能有别人插进来
+  await withFileLock(homePath(options.homeDir, HOME_PATHS.state), async () => {
+    await store.save(await withFreshTalk(store, woke));
+  });
 
   return { info, sentence: wakeSentence(info), sleepEventId, wakeEventId };
 }

@@ -209,6 +209,7 @@ describe("人格段（persona 模式）", () => {
     const base = await home();
     const { ctx, listeners } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
 
     const decision = { kind: "enter", messages: [userMessage("帮我看下这个仓库")] };
     await preStep(listeners)(
@@ -227,6 +228,7 @@ describe("人格段（persona 模式）", () => {
     const base = await home();
     const { ctx, listeners } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
 
     // 第一句把她叫醒（claim），第二句才是"有人跟她说话"
     const first = { kind: "enter", messages: [userMessage("唤醒solaris")] };

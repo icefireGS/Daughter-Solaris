@@ -506,6 +506,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
                 return {
                   uin: message.userId,
+                  ...(met.record === undefined ? {} : { times: met.record.times }),
                   name:
                     shownName ??
                     nameIn(

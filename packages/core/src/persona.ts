@@ -21,6 +21,8 @@ export interface PersonaPerson {
   relation: PersonaRelation;
   /** 对方的号。认人看这个——名字谁都能改，号不会。 */
   uin?: string;
+  /** 聊过几次。决定她"对他知道多少"。 */
+  times?: number;
   /** 关系库里的一句话，如「他说话很直，我不太敢接他的玩笑」。 */
   note?: string;
 }
@@ -193,13 +195,21 @@ function renderPerson(person: PersonaPerson): string {
       : "认人看号，不看名字——昵称和群名片谁都能改，号不会。";
 
   if (person.relation === "stranger") {
+    // "陌生人"是个贴上去的标签。聊过几次，才是她**真的**知道多少。
+    const times = person.times ?? 1;
+    const known =
+      times <= 1
+        ? "他刚跟你说话，你还不知道他是谁。"
+        : times <= 3
+          ? `你跟他聊过 ${times} 次，还不熟。`
+          : `你跟他聊过 ${times} 次了，不算陌生人，也谈不上熟。`;
+
     return [
       person.uin === undefined || person.uin === ""
-        ? "你面前的人：一个你**不认识**的人。"
+        ? "你面前的人：一个你还不知道是谁的人。"
         : who,
+      `- ${known}`,
       ...(hint === null ? [] : [`- ${hint}`]),
-      "- 你没有见过他，也不假装见过。",
-      "- 你会问：你是谁？你怎么认识我爸的？",
       "- 不主动说自己的事，尤其不说家里的事。",
       "- 别频繁打扰人家。他不想聊就走了，不用追。",
     ].join("\n");

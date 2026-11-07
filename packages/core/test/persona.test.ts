@@ -109,7 +109,7 @@ describe("人格装配（A3）", () => {
       memories: [{ id: "ep:1", when: "2026-11-03", text: "家里的私事。" }],
     });
 
-    expect(text).toContain("不认识");
+    expect(text).toContain("你还不知道他是谁");
     expect(text).toContain("不主动说自己的事");
     expect(text).not.toContain("你相信的事：");
     expect(text).not.toContain("家里的私事");
@@ -199,5 +199,27 @@ describe("注入预算：超了先砍不重要的", () => {
   it("核永远不砍——再紧也在", () => {
     const text = renderPersona({ ...input, maxChars: 10 });
     expect(text).toContain("我是索拉里斯");
+  });
+});
+
+describe("聊得越多，她知道得越多", () => {
+  const at = (times: number) =>
+    renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "小王", relation: "stranger", uin: "700012", times },
+    });
+
+  it("第一次：还不知道他是谁", () => {
+    expect(at(1)).toContain("你还不知道他是谁");
+  });
+
+  it("聊过几次：不叫陌生人，但还不熟", () => {
+    expect(at(2)).toContain("聊过 2 次");
+    expect(at(2)).not.toContain("你还不知道他是谁");
+  });
+
+  it("聊得多了：不算陌生人，也谈不上熟", () => {
+    expect(at(6)).toContain("不算陌生人");
   });
 });
