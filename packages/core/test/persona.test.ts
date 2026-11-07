@@ -43,7 +43,10 @@ describe("人格装配（A3）", () => {
       person: { name: "爸", relation: "father" },
     });
 
-    expect(text.startsWith(CORE.trimEnd())).toBe(true);
+    // 现在前面有段标题，核仍然紧跟其后、逐字
+    expect(text).toContain("<人设>");
+    expect(text.indexOf(CORE.trimEnd())).toBeGreaterThan(0);
+    expect(text.indexOf(CORE.trimEnd())).toBeLessThan(text.indexOf("</人设>"));
   });
 
   it("给出身份、此刻、面前的人三块", () => {
