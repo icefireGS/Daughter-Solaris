@@ -461,11 +461,16 @@ export async function startRuntime(
 
     const aged = await ageWants(fs, homeDir, new Date());
     const need = mostUrgent(aged.needs);
-    if (need === null) return;
+
+    // 没有"想要"也可以叫她：闷了本身就是一个理由。
+    // 注意区别——我们只决定**要不要叫她考虑一下**，说不说是她的事。
+    const mood = await readMood(fs, homeDir);
+    const lonely = mood.valence <= -0.2;
+    if (need === null && !lonely) return;
 
     const warmth = await readWarmth(fs, homeDir, "father");
     const decision = decideToSpeak({
-      need,
+      need: need ?? { what: "闷", since: new Date().toISOString(), unmet_days: 0 },
       warmth,
       lastSpokeAt,
       now: new Date(),
@@ -479,8 +484,11 @@ export async function startRuntime(
     if (qqHandle.sendPrivate(fatherQq, reply)) {
       lastSpokeAt = new Date();
       await markProactive(fs, homeDir).catch(() => undefined);
-      await dropWant(fs, homeDir, need.what);
-      log("qq.ndjson", { event: "proactive", need: need.what, days: need.unmet_days });
+      if (need !== null) await dropWant(fs, homeDir, need.what).catch(() => undefined);
+      log("qq.ndjson", {
+        event: "proactive",
+        ...(need === null ? { reason: "闷" } : { need: need.what, days: need.unmet_days }),
+      });
     }
   };
 

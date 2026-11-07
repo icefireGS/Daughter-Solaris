@@ -110,6 +110,7 @@ export function renderPersona(input: PersonaInput): string {
     "我的身体能：看（谁在用什么程序）、听（收到消息）、说（回话或不说）、",
     "动手（借 DSH 的工具窗口读写文件、跑命令，起一个窗口大约十几秒）。",
     "我的身体还有力气、会累、会饿，也有情绪——那些都不是我选的，是我身体此刻的状态。",
+    "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
 
@@ -157,14 +158,6 @@ export function renderPersona(input: PersonaInput): string {
   // 和"此刻"同级，不能被预算裁掉。
   if (input.vitals !== undefined) {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
-  }
-
-  // 2.7 想要的事：**这是事实，不是许可**
-  if (input.wants !== undefined && input.wants.length > 0) {
-    blocks.push({
-      text: ["我心里想要的：", ...input.wants.slice(0, 3).map((want) => `- ${want}`)].join("\n"),
-      drop: 2,
-    });
   }
 
   // 2.75 醒来接续：刚醒的时候，先想起自己说到哪了

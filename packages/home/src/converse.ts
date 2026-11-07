@@ -235,7 +235,6 @@ export async function converse(
   const memories = [...(options.memories ?? []), ...recalled];
 
   const scars = await readScars(fs, options.homeDir);
-  const wants = state.needs.map((need) => need.what);
 
   // 缺口：她一直想弄明白的事。只给最紧的那个，不铺开。
   await ageGaps(fs, options.homeDir, 0);
@@ -255,7 +254,6 @@ export async function converse(
   const persona = renderPersona({
     core,
     ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
-    ...(wants.length === 0 ? {} : { wants }),
     ...(describedGap === null ? {} : { gap: describedGap }),
     ...(resume === undefined ? {} : { resume }),
     state,
