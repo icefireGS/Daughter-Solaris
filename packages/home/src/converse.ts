@@ -100,8 +100,10 @@ export interface ConverseOptions {
   maxPersonaChars?: number;
   /** 她的表情库（名字列表）。不传就是不能发表情。 */
   stickers?: readonly string[];
-  /** 带几轮上下文。默认 6（三轮）。 */
+  /** 带几轮上下文。默认 20（够长的一段对话）。 */
   historyLimit?: number;
+  /** 只带最近几个小时说过的话。默认 6 小时。 */
+  historyHours?: number;
   /** 日预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 额外注入的原则与记忆（可选）。 */
@@ -173,10 +175,23 @@ export async function converse(
   const ts = isoZoned(now, timezone);
 
   // 先取历史，再写这一条——否则她会在上下文里看见自己刚说的话
-  const limit = options.historyLimit ?? 6;
+  //
+  // 按**时间**取，不按条数：只取最近 6 轮的话，聊久一点前面就掉出去了，
+  // 她只能靠检索去捞"刚才说过什么"。改成"最近几个小时的都带上"（有上限），
+  // 更像人记得刚才那段对话。
+  const limit = options.historyLimit ?? 20;
+  const withinHours = options.historyHours ?? 6;
   const currentPerson = personOf(options.input.thread);
   const allTurns = await readTurns(log);
-  const turns = allTurns.filter((turn) => personOf(turn.thread ?? options.input.thread) === currentPerson);
+  const samePerson = allTurns.filter(
+    (turn) => personOf(turn.thread ?? options.input.thread) === currentPerson,
+  );
+  const since = now.getTime() - withinHours * 3_600_000;
+  const recent = samePerson.filter((turn) => {
+    const at = Date.parse(turn.ts ?? "");
+    return !Number.isFinite(at) || at >= since;
+  });
+  const turns = recent.length === 0 ? samePerson : recent;
   const history = turns.slice(-limit).map((turn) => ({
     role: turn.role,
     content: turn.text,
