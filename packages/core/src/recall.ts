@@ -23,6 +23,10 @@ export interface RecallCandidate {
   text: string;
   /** 说这句话时她的心情（老的记录可能没有）。 */
   mood?: { valence: number; energy: number };
+  /** 这条记忆属于谁：某个人，或某个群。 */
+  person?: string;
+  /** 摘要（日记这类压缩过的）权重低一档。 */
+  summary?: boolean;
 }
 
 /**
@@ -50,6 +54,20 @@ export const DEFAULT_RECALL_LIMIT = 8;
  *
  * 刻意只影响排序——她被问起来想不起来可以，但数据永远在。
  */
+/**
+ * 一条线索属于谁。
+ *
+ * 私聊  → 那个人；群聊  → 那个群。
+ * 别的地方（DSH 会话等）按整条线程算。
+ *
+ * 用途只有一个：**A 说过的话不能飘到 B 面前**。
+ */
+export function personOf(thread: string): string {
+  if (thread.startsWith("qq:group:")) return thread;
+  if (thread.startsWith("qq:")) return thread;
+  return thread;
+}
+
 export function recallWeight(input: {
   when: string;
   now: Date;
@@ -76,15 +94,20 @@ export function recall(
   query: string,
   candidates: readonly RecallCandidate[],
   limit = DEFAULT_RECALL_LIMIT,
-  context: { now?: Date; currentValence?: number } = {},
+  context: { now?: Date; currentValence?: number; person?: string } = {},
 ): PersonaMemory[] {
-  if (candidates.length === 0) return [];
+  // 只从"跟这个人"的记忆里找——隐私是行为，不是配置
+  const pool =
+    context.person === undefined
+      ? candidates
+      : candidates.filter((candidate) => candidate.person === undefined || candidate.person === context.person);
+  if (pool.length === 0) return [];
 
-  const index = buildIndex(candidates.map((candidate) => ({ id: candidate.id, text: candidate.text })));
+  const index = buildIndex(pool.map((candidate) => ({ id: candidate.id, text: candidate.text })));
   const hits = search(index, query, limit);
   if (hits.length === 0) return [];
 
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const byId = new Map(pool.map((candidate) => [candidate.id, candidate]));
   const now = context.now ?? new Date();
   const scoreOf = new Map(
     hits.map((hit) => {
@@ -95,7 +118,7 @@ export function recall(
         ...(candidate?.mood === undefined ? {} : { memoryValence: candidate.mood.valence }),
         ...(context.currentValence === undefined ? {} : { currentValence: context.currentValence }),
       });
-      return [hit.id, hit.score * weight];
+      return [hit.id, hit.score * weight * (candidate?.summary === true ? 0.6 : 1)];
     }),
   );
 
@@ -122,6 +145,7 @@ export function toCandidates(
     ts: string;
     role: string;
     text: string;
+    thread?: string;
     mood?: { valence: number; energy: number };
   }>,
 ): RecallCandidate[] {
@@ -131,6 +155,7 @@ export function toCandidates(
       id: turn.id,
       when: turn.ts,
       text: turn.text,
+      ...(turn.thread === undefined ? {} : { person: personOf(turn.thread) }),
       ...(turn.mood === undefined ? {} : { mood: turn.mood }),
     }));
 }

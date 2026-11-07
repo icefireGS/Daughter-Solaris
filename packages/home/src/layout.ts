@@ -6,7 +6,8 @@
 
 export const HOME_DIRECTORIES = [
   "room", // 她的桌面，乱放东西
-  "diary", // 日记：存在，但不在 UI 展示
+  "diary",
+  "import", // 旧聊天记录放这儿，她自己读 // 日记：存在，但不在 UI 展示
   "unsent", // 写了但没发出去的话
   "unsent/archive",
   "projects", // 她自己的项目，跟你的活无关

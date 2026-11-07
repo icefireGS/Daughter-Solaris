@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_NEED_AGE_DAYS,
   MAX_NEEDS,
   addNeed,
   ageNeeds,
@@ -92,5 +93,29 @@ describe("她什么时候会主动开口", () => {
     const text = proactiveSituation(need());
     expect(text).toContain("想跟爸说说话");
     expect(text).toContain("不想说也正常");
+  });
+});
+
+describe("想要的事会淡掉", () => {
+  const need = { what: "想知道那个软件是什么", since: "2026-10-20T10:00:00+08:00", unmet_days: 0 };
+
+  it("时间过去更急一点", () => {
+    const [aged] = ageNeeds([need], 1);
+    expect(aged?.unmet_days).toBe(1);
+  });
+
+  it("太久的自己淡掉——人不会一年后还惦记", () => {
+    expect(ageNeeds([need], MAX_NEED_AGE_DAYS + 1)).toEqual([]);
+  });
+
+  it("刚好到线还在", () => {
+    expect(ageNeeds([need], MAX_NEED_AGE_DAYS)).toHaveLength(1);
+  });
+
+  it("别的还留着", () => {
+    const old = { ...need, unmet_days: MAX_NEED_AGE_DAYS };
+    const fresh = { what: "想问爸一件事", since: "2026-11-06T10:00:00+08:00", unmet_days: 0 };
+    const left = ageNeeds([old, fresh], 1);
+    expect(left.map((item) => item.what)).toEqual(["想问爸一件事"]);
   });
 });

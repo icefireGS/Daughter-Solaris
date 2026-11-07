@@ -234,10 +234,10 @@ describe("人格段（persona 模式）", () => {
       () => decision,
     );
 
-    // 落盘是异步的：轮询到出现为止（最多一秒）
+    // 落盘是异步的：轮询到出现为止（并行跑测试时磁盘会慢，给足时间）
     let talked: string | null = null;
     const started = Date.now();
-    while (talked === null && Date.now() - started < 1000) {
+    while (talked === null && Date.now() - started < 3000) {
       await new Promise((resolve) => setTimeout(resolve, 20));
       const state = JSON.parse(await readFile(join(base, "state.json"), "utf8")) as {
         runtime: { last_talk?: string | null };

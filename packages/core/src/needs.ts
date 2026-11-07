@@ -62,10 +62,23 @@ export function fulfilNeed(needs: readonly Need[], what: string): Need[] {
   return needs.filter((need) => need.what !== what);
 }
 
-/** 时间过去，所有没被满足的都更急一点。 */
+/**
+ * 一条"想要"最多挂多久。
+ *
+ * 超过这个天数还没被满足，它就不是"想要"了，是**挂着没人管的事**。
+ * 人不会一年后还惦记着楼下那只猫叫什么——**会淡掉才是活的**。
+ *
+ * 注意：这只影响"她还想着什么"，**不删任何事件**。
+ * 那条"想要"曾经存在过，账本里永远有。
+ */
+export const MAX_NEED_AGE_DAYS = 14;
+
+/** 时间过去，所有没被满足的都更急一点；太久的自己淡掉。 */
 export function ageNeeds(needs: readonly Need[], days: number): Need[] {
   if (days <= 0) return [...needs];
-  return needs.map((need) => ({ ...need, unmet_days: need.unmet_days + days }));
+  return needs
+    .map((need) => ({ ...need, unmet_days: need.unmet_days + days }))
+    .filter((need) => need.unmet_days <= MAX_NEED_AGE_DAYS);
 }
 
 export function mostUrgent(needs: readonly Need[]): Need | null {

@@ -34,6 +34,8 @@ import {
   feelLonelyIfQuiet,
   doingFrom,
   forPrompt,
+  importOne,
+  listImports,
   listStickers,
   meet,
   dropWant,
@@ -680,6 +682,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /**
+   * 迁移舱：把 import/ 里的旧聊天记录读成记忆。
+   *
+   * 只在启动时跑一次，而且**有文件才跑**——爸把东西放进去本身就是指令。
+   * 跑完文件改名 _done，同一份不会被喂第二遍。
+   */
+  const runImport = async (): Promise<void> => {
+    const pending = await listImports(nodeFileSystem, homeDir);
+    if (pending.length === 0) return;
+
+    const port = buildLlm();
+    if (port === null) return;
+
+    for (const file of pending) {
+      try {
+        const result = await importOne(nodeFileSystem, { homeDir, llm: port, file });
+        appendLog(homeDir, "import.ndjson", {
+          ts: new Date().toISOString(),
+          file: result.file,
+          memories: result.memories.length,
+        });
+      } catch (error) {
+        appendLog(homeDir, "import.ndjson", {
+          ts: new Date().toISOString(),
+          file,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  };
+
   // ---- 慢时钟：她活着，而不是待命 -------------------------------------
   const tickMinutes = config.life?.tickMinutes ?? 20;
   const idleSleepHours = config.life?.idleSleepHours ?? 3;
@@ -869,6 +902,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         startQq();
         if (config.selfTest === true) void runSelfTest();
         if (config.selfTestImage === true) void runImageSelfTest();
+        void runImport();
       })().catch(() => undefined);
     },
     onDispose: (value) => {

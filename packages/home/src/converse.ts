@@ -12,6 +12,7 @@ import {
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
+  personOf,
   TALK_WARMTH,
   temperatureFor,
   recall,
@@ -46,6 +47,9 @@ interface TurnRecord {
   ts: string;
   role: "user" | "assistant";
   text: string;
+  /** 这句话是在哪条线程上说的——它决定这条记忆归谁。 */
+  thread: string;
+  mood?: { valence: number; energy: number };
 }
 
 export interface ConverseInput {
@@ -125,7 +129,9 @@ export async function converse(
 
   // 先取历史，再写这一条——否则她会在上下文里看见自己刚说的话
   const limit = options.historyLimit ?? 6;
-  const turns = await readTurns(log, options.input.thread);
+  const currentPerson = personOf(options.input.thread);
+  const allTurns = await readTurns(log);
+  const turns = allTurns.filter((turn) => personOf(turn.thread ?? options.input.thread) === currentPerson);
   const history = turns.slice(-limit).map((turn) => ({
     role: turn.role,
     content: turn.text,
@@ -137,7 +143,11 @@ export async function converse(
 
   // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
   // 日记也是她的记忆：那天她写下来的，比一条对话重
-  const diaries = await readDiaries(fs, options.homeDir, 7);
+  // 但对陌生人**不翻日记**——她的私事不该在陌生人面前浮上来
+  const diaries =
+    options.input.person.relation === "stranger"
+      ? []
+      : await readDiaries(fs, options.homeDir, 7);
   // 日记是**摘要**：会丢掉"对面那一块"，所以标成 summary 压低权重
   const diaryCandidates = diaries.map((entry) => ({
     id: `diary:${entry.day}`,
@@ -146,14 +156,24 @@ export async function converse(
     summary: true,
   }));
 
+  // 迁移舱里读进来的旧事：那是她的过去，陌生人面前不该浮上来
+  const imported =
+    options.input.person.relation === "stranger" ? [] : await readImported(log, fs, options.homeDir);
+  const importCandidates = imported.map((note) => ({
+    id: note.id,
+    when: note.ts,
+    text: note.text,
+  }));
+
   const recalled = recall(
     options.input.text,
     [
       ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
       ...diaryCandidates,
+      ...importCandidates,
     ],
     DEFAULT_RECALL_LIMIT,
-    { now, currentValence: state.mood.valence },
+    { now, currentValence: state.mood.valence, person: currentPerson },
   );
   const memories = [...(options.memories ?? []), ...recalled];
 
@@ -395,13 +415,35 @@ async function appendTurn(
 /**
  * 这个线程里所有说过的话。**带 id 和时间**——检索要用，且必须是真事。
  */
-async function readTurns(log: EventLog, thread: string): Promise<TurnRecord[]> {
+/** 迁移舱读进来的旧事（note/kind=import）。 */
+async function readImported(
+  log: EventLog,
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<Array<{ id: string; ts: string; text: string }>> {
+  const dir = homePath(homeDir, "import");
+  if (!(await fs.exists(dir))) return [];
+
+  const events = await log.readAll();
+  return events
+    .filter((event) => event.type === "note")
+    .map((event) => {
+      const data = (event as { data?: { kind?: string; text?: string } }).data;
+      return data?.kind === "import" && typeof data.text === "string"
+        ? { id: event.id, ts: event.ts, text: data.text }
+        : null;
+    })
+    .filter((item): item is { id: string; ts: string; text: string } => item !== null);
+}
+
+async function readTurns(log: EventLog): Promise<TurnRecord[]> {
   const events = await log.readAll();
   const turns: TurnRecord[] = [];
 
   for (const event of events) {
     if (event.type !== "turn") continue;
-    if ((event as { thread?: string | null }).thread !== thread) continue;
+    const thread = (event as { thread?: string | null }).thread;
+    if (typeof thread !== "string" || thread === "") continue;
 
     const data = (event as { data?: { role?: string; text?: string; mood?: { valence: number; energy: number } } }).data;
     const role = data?.role;
@@ -409,7 +451,7 @@ async function readTurns(log: EventLog, thread: string): Promise<TurnRecord[]> {
     if (role !== "user" && role !== "assistant") continue;
     if (text.trim() === "") continue;
 
-    turns.push({ id: event.id, ts: event.ts, role, text, ...(data?.mood === undefined ? {} : { mood: data.mood }) });
+    turns.push({ id: event.id, ts: event.ts, role, text, thread, ...(data?.mood === undefined ? {} : { mood: data.mood }) });
   }
 
   return turns;

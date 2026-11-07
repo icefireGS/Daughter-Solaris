@@ -140,6 +140,7 @@ export {
 export {
   DEFAULT_RECALL_LIMIT,
   recall,
+  personOf,
   recallWeight,
   toCandidates,
   type RecallCandidate,
@@ -158,6 +159,7 @@ export {
 } from "./relations.js";
 
 export {
+  MAX_NEED_AGE_DAYS,
   MAX_NEEDS,
   PROACTIVE_GAP_HOURS,
   addNeed,
@@ -240,3 +242,13 @@ export {
   type Bm25Hit,
   type Bm25Index,
 } from "./bm25.js";
+
+export {
+  MAX_IMPORTED,
+  MAX_IMPORTED_LENGTH,
+  MEMORY_CLOSE,
+  MEMORY_OPEN,
+  extractImported,
+  importPrompt,
+  type ImportedMemory,
+} from "./import.js";
