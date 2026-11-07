@@ -161,7 +161,7 @@ describe("她自己的嘴", () => {
     });
 
     const persona = llm.requests[0]?.messages[0]?.content ?? "";
-    expect(persona).toContain("不认识");
+    expect(persona).toContain("你还不知道他是谁");
     expect(persona).not.toContain("你相信的事");
     expect(persona).not.toContain("家里的私事");
   });

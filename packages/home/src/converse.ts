@@ -147,11 +147,11 @@ export async function converse(
 
   // 更早的、她想得起来的：只从**真实说过的话**里检索，检索不到就是空
   // 日记也是她的记忆：那天她写下来的，比一条对话重
-  // 但对陌生人**不翻日记**——她的私事不该在陌生人面前浮上来
-  const diaries =
-    options.input.person.relation === "stranger"
-      ? []
-      : await readDiaries(fs, options.homeDir, 7);
+  //
+  // 以前对陌生人**不给她日记**——那是怕她说漏家里的私事，
+  // 但代价是"面对陌生人时她少了一部分自己"。记忆不删：
+  // 日记照给，只在人设里告诉她"这是私事，说给谁听你自己定"。
+  const diaries = await readDiaries(fs, options.homeDir, 7);
   // 日记是**摘要**：会丢掉"对面那一块"，所以标成 summary 压低权重
   const diaryCandidates = diaries.map((entry) => ({
     id: `diary:${entry.day}`,
@@ -160,9 +160,8 @@ export async function converse(
     summary: true,
   }));
 
-  // 迁移舱里读进来的旧事：那是她的过去，陌生人面前不该浮上来
-  const imported =
-    options.input.person.relation === "stranger" ? [] : await readImported(log, fs, options.homeDir);
+  // 迁移舱里读进来的旧事：那也是她的过去。同样不掐——她自己决定说多少。
+  const imported = await readImported(log, fs, options.homeDir);
   const importCandidates = imported.map((note) => ({
     id: note.id,
     when: note.ts,
