@@ -32,6 +32,7 @@ import {
   renderPersona,
   toCandidates,
   type PersonaPerson,
+  forgetHint,
 } from "@daughter/core";
 import type { ChatImage, ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
@@ -235,6 +236,12 @@ export async function converse(
     { now, currentValence: state.mood.valence, person: currentPerson },
   );
   const memories = [...(options.memories ?? []), ...recalled];
+
+  // 想不起来就说想不起来——不编，也别当成没发生
+  const forgotten = forgetHint(options.input.text, recalled.length);
+  if (forgotten.remind && forgotten.text !== undefined) {
+    memories.push({ id: "forget", when: isoZoned(now, timezone), text: forgotten.text });
+  }
 
   const scars = await readScars(fs, options.homeDir);
 

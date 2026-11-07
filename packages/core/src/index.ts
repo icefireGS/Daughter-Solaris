@@ -366,3 +366,5 @@ export {
 } from "./hands.js";
 
 export { renderVitals, type Vitals } from "./vitals.js";
+
+export { forgetHint, type ForgetHint } from "./forget.js";
