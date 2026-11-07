@@ -364,3 +364,5 @@ export {
   extractHands,
   type HandsExtract,
 } from "./hands.js";
+
+export { renderVitals, type Vitals } from "./vitals.js";

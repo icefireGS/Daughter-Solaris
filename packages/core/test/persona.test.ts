@@ -311,8 +311,23 @@ describe("她知道今天还能想几次", () => {
       .toContain("想不动了");
   });
 
-  it("这句话会进人设", () => {
-    const text = renderPersona({ ...base, budget: "今天我还能想 390 次。说多说少，我自己掂量。" });
-    expect(text).toContain("还能想 390 次");
+  it("身体和次数以状态栏进人设，不是形容词", () => {
+    const text = renderPersona({
+      ...base,
+      vitals: {
+        now: "2026-11-07T23:40:00+08:00",
+        stamina: 0.4,
+        fullness: 0.3,
+        fatigue: 0.5,
+        usedCalls: 10,
+        limitCalls: 400,
+      },
+    });
+    expect(text).toContain("<我现在的状态>");
+    expect(text).toContain("体力");
+    expect(text).toContain("10 / 400");
+    // 不许出现替她形容的句子
+    expect(text).not.toContain("我有点饿");
+    expect(text).not.toContain("省着点");
   });
 });

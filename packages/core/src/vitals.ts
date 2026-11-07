@@ -1,0 +1,65 @@
+/**
+ * 她此刻的状态——**刻度，不是形容词**。
+ *
+ * 以前这里是一句话："我有点饿。""今天还能想 80 次。"
+ * 那等于有一个旁观者在替她形容自己的处境。
+ *
+ * 现在只给数值和原始事实：体力 0.4、饱 0.3、今天已想 320 次。
+ * **怎么读、要不要紧，是她自己的事。**
+ */
+
+export interface Vitals {
+  /** 现在几点（她自己的时区）。 */
+  now: string;
+  /** 体力 0..1。 */
+  stamina: number;
+  /** 饱 0..1。 */
+  fullness: number;
+  /** 累 0..1。 */
+  fatigue: number;
+  /** 今天已经想了几次。 */
+  usedCalls: number;
+  /** 今天最多几次。 */
+  limitCalls: number;
+  /** 机器还剩多少内存（MB）。不传就不显示。 */
+  freeMb?: number;
+  /** 开机多少小时。不传就不显示。 */
+  uptimeHours?: number;
+}
+
+const fixed = (value: number): string => {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  return clamped.toFixed(2);
+};
+
+const bar = (value: number): string => {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  const filled = Math.round(clamped * 10);
+  return `[${"#".repeat(filled)}${".".repeat(10 - filled)}] ${fixed(clamped)}`;
+};
+
+/**
+ * 渲染成一块状态栏。
+ *
+ * 只用刻度和原始数字——不带"饿""累""快没了"这些判断。
+ */
+export function renderVitals(vitals: Vitals): string {
+  const lines = [
+    "<我现在的状态>",
+    `时间 ${vitals.now}`,
+    `体力 ${bar(vitals.stamina)}   0=空 1=满`,
+    `饱   ${bar(vitals.fullness)}   0=饿 1=饱`,
+    `累   ${bar(vitals.fatigue)}   0=不累 1=很累`,
+    `今天想过的次数 ${vitals.usedCalls} / ${vitals.limitCalls}（上限 ${vitals.limitCalls}）`,
+  ];
+
+  if (vitals.freeMb !== undefined || vitals.uptimeHours !== undefined) {
+    const machine: string[] = [];
+    if (vitals.freeMb !== undefined) machine.push(`可用内存 ${Math.round(vitals.freeMb)} MB`);
+    if (vitals.uptimeHours !== undefined) machine.push(`开机 ${vitals.uptimeHours.toFixed(1)} 小时`);
+    lines.push(machine.join("；"));
+  }
+
+  lines.push("</我现在的状态>");
+  return lines.join("\n");
+}

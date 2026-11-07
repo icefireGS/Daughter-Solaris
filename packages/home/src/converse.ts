@@ -26,7 +26,6 @@ import {
   bodyOf,
   computeBody,
   describeBody,
-  describeBudget,
   personOf,
   TALK_WARMTH,
   temperatureFor,
@@ -268,12 +267,6 @@ export async function converse(
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     hunger: describeBody(body).join("\n"),
-    budget: describeBudget({
-      usedCalls: budget.calls,
-      limitCalls: options.budget?.dailyCalls ?? 400,
-      remainingCalls: Math.max(0, (options.budget?.dailyCalls ?? 400) - budget.calls),
-      remainingTokens: Math.max(0, (options.budget?.dailyTokens ?? 2_000_000) - budget.tokens),
-    }),
     ...(warmth === undefined ? {} : { warmth }),
   });
 

@@ -111,7 +111,7 @@ export function describeHunger(level: HungerLevel): string {
     case "hungry":
       return "我有点饿。还撑得住，但不多。";
     case "peckish":
-      return "今天吃得差不多了，剩下的要省着点。";
+      return "今天吃得差不多了。";
     default:
       return "";
   }

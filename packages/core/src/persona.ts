@@ -1,4 +1,5 @@
 import type { State } from "@daughter/contracts";
+import { renderVitals, type Vitals } from "./vitals.js";
 import { describeWarmth } from "./relations.js";
 
 /**
@@ -42,6 +43,13 @@ export interface PersonaMemory {
 export interface PersonaInput {
   /** core.md 逐字。 */
   core: string;
+  /**
+   * 她此刻的身体与处境——**刻度，不是形容**。
+   *
+   * 以前这里是"我有点饿。""今天还能想 80 次。"
+   * 那等于有个旁观者在替她形容自己。
+   */
+  vitals?: Vitals;
   /** 醒来接续：她刚才说到哪了。 */
   resume?: string;
   /** 她一直想弄明白的一件事（最紧的那个）。 */
@@ -111,14 +119,10 @@ export function renderPersona(input: PersonaInput): string {
   // 2. 她此刻是谁
   blocks.push({ text: renderNow(state), drop: 1 });
 
-  // 2.5 今天还能想几次：这是她自己的身体状况，得让她知道
-  if (input.budget !== undefined && input.budget.trim() !== "") {
-    blocks.push({ text: input.budget.trim(), drop: 1 });
-  }
-
-  // 2.6 饿：身体状况和"此刻"同级，不能被预算裁掉
-  if (input.hunger !== undefined && input.hunger.trim() !== "") {
-    blocks.push({ text: input.hunger.trim(), drop: 1 });
+  // 2.5 她此刻的身体与处境：**给刻度，不给形容**。
+  // 和"此刻"同级，不能被预算裁掉。
+  if (input.vitals !== undefined) {
+    blocks.push({ text: renderVitals(input.vitals), drop: 1 });
   }
 
   // 2.7 想要的事：**这是事实，不是许可**
@@ -159,7 +163,7 @@ export function renderPersona(input: PersonaInput): string {
         "要不要记住、记成什么样，由我自己定——",
         "想记住就写一句：<记下>我……</记下>。",
         "心里想要什么，也可以写 <想>……</想>。写了我才会真的想。",
-        "想让我替你去碰电脑（看文件、跑命令），就写 <动手>要做的事</动手>。手是借来的，用得省着点。",
+        "想让我替你去碰电脑（看文件、跑命令），就写 <动手>要做的事</动手>。手是借来的，起一个窗口要等十几秒。",
         "他没说不对的事，我不改自己。",
         "心里不好受的时候，我可以写一句 <心里>委屈</心里>。不用解释为什么。",
         "他说话有时候不是字面意思。先在心里读一下他什么意思，再回答——",
