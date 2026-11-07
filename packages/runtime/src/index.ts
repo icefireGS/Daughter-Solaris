@@ -1,5 +1,6 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
+import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
   decideToSpeak,
@@ -75,6 +76,8 @@ export interface RuntimeConfig {
   /** 看得到什么。不给就不看——探针由宿主提供。 */
   observe?: { enabled: boolean; apps: readonly string[]; tier?: PerceptionConfig["tier"] };
   budget?: { dailyCalls: number; dailyTokens: number };
+  /** 本地网页聊天窗。给她一个不依赖 QQ 的说话的地方。 */
+  web?: { port?: number; enabled?: boolean };
 }
 
 export interface RuntimeOptions {
@@ -389,6 +392,23 @@ export async function startRuntime(
   // 刚睁眼就先看一次：她不该干等 20 分钟才第一次抬头
   void tick();
 
+  // 网页窗：她自己的一个说话的地方，不走任何第三方
+  let web: { port: number; close(): Promise<void> } | null = null;
+  if (config.web?.enabled !== false && config.web !== undefined) {
+    try {
+      web = await startWebChat({
+        homeDir,
+        llm: config.llm,
+        fs,
+        ...(config.web.port === undefined ? {} : { port: config.web.port }),
+        timezone,
+      });
+      log("host.ndjson", { event: "web-start", port: web?.port ?? 0 });
+    } catch (error) {
+      log("life-errors.ndjson", { message: "网页窗起不来：" + String(error) });
+    }
+  }
+
   log("host.ndjson", { event: "runtime-start", pid: process.pid });
 
   return {
@@ -400,8 +420,11 @@ export async function startRuntime(
       clearInterval(timer);
       qqHandle?.stop();
       await closeEyes(fs, { homeDir, timezone }).catch(() => undefined);
+      await web?.close().catch(() => undefined);
       await releaseLock(fs, homeDir, instanceId).catch(() => undefined);
       log("host.ndjson", { event: "runtime-stop" });
     },
   };
 }
+
+export { startWebChat, type WebChatHandle, type WebChatOptions } from "./webchat.js";

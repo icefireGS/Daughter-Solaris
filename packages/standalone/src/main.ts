@@ -24,6 +24,7 @@ export interface StandaloneConfig {
   idleSleepHours: number;
   timezone: string;
   observe?: { enabled: boolean; apps: string[] };
+  web?: { enabled?: boolean; port?: number };
 }
 
 interface RawConfig {
@@ -38,6 +39,7 @@ interface RawConfig {
   idleSleepHours?: number;
   timezone?: string;
   observe?: { enabled?: boolean; apps?: string[] };
+  web?: { enabled?: boolean; port?: number };
 }
 
 export class StandaloneConfigError extends Error {
@@ -84,6 +86,7 @@ export function loadConfig(homeDir: string): StandaloneConfig {
       enabled: parsed.observe?.enabled ?? true,
       apps: parsed.observe?.apps ?? [],
     },
+    ...(parsed.web === undefined ? {} : { web: parsed.web }),
   };
 }
 
@@ -106,6 +109,7 @@ export async function serve(config: StandaloneConfig): Promise<ServeHandle> {
     idleSleepHours: config.idleSleepHours,
     timezone: config.timezone,
     ...(config.observe === undefined ? {} : { observe: config.observe }),
+    ...(config.web === undefined ? {} : { web: config.web }),
   };
 
   return startRuntime(runtimeConfig, {
