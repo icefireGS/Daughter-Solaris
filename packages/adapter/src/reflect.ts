@@ -17,6 +17,12 @@ export interface ReflectConfig {
   refreshMs?: number;
 }
 
+/** 心情读出来可能是空的（中性时她不说）。窗口里得有个说法。 */
+function moodText(mood: { valence: number; energy: number; labels: string[] }): string {
+  const text = describeMood(mood.valence, mood.energy, mood.labels);
+  return text === "" ? "说不上好也说不上不好" : text;
+}
+
 export interface ReflectSnapshot {
   text: string;
   readAt: string;
@@ -45,7 +51,7 @@ export function readSnapshot(homeDir: string): ReflectSnapshot {
       "",
       core === "" ? "" : core,
       "",
-      `她现在的心情：${describeMood(state.mood.valence, state.mood.energy, state.mood.labels)}`,
+      `她现在的心情：${moodText(state.mood)}`,
       ...(body.length === 0 ? [] : [`她的身体：${body.join("；")}`]),
       `手头在做：${state.doing.current}`,
       state.needs.length === 0 ? "没有特别想要的事。" : `想要：${state.needs.map((need) => need.what).join("、")}`,
