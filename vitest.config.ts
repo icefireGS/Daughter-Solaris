@@ -13,6 +13,7 @@ export default defineConfig({
       "@daughter/home": pkg("home"),
       "@daughter/adapter": pkg("adapter"),
       "@daughter/core": pkg("core"),
+      "@daughter/standalone": pkg("standalone"),
     },
   },
   test: {

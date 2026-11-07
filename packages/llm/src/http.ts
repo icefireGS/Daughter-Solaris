@@ -1,0 +1,93 @@
+import type { ChatMessage, ChatRequest, ChatResult } from "./types.js";
+
+/**
+ * 一个通用的大模型端口：OpenAI 兼容的 `/chat/completions`。
+ *
+ * 她独立运行（不开 DSH）时用这个——不依赖任何宿主。
+ * DeepSeek、Moonshot、通义、本地 Ollama 都是这个形状。
+ */
+
+export interface HttpLlmOptions {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** 请求超时，默认 120 秒（`reasoningEffort` 高的时候会慢）。 */
+  timeoutMs?: number;
+  /** 测试用：替换 fetch。 */
+  fetchImpl?: typeof fetch;
+  maxTokens?: number;
+}
+
+interface CompletionBody {
+  choices?: Array<{ message?: { content?: string | null }; finish_reason?: string }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+export class HttpLlmError extends Error {
+  override readonly name = "HttpLlmError";
+}
+
+export function createHttpLlm(options: HttpLlmOptions): {
+  complete(request: ChatRequest): Promise<ChatResult>;
+} {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const doFetch = options.fetchImpl ?? fetch;
+
+  return {
+    async complete(request: ChatRequest): Promise<ChatResult> {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 120_000);
+      (timer as unknown as { unref?: () => void }).unref?.();
+
+      try {
+        const response = await doFetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${options.apiKey}`,
+          },
+          body: JSON.stringify({
+            model: options.model,
+            messages: request.messages.map(toWire),
+            ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+            ...(options.maxTokens === undefined
+              ? {}
+              : { max_tokens: options.maxTokens }),
+          }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const body = await response.text().catch(() => "");
+          throw new HttpLlmError(`模型没回话（HTTP ${response.status}）：${body.slice(0, 200)}`);
+        }
+
+        const body = (await response.json()) as CompletionBody;
+        const text = body.choices?.[0]?.message?.content ?? "";
+        if (text.trim() === "") throw new HttpLlmError("模型没有说完（空回复）");
+
+        return {
+          model: options.model,
+          text,
+          finishReason: "stop",
+          usage: {
+            inputTokens: body.usage?.prompt_tokens ?? 0,
+            outputTokens: body.usage?.completion_tokens ?? 0,
+          },
+        };
+      } catch (error) {
+        if (error instanceof HttpLlmError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpLlmError(
+          controller.signal.aborted ? "等太久了，模型没回" : `请求失败：${message}`,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+function toWire(message: ChatMessage): Record<string, unknown> {
+  return { role: message.role, content: message.content };
+}

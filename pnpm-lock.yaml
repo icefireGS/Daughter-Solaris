@@ -90,6 +90,27 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/standalone:
+    devDependencies:
+      '@daughter/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@daughter/core':
+        specifier: workspace:*
+        version: link:../core
+      '@daughter/home':
+        specifier: workspace:*
+        version: link:../home
+      '@daughter/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@daughter/port-qq':
+        specifier: workspace:*
+        version: link:../port-qq
+      '@daughter/state':
+        specifier: workspace:*
+        version: link:../state
+
   packages/state:
     dependencies:
       '@daughter/contracts':

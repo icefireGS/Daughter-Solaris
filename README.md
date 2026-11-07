@@ -128,6 +128,7 @@
 | [QQ 端口](docs/qq.md) | OneBot 客户端、门铃过滤、一张嘴 | ✅ 实测通了 |
 | [第 3–4 轮报告](docs/reports/2026-11-07-round3-4.md) | 身体 / 疤 / 缺口 / 梦 —— 她变成一个有身体的人 | ✅ |
 | [夜间报告](docs/reports/2026-11-07-night.md) | 第 1 轮做完的六项 + 抓到的两个真 bug | ✅ |
+| [独立运行](docs/standalone.md) | 不开 DSH 也能跑（`pnpm serve`） | ✅ |
 | [他山之石](docs/inspiration.md) | SurfCore / digital-life-core / 淋雨家工作台的对照与采纳 | ✅ |
 | [教学](docs/teaching.md) | 原则必须是她说的，不是被灌输的 | ✅ |
 | [路线图](docs/roadmap.md) | Phase 0–5 的交付物与**可验收**的判据 | ✅ 已完成 |

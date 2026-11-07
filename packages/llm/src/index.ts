@@ -26,3 +26,5 @@ export {
   type FakeEmbedderOptions,
   type ScriptedReply,
 } from "./fake.js";
+
+export { HttpLlmError, createHttpLlm, type HttpLlmOptions } from "./http.js";

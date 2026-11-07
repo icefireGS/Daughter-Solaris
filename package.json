@@ -19,7 +19,8 @@
     "build": "tsdown",
     "smoke": "node scripts/smoke-built.mjs",
     "verify": "tsdown && node scripts/smoke-built.mjs",
-    "daughter": "tsx packages/home/bin/daughter.ts"
+    "daughter": "tsx packages/home/bin/daughter.ts",
+    "serve": "tsx packages/standalone/bin/serve.ts"
   },
   "license": "Apache-2.0",
   "devDependencies": {

@@ -1,0 +1,22 @@
+{
+  "name": "@daughter/standalone",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "不开 DSH 也能跑：一个属于她自己的进程（心跳、收发、做梦、写日记）。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "devDependencies": {
+    "@daughter/contracts": "workspace:*",
+    "@daughter/core": "workspace:*",
+    "@daughter/home": "workspace:*",
+    "@daughter/llm": "workspace:*",
+    "@daughter/port-qq": "workspace:*",
+    "@daughter/state": "workspace:*"
+  }
+}
