@@ -368,3 +368,5 @@ export {
 export { renderVitals, type Vitals } from "./vitals.js";
 
 export { forgetHint, type ForgetHint } from "./forget.js";
+
+export { renderWorld, type WorldParts } from "./world.js";

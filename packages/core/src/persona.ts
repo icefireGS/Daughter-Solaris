@@ -1,5 +1,6 @@
 import type { State } from "@daughter/contracts";
 import { renderVitals, type Vitals } from "./vitals.js";
+import { renderWorld } from "./world.js";
 import { describeWarmth } from "./relations.js";
 
 /**
@@ -199,6 +200,16 @@ export function renderPersona(input: PersonaInput): string {
 
   // ===== 第三段：世界的状态 =====
   blocks.push({ text: "<世界>", drop: 2 });
+
+  // 世界的构成 + 此刻的状态
+  blocks.push({
+    text: renderWorld({
+      now: input.vitals?.now ?? "",
+      ...(input.vitals?.freeMb === undefined ? {} : { freeMb: input.vitals.freeMb }),
+      ...(input.vitals?.uptimeHours === undefined ? {} : { uptimeHours: input.vitals.uptimeHours }),
+    }),
+    drop: 2,
+  });
 
   // 此刻的场合（有才加）：规则是告诉她的，不是替她执行的
   if (input.situation !== undefined && input.situation.trim() !== "") {
