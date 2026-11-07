@@ -188,6 +188,10 @@ export function renderPersona(input: PersonaInput): string {
     });
   }
 
+  // 6.5 她和他之间的远近：这是状态，不是要求
+  if (input.warmth !== undefined) {
+    blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
+  }
   blocks.push({ text: "</身体>", drop: 2 });
 
   // ===== 第三段：世界的状态 =====
@@ -212,10 +216,7 @@ export function renderPersona(input: PersonaInput): string {
   // 6. 她面前的人
   blocks.push({ text: renderPerson(person), drop: 2 });
 
-  // 6.5 她和他之间的远近：这是状态，不是要求
-  if (input.warmth !== undefined) {
-    blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
-  }
+
 
   // 7. 她记得的事：同样对谁都给。
   //    记忆是她的，不是按听话人分配的。

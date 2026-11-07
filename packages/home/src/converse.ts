@@ -262,12 +262,9 @@ export async function converse(
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
     ...(memories.length === 0 ? {} : { memories }),
-    situation: [
-      state.doing.current.trim() === "" ? "" : `我手头在做：${state.doing.current.trim()}。`,
-      options.situation ?? "",
-    ]
-      .filter((part) => part !== "")
-      .join("\n"),
+    // 世界段只放世界的事实（谁在场、发生了什么）。
+    // "我在做什么"是**她自己的判断**，不该由我们说给她听。
+    ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
