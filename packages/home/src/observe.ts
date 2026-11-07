@@ -63,9 +63,15 @@ export const windowsProbe: ForegroundProbe = async () => {
       { timeout: 5_000, windowsHide: true, encoding: "utf8" },
     );
 
-    const parsed = JSON.parse(stdout.trim()) as { app?: unknown; idleMs?: unknown };
+    const parsed = JSON.parse(stdout.trim()) as {
+      app?: unknown;
+      title?: unknown;
+      idleMs?: unknown;
+    };
     return {
       app: typeof parsed.app === "string" && parsed.app !== "" ? parsed.app : null,
+      // 标题只是带上来，用不用由 classifySnapshot 决定（titles 开关）
+      ...(typeof parsed.title === "string" && parsed.title !== "" ? { title: parsed.title } : {}),
       idleMs: typeof parsed.idleMs === "number" && Number.isFinite(parsed.idleMs) ? parsed.idleMs : 0,
     };
   } catch {
@@ -117,6 +123,7 @@ export async function observeOnce(
     ts: isoZoned(now, timezone),
     kind: observation.kind,
     ...(observation.kind === "focus" ? { app: observation.app } : {}),
+    ...(observation.kind === "focus" && observation.title ? { title: observation.title } : {}),
     note: describeObservation(observation),
   });
 
