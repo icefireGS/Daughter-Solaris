@@ -56,7 +56,8 @@ export function readSnapshot(homeDir: string): ReflectSnapshot {
       `手头在做：${state.doing.current}`,
       state.needs.length === 0 ? "没有特别想要的事。" : `想要：${state.needs.map((need) => need.what).join("、")}`,
       "",
-      "要跟她说话，去 QQ 找她——这边只是窗口。",
+      "要跟她说话，去 QQ 找她——**这边只是窗口**。",
+      "（不在这里跟她对话：那样花的是 DSH 的模型额度。她的思考走她自己的 key，在 pnpm serve 里。）",
     ];
 
     return { text: lines.filter((line) => line !== undefined).join("\n"), readAt: new Date().toISOString() };
