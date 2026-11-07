@@ -13,6 +13,7 @@ import {
   closeUnderstood,
   describeGap,
   extractGapMarkers,
+  extractFarewell,
   extractScar,
   mostTense,
   extractSticker,
@@ -36,7 +37,7 @@ import {
 import type { ChatImage, ChatMessage, LlmPort } from "@daughter/llm";
 import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
-import { appendEventSafe } from "./event-id.js";
+import { appendEventSafe, recordStarved } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
@@ -228,11 +229,20 @@ export async function converse(
 
   const describedGap = describeGap(topGap, now);
 
+  // 刚醒：先想起自己说到哪了
+  const wokeAt = Date.parse(state.runtime.last_wake ?? "");
+  const justWoke = Number.isFinite(wokeAt) && now.getTime() - wokeAt < 30 * 60_000;
+  const resume =
+    justWoke && state.runtime.last_words !== undefined && state.runtime.last_words !== ""
+      ? `我刚醒过来。上次我说到：「${state.runtime.last_words}」`
+      : undefined;
+
   const persona = renderPersona({
     core,
     ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
     ...(wants.length === 0 ? {} : { wants }),
     ...(describedGap === null ? {} : { gap: describedGap }),
+    ...(resume === undefined ? {} : { resume }),
     state,
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
@@ -293,7 +303,13 @@ export async function converse(
   // 她可以记住"他告诉我他叫什么"——和平台显示的名字分开存
   const named = extractToldName(stickered.reply);
   const impressed = extractImpression(named.reply);
-  const gapped = extractGapMarkers(extractScar(impressed.reply).reply);
+  const farewelled = extractFarewell(
+    extractGapMarkers(extractScar(impressed.reply).reply).reply,
+  );
+  const gapped = {
+    ...extractGapMarkers(extractScar(impressed.reply).reply),
+    reply: farewelled.reply,
+  };
   const scarred = { ...extractScar(impressed.reply), reply: gapped.reply };
   const learned =
     extracted.lessons.length === 0
@@ -330,6 +346,7 @@ export async function converse(
       ...state.runtime,
       last_talk: ts,
       last_turn_id: assistantEventId,
+      ...(scarred.reply === "" ? {} : { last_words: scarred.reply.replace(/s+/g, " ").slice(0, 60) }),
       budget: {
         day: budget.day,
         calls: budget.calls + 1,
@@ -340,6 +357,17 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  // 收尾：记成"这段聊完了"。不是把线程关掉，是让主动开口别紧跟。
+  if (options.ephemeral !== true && farewelled.farewell) {
+    await recordStarved(fs, {
+      homeDir: options.homeDir,
+      thread: options.input.thread,
+      text: "这段聊完了。",
+      now,
+      timezone,
+    }).catch(() => undefined);
+  }
+
   if (options.ephemeral !== true && (gapped.wants.length > 0 || gapped.understood.length > 0)) {
     let nextGaps = await readGaps(fs, options.homeDir);
 

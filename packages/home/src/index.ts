@@ -187,3 +187,5 @@ export { recordStarved } from "./event-id.js";
 export { addScar, readScars } from "./scars.js";
 
 export { ageGaps, readGaps, writeGaps } from "./gaps.js";
+
+export { pendingDreamDay, writeDream, type DreamResult } from "./dream.js";

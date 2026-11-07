@@ -37,6 +37,7 @@ export const HOME_PATHS = {
   people: "relations/people.json",
   scars: "memory/scars.json",
   gaps: "memory/gaps.json",
+  dreams: "diary/dreams",
   style: "style.md",
   diary: "diary",
   stopped: "stopped.json",

@@ -42,6 +42,8 @@ export interface PersonaMemory {
 export interface PersonaInput {
   /** core.md 逐字。 */
   core: string;
+  /** 醒来接续：她刚才说到哪了。 */
+  resume?: string;
   /** 她一直想弄明白的一件事（最紧的那个）。 */
   gap?: string;
   /** 她心里想要的事。和原则放在一起，打架不打架她自己判断。 */
@@ -125,6 +127,11 @@ export function renderPersona(input: PersonaInput): string {
       text: ["我心里想要的：", ...input.wants.slice(0, 3).map((want) => `- ${want}`)].join("\n"),
       drop: 2,
     });
+  }
+
+  // 2.75 醒来接续：刚醒的时候，先想起自己说到哪了
+  if (input.resume !== undefined && input.resume.trim() !== "") {
+    blocks.push({ text: input.resume.trim(), drop: 2 });
   }
 
   // 2.8 一直想弄明白的事

@@ -13,7 +13,10 @@ import {
   GroupLimiter,
   decideGroupWake,
   decideToSpeak,
+  QUIET_END_HOUR,
+  QUIET_START_HOUR,
   isSulking,
+  quietSituation,
   describePerson,
   nameIn,
   groupSituation,
@@ -43,7 +46,9 @@ import {
   meet,
   dropWant,
   noteActivity,
+  pendingDreamDay,
   pendingDiaryDay,
+  writeDream,
   refreshLock,
   releaseLock,
   readMood,
@@ -305,7 +310,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           homeDir,
           llm: port,
           input: { text: "（他没说话。你自己想说的。）", thread, person: FATHER, source: "self" },
-          situation: proactiveSituation(need),
+          // 半夜就告诉她"这会儿爸多半睡了"——说不说她自己定，我们不替她静音
+          situation:
+            new Date().getHours() >= QUIET_START_HOUR || new Date().getHours() < QUIET_END_HOUR
+              ? `${proactiveSituation(need)}\n${quietSituation()}`
+              : proactiveSituation(need),
           principles: [],
         }),
     });
@@ -330,6 +339,36 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 只在晚上写今天的，或者第二天补昨天的——中午写今天的等于写半篇。
    * 写不写是她的决定：她说"无"就是不想写。
    */
+  /**
+   * 做梦：夜里、安静、今天还没做过。
+   *
+   * 和日记分开：日记是记账（发生了什么事），梦是**消化**（那些事让我松了一点）。
+   */
+  const maybeDream = async (): Promise<void> => {
+    const port = buildLlm();
+    if (port === null) return;
+
+    const now = new Date();
+    const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
+    if (day === null) return;
+
+    try {
+      const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
+      appendLog(homeDir, "dream.ndjson", {
+        ts: new Date().toISOString(),
+        day: result.day,
+        len: result.text.length,
+        relieved: result.relieved,
+      });
+    } catch (error) {
+      appendLog(homeDir, "dream.ndjson", {
+        ts: new Date().toISOString(),
+        day,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   const maybeWriteDiary = async (): Promise<void> => {
     const port = buildLlm();
     if (port === null) return;
@@ -861,6 +900,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               await settleFeelings();
               await maybeSpeak();
               await maybeWriteDiary();
+              await maybeDream();
               return;
             }
             if (napping) return;

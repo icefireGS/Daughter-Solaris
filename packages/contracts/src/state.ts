@@ -93,6 +93,8 @@ export interface RuntimeState {
   last_wake: string;
   last_tick: string;
   last_turn_id: string | null;
+  /** 她最后说出口的一句话（截短）。醒来接续用。 */
+  last_words?: string;
   /** 最后有人跟她说话的时间。打盹看这个，不看心跳。 */
   last_talk?: string | null;
   /** 上一次因为太久没人说话而难过。一天只记一次。 */
