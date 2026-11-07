@@ -1,5 +1,6 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
+import { openToolWindow } from "@daughter/acp";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -11,6 +12,7 @@ import {
   quietSituation,
   shouldSkipObservation,
   splitMessage,
+  extractHands,
   type ForegroundSnapshot,
   type Observation,
   type PerceptionConfig,
@@ -84,6 +86,14 @@ export interface RuntimeConfig {
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 本地网页聊天窗。给她一个不依赖 QQ 的说话的地方。 */
   web?: { port?: number; enabled?: boolean };
+  /** 借来的手：DSH 的 ACP 工具窗口。默认不开。 */
+  tools?: {
+    enabled: boolean;
+    apiKey: string;
+    executable?: string;
+    cliScript?: string;
+    cwd?: string;
+  };
 }
 
 export interface RuntimeOptions {
@@ -207,7 +217,72 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    return { reply: answer.reply };
+
+    // 她想动手：把 <动手>…</动手> 取出来，交给工具窗口，再把结果带回给她。
+    // 手是借的（DSH 的 agent），用完就关。
+    const hands = extractHands(answer.reply);
+    if (hands.tasks.length === 0) return { reply: hands.reply };
+
+    const notes: string[] = [];
+    for (const task of hands.tasks) {
+      const result = await runWithHands(task);
+      notes.push(`「${task}」→ ${result}`);
+    }
+
+    const followUp = await converse(fs, {
+      homeDir,
+      llm: config.llm,
+      input: {
+        text: `（你刚才亲手做了事，结果是：${notes.join("；")}）`,
+        thread,
+        person,
+        source: "self",
+      },
+      ...(config.budget === undefined ? {} : { budget: config.budget }),
+    });
+
+    const spoken = followUp.silent ? hands.reply : followUp.reply;
+    return { reply: spoken.trim() === "" ? null : spoken };
+  };
+
+  /** 借来的手：起一个 DSH 工具窗口，跑完就关。 */
+  const runWithHands = async (task: string): Promise<string> => {
+    const tools = config.tools;
+    if (tools?.enabled !== true) return "手没接上（没开工具窗口）";
+
+    try {
+      const window = await openToolWindow({
+        executable: tools.executable ?? "D:/DSH/DeepSeek Harness.exe",
+        cliScript:
+          tools.cliScript ??
+          "D:/DSH/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
+        apiKey: tools.apiKey,
+        cwd: tools.cwd ?? homeDir,
+        onLog: (level, message) => log("tools.ndjson", { level, message }),
+      });
+
+      try {
+        const result = await window.run(task);
+        log("tools.ndjson", {
+          event: "tool-run",
+          task,
+          tools: result.tools,
+          denied: result.denied,
+          stopReason: result.stopReason,
+        });
+
+        if (result.text === "") {
+          return result.tools.length === 0 ? "没有做成（没动手）" : "动手了，但没留下结果";
+        }
+
+        return result.denied > 0 ? `${result.text}（有 ${result.denied} 次被拒绝）` : result.text;
+      } finally {
+        await window.close().catch(() => undefined);
+      }
+    } catch (error) {
+      log("life-errors.ndjson", { message: `工具窗口失败：${String(error)}` });
+      return `没做成：${error instanceof Error ? error.message : String(error)}`;
+    }
   };
 
   // ---- QQ --------------------------------------------------------

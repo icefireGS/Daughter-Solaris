@@ -355,3 +355,12 @@ export {
   extractWish,
   type WishExtract,
 } from "./wish.js";
+
+export {
+  HANDS_CLOSE,
+  HANDS_OPEN,
+  MAX_TASKS,
+  MAX_TASK_LENGTH,
+  extractHands,
+  type HandsExtract,
+} from "./hands.js";

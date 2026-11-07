@@ -25,6 +25,8 @@ export interface StandaloneConfig {
   timezone: string;
   observe?: { enabled: boolean; apps: string[]; titles?: boolean };
   web?: { enabled?: boolean; port?: number };
+  /** 借来的手。默认关。 */
+  tools?: { enabled?: boolean; cwd?: string };
 }
 
 interface RawConfig {
@@ -40,6 +42,7 @@ interface RawConfig {
   timezone?: string;
   observe?: { enabled?: boolean; apps?: string[]; titles?: boolean };
   web?: { enabled?: boolean; port?: number };
+  tools?: { enabled?: boolean; cwd?: string };
 }
 
 export class StandaloneConfigError extends Error {
@@ -88,6 +91,7 @@ export function loadConfig(homeDir: string): StandaloneConfig {
       ...(parsed.observe?.titles === true ? { titles: true } : {}),
     },
     ...(parsed.web === undefined ? {} : { web: parsed.web }),
+    ...(parsed.tools === undefined ? {} : { tools: parsed.tools }),
   };
 }
 
@@ -111,6 +115,15 @@ export async function serve(config: StandaloneConfig): Promise<ServeHandle> {
     timezone: config.timezone,
     ...(config.observe === undefined ? {} : { observe: config.observe }),
     ...(config.web === undefined ? {} : { web: config.web }),
+    ...(config.tools?.enabled === true
+      ? {
+          tools: {
+            enabled: true,
+            apiKey: config.llm.apiKey,
+            cwd: config.tools.cwd ?? config.homeDir,
+          },
+        }
+      : {}),
   };
 
   return startRuntime(runtimeConfig, {

@@ -18,5 +18,8 @@
     "@daughter/llm": "workspace:*",
     "@daughter/port-qq": "workspace:*",
     "@daughter/state": "workspace:*"
+  },
+  "dependencies": {
+    "@daughter/acp": "workspace:*"
   }
 }
