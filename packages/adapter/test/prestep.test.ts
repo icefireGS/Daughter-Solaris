@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -203,6 +203,48 @@ describe("人格段（persona 模式）", () => {
     const { ctx, sections } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "observe" } });
     expect(sections).toHaveLength(0);
+  });
+
+  it("别的会话里的对话不算「有人在跟她说话」", async () => {
+    const base = await home();
+    const { ctx, listeners } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+
+    const decision = { kind: "enter", messages: [userMessage("帮我看下这个仓库")] };
+    await preStep(listeners)(
+      { messages: decision.messages, turn: 1, step: 1, agent: { id: "session-x" } },
+      () => decision,
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const state = JSON.parse(await readFile(join(base, "state.json"), "utf8")) as {
+      runtime: { last_talk?: string | null };
+    };
+    expect(state.runtime.last_talk ?? null).toBeNull();
+  });
+
+  it("她自己那个会话里说话，才算", async () => {
+    const base = await home();
+    const { ctx, listeners } = fakeContext();
+    apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
+
+    const decision = { kind: "enter", messages: [userMessage("唤醒solaris")] };
+    await preStep(listeners)(
+      { messages: decision.messages, turn: 1, step: 1, agent: { id: "session-y" } },
+      () => decision,
+    );
+
+    // 落盘是异步的：轮询到出现为止（最多一秒）
+    let talked: string | null = null;
+    const started = Date.now();
+    while (talked === null && Date.now() - started < 1000) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const state = JSON.parse(await readFile(join(base, "state.json"), "utf8")) as {
+        runtime: { last_talk?: string | null };
+      };
+      talked = state.runtime.last_talk ?? null;
+    }
+    expect(talked).not.toBeNull();
   });
 
   it("inbox 事件没到时，pre-step 兜底也能认出来", async () => {

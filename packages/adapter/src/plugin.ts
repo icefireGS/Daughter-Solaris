@@ -959,14 +959,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
   observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
     const decision = await next();
-    // 有人在跟她说话 = 醒了；慢时钟可以重新跳起来
-    napping = false;
-    markTalking();
 
     try {
       const messages = Array.isArray(payload.messages) ? payload.messages : [];
       const text = lastUserText(messages);
       const sessionId = resolveSessionId(payload);
+
+      if (!hers.has(sessionId)) {
+        const match = matchWake(text);
+        if (match !== null) claim(payload.agent, "prestep", match.rest);
+      }
+
+      // **只有她那个会话里有人说话才算"有人在跟她说话"。**
+      // 爸在别的会话里跟工具干活时，不该把她的打盹计时按回去——
+      // 那不是跟她说话，那是他在干活。
+      if (hers.has(sessionId)) {
+        napping = false;
+        markTalking();
+      }
 
       if (/solaris/i.test(text)) {
         appendLog(homeDir, "prestep.ndjson", {
@@ -974,17 +984,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sessionId,
           turn: payload.turn ?? null,
           step: payload.step ?? null,
-          payloadKeys: Object.keys(payload).sort(),
-          agentKeys:
-            payload.agent === undefined ? null : Object.keys(payload.agent as object).sort(),
+          hers: hers.has(sessionId),
           messages: messages.map((message) => describeMessage(message)),
           textPreview: text.slice(0, 120),
         });
-      }
-
-      if (!hers.has(sessionId)) {
-        const match = matchWake(text);
-        if (match !== null) claim(payload.agent, "prestep", match.rest);
       }
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
