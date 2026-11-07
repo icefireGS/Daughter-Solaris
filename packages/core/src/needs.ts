@@ -111,16 +111,20 @@ export interface SpeakDecision {
 /**
  * 她要不要主动开口。
  *
- * 三个条件，缺一不可：
- *   1. 确实有一件憋了至少一天的事
+ * **只筛"该不该叫她"，不筛"她该不该说"。**
+ * 最后说不说，是她看场合之后的事（她可以写 <不回复>）。
+ *
+ * 条件：
+ *   1. 确实有事压在心里
  *   2. 她跟爸够近（不熟的人不会突然凑上去说话）
  *   3. 上次开口不是刚说过的（别烦人）
+ *
+ * 刻意**没有**"憋够几天才叫醒她"——急不急是她自己的判断，
+ * 我们只负责把"想多久了"如实告诉她。
  */
 export function decideToSpeak(input: SpeakInput): SpeakDecision {
   const { need } = input;
   if (need === null) return { speak: false, why: "没有想要的事" };
-
-  if (need.unmet_days < 1) return { speak: false, why: "这件事还不够急" };
 
   if (input.sulking === true) return { speak: false, why: "在闹别扭" };
 
@@ -136,10 +140,19 @@ export function decideToSpeak(input: SpeakInput): SpeakDecision {
   return { speak: true, why: need.what };
 }
 
-/** 主动开口时告诉她的那句话（是场合，不是命令）。 */
+/**
+ * 主动开口时告诉她的那句话。
+ *
+ * **只给事实，不替她判断急不急。** "这事在我心里放了几天"是事实；
+ * "该不该现在说"是她的判断。
+ */
 export function proactiveSituation(need: Need): string {
+  const days = Math.floor(need.unmet_days);
+  const howLong =
+    days <= 0 ? "今天才起的念头" : days === 1 ? "想了一天了" : `想了 ${days} 天`;
+
   return (
-    `你心里有件事：${need.what}，已经压了 ${Math.floor(need.unmet_days)} 天。` +
+    `你心里有件事：${need.what}，${howLong}。` +
     `他这会儿没跟你说话。想开口就开口，不想说也正常。`
   );
 }

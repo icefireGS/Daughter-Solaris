@@ -67,8 +67,14 @@ describe("她什么时候会主动开口", () => {
     expect(decideToSpeak({ ...base, need: null }).speak).toBe(false);
   });
 
-  it("刚想的还不急", () => {
-    expect(decideToSpeak({ ...base, need: need({ unmet_days: 0 }) }).speak).toBe(false);
+  it("刚起的念头也能叫醒她——急不急是她的事", () => {
+    const decision = decideToSpeak({ ...base, need: need({ unmet_days: 0 }) });
+    expect(decision.speak).toBe(true);
+  });
+
+  it("场合里告诉她想了多久，让她自己掂量", () => {
+    expect(proactiveSituation(need({ unmet_days: 0 }))).toContain("今天才起");
+    expect(proactiveSituation(need({ unmet_days: 3 }))).toContain("想了 3 天");
   });
 
   it("还不够近，不凑上去", () => {
