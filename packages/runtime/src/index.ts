@@ -153,6 +153,8 @@ export async function startRuntime(
       : { name: message?.nickname ?? STRANGER, relation: "stranger" as const };
 
     const parts: string[] = [];
+    // 群里被叫到：这是场合，不是命令
+    if (message?.kind === "group") parts.push("这是在群里，有人叫到你了。");
     if (need !== null) parts.push(proactiveSituation(need));
     const quiet = quietLine();
     if (quiet !== null) parts.push(quiet);
@@ -217,9 +219,23 @@ export async function startRuntime(
       if (stopping) return null;
       await touchInbound(fs, homeDir).catch(() => undefined);
 
-      // 群：默认不说话（白名单为空）。要开，填 groups。
+      // 群：只有爸允许的群才听得到。
       if (message.kind === "group" && !(config.qq.groups ?? []).includes(message.groupId ?? "")) {
         log("qq.ndjson", { event: "ignored", reason: "group-not-allowed", thread: threadOf(message) });
+        return null;
+      }
+
+      // 群里**被叫到**才接话。
+      //
+      // 不是替她决定"别说"——是她根本没被叫到：一群人在聊天，
+      // 她每句都插嘴既吵又容易招风控。被 @ 或被回复，才算跟她说话。
+      // 她自己想不想说，仍然由她在这一轮里决定（可以回 <不回复>）。
+      if (message.kind === "group" && message.mentionedSelf !== true) {
+        log("qq.ndjson", {
+          event: "overheard",
+          thread: threadOf(message),
+          length: message.text.length,
+        });
         return null;
       }
 
