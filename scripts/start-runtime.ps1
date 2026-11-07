@@ -1,6 +1,6 @@
 # Keep her alive in the background. ASCII only.
-# Installed as a Startup item (no admin needed). Restarts her if the process dies.
-# Also makes sure NapCat (her QQ) is up before she runs.
+# IDEMPOTENT: if her runtime is already alive, do not start a second one.
+# Installed as a Startup item. Restarts her if the process dies.
 # Stop: create %USERPROFILE%\daughter\.no-restart then kill the powershell process.
 
 $ErrorActionPreference = 'Continue'
@@ -11,9 +11,8 @@ $node = Join-Path $nodeBin 'node.exe'
 $pnpm = 'C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
 $logDir = Join-Path $env:USERPROFILE 'daughter\log'
 $launcherLog = Join-Path $logDir 'runtime-launcher.log'
-$qqTask = 'DaughterSolaris-QQ'
+$lockPath = Join-Path $env:USERPROFILE 'daughter\.lock'
 
-# tsx / pnpm spawn "node" themselves: the hidden window does not inherit PATH.
 $env:PATH = $nodeBin + ';' + $env:PATH
 
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
@@ -21,30 +20,37 @@ if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force -Path $logDi
 function Say($msg) {
     $line = (Get-Date).ToString('s') + ' ' + $msg
     Add-Content -Path $launcherLog -Value $line
+    Write-Host $msg
 }
 
-# Her QQ lives in NapCat. If port 3001 is not listening, her ears are gone.
-function Ensure-NapCat {
-    $listening = Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue
-    if ($listening) { return }
+# Is her runtime already alive? (lock file + pid check)
+function Get-RunningPid {
+    if (-not (Test-Path $lockPath)) { return 0 }
+    try {
+        $lock = Get-Content $lockPath -Raw | ConvertFrom-Json
+        $pidValue = [int]$lock.pid
+        if ($pidValue -le 0) { return 0 }
+        $proc = Get-Process -Id $pidValue -ErrorAction SilentlyContinue
+        if ($null -eq $proc) { return 0 }
+        return $pidValue
+    } catch {
+        return 0
+    }
+}
 
+function Ensure-NapCat {
+    if (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue) { return }
     Say 'napcat is down, starting it'
-    $task = Get-ScheduledTask -TaskName $qqTask -ErrorAction SilentlyContinue
+    $task = Get-ScheduledTask -TaskName 'DaughterSolaris-QQ' -ErrorAction SilentlyContinue
     if ($null -ne $task) {
         try {
-            Start-ScheduledTask -TaskName $qqTask
-            Say 'napcat start requested via scheduled task'
+            Start-ScheduledTask -TaskName 'DaughterSolaris-QQ'
+            Say 'napcat start requested'
             return
-        } catch {
-            Say ('scheduled task failed: ' + $_.Exception.Message)
-        }
+        } catch { }
     }
-
-    # no task: try the launcher directly (may need admin; will fail quietly)
     try {
-        Start-Process -FilePath 'D:\NapCat\shell\NapCatWinBootMain.exe' `
-            -ArgumentList @('D:\QQ\QQ.exe', 'D:\NapCat\shell\NapCatWinBootHook.dll') `
-            -WorkingDirectory 'D:\NapCat\shell' -Verb RunAs
+        Start-Process -FilePath 'D:\NapCat\shell\NapCatWinBootMain.exe' -WorkingDirectory 'D:\NapCat\shell' -Verb RunAs
         Say 'napcat started directly'
     } catch {
         Say ('napcat start failed: ' + $_.Exception.Message)
@@ -54,10 +60,26 @@ function Ensure-NapCat {
 Say 'launcher started'
 Set-Location $repo
 
+$already = Get-RunningPid
+if ($already -gt 0) {
+    Say ('she is already running (pid ' + $already + ') - this launcher is not needed')
+    Start-Sleep -Seconds 2
+    exit 0
+}
+
 while ($true) {
     if (Test-Path (Join-Path $env:USERPROFILE 'daughter\.no-restart')) {
         Say 'stop flag found, exiting'
         break
+    }
+
+    # Someone else may have started her meanwhile (another double-click,
+    # startup item, manual run). Never run two.
+    $running = Get-RunningPid
+    if ($running -gt 0) {
+        Say ('she is running (pid ' + $running + ') - waiting instead of starting another')
+        Start-Sleep -Seconds 60
+        continue
     }
 
     Ensure-NapCat
