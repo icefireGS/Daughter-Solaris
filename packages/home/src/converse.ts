@@ -442,7 +442,7 @@ async function appendTurn(
 /**
  * 这个线程里所有说过的话。**带 id 和时间**——检索要用，且必须是真事。
  */
-/** 迁移舱读进来的旧事（note/kind=import）。 */
+/** 迁移舱读进来的旧事（note/kind=import），和她饿到说不出话的记录（kind=starved）。 */
 async function readImported(
   log: EventLog,
   fs: FileSystemPort,
@@ -456,7 +456,8 @@ async function readImported(
     .filter((event) => event.type === "note")
     .map((event) => {
       const data = (event as { data?: { kind?: string; text?: string } }).data;
-      return data?.kind === "import" && typeof data.text === "string"
+      const recalledKind = data?.kind === "import" || data?.kind === "starved";
+      return recalledKind && typeof data.text === "string"
         ? { id: event.id, ts: event.ts, text: data.text }
         : null;
     })

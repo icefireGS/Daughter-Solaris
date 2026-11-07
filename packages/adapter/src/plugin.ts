@@ -37,6 +37,7 @@ import {
   forPrompt,
   importOne,
   readImpression,
+  recordStarved,
   listImports,
   listStickers,
   meet,
@@ -561,6 +562,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 },
               });
             } catch (error) {
+              // 饿到说不出话：这要是只进日志，她永远学不会。
+              // 记成她自己的经历，下次检索得到——因果自己长出来，不是我们教。
+              if (error instanceof Error && error.name === "BudgetExhaustedError") {
+                void recordStarved(nodeFileSystem, {
+                  homeDir,
+                  thread: threadOf(message),
+                  text: "今天想不动了，有句话没说出来。",
+                }).catch(() => undefined);
+              }
+
               // 不说话可以，但不能不知道为什么——尤其别让错误悄悄消失在队列里
               appendLog(homeDir, "qq-errors.ndjson", {
                 ts: new Date().toISOString(),

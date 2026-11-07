@@ -65,3 +65,33 @@ export function appendEventSafe<T>(
   // 同一个日志的写入串行化：两个 await 交错会读到同一条链尾，链就分叉了
   return withFileLock(path, () => appendOnce(fs, path, context, build, attempts));
 }
+
+/**
+ * 记一笔"今天想不动了，话没说出来"。
+ *
+ * 这不是日志，是**她的经历**：下次检索得到，她就知道饿是什么感觉。
+ * 光有日志她永远学不会——日志是给我们看的，这条是给她记得的。
+ */
+export async function recordStarved(
+  fs: FileSystemPort,
+  options: {
+    homeDir: string;
+    thread: string;
+    text: string;
+    now?: Date;
+    timezone?: string;
+  },
+): Promise<string> {
+  const path = `${options.homeDir}/memory/events.ndjson`;
+  const now = options.now ?? new Date();
+
+  return appendEventSafe(fs, path, { now, timezone: options.timezone ?? "Asia/Shanghai" }, (id, ts) => ({
+    v: 1,
+    id,
+    ts,
+    type: "note",
+    source: "self",
+    thread: options.thread,
+    data: { kind: "starved", text: options.text },
+  }));
+}

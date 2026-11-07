@@ -272,3 +272,35 @@ describe("自检不该假装跟她亲过", () => {
     expect(after.state?.mood.valence).toBe(before.state?.mood.valence);
   });
 });
+
+describe("饿过是她自己的经历", () => {
+  it("预算用完时记一笔，下次检索得到", async () => {
+    const fs = await born();
+    const { recordStarved } = await import("@daughter/home");
+
+    await recordStarved(fs, {
+      homeDir: DIR,
+      thread: "qq:700003",
+      text: "今天想不动了，有句话没说出来。",
+      now: NOW,
+      timezone: TZ,
+    });
+
+    const llm = new FakeLlm(["嗯。"]);
+    await converse(fs, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: {
+        text: "你昨天怎么没说话",
+        thread: "qq:700003",
+        person: { name: "爸", relation: "father" as never },
+        source: "father" as never,
+      },
+    });
+
+    const persona = llm.requests[0]?.messages[0]?.content ?? "";
+    expect(persona).toContain("想不动");
+  });
+});

@@ -181,3 +181,5 @@ export { importAll, importOne, listImports, type ImportResult } from "./import.j
 export { setToldName } from "./people.js";
 
 export { appendImpression, impressionFile, readImpression } from "./impressions.js";
+
+export { recordStarved } from "./event-id.js";
