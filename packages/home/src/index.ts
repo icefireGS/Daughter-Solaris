@@ -179,3 +179,5 @@ export {
 export { importAll, importOne, listImports, type ImportResult } from "./import.js";
 
 export { setToldName } from "./people.js";
+
+export { appendImpression, impressionFile, readImpression } from "./impressions.js";

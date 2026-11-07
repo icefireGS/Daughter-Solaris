@@ -36,6 +36,7 @@ import {
   doingFrom,
   forPrompt,
   importOne,
+  readImpression,
   listImports,
   listStickers,
   meet,
@@ -473,9 +474,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const principles = forPrompt(await readPrinciples(nodeFileSystem, homeDir));
         const stickers = await listStickers(nodeFileSystem, homeDir);
 
+        // 她给这个人攒的印象：只读，不替她写
+        const impressionText = await readImpression(
+          nodeFileSystem,
+          homeDir,
+          threadOf(message),
+        );
+        const impressions =
+          impressionText === null
+            ? []
+            : impressionText
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter((line) => line !== "");
+
         const person: PersonaPerson =
           who.role === "father"
-            ? FATHER
+            ? { ...FATHER, ...(impressions.length === 0 ? {} : { impressions }) }
             : await (async () => {
                 // 不是爸，就是"见过的人"。每见一次记一笔。
                 const shownName =
@@ -506,6 +521,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
                 return {
                   uin: message.userId,
+                  ...(impressions.length === 0 ? {} : { impressions }),
                   ...(met.record === undefined ? {} : { times: met.record.times }),
                   name:
                     shownName ??

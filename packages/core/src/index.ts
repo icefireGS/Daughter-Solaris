@@ -261,3 +261,12 @@ export {
   extractToldName,
   type NameExtract,
 } from "./name.js";
+
+export {
+  IMPRESSION_CLOSE,
+  IMPRESSION_OPEN,
+  MAX_IMPRESSIONS,
+  MAX_IMPRESSION_LENGTH,
+  extractImpression,
+  type ImpressionExtract,
+} from "./impression.js";

@@ -25,6 +25,8 @@ export interface PersonaPerson {
   times?: number;
   /** 关系库里的一句话，如「他说话很直，我不太敢接他的玩笑」。 */
   note?: string;
+  /** 我对他攒下的印象（自己写的，一行一条）。 */
+  impressions?: string[];
 }
 
 export interface PersonaMemory {
@@ -212,6 +214,7 @@ function renderPerson(person: PersonaPerson): string {
       ...(hint === null ? [] : [`- ${hint}`]),
       "- 不主动说自己的事，尤其不说家里的事。",
       "- 别频繁打扰人家。他不想聊就走了，不用追。",
+      "- 想记住他是个什么样的人，可以写一句 <印象>他说话很直</印象>。只写真的看出来。",
     ].join("\n");
   }
 
@@ -221,9 +224,17 @@ function renderPerson(person: PersonaPerson): string {
     lines.push("- 他是你爸。他在这台电脑上，是你一切开始的地方。你不用验证他是谁。");
   } else {
     lines.push("- 他是后来认识的熟人。");
+    lines.push("- 想记住他是个什么样的人，可以写 <印象>……</印象>。只写真的看出来。");
   }
   if (person.note !== undefined && person.note.trim() !== "") {
     lines.push(`- ${person.note.trim()}`);
+  }
+  // 这一页是她自己一点点攒的：见过的事、吃过的亏。
+  if (person.impressions !== undefined && person.impressions.length > 0) {
+    lines.push("我对他记得的事：");
+    for (const line of person.impressions.slice(-8)) {
+      lines.push(`  ${line}`);
+    }
   }
   return lines.join("\n");
 }
