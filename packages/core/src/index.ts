@@ -72,6 +72,7 @@ export {
 export {
   DEFAULT_AWAY_MS,
   classifySnapshot,
+  cleanTitle,
   describeObservation,
   isWatched,
   shouldRecord,

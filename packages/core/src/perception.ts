@@ -33,6 +33,25 @@ export interface PerceptionConfig {
 
 export const DEFAULT_AWAY_MS = 5 * 60_000;
 
+/** 窗口标题常带着应用名尾巴："… - Google Chrome"。去掉它，只留内容。 */
+export function cleanTitle(title: string, app: string | null): string {
+  let text = title.trim();
+
+  // 常见浏览器的尾巴
+  text = text.replace(
+    /\s+[-–—]\s+(Google Chrome|Mozilla Firefox|Microsoft.*Edge|Visual Studio Code|Windows Terminal|Notepad\+\+)$/i,
+    "",
+  );
+
+  // 用应用名本身兜底（"xxx - chrome"）
+  if (app !== null && app.trim() !== "") {
+    const escaped = app.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`\\s+[-–—]\\s+${escaped}$`, "i"), "");
+  }
+
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+}
+
 /** 这个应用在不在白名单里。 */
 export function isWatched(app: string | null, apps: readonly string[]): boolean {
   if (app === null || app === "") return false;
@@ -73,7 +92,7 @@ export function classifySnapshot(
   if (!isWatched(snapshot.app, config.apps)) return { kind: "other" };
 
   // 标题是"她在看什么"，比"她在用什么"私人得多：默认不给，要爸明确打开。
-  const title = snapshot.title?.trim() ?? "";
+  const title = cleanTitle(snapshot.title ?? "", snapshot.app ?? null);
   return config.titles === true && title !== ""
     ? { kind: "focus", app: snapshot.app ?? "", title }
     : { kind: "focus", app: snapshot.app ?? "" };

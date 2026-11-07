@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifySnapshot, type PerceptionConfig } from "@daughter/core";
+import { classifySnapshot, cleanTitle, type PerceptionConfig } from "@daughter/core";
 
 const APPS = ["chrome", "Code"];
 
@@ -36,5 +36,24 @@ describe("她能看到多少", () => {
     expect(classifySnapshot({ app: "chrome", idleMs: 10 * 60_000 }, config())).toEqual({
       kind: "away",
     });
+  });
+});
+
+describe("窗口标题要读得自然", () => {
+  it("去掉浏览器尾巴", () => {
+    expect(cleanTitle("某个视频 - Google Chrome", "chrome")).toBe("某个视频");
+  });
+
+  it("用应用名兜底", () => {
+    expect(cleanTitle("main.ts - Code", "Code")).toBe("main.ts");
+  });
+
+  it("本来就是干净的，别动", () => {
+    expect(cleanTitle("在写代码", "Code")).toBe("在写代码");
+  });
+
+  it("太长就截断", () => {
+    const long = "很长的标题".repeat(40);
+    expect(cleanTitle(long, null).length).toBeLessThanOrEqual(81);
   });
 });
