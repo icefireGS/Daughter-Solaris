@@ -83,6 +83,7 @@ import {
   type ClientHandle,
 } from "@daughter/port-qq";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
+import { applyReflect } from "./reflect.js";
 import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
 
@@ -118,6 +119,12 @@ export interface MindPluginConfig {
    * - `persona`：她的会话里会有她的人格段（走 systemPrompt 段，不进历史）。
    */
   wake?: { mode?: WakeMode };
+  reflect?: { refreshMs?: number };
+  /**
+   * `reflect`：只反映她的状态。循环在 @daughter/runtime 里跑（推荐）。
+   * `runtime`：老行为（默认，为了兼容），插件自己跑整套循环。
+   */
+  mode?: "reflect" | "runtime";
   /**
    * 用这套模型说话。不填就用 DSH 的默认模型。
    */
@@ -196,6 +203,15 @@ const sleep = (ms: number): Promise<void> =>
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
   const homeDir = resolveHomeDir(config);
   const shouldLog = config.log !== false;
+
+  // DSH 是窗口，不是她的身体。
+  // reflect（默认）：只把她的近况读进来，**不跑循环、不连 QQ、不写她的家**。
+  if (config.mode === "reflect") {
+    const mind = registerMind(ctx, { homeDir });
+    applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    return mind;
+  }
+
   const mode: WakeMode = config.wake?.mode ?? "observe";
 
   /** 哪些会话是她的。**唯一的真相来源。** */
