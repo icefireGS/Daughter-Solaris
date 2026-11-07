@@ -383,6 +383,9 @@ export async function startRuntime(
   // 事件循环就空了，进程会当成"没事干了"自己退出——她刚起就停。
   const timer = setInterval(() => void tick(), Math.max(1, config.tickMinutes) * 60_000);
 
+  // 刚睁眼就先看一次：她不该干等 20 分钟才第一次抬头
+  void tick();
+
   log("host.ndjson", { event: "runtime-start", pid: process.pid });
 
   return {
