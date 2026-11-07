@@ -105,7 +105,7 @@ export async function runBackup(
     problems,
     pruned,
     ledgerPath,
-    kept: (options.keep ?? settings.keep) - pruned.length,
+    kept: await countArchives(fs, resolved.dir),
   };
 }
 
@@ -136,6 +136,27 @@ function resolveTarget(
   );
 }
 
+/**
+ * 轮转：**按天保留**，不是按份数。
+ *
+ * 为什么改：以前 `keep = 14` 数的是"份"。同一天手动备份五次，
+ * 就会把五天前那份挤掉——保留的时间跨度反而变短。
+ *
+ * 现在的规则：
+ *   1. 同一天的多份只留**最新**那份，其余删掉
+ *   2. 剩下的按天倒序，留最近 `keep` 天
+ *
+ * 名字形如 `daughter-20261107-111509.tar.gz`，前 8 位就是日期。
+ */
+async function countArchives(fs: FileSystemPort, dir: string): Promise<number> {
+  try {
+    return (await fs.list(dir)).filter((entry) => entry.kind === "file" && ARCHIVE_NAME.test(entry.name))
+      .length;
+  } catch {
+    return 0;
+  }
+}
+
 async function pruneOld(
   fs: FileSystemPort,
   dir: string,
@@ -150,13 +171,34 @@ async function pruneOld(
     return [];
   }
 
+  // 新的在前
   const archives = entries
     .filter((entry) => entry.kind === "file" && ARCHIVE_NAME.test(entry.name))
     .map((entry) => entry.name)
     .sort()
     .reverse();
 
-  const doomed = archives.slice(keep);
+  const doomed: string[] = [];
+  const seenDays = new Set<string>();
+
+  for (const name of archives) {
+    const day = name.slice("daughter-".length, "daughter-".length + 8);
+
+    if (seenDays.has(day)) {
+      // 这一天已经有更新的了
+      doomed.push(name);
+      continue;
+    }
+
+    if (seenDays.size >= keep) {
+      // 天数已经够了
+      doomed.push(name);
+      continue;
+    }
+
+    seenDays.add(day);
+  }
+
   for (const name of doomed) {
     await fs.remove(`${dir}/${name}`);
   }

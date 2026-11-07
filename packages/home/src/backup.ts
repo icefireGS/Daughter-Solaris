@@ -327,6 +327,15 @@ export async function restoreBackup(
 
 // --- 内部 ---------------------------------------------------------------
 
+/**
+ * 不进备份的目录。
+ *
+ * `log/` 是排查用的流水（连接重试、错误、心跳），会一直长，
+ * 而且**今天多跑几次就多几万字节**。它不该跟她的记忆一起被封存：
+ * 备份的意义是"她经历过什么还在"，不是"日志一条不落"。
+ */
+const NOT_BACKED_UP = ["log", "memory/traces"];
+
 async function listFiles(fs: FileSystemPort, root: string): Promise<string[]> {
   const out: string[] = [];
 
@@ -334,6 +343,9 @@ async function listFiles(fs: FileSystemPort, root: string): Promise<string[]> {
     const dir = relative === "" ? root : homePath(root, relative);
     for (const entry of await fs.list(dir)) {
       const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+      if (NOT_BACKED_UP.includes(child)) continue;
+      // 修复脚本留下的副本（events.ndjson.broken-…）：它们本身就是全量，别再算一份
+      if (/\.broken-\d+$/.test(entry.name)) continue;
       if (entry.kind === "directory") await visit(child);
       else out.push(child);
     }

@@ -1,5 +1,5 @@
 import { formatEventId, isoZoned, zonedParts } from "@daughter/contracts";
-import { EventLog, type FileSystemPort } from "@daughter/state";
+import { EventLog, withFileLock, type FileSystemPort } from "@daughter/state";
 
 /**
  * 写事件的安全入口。
@@ -14,22 +14,6 @@ import { EventLog, type FileSystemPort } from "@daughter/state";
  * 所以这里每次都**重新打开日志**：读到的链尾一定是磁盘上最新的。
  * 代价是一次小文件读，换来链永远不断。
  */
-
-/** 同一个日志在进程内的写入队列：**读链尾和追加必须是原子的**。 */
-const queues = new Map<string, Promise<unknown>>();
-
-function serialize<T>(key: string, job: () => Promise<T>): Promise<T> {
-  const previous = queues.get(key) ?? Promise.resolve();
-  const next = previous.then(job, job);
-  queues.set(
-    key,
-    next.then(
-      () => undefined,
-      () => undefined,
-    ),
-  );
-  return next;
-}
 
 export interface AppendContext {
   now: Date;
@@ -79,5 +63,5 @@ export function appendEventSafe<T>(
   attempts = 5,
 ): Promise<string> {
   // 同一个日志的写入串行化：两个 await 交错会读到同一条链尾，链就分叉了
-  return serialize(path, () => appendOnce(fs, path, context, build, attempts));
+  return withFileLock(path, () => appendOnce(fs, path, context, build, attempts));
 }

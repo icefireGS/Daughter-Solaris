@@ -82,7 +82,7 @@ describe("备份流程", () => {
     expect(status.lastBackup?.verified).toBe(true);
   });
 
-  it("轮转：只保留最近 keep 份", async () => {
+  it("轮转：同一天只留最新那份（按天保，不按份数）", async () => {
     const fs = await born();
     const target = "/mnt/big/daughter-backups";
 
@@ -97,11 +97,36 @@ describe("备份流程", () => {
     }
 
     const archives = (await fs.list(target)).filter((entry) => entry.name.endsWith(".tar.gz"));
-    // 跑了 4 次（1930/1931/1932/1933），keep=2 → 只剩最后两份
-    expect(archives.map((entry) => entry.name)).toEqual([
-      "daughter-20261106-193200.tar.gz",
-      "daughter-20261106-193300.tar.gz",
-    ]);
+    // 跑了 4 次（1930/1931/1932/1933）都在同一天 → 只留最新的那份
+    expect(archives.map((entry) => entry.name)).toEqual(["daughter-20261106-193300.tar.gz"]);
+  });
+
+  it("轮转：按天保留，保留天数才是跨度", async () => {
+    const fs = await born();
+    const target = "/mnt/big/daughter-backups";
+    const DAY = 86_400_000;
+
+    // 连拍 5 天，每天两次
+    for (let day = 0; day < 5; day += 1) {
+      for (const hour of [9, 21]) {
+        await runBackup(fs, {
+          homeDir: DIR,
+          to: day === 0 && hour === 9 ? target : undefined,
+          keep: 2,
+          now: new Date(NOW.getTime() + day * DAY + (hour - 19) * 3_600_000),
+          timezone: TZ,
+        });
+      }
+    }
+
+    const archives = (await fs.list(target))
+      .filter((entry) => entry.name.endsWith(".tar.gz"))
+      .map((entry) => entry.name)
+      .sort();
+
+    // keep=2 → 最近两天，每天各一份（当天最晚那次）
+    expect(archives).toHaveLength(2);
+    expect(new Set(archives.map((name) => name.slice(9, 17))).size).toBe(2);
   });
 
   it("文件名按时间排得开（补零到位）", () => {

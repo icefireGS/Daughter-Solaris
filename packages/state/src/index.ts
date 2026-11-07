@@ -19,3 +19,5 @@ export {
   readTar,
   type TarEntry,
 } from "./tar.js";
+
+export { withFileLock } from "./serialize.js";

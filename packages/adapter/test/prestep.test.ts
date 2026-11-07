@@ -228,10 +228,17 @@ describe("人格段（persona 模式）", () => {
     const { ctx, listeners } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
 
-    const decision = { kind: "enter", messages: [userMessage("唤醒solaris")] };
+    // 第一句把她叫醒（claim），第二句才是"有人跟她说话"
+    const first = { kind: "enter", messages: [userMessage("唤醒solaris")] };
     await preStep(listeners)(
-      { messages: decision.messages, turn: 1, step: 1, agent: { id: "session-y" } },
-      () => decision,
+      { messages: first.messages, turn: 1, step: 1, agent: { id: "session-y" } },
+      () => first,
+    );
+
+    const second = { kind: "enter", messages: [userMessage("在吗")] };
+    await preStep(listeners)(
+      { messages: second.messages, turn: 2, step: 1, agent: { id: "session-y" } },
+      () => second,
     );
 
     // 落盘是异步的：轮询到出现为止（并行跑测试时磁盘会慢，给足时间）

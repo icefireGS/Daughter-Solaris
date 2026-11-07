@@ -15,8 +15,7 @@ import {
 } from "@daughter/core";
 import { NEGLECT_WARMTH } from "@daughter/core";
 import { appendEventSafe } from "./event-id.js";
-import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
-import { decayRelation } from "./relations.js";
+import { EventLog, StateStore, withFileLock, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 
 /**
@@ -110,14 +109,17 @@ export async function openEyes(
     const talked = Date.parse(state.runtime.last_talk ?? "");
     const quietDays = Number.isFinite(talked) ? (now.getTime() - talked) / 86_400_000 : 0;
     if (quietDays >= 1) {
-      await decayRelation(
-        fs,
-        options.homeDir,
-        "father",
-        -Math.min(quietDays, 7) * NEGLECT_WARMTH,
-        now,
-        timezone,
-      );
+      // **直接算进这一份快照**，不要另起一次读-改-写：
+      // 否则后面的 store.save(woke) 会用旧快照把它盖掉（真发生过）。
+      const current = woke.relations_summary.father?.warmth ?? 0.5;
+      const next = Math.max(0, Math.min(1, current - Math.min(quietDays, 7) * NEGLECT_WARMTH));
+      woke.relations_summary = {
+        ...woke.relations_summary,
+        father: {
+          warmth: next,
+          last: woke.relations_summary.father?.last ?? isoZoned(now, timezone).slice(0, 10),
+        },
+      };
     }
   }
 
@@ -195,13 +197,16 @@ export async function touchTalk(
   const timezone = options.timezone ?? "Asia/Shanghai";
   const now = options.now ?? new Date();
 
-  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY);
-  if (!(await store.exists())) return;
-
-  const { state } = await store.load();
-  await store.save({
-    ...state,
-    runtime: { ...state.runtime, last_talk: isoZoned(now, timezone) },
+  const path = homePath(options.homeDir, HOME_PATHS.state);
+  // 读-改-写必须在锁里：不然另一处同时写就会把 this 次覆盖掉
+  await withFileLock(path, async () => {
+    const store = new StateStore(fs, path, STATE_REGISTRY);
+    if (!(await store.exists())) return;
+    const { state } = await store.load();
+    await store.save({
+      ...state,
+      runtime: { ...state.runtime, last_talk: isoZoned(now, timezone) },
+    });
   });
 }
 
