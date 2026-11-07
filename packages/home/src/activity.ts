@@ -17,8 +17,13 @@ const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 /** 观察 → 她手头在做的事。返回 null = 这次不用改。 */
 export function doingFrom(observation: Observation, app: string | null): string | null {
   switch (observation.kind) {
-    case "focus":
-      return app === null ? "在看这台电脑" : `在看爸用 ${app}`;
+    case "focus": {
+      if (app === null) return "在看这台电脑";
+
+      // 有标题的时候，她知道得具体一点：不只是"在用 chrome"，而是"在看什么"。
+      const title = observation.title?.trim() ?? "";
+      return title === "" ? `在看爸用 ${app}` : `在看爸用 ${app}（${title}）`;
+    }
     case "away":
       return "爸不在，我在发呆";
     default:

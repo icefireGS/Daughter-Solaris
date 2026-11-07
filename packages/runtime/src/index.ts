@@ -280,6 +280,9 @@ export async function startRuntime(
         event: "observe",
         kind: result.observation.kind,
         ...(result.observation.kind === "focus" ? { app: result.observation.app } : {}),
+        ...(result.observation.kind === "focus" && result.observation.title
+          ? { title: result.observation.title }
+          : {}),
       });
 
       const doing = doingFrom(
