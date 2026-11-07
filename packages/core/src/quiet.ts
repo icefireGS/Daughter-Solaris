@@ -17,7 +17,8 @@ export function isQuietHour(hour: number): boolean {
 
 /** 告诉她"现在是安静时段"，不说"你不能说"。 */
 export function quietSituation(): string {
-  return "这会儿是半夜。爸多半睡了——真要紧再找他，不然别吵。";
+  // 只说事实：几点了、他多半在做什么。要不要找他，是她的事。
+  return "这会儿是半夜。他多半在睡。";
 }
 
 /** 收尾：她说"这段聊完了"。 */

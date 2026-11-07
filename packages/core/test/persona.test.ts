@@ -296,7 +296,9 @@ describe("她知道今天还能想几次", () => {
 
   it("快没了就直说，不吓她也不瞒她", () => {
     const text = describeBudget({ usedCalls: 320, limitCalls: 400, remainingCalls: 80, remainingTokens: 500000 });
-    expect(text).toContain("省着点用");
+    // 不劝她怎么用——只报还剩几次
+    expect(text).toContain("还剩");
+    expect(text).not.toContain("省着点");
   });
 
   it("只剩几次时说清楚后果", () => {

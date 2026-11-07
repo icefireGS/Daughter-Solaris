@@ -44,7 +44,7 @@ export function describeBudget(view: BudgetView): string {
     case "critical":
       return `今天只剩 ${left} 次了。再说就真的想不动了。`;
     case "low":
-      return `今天能想的次数不多了，还剩 ${left} 次。省着点用。`;
+      return `今天能想的次数不多了，还剩 ${left} 次。`;
     default:
       return `今天我还能想 ${left} 次。说多说少，我自己掂量。`;
   }
