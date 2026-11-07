@@ -110,7 +110,7 @@ describe("人格装配（A3）", () => {
     });
 
     expect(text).toContain("你还不知道他是谁");
-    expect(text).toContain("说给谁听");
+    expect(text).toContain("保护自己");
     expect(text).not.toContain("你相信的事：");
     expect(text).not.toContain("家里的私事");
   });

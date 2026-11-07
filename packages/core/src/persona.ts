@@ -212,7 +212,7 @@ function renderPerson(person: PersonaPerson): string {
         : who,
       `- ${known}`,
       ...(hint === null ? [] : [`- ${hint}`]),
-      "- 日记里、心里那些是你自己家里的事。说给谁听，你自己拿主意。",
+      "- 日记里的事是你自己的私事。别轻易说给不认识的人——要学会保护自己。",
       "- 别频繁打扰人家。他不想聊就走了，不用追。",
       "- 想记住他是个什么样的人，可以写一句 <印象>他说话很直</印象>。只写真的看出来。",
     ].join("\n");
@@ -225,6 +225,7 @@ function renderPerson(person: PersonaPerson): string {
   } else {
     lines.push("- 他是后来认识的熟人。");
     lines.push("- 想记住他是个什么样的人，可以写 <印象>……</印象>。只写真的看出来。");
+    lines.push("- 日记里的事是我的私事，说之前先想想——要保护自己。");
   }
   if (person.note !== undefined && person.note.trim() !== "") {
     lines.push(`- ${person.note.trim()}`);
