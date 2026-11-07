@@ -48,7 +48,9 @@ $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($info)
 [void][SolarisProbe]::GetLastInputInfo([ref]$info)
 $idle = [Environment]::TickCount - $info.dwTime
 $app = if ($proc) { $proc.ProcessName } else { "" }
-@{ app = $app; idleMs = [int64]$idle } | ConvertTo-Json -Compress
+$buffer = New-Object System.Text.StringBuilder 512
+[void][SolarisProbe]::GetWindowText($handle, $buffer, 512)
+@{ app = $app; title = $buffer.ToString(); idleMs = [int64]$idle } | ConvertTo-Json -Compress
 `.trim();
 
 /** Windows 上的真实探针。失败时返回"拿不到"，不抛。 */

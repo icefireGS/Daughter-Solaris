@@ -74,7 +74,13 @@ export interface RuntimeConfig {
   idleSleepHours: number;
   timezone: string;
   /** 看得到什么。不给就不看——探针由宿主提供。 */
-  observe?: { enabled: boolean; apps: readonly string[]; tier?: PerceptionConfig["tier"] };
+  observe?: {
+    enabled: boolean;
+    apps: readonly string[];
+    tier?: PerceptionConfig["tier"];
+    /** 要不要看她正在看什么（窗口标题）。默认不要。 */
+    titles?: boolean;
+  };
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 本地网页聊天窗。给她一个不依赖 QQ 的说话的地方。 */
   web?: { port?: number; enabled?: boolean };
@@ -259,7 +265,11 @@ export async function startRuntime(
     try {
       const result = await observeOnce(fs, {
         homeDir,
-        config: { apps: [...(config.observe?.apps ?? [])], tier: config.observe?.tier ?? "names" } as PerceptionConfig,
+        config: {
+          apps: [...(config.observe?.apps ?? [])],
+          tier: config.observe?.tier ?? "activity",
+          titles: config.observe?.titles === true,
+        } as PerceptionConfig,
         previous: lastObservation,
         probe: options.probe,
       });

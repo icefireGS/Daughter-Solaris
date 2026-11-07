@@ -23,7 +23,7 @@ export interface StandaloneConfig {
   tickMinutes: number;
   idleSleepHours: number;
   timezone: string;
-  observe?: { enabled: boolean; apps: string[] };
+  observe?: { enabled: boolean; apps: string[]; titles?: boolean };
   web?: { enabled?: boolean; port?: number };
 }
 
@@ -38,7 +38,7 @@ interface RawConfig {
   tickMinutes?: number;
   idleSleepHours?: number;
   timezone?: string;
-  observe?: { enabled?: boolean; apps?: string[] };
+  observe?: { enabled?: boolean; apps?: string[]; titles?: boolean };
   web?: { enabled?: boolean; port?: number };
 }
 
@@ -85,6 +85,7 @@ export function loadConfig(homeDir: string): StandaloneConfig {
     observe: {
       enabled: parsed.observe?.enabled ?? true,
       apps: parsed.observe?.apps ?? [],
+      ...(parsed.observe?.titles === true ? { titles: true } : {}),
     },
     ...(parsed.web === undefined ? {} : { web: parsed.web }),
   };

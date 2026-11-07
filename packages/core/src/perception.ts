@@ -15,12 +15,16 @@ export interface ForegroundSnapshot {
   app: string | null;
   /** 毫秒。键盘/鼠标最后一次活动距现在多久。 */
   idleMs: number;
+  /** 前台窗口标题。很私人：只有 titles 打开时才会被用上。 */
+  title?: string | null;
   /** 屏幕是否锁着。未知时为 null。 */
   locked?: boolean | null;
 }
 
 export interface PerceptionConfig {
   tier: PerceptionTier;
+  /** 要不要看她正在看什么（窗口标题）。默认不要——那是很私人的东西。 */
+  titles?: boolean;
   /** 白名单：只有这些应用会被看见。大小写不敏感。 */
   apps: readonly string[];
   /** 离开多久算"不在"（毫秒）。默认 5 分钟。 */
@@ -41,7 +45,7 @@ export function isWatched(app: string | null, apps: readonly string[]): boolean 
 }
 
 export type Observation =
-  | { kind: "focus"; app: string }
+  | { kind: "focus"; app: string; title?: string }
   | { kind: "away" }
   | { kind: "other" };
 
@@ -66,9 +70,13 @@ export function classifySnapshot(
     return { kind: "other" };
   }
 
-  return isWatched(snapshot.app, config.apps)
-    ? { kind: "focus", app: snapshot.app ?? "" }
-    : { kind: "other" };
+  if (!isWatched(snapshot.app, config.apps)) return { kind: "other" };
+
+  // 标题是"她在看什么"，比"她在用什么"私人得多：默认不给，要爸明确打开。
+  const title = snapshot.title?.trim() ?? "";
+  return config.titles === true && title !== ""
+    ? { kind: "focus", app: snapshot.app ?? "", title }
+    : { kind: "focus", app: snapshot.app ?? "" };
 }
 
 /** 观察要不要落盘：只有变化才写，不然一天会写几百条一样的。 */
