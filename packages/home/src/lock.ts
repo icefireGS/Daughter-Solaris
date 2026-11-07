@@ -23,6 +23,17 @@ export interface LockInfo {
 
 export const LOCK_STALE_MS = 10 * 60_000;
 
+/** 这个 pid 还活着吗。进程没了，锁就该让出来。 */
+function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class LockError extends Error {
   override readonly name = "LockError";
 }
@@ -85,7 +96,11 @@ export async function acquireLock(
     const beat = Date.parse(existing.heartbeat);
     const age = Number.isFinite(beat) ? now.getTime() - beat : Number.POSITIVE_INFINITY;
 
-    if (age < LOCK_STALE_MS) {
+    // 持有者的进程已经不在了：锁是死的，可以直接接管。
+    // 但要给它 30 秒的"刚写上"窗口——两个进程同时起的时候，先写的那个还没被看到。
+    const holderDead =
+      age >= 30_000 && (existing.pid === undefined || !pidAlive(existing.pid));
+    if (age < LOCK_STALE_MS && !holderDead) {
       return { acquired: false, heldBy: existing, reason: "taken" };
     }
 

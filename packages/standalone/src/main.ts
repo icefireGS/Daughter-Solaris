@@ -42,7 +42,9 @@ export function loadConfig(homeDir: string): StandaloneConfig {
     );
   }
 
-  const parsed = JSON.parse(readFileSync(path, "utf8")) as RawConfig;
+  // Windows 的记事本/PowerShell 会写 BOM，JSON.parse 会直接炸
+  const raw = readFileSync(path, "utf8").replace(/^﻿/, "");
+  const parsed = JSON.parse(raw) as RawConfig;
   const apiKey = process.env.SOLARIS_LLM_KEY ?? parsed.llm?.apiKey ?? "";
   if (apiKey === "") {
     throw new StandaloneConfigError(

@@ -362,8 +362,9 @@ export async function startRuntime(
     }
   };
 
+  // 刻意**不 unref**：这是她的心跳。unref 之后只要 QQ 断一下，
+  // 事件循环就空了，进程会当成"没事干了"自己退出——她刚起就停。
   const timer = setInterval(() => void tick(), Math.max(1, config.tickMinutes) * 60_000);
-  timer.unref?.();
 
   log("host.ndjson", { event: "runtime-start", pid: process.pid });
 
