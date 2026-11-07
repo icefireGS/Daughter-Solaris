@@ -263,6 +263,13 @@ export async function startRuntime(
       });
       lastObservation = result.observation;
 
+      // 以前只有"跳过"才写日志，"看到了什么"从来不记——排查时完全是瞎的
+      log("observe.ndjson", {
+        event: "observe",
+        kind: result.observation.kind,
+        ...(result.observation.kind === "focus" ? { app: result.observation.app } : {}),
+      });
+
       const doing = doingFrom(
         result.observation,
         result.observation.kind === "focus" ? result.observation.app : null,
