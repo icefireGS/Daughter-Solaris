@@ -155,10 +155,21 @@ export async function startRuntime(
     const parts: string[] = [];
     // 群里的场合：**说清楚，不说教**。回不回她自己定。
     if (message?.kind === "group") {
-      const called = message.mentionedSelf === true ? "有人叫到你了" : "这条没叫你";
-      parts.push(
-        `这是在群里（${message.groupId ?? ""}），${called}。群里人多，大多不是说给你的。`,
-      );
+      const called = message.mentionedSelf === true;
+
+      // 关键的一句：如果这条在 @ 别人，那就是"在叫别人"。
+      // 以前只说"没叫你"，她还是会接——因为不知道人家在跟谁说话。
+      const atSomeoneElse = !called && message.text.includes("@");
+
+      const what =
+        called
+          ? "有人叫到你了"
+          : atSomeoneElse
+            ? "这条是在 @ 别人，不是在叫你"
+            : "这条没叫你";
+
+      parts.push(`这是在群里（${message.groupId ?? ""}），${what}。`);
+      parts.push("群里大多不是说给你的话。接不接你自己看，别抢话。");
     }
     if (need !== null) parts.push(proactiveSituation(need));
     const quiet = quietLine();
