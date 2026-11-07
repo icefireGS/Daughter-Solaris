@@ -72,9 +72,9 @@ describe("她什么时候会主动开口", () => {
     expect(decision.speak).toBe(true);
   });
 
-  it("场合里告诉她想了多久，让她自己掂量", () => {
+  it("场合只给事实：这件事多久了", () => {
     expect(proactiveSituation(need({ unmet_days: 0 }))).toContain("今天才起");
-    expect(proactiveSituation(need({ unmet_days: 3 }))).toContain("想了 3 天");
+    expect(proactiveSituation(need({ unmet_days: 3 }))).toContain("3 天前起");
   });
 
   it("还不够近，不凑上去", () => {
@@ -95,10 +95,12 @@ describe("她什么时候会主动开口", () => {
     expect(decideToSpeak({ ...base, lastSpokeAt: null, need: need() }).speak).toBe(true);
   });
 
-  it("场合是告诉她的，不是命令", () => {
+  it("场合不描述内心，也不替她拿主意", () => {
     const text = proactiveSituation(need());
     expect(text).toContain("想跟爸说说话");
-    expect(text).toContain("不想说也正常");
+    // 不许出现第二人称的心理描述或劝她开口的话
+    expect(text).not.toMatch(/你/);
+    expect(text).not.toContain("想开口");
   });
 });
 

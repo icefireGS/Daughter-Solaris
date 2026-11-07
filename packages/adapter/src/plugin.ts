@@ -793,7 +793,7 @@ ${hostLine}`;
         homeDir,
         llm: port,
         input: {
-          text: "（自己试一句）说一句你现在想说的话。就一句。",
+          text: "（自检）用一句话回应，不需要上下文。就一句。",
           thread: "selftest",
           person: FATHER,
           source: "father",

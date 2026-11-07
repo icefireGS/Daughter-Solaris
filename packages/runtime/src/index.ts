@@ -198,7 +198,7 @@ export async function startRuntime(
     // 主动开口时的这一句**只陈述事实**：
     // 没有新消息、他在做什么、上句话隔了多久。
     //
-    // 不写"你想说点什么"——那是她的念头，该在她自己的思考里长出来。
+    // 不描述她的念头——那长在她自己的思考里。
     // 以前写成舞台指示，等于替她念台词，还让她把台词当成别人对她说的话。
     const quietMinutes =
       lastTalkAt === null ? null : Math.round((Date.now() - lastTalkAt.getTime()) / 60_000);

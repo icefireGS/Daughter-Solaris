@@ -9,6 +9,7 @@
  *   boundary  ICU 边界——核心包不许 import 宿主（ADR-0003）
  *   schemas   所有 JSON 必须能解析，且 schema 自带 $id
  *   links     markdown 里的相对链接必须指向真实存在的文件
+ *   voice     写给她的话只能是事实，不能替她想（主体原则）
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -131,3 +132,17 @@ if (failed.length > 0) {
   process.exit(1);
 }
 console.log("\n全部通过。");
+
+// ---- voice：写给她的话只能是事实 ----------------------------------
+if (want("voice")) {
+  const { spawnSync } = await import("node:child_process");
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts/check-voice.mjs")], {
+    encoding: "utf8",
+  });
+  if (run.status === 0) {
+    record(true, "voice", "没有替她想的句子");
+  } else {
+    record(false, "voice", "发现替她想的话（见上面输出）");
+    process.stdout.write(run.stdout ?? "");
+  }
+}

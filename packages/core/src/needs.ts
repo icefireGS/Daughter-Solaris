@@ -146,13 +146,15 @@ export function decideToSpeak(input: SpeakInput): SpeakDecision {
  * **只给事实，不替她判断急不急。** "这事在我心里放了几天"是事实；
  * "该不该现在说"是她的判断。
  */
+/**
+ * 主动开口时告诉她的那句话。
+ *
+ * **只给事实。** 不描述她的内心，也不替她拿主意——
+ * 那是替她描述内心、替她拿主意。她自己的想要，人设里本来就有那一栏。
+ */
 export function proactiveSituation(need: Need): string {
   const days = Math.floor(need.unmet_days);
-  const howLong =
-    days <= 0 ? "今天才起的念头" : days === 1 ? "想了一天了" : `想了 ${days} 天`;
+  const howLong = days <= 0 ? "今天才起" : days === 1 ? "一天前起" : `${days} 天前起`;
 
-  return (
-    `你心里有件事：${need.what}，${howLong}。` +
-    `他这会儿没跟你说话。想开口就开口，不想说也正常。`
-  );
+  return `还有件事没弄明白：${need.what}（${howLong}）。`;
 }
