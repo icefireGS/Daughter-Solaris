@@ -696,6 +696,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   let clock: ReturnType<typeof setInterval> | null = null;
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
   let napping = false;
   let snapshotDay: string | null = null;
@@ -809,6 +810,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       () => () => {
         if (clock !== null) clearInterval(clock);
         clock = null;
+        if (heartbeat !== null) clearInterval(heartbeat);
+        heartbeat = null;
       },
       "solaris-life.clock()",
     );
