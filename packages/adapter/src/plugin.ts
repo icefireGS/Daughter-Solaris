@@ -300,7 +300,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (fatherQq === undefined) return;
 
     const since = await lastInboundAt(nodeFileSystem, homeDir);
-    if (since === null) return;
+    if (since === null) {
+      // 第一次跑（或旧状态没这个字段）：从"现在"开始记，不补陈年旧账
+      await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+      return;
+    }
 
     try {
       const response = (await qqHandle.call("get_friend_msg_history", {
