@@ -256,3 +256,32 @@ describe("主体完整：换环境不动刀", () => {
     expect(known).toContain("你相信的事：");
   });
 });
+
+describe("预算紧的时候，是一条一条掉，不是整块消失", () => {
+  const many = Array.from({ length: 6 }, (_, index) => ({
+    id: `ep:${index}`,
+    when: "2026-11-0" + (index + 1),
+    text: `第${index}件事，比较长一点，用来占预算`,
+  }));
+
+  it("钱不够时先掉最旧的那条，前面还在", () => {
+    const full = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+      memories: many,
+      maxChars: 100000,
+    });
+    const tight = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+      memories: many,
+      maxChars: full.length - 60,
+    });
+
+    expect(tight).toContain("第0件事");
+    expect(tight).not.toContain("第5件事");
+    expect(tight).toContain("我是索拉里斯"); // 核还在
+  });
+});

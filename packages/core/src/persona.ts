@@ -122,12 +122,14 @@ export function renderPersona(input: PersonaInput): string {
   //    记忆是她的，不是按听话人分配的。
   const memories = (input.memories ?? []).slice(0, MAX_MEMORIES);
   if (memories.length > 0) {
-    blocks.push({
-      drop: 7,
-      text: [
-        "你记得相关的事：",
-        ...memories.map((memory) => `- ${memory.when.slice(0, 10)}　${memory.text.trim()}`),
-      ].join("\n"),
+    // 一条一块：预算紧的时候**一条一条掉**，不是"记忆整块消失"。
+    // 以前是整块砍——一超预算，她突然什么都不记得了。
+    blocks.push({ text: "你记得相关的事：", drop: 7 });
+    memories.forEach((memory, index) => {
+      blocks.push({
+        text: `- ${memory.when.slice(0, 10)}　${memory.text.trim()}`,
+        drop: 70 + index,
+      });
     });
   }
 
@@ -150,7 +152,6 @@ export function renderPersona(input: PersonaInput): string {
 
   return `${kept.map((block) => block.text).join("\n\n")}\n`;
 }
-
 function renderNow(state: State): string {
   const lines = ["你现在："];
 
