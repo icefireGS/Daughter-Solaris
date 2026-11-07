@@ -195,16 +195,12 @@ export async function startRuntime(
     const principles = forPrompt(await readPrinciples(fs, homeDir));
     const thread = message === null ? `qq:${fatherQq ?? ""}` : threadOf(message);
 
-    // 主动开口时的这一句**只陈述事实**：
-    // 没有新消息、他在做什么、上句话隔了多久。
-    //
-    // 不描述她的念头——那长在她自己的思考里。
-    // 以前写成舞台指示，等于替她念台词，还让她把台词当成别人对她说的话。
+    // 世界段只放**此刻正在发生**的事（没有新消息、群里谁在说话、机器忙）。
+    // 记忆段放**她记得的**事（他刚才在用什么、上次说话多久前、面前是谁）。
     const quietMinutes =
       lastTalkAt === null ? null : Math.round((Date.now() - lastTalkAt.getTime()) / 60_000);
-    const facts = [
-      "（没有新消息。）",
-      fatherQq === undefined ? "" : "他在电脑前。",
+
+    const memoryFacts = [
       lastObservation?.kind === "focus"
         ? `他刚才在用 ${lastObservation.app}${lastObservation.title ? `，标题是「${lastObservation.title}」` : ""}。`
         : "",
@@ -215,7 +211,8 @@ export async function startRuntime(
           : `你们上一句话是 ${quietMinutes} 分钟前。`,
     ].filter((line) => line !== "");
 
-    const selfText = facts.join("\n");
+    // 主动开口时，输入里只留"没有新消息"这一条世界事实
+    const selfText = "（没有新消息。）";
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -231,6 +228,7 @@ export async function startRuntime(
           },
           principles: message === null ? [] : principles,
           ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
+          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
         }),

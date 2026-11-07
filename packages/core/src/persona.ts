@@ -194,6 +194,7 @@ export function renderPersona(input: PersonaInput): string {
     });
   }
 
+  blocks.push({ text: renderPerson(person), drop: 2 });
   blocks.push({ text: "</身体>", drop: 2 });
 
   // ===== 第三段：世界的状态 =====
@@ -216,7 +217,7 @@ export function renderPersona(input: PersonaInput): string {
   }
 
   // 面前的人：这是她的**记忆**（她认识他），不是世界此刻的事。
-  blocks.push({ text: renderPerson(person), drop: 2 });
+
 
 
 
