@@ -505,6 +505,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 const note = describePerson(met.record);
 
                 return {
+                  uin: message.userId,
                   name:
                     shownName ??
                     nameIn(

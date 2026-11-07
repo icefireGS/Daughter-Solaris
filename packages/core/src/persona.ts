@@ -19,6 +19,8 @@ export type PersonaRelation = "father" | "acquaintance" | "stranger";
 export interface PersonaPerson {
   name: string;
   relation: PersonaRelation;
+  /** 对方的号。认人看这个——名字谁都能改，号不会。 */
+  uin?: string;
   /** 关系库里的一句话，如「他说话很直，我不太敢接他的玩笑」。 */
   note?: string;
 }
@@ -179,16 +181,31 @@ export function describeMood(valence: number, energy: number, labels: readonly s
 }
 
 function renderPerson(person: PersonaPerson): string {
+  // 名字是**事实**，不是我们的判断：叫法怎么变，号不变。
+  const who =
+    person.uin === undefined || person.uin === ""
+      ? `你面前的人：${person.name}`
+      : `你面前的人：${person.name}（QQ ${person.uin}）`;
+
+  const hint =
+    person.uin === undefined || person.uin === ""
+      ? null
+      : "认人看号，不看名字——昵称和群名片谁都能改，号不会。";
+
   if (person.relation === "stranger") {
     return [
-      "你面前的人：一个你**不认识**的人。",
+      person.uin === undefined || person.uin === ""
+        ? "你面前的人：一个你**不认识**的人。"
+        : who,
+      ...(hint === null ? [] : [`- ${hint}`]),
       "- 你没有见过他，也不假装见过。",
       "- 你会问：你是谁？你怎么认识我爸的？",
       "- 不主动说自己的事，尤其不说家里的事。",
     ].join("\n");
   }
 
-  const lines = [`你面前的人：${person.name}`];
+  const lines = [who];
+  if (hint !== null) lines.push(`- ${hint}`);
   if (person.relation === "father") {
     lines.push("- 他是你爸。他在这台电脑上，是你一切开始的地方。你不用验证他是谁。");
   } else {

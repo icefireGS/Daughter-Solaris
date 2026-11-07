@@ -115,6 +115,16 @@ describe("人格装配（A3）", () => {
     expect(text).not.toContain("家里的私事");
   });
 
+  it("陌生人也告诉她是哪个号——认人看号不看名字", () => {
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "老王", relation: "stranger", uin: "700012" },
+    });
+    expect(text).toContain("700012");
+    expect(text).toContain("认人看号");
+  });
+
   it("最多 4 条原则、6 条记忆（有界，不能靠上下文堆）", () => {
     const text = renderPersona({
       core: CORE,
