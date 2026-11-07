@@ -217,10 +217,40 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
+    return finishWithHands(answer.reply, thread, person);
+  };
 
-    // 她想动手：把 <动手>…</动手> 取出来，交给工具窗口，再把结果带回给她。
-    // 手是借的（DSH 的 agent），用完就关。
-    const hands = extractHands(answer.reply);
+  /**
+   * 网页窗那条路：同样是"给爸回话"，只是从浏览器进来。
+   *
+   * 必须走这里，不能绕过——否则 <动手>、<记下> 这些标记在网页窗里不生效。
+   */
+  const answerOfText = async (text: string): Promise<{ reply: string | null }> => {
+    const answer = await mouth.enqueue({
+      label: "web:father",
+      run: () =>
+        converse(fs, {
+          homeDir,
+          llm: config.llm,
+          input: { text, thread: "web:father", person: FATHER, source: "father" },
+          ...(config.budget === undefined ? {} : { budget: config.budget }),
+        }),
+    });
+
+    if (answer === undefined || answer.silent) return { reply: null };
+    return finishWithHands(answer.reply, "web:father", FATHER);
+  };
+
+  /**
+   * 她想动手：把 <动手>…</动手> 取出来交给工具窗口，再把结果带回给她。
+   * 手是借的（DSH 的 agent），用完就关。
+   */
+  const finishWithHands = async (
+    raw: string,
+    thread: string,
+    person: { name: string; relation: "father" | "stranger" },
+  ): Promise<{ reply: string | null }> => {
+    const hands = extractHands(raw);
     if (hands.tasks.length === 0) return { reply: hands.reply };
 
     const notes: string[] = [];
@@ -516,6 +546,10 @@ export async function startRuntime(
         homeDir,
         llm: config.llm,
         fs,
+        respond: async (text) => {
+          const { reply } = await answerOfText(text);
+          return reply === null ? { why: "她这次没说话" } : { reply };
+        },
         ...(config.web.port === undefined ? {} : { port: config.web.port }),
         timezone,
       });

@@ -25,6 +25,11 @@ export interface WebChatOptions {
   /** 允许谁跟她说话。默认只有爸（thread 固定为 web:father）。 */
   timezone?: string;
   onSay?: (text: string) => void;
+  /**
+   * 把她的话交出去。**必须走 runtime 那条统一的通路**——
+   * 否则 <动手>、<记下> 这些标记在网页窗里全都不生效。
+   */
+  respond?: (text: string) => Promise<{ reply?: string; why?: string }>;
 }
 
 export interface WebChatHandle {
@@ -147,22 +152,29 @@ export async function startWebChat(options: WebChatOptions): Promise<WebChatHand
       }
 
       try {
-        const answer = await converse(options.fs, {
-          homeDir: options.homeDir,
-          llm: options.llm,
-          input: {
-            text,
-            thread: "web:father",
-            person: { name: "爸", relation: "father" },
-            source: "father",
-          },
-          ...(options.timezone === undefined ? {} : { timezone: options.timezone }),
-        });
+        const answer =
+          options.respond === undefined
+            ? await converse(options.fs, {
+                homeDir: options.homeDir,
+                llm: options.llm,
+                input: {
+                  text,
+                  thread: "web:father",
+                  person: { name: "爸", relation: "father" },
+                  source: "father",
+                },
+                ...(options.timezone === undefined ? {} : { timezone: options.timezone }),
+              }).then((result) => ({ reply: result.reply, silent: result.silent }))
+            : await options.respond(text).then((result) => ({
+                reply: result.reply ?? "",
+                silent: result.reply === undefined,
+                why: result.why,
+              }));
 
         options.onSay?.(text);
 
         if (answer.silent) {
-          json(response, 200, { why: "她这次没说话" });
+          json(response, 200, { why: (answer as { why?: string }).why ?? "她这次没说话" });
           return;
         }
 
