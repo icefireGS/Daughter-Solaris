@@ -274,8 +274,8 @@ export async function startRuntime(
 
     const notes: string[] = [];
     for (const task of hands.tasks) {
-      const result = await runWithHands(task);
-      notes.push(`「${task}」→ ${result}`);
+      const result = await runWithHands(task.what, task.leaseMinutes);
+      notes.push(`「${task.what}」（租 ${task.leaseMinutes} 分钟）→ ${result}`);
     }
 
     const followUp = await converse(fs, {
@@ -294,13 +294,41 @@ export async function startRuntime(
     return { reply: spoken.trim() === "" ? null : spoken };
   };
 
-  /** 借来的手：起一个 DSH 工具窗口，跑完就关。 */
-  const runWithHands = async (task: string): Promise<string> => {
+  /**
+   * 租来的手。
+   *
+   * DSH 一开就占内存，所以是**按租期**用的：
+   *   · 她说 <动手 10分>…</动手> → 开一个窗口，租到 10 分钟
+   *   · 租期内再动手 → 续租，复用同一个窗口（不重复占内存）
+   *   · 租期到 → 自动关掉，内存放掉
+   *   · 没做完 → 她再租一次
+   */
+  let lease: { window: Awaited<ReturnType<typeof openToolWindow>>; expiresAt: number } | null = null;
+  let leaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const dropLease = async (): Promise<void> => {
+    if (leaseTimer !== null) clearTimeout(leaseTimer);
+    leaseTimer = null;
+    const current = lease;
+    lease = null;
+    if (current !== null) {
+      await current.window.close().catch(() => undefined);
+      log("tools.ndjson", { event: "lease-end" });
+    }
+  };
+  const runWithHands = async (task: string, leaseMinutes: number): Promise<string> => {
     const tools = config.tools;
     if (tools?.enabled !== true) return "手没接上（没开工具窗口）";
 
     try {
-      const window = await openToolWindow({
+      const now = Date.now();
+      const leaseMs = Math.max(60_000, leaseMinutes * 60_000);
+
+      // 租期内 → 续租复用；租期外 → 新开一个
+      let active = lease !== null && lease.expiresAt > now ? lease : null;
+
+      if (active === null) {
+        const reopened = await openToolWindow({
         executable: tools.executable ?? "D:/DSH/DeepSeek Harness.exe",
         cliScript:
           tools.cliScript ??
@@ -308,7 +336,24 @@ export async function startRuntime(
         apiKey: tools.apiKey,
         cwd: tools.cwd ?? homeDir,
         onLog: (level, message) => log("tools.ndjson", { level, message }),
-      });
+        // 单次任务的上限，和租期同量级
+        timeoutMs: leaseMs,
+        });
+
+        active = { window: reopened, expiresAt: now + leaseMs };
+        lease = active;
+        log("tools.ndjson", { event: "lease-start", minutes: leaseMinutes });
+      } else {
+        log("tools.ndjson", { event: "lease-renew", minutes: leaseMinutes });
+      }
+
+      // 续租：往后顺延
+      active.expiresAt = Math.max(active.expiresAt, Date.now() + leaseMs);
+      if (leaseTimer !== null) clearTimeout(leaseTimer);
+      leaseTimer = setTimeout(() => void dropLease(), Math.max(0, active.expiresAt - Date.now()));
+      leaseTimer.unref?.();
+
+      const window = active.window;
 
       try {
         const result = await window.run(task);
@@ -325,8 +370,8 @@ export async function startRuntime(
         }
 
         return result.denied > 0 ? `${result.text}（有 ${result.denied} 次被拒绝）` : result.text;
-      } finally {
-        await window.close().catch(() => undefined);
+      } catch (error) {
+        throw error;
       }
     } catch (error) {
       log("life-errors.ndjson", { message: `工具窗口失败：${String(error)}` });

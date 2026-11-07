@@ -357,12 +357,16 @@ export {
 } from "./wish.js";
 
 export {
+  DEFAULT_LEASE_MINUTES,
   HANDS_CLOSE,
   HANDS_OPEN,
+  MAX_LEASE_MINUTES,
+  parseLease,
   MAX_TASKS,
   MAX_TASK_LENGTH,
   extractHands,
   type HandsExtract,
+  type HandsTask,
 } from "./hands.js";
 
 export { renderVitals, type Vitals } from "./vitals.js";
