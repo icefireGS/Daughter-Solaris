@@ -35,6 +35,7 @@ export const HOME_PATHS = {
   backupSettings: "backup.json",
   bindings: "bindings.json",
   people: "relations/people.json",
+  scars: "memory/scars.json",
   style: "style.md",
   diary: "diary",
   stopped: "stopped.json",

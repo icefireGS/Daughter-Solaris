@@ -9,6 +9,7 @@ import {
   extractFeeling,
   extractReading,
   extractImpression,
+  extractScar,
   extractSticker,
   extractToldName,
   extractTeaching,
@@ -34,6 +35,7 @@ import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
+import { addScar, readScars } from "./scars.js";
 import { readDiaries } from "./diary.js";
 import { feel, feelSelf } from "./emotion.js";
 import { touchRelation } from "./relations.js";
@@ -209,8 +211,13 @@ export async function converse(
   );
   const memories = [...(options.memories ?? []), ...recalled];
 
+  const scars = await readScars(fs, options.homeDir);
+  const wants = state.needs.map((need) => need.what);
+
   const persona = renderPersona({
     core,
+    ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
+    ...(wants.length === 0 ? {} : { wants }),
     state,
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
@@ -271,6 +278,7 @@ export async function converse(
   // 她可以记住"他告诉我他叫什么"——和平台显示的名字分开存
   const named = extractToldName(stickered.reply);
   const impressed = extractImpression(named.reply);
+  const scarred = extractScar(impressed.reply);
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -278,7 +286,7 @@ export async function converse(
 
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",
-    text: impressed.reply,
+    text: scarred.reply,
     mood: { valence: state.mood.valence, energy: state.mood.energy },
     source: "self",
     thread: options.input.thread,
@@ -316,6 +324,18 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  if (options.ephemeral !== true && (scarred.scars.length > 0 || scarred.guilt.length > 0)) {
+    for (const what of [...scarred.scars, ...scarred.guilt]) {
+      await addScar(fs, options.homeDir, what, now, timezone).catch(() => undefined);
+    }
+    // 内疚要多压一刀：不是被说了，是**自己觉得自己做错了**
+    if (scarred.guilt.length > 0) {
+      await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone }).catch(
+        () => undefined,
+      );
+    }
+  }
+
   if (options.ephemeral !== true && impressed.impressions.length > 0) {
     for (const line of impressed.impressions) {
       await appendImpression(fs, options.homeDir, options.input.thread, line, now, timezone).catch(
@@ -367,10 +387,10 @@ export async function converse(
     });
   }
 
-  const silent = isSilence(impressed.reply);
+  const silent = isSilence(scarred.reply);
 
   return {
-    reply: silent ? "" : impressed.reply,
+    reply: silent ? "" : scarred.reply,
     silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],

@@ -42,6 +42,10 @@ export interface PersonaMemory {
 export interface PersonaInput {
   /** core.md 逐字。 */
   core: string;
+  /** 她心里想要的事。和原则放在一起，打架不打架她自己判断。 */
+  wants?: readonly string[];
+  /** 她身上不可逆的事。永远排在核心之后，永远不被预算砍掉。 */
+  scars?: readonly string[];
   state: State;
   person: PersonaPerson;
   /** 她自己的原则，最多取 4 条。 */
@@ -84,6 +88,17 @@ export function renderPersona(input: PersonaInput): string {
   // 1. 身份：逐字，最前
   blocks.push({ text: input.core.trimEnd(), drop: 0 });
 
+  // 1.4 疤：不可逆的事，永远紧跟核心
+  if (input.scars !== undefined && input.scars.length > 0) {
+    blocks.push({
+      text: [
+        "我身上留下的：",
+        ...input.scars.slice(-4).map((scar) => `- ${scar}`),
+      ].join("\n"),
+      drop: 1,
+    });
+  }
+
   // 1.5 说话的样子：样本比形容词有用得多
   if (input.style !== undefined && input.style.trim() !== "") {
     blocks.push({ text: input.style.trim(), drop: 6 });
@@ -100,6 +115,14 @@ export function renderPersona(input: PersonaInput): string {
   // 2.6 饿：身体状况和"此刻"同级，不能被预算裁掉
   if (input.hunger !== undefined && input.hunger.trim() !== "") {
     blocks.push({ text: input.hunger.trim(), drop: 1 });
+  }
+
+  // 2.7 想要的事：**这是事实，不是许可**
+  if (input.wants !== undefined && input.wants.length > 0) {
+    blocks.push({
+      text: ["我心里想要的：", ...input.wants.slice(0, 3).map((want) => `- ${want}`)].join("\n"),
+      drop: 2,
+    });
   }
 
   // 3. 她相信的事：**对谁都一样**。

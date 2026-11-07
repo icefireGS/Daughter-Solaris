@@ -183,3 +183,5 @@ export { setToldName } from "./people.js";
 export { appendImpression, impressionFile, readImpression } from "./impressions.js";
 
 export { recordStarved } from "./event-id.js";
+
+export { addScar, readScars } from "./scars.js";

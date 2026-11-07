@@ -298,3 +298,15 @@ export {
   restBody,
   type BodyFacts,
 } from "./body.js";
+
+export {
+  GUILT_CLOSE,
+  GUILT_OPEN,
+  MAX_SCARS,
+  SCAR_CLOSE,
+  SCAR_OPEN,
+  extractScar,
+  renderScars,
+  type Scar,
+  type ScarExtract,
+} from "./scar.js";
