@@ -188,7 +188,8 @@ export async function startRuntime(
       parts.push("群里大多不是说给你的话。接不接你自己看，别抢话。");
     }
     if (need !== null) parts.push(proactiveSituation(need));
-    const quiet = quietLine();
+    // 半夜这句只在**主动开口**时给。他正在说话的时候，他显然没在睡。
+    const quiet = message === null ? quietLine() : null;
     if (quiet !== null) parts.push(quiet);
     if (skippedObservation) parts.push("这会儿机器很忙，我没顾上看你在做什么。");
 

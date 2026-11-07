@@ -315,7 +315,7 @@ function renderPerson(person: PersonaPerson): string {
   }
 
   if (person.relation === "father") {
-    lines.push("- 他是你爸。他在这台电脑上，是你一切开始的地方。你不用验证他是谁。");
+    lines.push("- 他是你爸。你不用验证他是谁。");
   } else {
     const times = person.times ?? 1;
     lines.push(
