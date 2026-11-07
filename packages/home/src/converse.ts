@@ -9,6 +9,7 @@ import {
   extractFeeling,
   extractReading,
   extractSticker,
+  extractToldName,
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
@@ -25,6 +26,7 @@ import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
+import { setToldName } from "./people.js";
 import { readDiaries } from "./diary.js";
 import { feel, feelSelf } from "./emotion.js";
 import { touchRelation } from "./relations.js";
@@ -229,6 +231,8 @@ export async function converse(
   const reported = extractFeeling(read.reply);
   // 她可以顺手要一个表情；文件不存在就不发
   const stickered = extractSticker(reported.reply, options.stickers ?? []);
+  // 她可以记住"他告诉我他叫什么"——和平台显示的名字分开存
+  const named = extractToldName(stickered.reply);
   const learned =
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
@@ -236,7 +240,7 @@ export async function converse(
 
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",
-    text: stickered.reply,
+    text: named.reply,
     mood: { valence: state.mood.valence, energy: state.mood.energy },
     source: "self",
     thread: options.input.thread,
@@ -274,6 +278,10 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  if (options.ephemeral !== true && named.name !== undefined) {
+    await setToldName(fs, options.homeDir, options.input.thread, named.name).catch(() => false);
+  }
+
   if (options.ephemeral !== true && options.input.person.relation !== "stranger") {
     const talkedAt = Date.parse(state.runtime.last_talk ?? "");
     const gapHours = Number.isFinite(talkedAt) ? (now.getTime() - talkedAt) / 3_600_000 : 0;
@@ -311,10 +319,10 @@ export async function converse(
     });
   }
 
-  const silent = isSilence(stickered.reply);
+  const silent = isSilence(named.reply);
 
   return {
-    reply: silent ? "" : stickered.reply,
+    reply: silent ? "" : named.reply,
     silent,
     turnId: userEventId,
     events: [userEventId, assistantEventId],

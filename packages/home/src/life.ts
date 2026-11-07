@@ -123,7 +123,9 @@ export async function openEyes(
     }
   }
 
-  await store.save(woke);
+  // 保存前再读一次：她睁眼这会儿，可能正好有人跟她说话（last_talk 由别处写）。
+  // 直接存旧快照会把那句话的痕迹抹掉。
+  await store.save(await withFreshTalk(store, woke));
 
   return { info, sentence: wakeSentence(info), sleepEventId, wakeEventId };
 }
@@ -276,4 +278,22 @@ async function appendEvent(
     source: "system",
     data,
   }));
+}
+
+/** 把磁盘上更新的 last_talk 合并进来，别用旧快照覆盖掉。 */
+async function withFreshTalk(
+  store: StateStore,
+  snapshot: State,
+): Promise<State> {
+  try {
+    const { state: fresh } = await store.load();
+    if (fresh.runtime.last_talk === undefined) return snapshot;
+    if (snapshot.runtime.last_talk === fresh.runtime.last_talk) return snapshot;
+    return {
+      ...snapshot,
+      runtime: { ...snapshot.runtime, last_talk: fresh.runtime.last_talk },
+    };
+  } catch {
+    return snapshot;
+  }
 }

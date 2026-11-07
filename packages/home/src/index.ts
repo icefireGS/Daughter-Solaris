@@ -177,3 +177,5 @@ export {
 } from "./stop.js";
 
 export { importAll, importOne, listImports, type ImportResult } from "./import.js";
+
+export { setToldName } from "./people.js";

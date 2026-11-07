@@ -78,3 +78,21 @@ export async function meet(
 
 export { describePerson, relationFor } from "@daughter/core";
 export type { Encounter, People, PersonRecord };
+
+/** 她说"记住他叫 X"。只改这一条记录，不动身份。 */
+export async function setToldName(
+  fs: FileSystemPort,
+  homeDir: string,
+  key: string,
+  name: string,
+): Promise<boolean> {
+  const people = await readPeople(fs, homeDir);
+  const record = people.people[key];
+  if (record === undefined) return false;
+
+  await writePeople(fs, homeDir, {
+    ...people,
+    people: { ...people.people, [key]: { ...record, toldName: name } },
+  });
+  return true;
+}

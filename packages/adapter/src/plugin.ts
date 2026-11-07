@@ -15,6 +15,7 @@ import {
   decideToSpeak,
   isSulking,
   describePerson,
+  nameIn,
   groupSituation,
   isGroupAllowed,
   mostUrgent,
@@ -477,10 +478,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ? FATHER
             : await (async () => {
                 // 不是爸，就是"见过的人"。每见一次记一笔。
+                const shownName =
+                  message.kind === "group"
+                    ? (message.card ?? message.nickname)
+                    : message.nickname;
                 const met = await meet(nodeFileSystem, homeDir, {
                   channel: "qq",
                   externalId: message.userId,
                   nickname: message.nickname,
+                  ...(shownName === null ? {} : { name: shownName }),
                   where:
                     message.kind === "group" ? `group:${message.groupId}` : "private",
                   at: new Date().toISOString(),
@@ -499,9 +505,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 const note = describePerson(met.record);
 
                 return {
-                  name: message.nickname ?? "一个不认识的人",
+                  name:
+                    shownName ??
+                    nameIn(
+                      met.record,
+                      message.kind === "group" ? `group:${message.groupId}` : "private",
+                      message.userId,
+                    ),
                   relation: met.relation,
                   ...(note === null ? {} : { note }),
+
                 } satisfies PersonaPerson;
               })();
 

@@ -116,6 +116,7 @@ export {
   ACQUAINTANCE_AFTER,
   EMPTY_PEOPLE,
   describePerson,
+  nameIn,
   normalizePeople,
   personKey,
   recordEncounter,
@@ -252,3 +253,11 @@ export {
   importPrompt,
   type ImportedMemory,
 } from "./import.js";
+
+export {
+  MAX_NAME_LENGTH,
+  NAME_CLOSE,
+  NAME_OPEN,
+  extractToldName,
+  type NameExtract,
+} from "./name.js";

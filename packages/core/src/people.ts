@@ -12,7 +12,24 @@ import type { PersonaRelation } from "./persona.js";
  */
 
 export interface PersonRecord {
+  /** QQ 昵称（跨语境的那个）。老的记录只有这个字段。 */
   nickname: string | null;
+  /** 这个场合显示的名字（群名片优先）。 */
+  name?: string;
+  /**
+   * 按语境的分身名字。
+   *
+   * 同一个人在 A 群叫"老王"、B 群叫"王哥"、私聊叫"喂"——
+   * **认人靠号，叫法靠场合**。
+   */
+  names?: { private?: string; cards?: Record<string, string> };
+  /**
+   * 他告诉过我的名字。
+   *
+   * 和平台给的名字**分开存**：一个是他自己说的，一个是别人看见的。
+   * 该用哪个，她自己判断。
+   */
+  toldName?: string;
   firstMet: string;
   lastSeen: string;
   /** 见过几次（说过几次话）。 */
@@ -39,6 +56,8 @@ export interface Encounter {
   channel: string;
   externalId: string;
   nickname?: string | null;
+  /** 这个场合显示的名字（群名片优先，私聊是昵称）。 */
+  name?: string;
   where: string;
   at: string;
 }
@@ -51,6 +70,7 @@ export function recordEncounter(people: People, encounter: Encounter): People {
     existing === undefined
       ? {
           nickname: encounter.nickname ?? null,
+          ...(encounter.name === undefined ? {} : { names: recordName({}, encounter) }),
           firstMet: encounter.at,
           lastSeen: encounter.at,
           times: 1,
@@ -58,6 +78,7 @@ export function recordEncounter(people: People, encounter: Encounter): People {
         }
       : {
           nickname: encounter.nickname ?? existing.nickname,
+          ...(encounter.name === undefined ? {} : { names: recordName(existing.names ?? {}, encounter) }),
           firstMet: existing.firstMet,
           lastSeen: encounter.at,
           times: existing.times + 1,
@@ -82,10 +103,14 @@ export function relationFor(
 export function describePerson(record: PersonRecord | undefined): string | null {
   if (record === undefined) return null;
   const who = record.nickname ?? "一个没留名字的人";
-  if (record.times < ACQUAINTANCE_AFTER) {
-    return `${who}（见过一次）`;
-  }
-  return `${who}（我们见过 ${record.times} 次）`;
+  const count =
+    record.times < ACQUAINTANCE_AFTER ? "见过一次" : `我们见过 ${record.times} 次`;
+
+  // 两个名字都给她：平台显示的，和他自己说的。**用哪个她自己判断。**
+  const told =
+    record.toldName === undefined ? "" : `；他告诉过我他叫「${record.toldName}」`;
+
+  return `${who}（${count}${told}）`;
 }
 
 /** 读坏了就当没认识过——不要因为一行坏数据让她认错人。 */
@@ -111,4 +136,37 @@ export function normalizePeople(raw: unknown): People {
   }
 
   return { v: 1, people };
+}
+
+/** 这一次见到的名字该记到哪个格子里。 */
+function recordName(
+  names: NonNullable<PersonRecord["names"]>,
+  encounter: Encounter,
+): NonNullable<PersonRecord["names"]> {
+  const name = encounter.name ?? "";
+  if (name === "") return names;
+  if (encounter.where === "private") return { ...names, private: name };
+  const groupId = encounter.where.startsWith("group:") ? encounter.where.slice(6) : null;
+  if (groupId === null) return names;
+  return { ...names, cards: { ...(names.cards ?? {}), [groupId]: name } };
+}
+
+/**
+ * 这一刻该叫他什么。
+ *
+ * 优先级：**这个场合里大家看到的名字** → 私聊昵称 → 他知道的名字 → QQ 昵称 → 号。
+ * 刻意把"他告诉我的名字"放在场合名字之后：叫错群名片比叫出他的私名更尴尬，
+ * 而后者她自己会看场合决定用不用。
+ */
+export function nameIn(record: PersonRecord | undefined, where: string, externalId?: string): string {
+  if (record !== undefined) {
+    const groupId = where.startsWith("group:") ? where.slice(6) : null;
+    if (groupId !== null) {
+      const card = record.names?.cards?.[groupId];
+      if (typeof card === "string" && card.trim() !== "") return card.trim();
+    }
+    if (where === "private" && record.names?.private !== undefined) return record.names.private;
+    if (record.nickname !== null && record.nickname !== "") return record.nickname;
+  }
+  return externalId === undefined ? "一个不认识的人" : `QQ ${externalId}`;
 }

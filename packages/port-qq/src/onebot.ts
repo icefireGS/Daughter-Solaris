@@ -22,7 +22,7 @@ export interface OneBotEvent {
   message_id?: number | string;
   raw_message?: string;
   message?: string | Segment[];
-  sender?: { nickname?: string };
+  sender?: { nickname?: string; card?: string };
   time?: number;
 }
 
@@ -37,6 +37,8 @@ export interface InboundMessage {
   kind: "private" | "group";
   groupId: string | null;
   nickname: string | null;
+  /** 群里显示的名片（私聊为 null）。群里大家看到的就是它。 */
+  card: string | null;
   /** 这条消息里有没有 @她。 */
   mentionedSelf: boolean;
   /** 有几张图。她看不见图，但得知道有。 */
@@ -162,6 +164,7 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     kind,
     groupId: kind === "group" ? String(event.group_id ?? "") : null,
     nickname: event.sender?.nickname ?? null,
+    card: typeof event.sender?.card === "string" && event.sender.card.trim() !== "" ? event.sender.card.trim() : null,
     mentionedSelf: parsed.mentionedSelf,
     images,
     imageSources,
