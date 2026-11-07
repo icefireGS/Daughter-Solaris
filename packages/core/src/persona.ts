@@ -25,6 +25,8 @@ export interface PersonaPerson {
   times?: number;
   /** 关系库里的一句话，如「他说话很直，我不太敢接他的玩笑」。 */
   note?: string;
+  /** 今天还能想几次（她自己要管的事）。 */
+  budget?: string;
   /** 我对他攒下的印象（自己写的，一行一条）。 */
   impressions?: string[];
 }
@@ -48,6 +50,11 @@ export interface PersonaInput {
   memories?: readonly PersonaMemory[];
   /** 此刻的场合，比如群聊里别人在说话。**告诉她，不替她决定。** */
   situation?: string;
+  /**
+   * 今天还能想几次。这是她的身体状况，不是我们的配额——
+   * 让她知道，她才可能自己省着用。
+   */
+  budget?: string;
   /** 说话的样子（style.md）。给样本，不给形容词。 */
   style?: string;
   /**
@@ -77,6 +84,11 @@ export function renderPersona(input: PersonaInput): string {
 
   // 2. 她此刻是谁
   blocks.push({ text: renderNow(state), drop: 1 });
+
+  // 2.5 今天还能想几次：这是她自己的身体状况，得让她知道
+  if (input.budget !== undefined && input.budget.trim() !== "") {
+    blocks.push({ text: input.budget.trim(), drop: 1 });
+  }
 
   // 3. 她相信的事：**对谁都一样**。
   //    以前对陌生人不给——那等于她站在陌生人面前就没有立场了。

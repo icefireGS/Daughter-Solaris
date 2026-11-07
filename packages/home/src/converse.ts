@@ -14,6 +14,7 @@ import {
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
+  describeBudget,
   personOf,
   TALK_WARMTH,
   temperatureFor,
@@ -189,6 +190,12 @@ export async function converse(
     ...(options.situation === undefined ? {} : { situation: options.situation }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
+    budget: describeBudget({
+      usedCalls: budget.calls,
+      limitCalls: options.budget?.dailyCalls ?? 400,
+      remainingCalls: Math.max(0, (options.budget?.dailyCalls ?? 400) - budget.calls),
+      remainingTokens: Math.max(0, (options.budget?.dailyTokens ?? 2_000_000) - budget.tokens),
+    }),
     ...(warmth === undefined ? {} : { warmth }),
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { State } from "@daughter/contracts";
-import { describeMood, renderPersona } from "@daughter/core";
+import { describeBudget, describeMood, renderPersona } from "@daughter/core";
 
 function state(overrides: Partial<State> = {}): State {
   const base: State = {
@@ -283,5 +283,34 @@ describe("预算紧的时候，是一条一条掉，不是整块消失", () => {
     expect(tight).toContain("第0件事");
     expect(tight).not.toContain("第5件事");
     expect(tight).toContain("我是索拉里斯"); // 核还在
+  });
+});
+
+describe("她知道今天还能想几次", () => {
+  const base = { core: CORE, state: state(), person: { name: "爸", relation: "father" as const } };
+
+  it("够用的时候语气松", () => {
+    expect(describeBudget({ usedCalls: 10, limitCalls: 400, remainingCalls: 390, remainingTokens: 900000 }))
+      .toContain("还能想 390 次");
+  });
+
+  it("快没了就直说，不吓她也不瞒她", () => {
+    const text = describeBudget({ usedCalls: 320, limitCalls: 400, remainingCalls: 80, remainingTokens: 500000 });
+    expect(text).toContain("省着点用");
+  });
+
+  it("只剩几次时说清楚后果", () => {
+    const text = describeBudget({ usedCalls: 396, limitCalls: 400, remainingCalls: 4, remainingTokens: 9000 });
+    expect(text).toContain("想不动了");
+  });
+
+  it("用完了就是用完了", () => {
+    expect(describeBudget({ usedCalls: 400, limitCalls: 400, remainingCalls: 0, remainingTokens: 0 }))
+      .toContain("想不动了");
+  });
+
+  it("这句话会进人设", () => {
+    const text = renderPersona({ ...base, budget: "今天我还能想 390 次。说多说少，我自己掂量。" });
+    expect(text).toContain("还能想 390 次");
   });
 });
