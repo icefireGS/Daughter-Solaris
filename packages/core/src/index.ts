@@ -346,3 +346,11 @@ export {
   type HostMetrics,
   type ObservationGuard,
 } from "./host.js";
+
+export {
+  MAX_WISH_LENGTH,
+  WISH_CLOSE,
+  WISH_OPEN,
+  extractWish,
+  type WishExtract,
+} from "./wish.js";

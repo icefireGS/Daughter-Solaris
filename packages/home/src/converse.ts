@@ -18,6 +18,7 @@ import {
   mostTense,
   extractSticker,
   extractToldName,
+  extractWish,
   extractTeaching,
   isSilence,
   DEFAULT_RECALL_LIMIT,
@@ -39,6 +40,7 @@ import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe, recordStarved } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
+import { addWant } from "./needs.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
@@ -306,9 +308,11 @@ export async function converse(
   const farewelled = extractFarewell(
     extractGapMarkers(extractScar(impressed.reply).reply).reply,
   );
+  // 她自己说"想要什么"——不是我们塞给她的
+  const wished = extractWish(farewelled.reply);
   const gapped = {
     ...extractGapMarkers(extractScar(impressed.reply).reply),
-    reply: farewelled.reply,
+    reply: wished.reply,
   };
   const scarred = { ...extractScar(impressed.reply), reply: gapped.reply };
   const learned =
@@ -357,6 +361,14 @@ export async function converse(
   await store.save(next);
 
   // 情绪从**真发生的事**长出来：有人说话、久别重逢、被纠正
+  if (options.ephemeral !== true && wished.wishes.length > 0) {
+    for (const what of wished.wishes) {
+      await addWant(fs, options.homeDir, { what, since: isoZoned(now, timezone) }).catch(
+        () => undefined,
+      );
+    }
+  }
+
   // 收尾：记成"这段聊完了"。不是把线程关掉，是让主动开口别紧跟。
   if (options.ephemeral !== true && farewelled.farewell) {
     await recordStarved(fs, {

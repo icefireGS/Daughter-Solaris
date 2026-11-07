@@ -124,7 +124,6 @@ export {
 export {
   addWant,
   ageWants,
-  missIfQuiet,
   dropWant,
   readNeeds,
 } from "./needs.js";
