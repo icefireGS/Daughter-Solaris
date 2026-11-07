@@ -39,6 +39,7 @@ import { EventLog, StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { appendEventSafe, recordStarved } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
+import { recordPrompt } from "./prompt-log.js";
 import { addWant } from "./needs.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
@@ -286,6 +287,17 @@ export async function converse(
     },
     ...(warmth === undefined ? {} : { warmth }),
   });
+
+  // 提示词留档：每轮落一条，方便事后排查"她当时到底看到了什么"。
+  // 按天分文件，一行一条，不参与任何逻辑。
+  await recordPrompt(fs, options.homeDir, {
+    ts: isoZoned(now, timezone),
+    thread: options.input.thread,
+    source: options.input.source,
+    person: options.input.person.relation,
+    chars: persona.length,
+    prompt: persona,
+  }).catch(() => undefined);
 
   const userEventId = await appendTurn(fs, log, now, timezone, {
     role: "user",
