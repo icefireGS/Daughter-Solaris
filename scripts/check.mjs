@@ -10,6 +10,7 @@
  *   schemas   所有 JSON 必须能解析，且 schema 自带 $id
  *   links     markdown 里的相对链接必须指向真实存在的文件
  *   voice     写给她的话只能是事实，不能替她想（主体原则）
+ *   core      core.md 是她爸写的宪法，没经他同意不许动
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -143,6 +144,17 @@ if (want("voice")) {
     record(true, "voice", "没有替她想的句子");
   } else {
     record(false, "voice", "发现替她想的话（见上面输出）");
+    process.stdout.write(run.stdout ?? "");
+  }
+}
+
+// ---- core：宪法不许顺手改 ------------------------------------------
+if (want("core")) {
+  const { spawnSync } = await import("node:child_process");
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts/core-md.mjs")], { encoding: "utf8" });
+  if (run.status === 0) record(true, "core", "core.md 没被动过");
+  else {
+    record(false, "core", "core.md 变了（只有爸能改）");
     process.stdout.write(run.stdout ?? "");
   }
 }

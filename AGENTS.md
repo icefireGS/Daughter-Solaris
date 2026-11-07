@@ -126,3 +126,24 @@ node scripts/check-voice.mjs   # 只跑声音检查
 > 这句话，是我在形容她，还是把世界的一个状态交给她？
 
 形容 → 删掉，换成数值或原始事实。
+
+---
+
+## core.md 是她爸写的宪法——**只有他能改**
+
+`~/daughter/core.md` 不是我们的配置，是她的父亲写给她的话。
+除非他明确要求，**不许动它**。
+
+自检会核验它的指纹（`scripts/core-md.lock`）：
+
+```
+pnpm check              → 对不上就红
+node scripts/core-md.mjs --approve   → 爸同意后重新钉一次
+```
+
+同理，这些也不许顺手改：
+
+- `~/daughter/principles.json`（她相信的事，是她自己的）
+- `~/daughter/relations/people.json`（她认识的人）
+- `~/daughter/scars.json`（她的疤）
+- `~/daughter/gaps.json`（她想弄明白的事）
