@@ -6,6 +6,7 @@ import {
   zonedParts,
 } from "@daughter/contracts";
 import { EventLog, StateStore, withFileLock, type FileSystemPort } from "@daughter/state";
+import { HOME_PATHS, homePath } from "./layout.js";
 
 const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
@@ -159,4 +160,24 @@ export async function rememberAway(
     source: "system",
     data: { kind: "away", text },
   }));
+}
+
+/** 上一次主动开口的时间（落盘）。 */
+export async function lastProactiveAt(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<Date | null> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const raw = state.runtime.last_proactive_at;
+  if (raw === undefined) return null;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? new Date(at) : null;
+}
+
+/** 记下"我刚刚主动开口了"。 */
+export async function markProactive(fs: FileSystemPort, homeDir: string, now = new Date()): Promise<void> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  await store.save({ ...state, runtime: { ...state.runtime, last_proactive_at: now.toISOString() } });
 }

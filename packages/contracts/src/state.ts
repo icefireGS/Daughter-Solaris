@@ -97,6 +97,8 @@ export interface RuntimeState {
   last_inbound_at?: string;
   /** 她最后说出口的一句话（截短）。醒来接续用。 */
   last_words?: string;
+  /** 上一次主动开口的时间。重启不能重置它，否则她会反复来烦人。 */
+  last_proactive_at?: string;
   /** 最后有人跟她说话的时间。打盹看这个，不看心跳。 */
   last_talk?: string | null;
   /** 上一次因为太久没人说话而难过。一天只记一次。 */

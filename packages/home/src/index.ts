@@ -190,4 +190,10 @@ export { ageGaps, readGaps, writeGaps } from "./gaps.js";
 
 export { pendingDreamDay, writeDream, type DreamResult } from "./dream.js";
 
-export { lastInboundAt, rememberAway, touchInbound } from "./event-id.js";
+export {
+  lastInboundAt,
+  lastProactiveAt,
+  markProactive,
+  rememberAway,
+  touchInbound,
+} from "./event-id.js";

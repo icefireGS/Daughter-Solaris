@@ -36,6 +36,8 @@ import {
   feelLonelyIfQuiet,
   forPrompt,
   lastInboundAt,
+  lastProactiveAt,
+  markProactive,
   listStickers,
   noteActivity,
   observeOnce,
@@ -146,7 +148,11 @@ export async function startRuntime(
 
   let lastObservation: Observation | null = null;
   let skippedObservation = false;
-  let lastSpokeAt: Date | null = null;
+  // **必须落盘**：只放内存的话，每重启一次她就忘了刚说过话，又来烦人。
+  let lastSpokeAt: Date | null = await lastProactiveAt(fs, homeDir);
+  // 上一句话是什么时候。事实，不是感受——她需要它才知道冷了多久。
+  const lastInboundMs = await lastInboundAt(fs, homeDir);
+  let lastTalkAt: Date | null = lastInboundMs === null ? null : new Date(lastInboundMs);
   let snapshotDay: string | null = null;
 
   const quietLine = (): string | null =>
@@ -189,13 +195,27 @@ export async function startRuntime(
     const principles = forPrompt(await readPrinciples(fs, homeDir));
     const thread = message === null ? `qq:${fatherQq ?? ""}` : threadOf(message);
 
-    // 主动开口时，**把她想说的那件事交到她手上**。
-    // 以前这里只写"（他没说话。你自己想说的。）"——太空了，
-    // 她只能做出本能反应，回一个"在。"，像被人叫了一声。
-    const selfText =
-      need === null
-        ? "（他没说话。你想跟他说点什么，就自己起个头。）"
-        : `（他没说话。你心里那句「${need.what}」压了有一会儿了。你想说就自己开口，不想说就算了。）`;
+    // 主动开口时的这一句**只陈述事实**：
+    // 没有新消息、他在做什么、上句话隔了多久。
+    //
+    // 不写"你想说点什么"——那是她的念头，该在她自己的思考里长出来。
+    // 以前写成舞台指示，等于替她念台词，还让她把台词当成别人对她说的话。
+    const quietMinutes =
+      lastTalkAt === null ? null : Math.round((Date.now() - lastTalkAt.getTime()) / 60_000);
+    const facts = [
+      "（没有新消息。）",
+      fatherQq === undefined ? "" : "他在电脑前。",
+      lastObservation?.kind === "focus"
+        ? `他刚才在用 ${lastObservation.app}${lastObservation.title ? `，标题是「${lastObservation.title}」` : ""}。`
+        : "",
+      quietMinutes === null
+        ? ""
+        : quietMinutes >= 60
+          ? `你们上一句话是 ${Math.round(quietMinutes / 60)} 小时前。`
+          : `你们上一句话是 ${quietMinutes} 分钟前。`,
+    ].filter((line) => line !== "");
+
+    const selfText = facts.join("\n");
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -263,7 +283,7 @@ export async function startRuntime(
       homeDir,
       llm: config.llm,
       input: {
-        text: `（你刚才亲手做了事，结果是：${notes.join("；")}）`,
+        text: `（刚才那件事的结果：${notes.join("；")}）`,
         thread,
         person,
         source: "self",
@@ -329,6 +349,7 @@ export async function startRuntime(
       const since = await lastInboundAt(fs, homeDir);
       if (since === null) {
         await touchInbound(fs, homeDir).catch(() => undefined);
+      lastTalkAt = new Date();
         return;
       }
       try {
@@ -426,7 +447,7 @@ export async function startRuntime(
 
       if (result.observation.kind === "focus") {
         await addWant(fs, homeDir, {
-          what: `想知道爸在用 ${result.observation.app} 做什么`,
+          what: `想知道他在用 ${result.observation.app} 做什么`,
           since: new Date().toISOString(),
         });
       }
@@ -457,6 +478,7 @@ export async function startRuntime(
 
     if (qqHandle.sendPrivate(fatherQq, reply)) {
       lastSpokeAt = new Date();
+      await markProactive(fs, homeDir).catch(() => undefined);
       await dropWant(fs, homeDir, need.what);
       log("qq.ndjson", { event: "proactive", need: need.what, days: need.unmet_days });
     }
