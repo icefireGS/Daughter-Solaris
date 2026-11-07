@@ -109,6 +109,8 @@ export interface ConverseOptions {
   memories?: ReadonlyArray<{ id: string; when: string; text: string }>;
   /** 此刻的场合：群聊、私聊、旁听。**告诉她，不替她决定。** */
   situation?: string;
+  /** 她记得的日常事实（他刚才在用什么、上次说话多久前）。 */
+  memory?: readonly string[];
 }
 
 export class BudgetExhaustedError extends Error {
@@ -263,6 +265,7 @@ export async function converse(
     // 世界段只放世界的事实（谁在场、发生了什么）。
     // "我在做什么"是**她自己的判断**，不该由我们说给她听。
     ...(options.situation === undefined ? {} : { situation: options.situation }),
+    ...(options.memory === undefined || options.memory.length === 0 ? {} : { memory: options.memory }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。

@@ -62,6 +62,8 @@ export interface PersonaInput {
   person: PersonaPerson;
   /** 她自己的原则，最多取 4 条。 */
   principles?: readonly string[];
+  /** 她记得的日常事实（他刚才在用什么、上次说话多久前、眼前是谁）。 */
+  memory?: readonly string[];
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 此刻的场合，比如群聊里别人在说话。**告诉她，不替她决定。** */
@@ -185,6 +187,13 @@ export function renderPersona(input: PersonaInput): string {
   if (input.warmth !== undefined) {
     blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
   }
+  if (input.memory !== undefined && input.memory.length > 0) {
+    blocks.push({
+      text: ["我记得的：", ...input.memory.slice(0, 8).map((line) => `- ${line}`)].join("\n"),
+      drop: 2,
+    });
+  }
+
   blocks.push({ text: "</身体>", drop: 2 });
 
   // ===== 第三段：世界的状态 =====
@@ -206,7 +215,7 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push({ text: lines.join("\n"), drop: 5 });
   }
 
-  // 6. 她面前的人
+  // 面前的人：这是她的**记忆**（她认识他），不是世界此刻的事。
   blocks.push({ text: renderPerson(person), drop: 2 });
 
 
