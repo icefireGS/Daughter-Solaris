@@ -127,6 +127,7 @@ export async function serve(config: StandaloneConfig): Promise<ServeHandle> {
     timezone: config.timezone,
     ...(config.observe === undefined ? {} : { observe: config.observe }),
     ...(config.web === undefined ? {} : { web: config.web }),
+    ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
     ...(config.tools?.enabled === true
       ? {
           tools: {
