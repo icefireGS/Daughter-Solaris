@@ -60,6 +60,7 @@ export const DEFAULT_MEMORY_BUDGET = 1200;
 export function memoryScore(input: {
   kind: MemoryKind;
   relevance: number;
+  text?: string;
   when?: string;
   valence?: number;
   currentValence?: number;
@@ -78,9 +79,16 @@ export function memoryScore(input: {
     congruence = 1 + 0.3 * (1 - gap);
   }
 
+  // 她反复记下的原则分量更重：写过 3 次的，比写过 1 次的更容易被想起
+  let reinforced = 1;
+  const times = /（×(d+)）/u.exec(input.text ?? "");
+  if (input.kind === "principle" && times !== null) {
+    reinforced = 1 + 0.25 * Math.log2(Number(times[1]) + 1);
+  }
+
   // 相关度为 0 的也不是直接扔掉：疤和原则即使这次没提到，
   // 也是她的一部分（分数低，但不为零）。这一点在下面的 selectMemories 里处理。
-  return (0.15 + input.relevance) * KIND_WEIGHT[input.kind] * freshness * congruence;
+  return (0.15 + input.relevance) * KIND_WEIGHT[input.kind] * freshness * congruence * reinforced;
 }
 
 /** 极简的词重合相关度：查询里的字有多少出现在这条里。 */
@@ -122,6 +130,7 @@ export function selectMemories(input: SelectInput): SelectedMemory[] {
       score: memoryScore({
         kind: item.kind,
         relevance: overlapRelevance(input.query, item.text),
+        text: item.text,
         ...(item.when === undefined ? {} : { when: item.when }),
         ...(item.valence === undefined ? {} : { valence: item.valence }),
         ...(input.currentValence === undefined ? {} : { currentValence: input.currentValence }),

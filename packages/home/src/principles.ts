@@ -38,20 +38,32 @@ export async function addPrinciples(
   lessons: readonly string[],
 ): Promise<AddPrinciplesResult> {
   const current = await readPrinciples(fs, homeDir);
-  const existing = new Set(current.map((line) => line.replace(/\s+/g, "")));
-
   const added: string[] = [];
+  const next = [...current];
+  const bare = (line: string): string =>
+    line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+
+  // 说过一次就记一次：同一句再说一遍，分量变重（写成「（×N）」）。
+  // 这不是惩罚，是加深——她**自己**再写一遍，下次就更容易想起来。
   for (const lesson of lessons) {
     const text = lesson.trim();
     if (text === "") continue;
-    if (existing.has(text.replace(/\s+/g, ""))) continue;
-    existing.add(text.replace(/\s+/g, ""));
+
+    const at = next.findIndex((line) => bare(line) === bare(text));
+    if (at >= 0) {
+      const old = next[at] ?? "";
+      const matched = /（×(\d+)）/.exec(old);
+      const times = (matched === null ? 1 : Number(matched[1])) + 1;
+      next[at] = `${bare(old)}（×${times}）`;
+      continue;
+    }
+
+    next.push(text);
     added.push(text);
   }
 
-  if (added.length === 0) return { principles: current, added: [] };
+  if (next.join("\n") === current.join("\n")) return { principles: current, added: [] };
 
-  const next = [...current, ...added];
   await atomicWriteText(
     fs,
     homePath(homeDir, HOME_PATHS.principles),

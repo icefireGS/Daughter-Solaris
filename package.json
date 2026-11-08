@@ -22,7 +22,8 @@
     "daughter": "tsx packages/home/bin/daughter.ts",
     "serve": "tsx packages/standalone/bin/serve.ts",
     "bili:login": "tsx scripts/bili-login.mjs",
-    "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs"
+    "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs",
+    "memory:backup": "node scripts/backup.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {
