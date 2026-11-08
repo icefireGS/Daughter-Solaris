@@ -74,6 +74,8 @@ export interface PersonaInput {
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 这一轮的话——记忆检索的查询。 */
+  /** 今天是几号、星期几。她算日期要靠这个。 */
+  clock?: string;
   query?: string;
   /** 额外的候选（观察到的、她写过的），和疤/原则一起竞争预算。 */
   memoryItems?: readonly MemoryItem[];
@@ -235,6 +237,7 @@ export function renderPersona(input: PersonaInput): string {
   blocks.push({
     text: renderWorld({
       now: input.vitals?.now ?? "",
+      ...(input.clock === undefined ? {} : { clock: input.clock }),
       ...(input.vitals?.freeMb === undefined ? {} : { freeMb: input.vitals.freeMb }),
       ...(input.vitals?.uptimeHours === undefined ? {} : { uptimeHours: input.vitals.uptimeHours }),
     }),

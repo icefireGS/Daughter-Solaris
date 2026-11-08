@@ -309,6 +309,13 @@ export async function converse(
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
+    clock: new Intl.DateTimeFormat("zh-CN", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      weekday: "long",
+    }).format(now),
     vitals: {
       now: isoZoned(now, timezone),
       stamina: body.stamina,
