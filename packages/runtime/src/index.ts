@@ -295,6 +295,7 @@ export async function startRuntime(
           llm: config.llm,
           input: { text, thread: "web:father", person: FATHER, source: "father" },
           ...(config.budget === undefined ? {} : { budget: config.budget }),
+          ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
         }),
     });
 
@@ -539,6 +540,7 @@ export async function startRuntime(
         source: "self",
       },
       ...(config.budget === undefined ? {} : { budget: config.budget }),
+      ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
     });
 
     const spoken = followUp.silent ? looks.reply : followUp.reply;
@@ -570,6 +572,7 @@ export async function startRuntime(
         source: "self",
       },
       ...(config.budget === undefined ? {} : { budget: config.budget }),
+      ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
     });
 
     const spoken = followUp.silent ? hands.reply : followUp.reply;
