@@ -134,9 +134,9 @@ export function recentDigest(
   now: Date,
   timezone: string,
   days = 3,
-  maxLines = 12,
+  maxLines = 16,
 ): string[] {
-  const keyOf = (at: Date): string =>
+  const dayKey = (at: Date): string =>
     new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(at);
 
   const clock = (at: Date): string =>
@@ -148,22 +148,50 @@ export function recentDigest(
     }).format(at);
 
   const from = now.getTime() - days * 86_400_000;
-  const todayKey = keyOf(now);
+  const todayKey = dayKey(now);
 
-  const picked = entries
-    .filter((entry) => {
-      const at = Date.parse(entry.ts);
-      return Number.isFinite(at) && at >= from && at <= now.getTime();
-    })
-    .filter((entry) => entry.source === "note" || entry.role === "assistant")
-    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
-    .slice(-maxLines);
+  // 按天分组：她做过的事（note）优先，对话只取最后一句当参照
+  const byDay = new Map<string, { notes: MemoryEntry[]; turns: MemoryEntry[] }>();
+  for (const entry of entries) {
+    const at = Date.parse(entry.ts);
+    if (!Number.isFinite(at) || at < from || at > now.getTime()) continue;
 
-  return picked.map((entry) => {
-    const at = new Date(entry.ts);
-    const day = keyOf(at);
-    // 今天的不写日期，只写几点——不然满屏日期，看不出"刚才"
-    const stamp = day === todayKey ? clock(at) : `${day.slice(5)} ${clock(at)}`;
-    return `${stamp} ${entry.text.replace(/\s+/g, " ").slice(0, 40)}`;
-  });
+    const key = dayKey(new Date(at));
+    const bucket = byDay.get(key) ?? { notes: [], turns: [] };
+    if (entry.source === "note") bucket.notes.push(entry);
+    else if (entry.role === "assistant") bucket.turns.push(entry);
+    byDay.set(key, bucket);
+  }
+
+  const lines: string[] = [];
+
+  // 每一天都出一行——**空白也要说出来**。
+  // 如果只列有记录的那天，她会把今天的五条算到昨天去。
+  const allDays: string[] = [];
+  for (let i = 0; i < days; i += 1) {
+    allDays.push(dayKey(new Date(now.getTime() - i * 86_400_000)));
+  }
+
+  const daysSorted = allDays; // 近的在前
+
+  for (const key of daysSorted) {
+    const bucket = byDay.get(key) ?? { notes: [], turns: [] };
+    const label = key === todayKey ? "今天" : key.slice(5);
+
+    const watched = bucket.notes.filter((note) => note.kind === "watched");
+    const other = bucket.notes.filter((note) => note.kind !== "watched");
+
+    // 一天一行，说清楚**那天看没看**。
+    // 只列"有记录的日子"不行——空白那天她会把今天的算上去。
+    if (watched.length === 0) lines.push(`${label}：没看 B站`);
+    else lines.push(`${label}：看 B站 ${watched.length} 条——${[...new Set(watched.map((n) => n.text.replace(/^看：/, "").slice(0, 22)))].join("、")}`);
+
+    for (const note of other) {
+      lines.push(`  ${label} ${clock(new Date(note.ts))} ${note.text.slice(0, 30)}`);
+    }
+
+    if (lines.length >= maxLines) break;
+  }
+
+  return lines.slice(0, maxLines);
 }

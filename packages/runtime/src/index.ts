@@ -1,3 +1,4 @@
+import { dayRangeOf, extractRecall, inDay } from "@daughter/core";
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
@@ -280,7 +281,9 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    const looked = await finishWithLooks(answer.reply, thread, person);
+    const recalled = await finishWithRecall(answer.reply, thread);
+    if (recalled.reply === null) return { reply: null };
+    const looked = await finishWithLooks(recalled.reply, thread, person);
     if (looked.reply === null) return { reply: null };
     return finishWithHands(looked.reply, thread, person);
   };
@@ -317,7 +320,9 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    const looked = await finishWithLooks(answer.reply, thread, FATHER);
+    const recalled = await finishWithRecall(answer.reply, thread);
+    if (recalled.reply === null) return { reply: null };
+    const looked = await finishWithLooks(recalled.reply, thread, FATHER);
     if (looked.reply === null) return { reply: null };
     return finishWithHands(looked.reply, thread, FATHER);
   };
@@ -419,6 +424,91 @@ export async function startRuntime(
   };
 
   /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
+  /** 她自己要回忆的时候，把那段记忆原样摆出来（带时间）。 */
+  const finishWithRecall = async (
+    reply: string,
+    thread: string,
+  ): Promise<{ reply: string | null }> => {
+    const wanted = extractRecall(reply);
+    if (wanted.query === null) {
+      return { reply: wanted.reply === "" ? null : wanted.reply };
+    }
+
+    // 从账本里读全部记忆（原文在本地，这条路径不花检索的钱）
+    let entries: Array<{ ts: string; text: string; kind?: string }> = [];
+    try {
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as {
+            type?: string;
+            ts?: string;
+            data?: { role?: string; text?: string; kind?: string; what?: string };
+          };
+          const ts = event.ts ?? "";
+          if (event.type === "note" && typeof event.data?.what === "string") {
+            entries.push({ ts, text: `看：${event.data.what}`, kind: event.data.kind });
+          } else if (event.type === "turn" && typeof event.data?.text === "string") {
+            if ((event.data.text ?? "").trim() === "") continue;
+            entries.push({ ts, text: event.data.text.trim() });
+          }
+        } catch {
+          // 坏行跳过
+        }
+      }
+    } catch {
+      entries = [];
+    }
+
+    const timezone = config.timezone;
+    const now = new Date();
+    const range = dayRangeOf(wanted.query, now, timezone);
+
+    const picked = range === null
+      ? entries.filter((entry) => entry.text.includes(wanted.query!.slice(0, 8))).slice(-20)
+      : entries.filter((entry) => inDay(entry.ts, range));
+
+    const lines = picked.slice(-24).map((entry) => {
+      const at = new Date(entry.ts);
+      const stamp = new Intl.DateTimeFormat("zh-CN", {
+        timeZone: timezone,
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(at);
+      return `${stamp} ${entry.text.replace(/s+/g, " ").slice(0, 60)}`;
+    });
+
+    const fact =
+      lines.length === 0
+        ? `我翻了账本，${range === null ? `没找到关于「${wanted.query}」的记录` : `${range.label} 那天没有记录`}。`
+        : `我翻了账本（${range === null ? "按「" + wanted.query + "」找的" : range.label}）：\n${lines.join("\n")}`;
+
+    const answered = await mouth.enqueue({
+      label: thread === "" ? "recall" : thread,
+      run: () =>
+        converse(fs, {
+          homeDir,
+          llm: config.llm,
+          input: {
+            text: `（我翻了账本，这是找到的：
+${fact}）`,
+            thread,
+            person: FATHER,
+            source: "father",
+          },
+          ...(config.budget === undefined ? {} : { budget: config.budget }),
+          ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+          ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
+        }),
+    });
+
+    return { reply: answered === undefined || answered.silent ? null : answered.reply };
+  };
+
   const finishWithLooks = async (
     raw: string,
     thread: string,
