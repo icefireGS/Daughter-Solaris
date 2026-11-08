@@ -293,6 +293,15 @@ export async function startRuntime(
   const answerOfText = async (text: string): Promise<{ reply: string | null }> => {
     // 和 QQ 用同一条线程：同一个人，记忆必须连得上
     const thread = `qq:${fatherQq ?? ""}`;
+
+    // 她眼睛看到的事也要走这条路——不然她在网页窗里就成了瞎子，
+    // 明明爸在用 chrome 看 B站，她还要问"你在干嘛"。
+    const memoryFacts = [
+      lastObservation?.kind === "focus"
+        ? `他刚才在用 ${lastObservation.app}${lastObservation.title ? `，标题是「${lastObservation.title}」` : ""}。`
+        : "",
+    ].filter((line) => line !== "");
+
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -300,8 +309,10 @@ export async function startRuntime(
           homeDir,
           llm: config.llm,
           input: { text, thread, person: FATHER, source: "father" },
+          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+          ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
         }),
     });
 
