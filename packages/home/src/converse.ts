@@ -41,6 +41,7 @@ import { addPrinciples } from "./principles.js";
 import { recordPrompt } from "./prompt-log.js";
 import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
+import { onDay, readMemorySpace, watchedSummary } from "./memory-space.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
@@ -216,15 +217,15 @@ export async function converse(
   // 日记照给，只在人设里告诉她"这是私事，说给谁听你自己定"。
   const diaries = await readDiaries(fs, options.homeDir, 7);
   // 日记是**摘要**：会丢掉"对面那一块"，所以标成 summary 压低权重
-  // 她今天看过/想过/觉得过的，从自己的账本里读出来。
-  // 不汇总就等于"做过的事没发生过"——她会答"今天没看 B站"。
-  const todayNotes = await readTodayNotes(log, options.timezone ?? "Asia/Shanghai", now);
-  const noteCandidates = (await readAllNotes(log)).map((note) => ({
-    id: note.id,
-    when: note.ts,
-    text: note.text,
-    person: undefined,
-  }));
+  // **整本账本 → 一个池子**：对话、她看过的、想过的、心里难受过的都在里面。
+  // 以前笔记只进云端索引、不进本地候选池，同一本账本两种读法。
+  const space = await readMemorySpace(log);
+  const todayEntries = onDay(space, now, options.timezone ?? "Asia/Shanghai");
+  const watchedLine = watchedSummary(todayEntries);
+
+  const spaceCandidates = space
+    .filter((entry) => entry.source === "note")
+    .map((entry) => ({ id: entry.id, when: entry.ts, text: entry.text }));
 
   const diaryCandidates = diaries.map((entry) => ({
     id: `diary:${entry.day}`,
@@ -247,7 +248,7 @@ export async function converse(
       // 候选是**全部**历史（不只是最近 6 小时），最近的 limit 条已经直接带上，不重复
       ...toCandidates(samePerson.slice(0, Math.max(0, samePerson.length - limit))),
       ...diaryCandidates,
-      ...noteCandidates,
+      ...spaceCandidates,
       ...importCandidates,
     ],
     DEFAULT_RECALL_LIMIT,
@@ -300,7 +301,7 @@ export async function converse(
     memory: [
       // 她自己写下的"想要"要能再看见——写了才有反馈，否则等于没写
       ...(state.needs ?? []).map((need) => `我一直想着：${need.what}`),
-      ...(todayNotes.length === 0 ? [] : [`今天我做过的：${todayNotes.join("；")}`]),
+      ...(watchedLine === null ? [] : [watchedLine]),
       ...(options.memory ?? []),
     ],
     ...(style === "" ? {} : { style }),
@@ -660,51 +661,6 @@ async function readImported(
         : null;
     })
     .filter((item): item is { id: string; ts: string; text: string } => item !== null);
-}
-
-interface NoteRecord {
-  id: string;
-  ts: string;
-  kind: string;
-  text: string;
-}
-
-/** 她记下的"看过什么 / 想过什么 / 觉得过什么"。 */
-async function readAllNotes(log: EventLog): Promise<NoteRecord[]> {
-  const events = await log.readAll();
-  const out: NoteRecord[] = [];
-
-  for (const event of events) {
-    if (event.type !== "note") continue;
-    const data = (event as { data?: { kind?: string; what?: string } }).data;
-    const what = data?.what;
-    if (typeof what !== "string" || what.trim() === "") continue;
-    out.push({ id: event.id, ts: event.ts, kind: data?.kind ?? "note", text: what.trim() });
-  }
-
-  return out;
-}
-
-/** 今天（本地时区）的那些，最多 8 条，给一句能看懂的话。 */
-async function readTodayNotes(log: EventLog, timezone: string, now: Date): Promise<string[]> {
-  const notes = await readAllNotes(log);
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
-
-  const label: Record<string, string> = {
-    watched: "看了",
-    wished: "想着",
-    felt: "心里",
-    imported: "记得",
-  };
-
-  return notes
-    .filter((note) => {
-      const at = Date.parse(note.ts);
-      if (!Number.isFinite(at)) return false;
-      return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(at)) === day;
-    })
-    .slice(-8)
-    .map((note) => `${label[note.kind] ?? ""}${note.kind === "watched" || note.kind === "wished" ? "《" + note.text.slice(0, 24) + "》" : "：" + note.text.slice(0, 24)}`);
 }
 
 async function readTurns(log: EventLog): Promise<TurnRecord[]> {

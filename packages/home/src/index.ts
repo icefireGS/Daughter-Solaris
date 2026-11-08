@@ -201,3 +201,12 @@ export {
 export { recordPrompt, type PromptRecord } from "./prompt-log.js";
 
 export { hybridRecall } from "./hybrid-recall.js";
+
+export {
+  onDay,
+  readMemorySpace,
+  toMemoryEntry,
+  watchedSummary,
+  type MemoryEntry,
+  type MemorySource,
+} from "./memory-space.js";
