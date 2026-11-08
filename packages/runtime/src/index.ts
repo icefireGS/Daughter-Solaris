@@ -1,4 +1,4 @@
-import { dayRangeOf, extractRecall, inDay } from "@daughter/core";
+import { dayBounds, extractRecall, parseRecallTarget } from "@daughter/core";
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
@@ -463,11 +463,20 @@ export async function startRuntime(
 
     const timezone = config.timezone;
     const now = new Date();
-    const range = dayRangeOf(wanted.query, now, timezone);
+    // **只认她写出来的日期**。不把"前天"翻译成任何一天——
+    // 那是她该算的。算错了，也让她自己看见错在哪。
+    const target = parseRecallTarget(wanted.query, now, timezone);
+    const bounds = target.date === null ? null : dayBounds(target.date, timezone);
 
-    const picked = range === null
-      ? entries.filter((entry) => entry.text.includes(wanted.query!.slice(0, 8))).slice(-20)
-      : entries.filter((entry) => inDay(entry.ts, range));
+    const picked =
+      bounds === null
+        ? entries
+            .filter((entry) => entry.text.includes(wanted.query!.slice(0, 8)))
+            .slice(-20)
+        : entries.filter((entry) => {
+            const at = Date.parse(entry.ts);
+            return Number.isFinite(at) && at >= bounds.from.getTime() && at < bounds.to.getTime();
+          });
 
     const lines = picked.slice(-24).map((entry) => {
       const at = new Date(entry.ts);
@@ -482,10 +491,11 @@ export async function startRuntime(
       return `${stamp} ${entry.text.replace(/s+/g, " ").slice(0, 60)}`;
     });
 
+    const label = target.date ?? wanted.query;
     const fact =
       lines.length === 0
-        ? `我翻了账本，${range === null ? `没找到关于「${wanted.query}」的记录` : `${range.label} 那天没有记录`}。`
-        : `我翻了账本（${range === null ? "按「" + wanted.query + "」找的" : range.label}）：\n${lines.join("\n")}`;
+        ? `我翻了账本：${label} 没有记录。`
+        : `我翻了账本（${label}）：\n${lines.join("\n")}`;
 
     const answered = await mouth.enqueue({
       label: thread === "" ? "recall" : thread,

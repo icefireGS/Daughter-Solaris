@@ -11,6 +11,8 @@
 export interface WorldParts {
   /** 现在几点（她自己的时区）。 */
   now: string;
+  /** 今天是几号、星期几。她算日期时要靠这个。 */
+  clock?: string;
   /** 机器可用内存（MB）。 */
   freeMb?: number;
   /** 开机多少小时。 */
@@ -31,7 +33,9 @@ const STRUCTURE = [
 ];
 
 export function renderWorld(parts: WorldParts): string {
-  const lines = [...STRUCTURE, "现在：", `- 时间 ${parts.now}`];
+  const lines = [...STRUCTURE, "现在：", `- 现在是 ${parts.now}`];
+  // 日期写全：她算错日期时，才分得清是我们给错了还是她算错了
+  if (parts.clock !== undefined) lines.push(`- 今天是 ${parts.clock}`);
 
   if (parts.freeMb !== undefined) lines.push(`- 可用内存 ${Math.round(parts.freeMb)} MB`);
   if (parts.uptimeHours !== undefined) lines.push(`- 开机 ${parts.uptimeHours.toFixed(1)} 小时`);
