@@ -189,8 +189,9 @@ export async function converse(
   const withinHours = options.historyHours ?? 6;
   const currentPerson = personOf(options.input.thread);
   const allTurns = await readTurns(log);
+  // 空线程 = 老记录，归当前这个人；别因为没记线程就丢掉
   const samePerson = allTurns.filter(
-    (turn) => personOf(turn.thread ?? options.input.thread) === currentPerson,
+    (turn) => turn.thread === "" || personOf(turn.thread) === currentPerson,
   );
   const since = now.getTime() - withinHours * 3_600_000;
   const recent = samePerson.filter((turn) => {
@@ -233,7 +234,8 @@ export async function converse(
   const recalled = await hybridRecall(
     options.input.text,
     [
-      ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
+      // 候选是**全部**历史（不只是最近 6 小时），最近的 limit 条已经直接带上，不重复
+      ...toCandidates(samePerson.slice(0, Math.max(0, samePerson.length - limit))),
       ...diaryCandidates,
       ...importCandidates,
     ],
