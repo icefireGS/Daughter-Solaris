@@ -55,6 +55,26 @@ const remotePath = `${remoteDir}/${fileName}`;
 const size = payload.length;
 const md5 = createHash("md5").update(payload).digest("hex");
 
+// 2.5 token 过期就自动续（access_token 30 天有效）
+async function refreshToken() {
+  const url =
+    "https://openapi.baidu.com/oauth/2.0/token?grant_type=refresh_token" +
+    `&refresh_token=${encodeURIComponent(baidu.refreshToken ?? "")}` +
+    `&client_id=${encodeURIComponent(baidu.appKey)}` +
+    `&client_secret=${encodeURIComponent(baidu.secretKey)}`;
+  const response = await fetch(url);
+  const body = await response.json();
+  if (!body.access_token) return false;
+  config.baidu = {
+    ...baidu,
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token ?? baidu.refreshToken,
+  };
+  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  baidu.accessToken = body.access_token;
+  return true;
+}
+
 // 3. 预创建
 const pre = await fetch(
   `https://pan.baidu.com/rest/2.0/xpan/file?method=precreate&access_token=${encodeURIComponent(baidu.accessToken)}`,
