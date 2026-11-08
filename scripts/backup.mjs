@@ -76,7 +76,7 @@ const tag = cipher.getAuthTag();
 
 // 文件头：magic + iv + tag + 密文
 const out = Buffer.concat([Buffer.from("DGS1"), iv, tag, body]);
-const outPath = join(target, `daughter-${name}.enc`);
+const outPath = join(target, `daughter-${stamp}.enc`);
 writeFileSync(outPath, out);
 
 console.log(`备份完成：${outPath}`);
