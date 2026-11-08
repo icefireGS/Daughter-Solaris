@@ -94,5 +94,20 @@ export function createHttpLlm(options: HttpLlmOptions): {
 }
 
 function toWire(message: ChatMessage): Record<string, unknown> {
-  return { role: message.role, content: message.content };
+  const images = message.images ?? [];
+  // 没有图就是普通文本；有图就发多模态 content 数组
+  if (images.length === 0) return { role: message.role, content: message.content };
+
+  const parts: Array<Record<string, unknown>> = [];
+  if (message.content.trim() !== "") parts.push({ type: "text", text: message.content });
+
+  for (const image of images) {
+    const mediaType = image.mediaType ?? "image/png";
+    parts.push({
+      type: "image_url",
+      image_url: { url: `data:${mediaType};base64,${image.data}` },
+    });
+  }
+
+  return { role: message.role, content: parts };
 }

@@ -228,3 +228,43 @@ export async function fetchSubtitle(
     clearTimeout(timer);
   }
 }
+
+/**
+ * 一条视频的封面图。
+ *
+ * 她看不见视频本身，但看得见封面——那是“一眼”的量。
+ * 拿不到就返回 null，不编。
+ */
+export async function fetchCover(
+  bvid: string,
+  options: BiliOptions = {},
+): Promise<{ data: string; mediaType: string } | null> {
+  if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return null;
+
+  const body = await getJson(`/x/web-interface/view?bvid=${bvid}`, options);
+  const pic = (body?.data as { pic?: string } | undefined)?.pic;
+  if (typeof pic !== "string" || pic === "") return null;
+
+  const url = pic.startsWith("//") ? `https:${pic}` : pic;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
+  timer.unref?.();
+
+  try {
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      headers: { ...HEADERS, accept: "image/*" },
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength === 0 || buffer.byteLength > 3_000_000) return null;
+
+    const mediaType = url.includes(".png") ? "image/png" : "image/jpeg";
+    return { data: buffer.toString("base64"), mediaType };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

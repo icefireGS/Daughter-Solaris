@@ -2,6 +2,7 @@ export {
   clearBiliCache,
   describeVideo,
   fetchRanking,
+  fetchCover,
   fetchSubtitle,
   findByIndex,
   findInRanking,

@@ -5,6 +5,7 @@ import {
   describeVideo,
   findByIndex,
   fetchRanking,
+  fetchCover,
   fetchSubtitle,
   fetchVideo,
   findInRanking,
@@ -304,6 +305,7 @@ export async function startRuntime(
     if (looks.places.length === 0) return { reply: looks.reply };
 
     const facts: string[] = [];
+    const images: Array<{ data: string; mediaType: string }> = [];
     for (const place of looks.places) {
       if (place === "b站") {
         const look = await fetchRanking();
@@ -336,6 +338,8 @@ export async function startRuntime(
 
         // 她真的看了——落成事实，记忆和日记都会用到
         await recordWatched(video);
+        const cover = await fetchCover(video.bvid);
+        if (cover !== null) images.push(cover);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
@@ -359,6 +363,8 @@ export async function startRuntime(
             else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
 
             await recordWatched(video);
+            const cover = await fetchCover(found.bvid);
+            if (cover !== null) images.push(cover);
             log("senses.ndjson", { event: "watched", bvid: found.bvid, subtitle: subtitle.ok });
           }
         }
@@ -371,6 +377,7 @@ export async function startRuntime(
       llm: config.llm,
       input: {
         text: `（你朝那个地方看了一眼，看到的是：\n${facts.join("\n")}）`,
+        ...(images.length === 0 ? {} : { images }),
         thread,
         person,
         source: "self",
