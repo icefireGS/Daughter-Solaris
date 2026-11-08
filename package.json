@@ -26,7 +26,8 @@
     "memory:backup": "node scripts/backup-upload.mjs",
     "memory:auth": "node scripts/baidu-auth.mjs",
     "memory:restore": "node scripts/restore.mjs",
-    "memory:list": "node scripts/restore.mjs"
+    "memory:list": "node scripts/restore.mjs",
+    "memory:migrate": "node scripts/restore.mjs latest --migrate --to"
   },
   "license": "Apache-2.0",
   "devDependencies": {

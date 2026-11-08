@@ -21,6 +21,8 @@ const want = args.find((a) => !a.startsWith("--")) ?? (args.length === 0 ? "" : 
 const toIndex = args.indexOf("--to");
 const target = toIndex >= 0 ? args[toIndex + 1] : null;
 const force = args.includes("--force");
+/** 换电脑/换家：解到新家，写迁移记录，不改动现在的家。 */
+const migrate = args.includes("--migrate");
 
 const home = join(homedir(), "daughter");
 const cfg = JSON.parse(readFileSync(join(home, "standalone.json"), "utf8").replace(/^\uFEFF/, ""));
@@ -94,12 +96,25 @@ console.log(`解密成功：${(zip.length / 1024).toFixed(0)} KB`);
 
 // 4. 解到哪
 const dest = target ?? join(tmpdir(), `daughter-restore-${Date.now()}`);
-if (dest === home && !force) {
+if (migrate && !target) {
+  console.log("换家要指定新家目录：pnpm memory:migrate --to D:\NewHome");
+  process.exit(1);
+}
+
+if (!migrate && dest === home && !force) {
   console.log("目标是她的家目录。真要覆盖请加 --force（会先备份现有家目录）。");
   process.exit(1);
 }
 
 mkdirSync(dest, { recursive: true });
+
+if (migrate) {
+  const leftovers = readdirSync(dest).filter((name) => name !== ".lock");
+  if (leftovers.length > 0) {
+    console.log(`新家目录里已经有东西（${leftovers.slice(0, 4).join(", ")}），换个空目录。`);
+    process.exit(1);
+  }
+}
 const zipPath = join(tmpdir(), `restore-${Date.now()}.zip`);
 writeFileSync(zipPath, zip);
 execFileSync("powershell.exe", [
@@ -130,6 +145,25 @@ console.log(`  记忆条数：${count(join(dest, "memory", "events.ndjson"))}`);
 console.log(`  core.md： ${existsSync(join(dest, "core.md")) ? "在" : "缺"}`);
 console.log(`  日记：   ${existsSync(join(dest, "diary")) ? readdirSync(join(dest, "diary")).length + " 篇" : "无"}`);
 console.log(`  原则：   ${existsSync(join(dest, "principles.md")) ? "在" : "缺"}`);
-if (dest !== home) {
+// 7. 换家：写一份记录，说明这家是从哪来的
+if (migrate) {
+  writeFileSync(
+    join(dest, "migrated.json"),
+    `${JSON.stringify(
+      {
+        from: chosen.server_filename,
+        at: new Date().toISOString(),
+        memories: count(join(dest, "memory", "events.ndjson")),
+        diaries: existsSync(join(dest, "diary")) ? readdirSync(join(dest, "diary")).length : 0,
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  console.log("\n迁移完成。接下来两件事：");
+  console.log("  1. 在新电脑上填 standalone.json 的 llm / embedding / qdrant");
+  console.log("  2. 跑 pnpm memory:index --full 重建云端向量索引（原文都在本地，重算一遍就行）");
+} else if (dest !== home) {
   console.log("\n没有动她现在的家。确认没问题后，再手动搬过去。");
 }
