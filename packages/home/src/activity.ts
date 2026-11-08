@@ -16,13 +16,18 @@ const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
 /** 观察 → 她手头在做的事。返回 null = 这次不用改。 */
 export function doingFrom(observation: Observation, app: string | null): string | null {
+  const clip = (text: string): string =>
+    // doing.current 上限 80 字符，超一个字整次观察都会被拒掉——
+    // 那就等于她瞎了。宁可截断。
+    text.length <= 78 ? text : `${text.slice(0, 78)}…`;
+
   switch (observation.kind) {
     case "focus": {
       if (app === null) return "在看这台电脑";
 
       // 有标题的时候，她知道得具体一点：不只是"在用 chrome"，而是"在看什么"。
       const title = observation.title?.trim() ?? "";
-      return title === "" ? `在看爸用 ${app}` : `在看爸用 ${app}（${title}）`;
+      return clip(title === "" ? `在看爸用 ${app}` : `在看爸用 ${app}（${title}）`);
     }
     case "away":
       return "爸不在，我在发呆";
