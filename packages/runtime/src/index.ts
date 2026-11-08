@@ -12,6 +12,7 @@ import {
   fetchSubtitle,
   fetchVideo,
   findInRanking,
+  searchVideos,
   stitchImages,
 } from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
@@ -435,14 +436,61 @@ export async function startRuntime(
         await lookIntoVideo(video, facts, images, seen);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
+      } else if (/爸在看|你在看|他在看|爸看的/.test(place)) {
+        const seenTitle = lastObservation?.kind === "focus" ? (lastObservation.title ?? "") : "";
+        if (seenTitle === "") {
+          facts.push("我这儿没看到他这会儿在看什么。");
+          continue;
+        }
+
+        const searched = await searchVideos(seenTitle, { limit: 5 });
+        if (!searched.ok) {
+          facts.push(`他看的那条我没搜到（标题是「${seenTitle}」）。`);
+          continue;
+        }
+
+        facts.push(
+          `他这会儿在看「${seenTitle}」。B站上搜到的是：`,
+          ...searched.videos.map((video, index) => `${index + 1}. ${describeVideo(video)}`),
+        );
+
+        // 先看第一条——不满意她下一次再点别的
+        const first = searched.videos[0];
+        if (first !== undefined) {
+          const video = await fetchVideo(first.bvid);
+          if (video !== null) {
+            await recordWatched(video);
+            await lookIntoVideo(video, facts, images, seen);
+          }
+        }
       } else {
         // 她记的是标题——在刚才那份热榜里找
         // "7" 或 "第7个" = 刚才那份名单里的第 7 条
         const numbered = /^(?:第)?\s*(\d+)\s*(?:个|条)?$/.exec(place);
-        const found =
+        const inRanking =
           numbered === null ? findInRanking(place) : findByIndex(Number(numbered[1]));
+
+        // 名单里没有 → **自己搜**。热榜是大家在看的，搜索才是我想看的。
+        let found = inRanking;
+        if (found === null && numbered === null) {
+          const searched = await searchVideos(place, { limit: 8 });
+          if (!searched.ok) {
+            facts.push(`「${place}」我没搜到。`);
+            continue;
+          }
+
+          const lines = searched.videos.map(
+            (video, index) => `${index + 1}. ${describeVideo(video)}`,
+          );
+          facts.push(`我搜了「${place}」，搜到这些：`, ...lines);
+          log("senses.ndjson", { event: "search", keyword: place, count: searched.videos.length });
+
+          // 第一条先给她看：她要是不满意，下一次再点别的
+          found = searched.videos[0] ?? null;
+        }
+
         if (found === null) {
-          facts.push(`「${place}」我没找到。`);
+          facts.push();
         } else {
           const video = await fetchVideo(found.bvid);
           if (video === null) {

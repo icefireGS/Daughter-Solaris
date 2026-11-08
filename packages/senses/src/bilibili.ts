@@ -524,3 +524,34 @@ export async function fetchDanmaku(
 
   return { ok: true, lines: sampled.slice(0, limit), total: all.length };
 }
+
+/**
+ * 自己搜。
+ *
+ * 热榜是"现在大家都在看什么"，搜索是"我想看什么"。
+ * 后者才是她自己的兴趣。
+ */
+export async function searchVideos(
+  keyword: string,
+  options: BiliOptions & { limit?: number } = {},
+): Promise<BiliLook> {
+  const text = keyword.trim().slice(0, 40);
+  if (text === "") return { ok: false, why: "没说要搜什么", videos: [] };
+
+  const body = await getJson(
+    `/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(text)}`,
+    options,
+  );
+
+  const list = (body?.data as { result?: unknown[] } | undefined)?.result;
+  if (!Array.isArray(list)) return { ok: false, why: "搜不到", videos: [] };
+
+  const videos = list
+    .map((item) => normalize(item as Record<string, unknown>))
+    .filter((video): video is BiliVideo => video !== null)
+    .slice(0, options.limit ?? 15);
+
+  return videos.length === 0
+    ? { ok: false, why: "搜不到", videos: [] }
+    : { ok: true, videos };
+}
