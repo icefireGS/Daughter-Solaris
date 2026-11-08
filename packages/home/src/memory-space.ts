@@ -121,3 +121,49 @@ export function watchedSummary(entries: readonly MemoryEntry[]): string | null {
 
   return `今天我在 B站 上看过 ${total} 条：${list}`;
 }
+
+/**
+ * 最近几天做过的事，**带日期**。
+ *
+ * 不解释"昨天是哪一段"——时间是她自己看的：
+ * 事件上都有时间戳，写成「11-07 12:50」她就能算出来。
+ * 我们只出事实，判断归她。
+ */
+export function recentDigest(
+  entries: readonly MemoryEntry[],
+  now: Date,
+  timezone: string,
+  days = 3,
+  maxLines = 12,
+): string[] {
+  const keyOf = (at: Date): string =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(at);
+
+  const clock = (at: Date): string =>
+    new Intl.DateTimeFormat("zh-CN", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(at);
+
+  const from = now.getTime() - days * 86_400_000;
+  const todayKey = keyOf(now);
+
+  const picked = entries
+    .filter((entry) => {
+      const at = Date.parse(entry.ts);
+      return Number.isFinite(at) && at >= from && at <= now.getTime();
+    })
+    .filter((entry) => entry.source === "note" || entry.role === "assistant")
+    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+    .slice(-maxLines);
+
+  return picked.map((entry) => {
+    const at = new Date(entry.ts);
+    const day = keyOf(at);
+    // 今天的不写日期，只写几点——不然满屏日期，看不出"刚才"
+    const stamp = day === todayKey ? clock(at) : `${day.slice(5)} ${clock(at)}`;
+    return `${stamp} ${entry.text.replace(/\s+/g, " ").slice(0, 40)}`;
+  });
+}

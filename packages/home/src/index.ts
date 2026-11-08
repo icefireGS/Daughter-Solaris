@@ -205,6 +205,7 @@ export { hybridRecall } from "./hybrid-recall.js";
 export {
   onDay,
   readMemorySpace,
+  recentDigest,
   toMemoryEntry,
   watchedSummary,
   type MemoryEntry,
