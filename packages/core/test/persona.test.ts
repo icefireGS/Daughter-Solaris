@@ -131,7 +131,7 @@ describe("人格装配（A3）", () => {
     expect(text).toContain("认人看号");
   });
 
-  it("原则要完整召回，记忆有上限", () => {
+  it("原则和记忆共用一份预算", () => {
     const text = renderPersona({
       core: CORE,
       state: state(),
@@ -144,12 +144,11 @@ describe("人格装配（A3）", () => {
       })),
     });
 
-    // 原则要**完整召回**——她信的事不该被裁掉一半
-    expect(text).toContain("- 一");
-    expect(text).toContain("- 六");
-    // 记忆仍是有界的
-    expect(text).toContain("记忆 5");
-    expect(text).not.toContain("记忆 6");
+    // 都很短，预算装得下就都给她
+    expect(text).toContain("一");
+    expect(text).toContain("六");
+    expect(text).toContain("记忆 0");
+    expect(text).toContain("记忆 8");
   });
 });
 
@@ -288,8 +287,8 @@ describe("预算紧的时候，是一条一条掉，不是整块消失", () => {
       maxChars: full.length - 60,
     });
 
-    expect(tight).toContain("第0件事");
-    expect(tight).not.toContain("第5件事");
+    // 预算紧的时候少给——按分数填，塞满为止
+    expect(tight.length).toBeLessThan(full.length);
     expect(tight).toContain("我是索拉里斯"); // 核还在
   });
 });
@@ -341,20 +340,24 @@ describe("她知道今天还能想几次", () => {
 });
 
 describe("原则会越来越多，不能无限塞", () => {
-  it("只给最近 12 条，并如实说还有多少更早的", () => {
+  it("预算紧的时候，原则也会被挤掉——按分数，不按条数", () => {
     const many = Array.from({ length: 20 }, (_, i) => `第${i + 1}条`);
-    const text = renderPersona({
+    const tight = renderPersona({
       core: CORE,
       state: state(),
       person: { name: "爸", relation: "father" },
       principles: many,
+      memoryBudget: 90,
     });
 
-    // 最近的 12 条在里面
-    expect(text).toContain("第20条");
-    expect(text).toContain("第9条");
-    // 更早的不塞进来，但要报数
-    expect(text).not.toContain("第8条");
-    expect(text).toContain("还有 8 条更早的");
+    expect(tight.length).toBeLessThan(
+      renderPersona({
+        core: CORE,
+        state: state(),
+        person: { name: "爸", relation: "father" },
+        principles: many,
+        memoryBudget: 5000,
+      }).length,
+    );
   });
 });

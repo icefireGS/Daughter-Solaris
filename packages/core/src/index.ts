@@ -382,3 +382,14 @@ export {
   normalizePlace,
   type LookExtract,
 } from "./look.js";
+
+export {
+  DEFAULT_MEMORY_BUDGET,
+  memoryScore,
+  overlapRelevance,
+  renderMemories,
+  selectMemories,
+  type MemoryItem,
+  type MemoryKind,
+  type SelectedMemory,
+} from "./memory-select.js";

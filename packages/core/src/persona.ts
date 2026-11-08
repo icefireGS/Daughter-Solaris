@@ -2,6 +2,12 @@ import type { State } from "@daughter/contracts";
 import { renderVitals, type Vitals } from "./vitals.js";
 import { renderWorld } from "./world.js";
 import { describeWarmth } from "./relations.js";
+import {
+  DEFAULT_MEMORY_BUDGET,
+  renderMemories,
+  selectMemories,
+  type MemoryItem,
+} from "./memory-select.js";
 
 /**
  * 装配她的人格段（A3）：
@@ -67,6 +73,14 @@ export interface PersonaInput {
   memory?: readonly string[];
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
+  /** 这一轮的话——记忆检索的查询。 */
+  query?: string;
+  /** 额外的候选（观察到的、她写过的），和疤/原则一起竞争预算。 */
+  memoryItems?: readonly MemoryItem[];
+  /** 记忆预算（字符）。 */
+  memoryBudget?: number;
+  /** 此刻的心情，用于心情一致度。 */
+  currentValence?: number;
   /** 此刻的场合，比如群聊里别人在说话。**告诉她，不替她决定。** */
   situation?: string;
   /**
@@ -94,7 +108,6 @@ export interface PersonaInput {
 
 // 一次给她看几条原则。太多了 token 会炸，太少了等于把她信过的东西丢掉。
 // 取最近的 12 条，剩下的如实报个数（"还有 N 条更早的"）。
-const MAX_PRINCIPLES = 12;
 const MAX_MEMORIES = 6;
 
 export function renderPersona(input: PersonaInput): string {
@@ -118,17 +131,6 @@ export function renderPersona(input: PersonaInput): string {
     "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
-
-  // 1.4 疤：不可逆的事，永远紧跟核心
-  if (input.scars !== undefined && input.scars.length > 0) {
-    blocks.push({
-      text: [
-        "我身上留下的：",
-        ...input.scars.slice(-4).map((scar) => `- ${scar}`),
-      ].join("\n"),
-      drop: 1,
-    });
-  }
 
   // 1.5 说话的样子：样本比形容词有用得多
   if (input.style !== undefined && input.style.trim() !== "") {
@@ -170,33 +172,45 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
   }
 
-  // 2.75 醒来接续：刚醒的时候，先想起自己说到哪了
-  if (input.resume !== undefined && input.resume.trim() !== "") {
-    blocks.push({ text: input.resume.trim(), drop: 2 });
-  }
+  // 2.6 记忆：**一份预算，所有块一起竞争**。
+  //
+  // 以前疤、原则、缺口、接续、往事各自按位置裁剪——
+  // 要么塞进一堆无关的，要么砍掉这次真需要的。
+  // 现在它们都变成候选，按相关度 × 种类 × 新旧 × 心情排序，塞满预算为止。
+  const legacyItems: MemoryItem[] = [
+    ...(input.scars ?? []).map((text, index) => ({
+      id: `scar:${index}`,
+      kind: "scar" as const,
+      text,
+    })),
+    ...(input.principles ?? []).map((text, index) => ({
+      id: `principle:${index}`,
+      kind: "principle" as const,
+      text,
+    })),
+    ...(input.gap === undefined || input.gap.trim() === ""
+      ? []
+      : [{ id: "gap", kind: "gap" as const, text: input.gap.trim() }]),
+    ...(input.resume === undefined || input.resume.trim() === ""
+      ? []
+      : [{ id: "resume", kind: "resume" as const, text: input.resume.trim() }]),
+    ...(input.memories ?? []).map((memory) => ({
+      id: memory.id,
+      kind: "turn" as const,
+      text: memory.text,
+      when: memory.when,
+    })),
+  ];
 
-  // 2.8 一直想弄明白的事
-  if (input.gap !== undefined && input.gap.trim() !== "") {
-    blocks.push({ text: input.gap.trim(), drop: 2 });
-  }
+  const selected = selectMemories({
+    items: [...legacyItems, ...(input.memoryItems ?? [])],
+    query: input.query ?? "",
+    budget: input.memoryBudget ?? DEFAULT_MEMORY_BUDGET,
+    ...(input.currentValence === undefined ? {} : { currentValence: input.currentValence }),
+  });
 
-  // 3. 她相信的事：**对谁都一样**。
-  //    以前对陌生人不给——那等于她站在陌生人面前就没有立场了。
-  //    她是谁不随对面是谁而变；该说的不该说的，由那句"保护自己"提醒。
-  const allPrinciples = input.principles ?? [];
-
-  // 原则会越来越多。**取最近的，并如实说还有多少更早的**——
-  // 不全塞进来（token 会炸），也不假装只有这几条。
-  const principles = allPrinciples.slice(-MAX_PRINCIPLES);
-  const olderCount = Math.max(0, allPrinciples.length - principles.length);
-
-  if (principles.length > 0) {
-    const lines = ["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)];
-    if (olderCount > 0) {
-      lines.push(`（另外还有 ${olderCount} 条更早的，一时想不起来。）`);
-    }
-    blocks.push({ drop: 2, text: lines.join("\n") });
-  }
+  const memoryText = renderMemories(selected);
+  if (memoryText !== "") blocks.push({ text: memoryText, drop: 2 });
 
   // 6.5 她和他之间的远近：这是状态，不是要求
   if (input.warmth !== undefined) {
