@@ -374,7 +374,8 @@ export async function startRuntime(
     });
 
     const spoken = followUp.silent ? looks.reply : followUp.reply;
-    return { reply: spoken.trim() === "" ? null : spoken };
+    const cleaned = extractLook(spoken).reply;
+    return { reply: cleaned.trim() === "" ? null : cleaned };
   };
 
   const finishWithHands = async (
