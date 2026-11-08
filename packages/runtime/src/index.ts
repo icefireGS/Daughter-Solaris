@@ -1,7 +1,14 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
-import { describeVideo, fetchRanking, fetchSubtitle, fetchVideo, findInRanking } from "@daughter/senses";
+import {
+  describeVideo,
+  findByIndex,
+  fetchRanking,
+  fetchSubtitle,
+  fetchVideo,
+  findInRanking,
+} from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -328,7 +335,10 @@ export async function startRuntime(
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
         // 她记的是标题——在刚才那份热榜里找
-        const found = findInRanking(place);
+        // "7" 或 "第7个" = 刚才那份名单里的第 7 条
+        const numbered = /^(?:第)?\s*(\d+)\s*(?:个|条)?$/.exec(place);
+        const found =
+          numbered === null ? findInRanking(place) : findByIndex(Number(numbered[1]));
         if (found === null) {
           facts.push(`「${place}」我没找到。`);
         } else {

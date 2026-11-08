@@ -167,6 +167,12 @@ export function findInRanking(text: string): BiliVideo | null {
   return lastRanking.find((video) => video.title.toLowerCase().includes(needle)) ?? null;
 }
 
+/** 按序号（从 1 开始）取上一次热榜里的那条。 */
+export function findByIndex(index: number): BiliVideo | null {
+  if (!Number.isInteger(index) || index < 1) return null;
+  return lastRanking[index - 1] ?? null;
+}
+
 export function clearBiliCache(): void {
   cache.clear();
 }
