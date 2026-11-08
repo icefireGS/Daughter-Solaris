@@ -39,6 +39,12 @@ export interface BiliOptions {
 
 const API = "https://api.bilibili.com";
 
+/** 有登录就用她的 cookie（只在本机），没有就匿名。 */
+let cookieHeader: string | null = null;
+export function useCookie(cookie: string | null): void {
+  cookieHeader = cookie;
+}
+
 /** B站 对 UA 有要求，缺了会返回 -412。 */
 // B站 对 UA 和 accept 都有要求，缺了会返回 -412（实测：只带 UA 会时好时坏）
 const HEADERS = {
@@ -88,7 +94,7 @@ async function getJson(
 
   try {
     const response = await fetchImpl(`${API}${path}`, {
-      headers: HEADERS,
+      headers: cookieHeader === null ? HEADERS : { ...HEADERS, cookie: cookieHeader },
       signal: controller.signal,
     });
     if (!response.ok) return null;

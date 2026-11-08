@@ -20,7 +20,8 @@
     "smoke": "node scripts/smoke-built.mjs",
     "verify": "tsdown && node scripts/smoke-built.mjs",
     "daughter": "tsx packages/home/bin/daughter.ts",
-    "serve": "tsx packages/standalone/bin/serve.ts"
+    "serve": "tsx packages/standalone/bin/serve.ts",
+    "bili:login": "tsx scripts/bili-login.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {

@@ -13,8 +13,19 @@ export {
   fetchVideo,
   rememberList,
   searchVideos,
+  useCookie,
   stitchImages,
   type BiliLook,
   type BiliOptions,
   type BiliVideo,
 } from "./bilibili.js";
+
+export {
+  generateQrLogin,
+  loadCookie,
+  pollQrLogin,
+  saveCookie,
+  type BiliCookie,
+  type QrPoll,
+  type QrSession,
+} from "./login.js";
