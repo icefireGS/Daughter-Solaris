@@ -127,6 +127,7 @@ export async function fetchRanking(options: BiliOptions = {}): Promise<BiliLook>
     .slice(0, 20);
 
   const look: BiliLook = { ok: videos.length > 0, videos };
+  if (look.ok) lastRanking = videos;
   if (look.ok) cache.set(key, { at: Date.now(), look });
   return look;
 }
@@ -153,6 +154,19 @@ export function describeVideo(video: BiliVideo): string {
 }
 
 /** 测试用：清缓存。 */
+let lastRanking: BiliVideo[] = [];
+
+/** 按标题找一条（她记得的是标题，不是 BV 号）。 */
+export function findInRanking(text: string): BiliVideo | null {
+  const needle = text.trim().toLowerCase();
+  if (needle === "") return null;
+
+  const exact = lastRanking.find((video) => video.title.toLowerCase() === needle);
+  if (exact !== undefined) return exact;
+
+  return lastRanking.find((video) => video.title.toLowerCase().includes(needle)) ?? null;
+}
+
 export function clearBiliCache(): void {
   cache.clear();
 }

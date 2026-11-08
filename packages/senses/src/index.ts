@@ -3,6 +3,7 @@ export {
   describeVideo,
   fetchRanking,
   fetchSubtitle,
+  findInRanking,
   fetchVideo,
   type BiliLook,
   type BiliOptions,

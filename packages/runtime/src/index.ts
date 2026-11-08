@@ -1,7 +1,7 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
-import { describeVideo, fetchRanking, fetchSubtitle, fetchVideo } from "@daughter/senses";
+import { describeVideo, fetchRanking, fetchSubtitle, fetchVideo, findInRanking } from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -327,7 +327,26 @@ export async function startRuntime(
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
-        facts.push(`我不知道怎么去「${place}」。`);
+        // 她记的是标题——在刚才那份热榜里找
+        const found = findInRanking(place);
+        if (found === null) {
+          facts.push(`「${place}」我没找到。`);
+        } else {
+          const video = await fetchVideo(found.bvid);
+          if (video === null) {
+            facts.push(`「${found.title}」打不开。`);
+          } else {
+            facts.push(`你打开了《${video.title}》。`);
+            if (video.desc !== "") facts.push(`简介：${video.desc}`);
+
+            const subtitle = await fetchSubtitle(found.bvid);
+            if (subtitle.ok) facts.push("字幕（开头这些）：", ...subtitle.lines.slice(0, 12));
+            else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
+
+            await noteActivity(fs, homeDir, `在看 B站：《${video.title}》`).catch(() => undefined);
+            log("senses.ndjson", { event: "watched", bvid: found.bvid, subtitle: subtitle.ok });
+          }
+        }
       }
     }
 
