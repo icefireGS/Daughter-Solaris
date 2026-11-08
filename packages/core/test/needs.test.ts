@@ -81,9 +81,10 @@ describe("她什么时候会主动开口", () => {
     expect(decideToSpeak({ ...base, warmth: 0.4, need: need() }).speak).toBe(false);
   });
 
-  it("刚说过就别烦他", () => {
+  it("刚说过也叫她——烦不烦人是她的判断", () => {
     const spoken = new Date(NOW.getTime() - 60 * 60_000);
-    expect(decideToSpeak({ ...base, lastSpokeAt: spoken, need: need() }).speak).toBe(false);
+    // 我们不再拿"刚说过"拦她，只把"上一次是几个小时前"当事实告诉她
+    expect(decideToSpeak({ ...base, lastSpokeAt: spoken, need: need() }).speak).toBe(true);
   });
 
   it("憋了一天、够近、六小时没开口 —— 说", () => {

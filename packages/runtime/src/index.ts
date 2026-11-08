@@ -207,6 +207,17 @@ export async function startRuntime(
     if (quiet !== null) parts.push(quiet);
     if (skippedObservation) parts.push("这会儿机器很忙，我没顾上看你在做什么。");
 
+    // 主动开口时，把"上次主动找他是多久前"当事实给她——
+    // 烦不烦人是她的判断，我们只报数。
+    if (message === null && lastSpokeAt !== null) {
+      const hours = (Date.now() - lastSpokeAt.getTime()) / 3_600_000;
+      parts.push(
+        hours < 1
+          ? `你 ${Math.max(1, Math.round(hours * 60))} 分钟前刚主动找过他。`
+          : `你上次主动找他是 ${hours.toFixed(1)} 小时前。`,
+      );
+    }
+
     const principles = forPrompt(await readPrinciples(fs, homeDir));
     const thread = message === null ? `qq:${fatherQq ?? ""}` : threadOf(message);
 

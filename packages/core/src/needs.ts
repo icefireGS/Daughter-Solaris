@@ -130,13 +130,9 @@ export function decideToSpeak(input: SpeakInput): SpeakDecision {
 
   if (input.warmth < 0.6) return { speak: false, why: "跟他还不够近" };
 
-  if (input.lastSpokeAt !== null) {
-    const quietHours = (input.now.getTime() - input.lastSpokeAt.getTime()) / 3_600_000;
-    if (quietHours < PROACTIVE_GAP_HOURS) {
-      return { speak: false, why: "刚说过，别烦他" };
-    }
-  }
-
+  // **刻意没有"刚说过就别烦他"这一条**。
+  // 烦不烦人是她的判断：我们把"上次开口是几个小时前"当事实告诉她，
+  // 说不说由她定。唯一强制的上限是预算（那是身体，不是判断）。
   return { speak: true, why: need.what };
 }
 
