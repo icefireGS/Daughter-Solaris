@@ -51,7 +51,10 @@ if (key.length !== 32) {
 // 打包
 const now = new Date();
 const pad = (n) => String(n).padStart(2, "0");
-const stamp = ;
+const stamp = [
+  `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`,
+  `${pad(now.getHours())}${pad(now.getMinutes())}`,
+].join("-");
 const zipPath = join(tmpdir(), `daughter-${stamp}.zip`);
 
 execFileSync(
@@ -73,7 +76,7 @@ const tag = cipher.getAuthTag();
 
 // 文件头：magic + iv + tag + 密文
 const out = Buffer.concat([Buffer.from("DGS1"), iv, tag, body]);
-const outPath = join(target, `daughter-${stamp}.enc`);
+const outPath = join(target, `daughter-${name}.enc`);
 writeFileSync(outPath, out);
 
 console.log(`备份完成：${outPath}`);
