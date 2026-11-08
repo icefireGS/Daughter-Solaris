@@ -273,7 +273,11 @@ export async function converse(
     // 世界段只放世界的事实（谁在场、发生了什么）。
     // "我在做什么"是**她自己的判断**，不该由我们说给她听。
     ...(options.situation === undefined ? {} : { situation: options.situation }),
-    ...(options.memory === undefined || options.memory.length === 0 ? {} : { memory: options.memory }),
+    memory: [
+      // 她自己写下的"想要"要能再看见——写了才有反馈，否则等于没写
+      ...(state.needs ?? []).map((need) => `我一直想着：${need.what}`),
+      ...(options.memory ?? []),
+    ],
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
