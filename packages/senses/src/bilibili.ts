@@ -40,10 +40,13 @@ export interface BiliOptions {
 const API = "https://api.bilibili.com";
 
 /** B站 对 UA 有要求，缺了会返回 -412。 */
+// B站 对 UA 和 accept 都有要求，缺了会返回 -412（实测：只带 UA 会时好时坏）
 const HEADERS = {
   "user-agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
   referer: "https://www.bilibili.com/",
+  accept: "application/json, text/plain, */*",
+  "accept-language": "zh-CN,zh;q=0.9",
 };
 
 interface CacheEntry {
