@@ -299,13 +299,42 @@ export async function startRuntime(
     ).catch(() => undefined);
   };
 
+  /** 她看过什么（从自己的账本里读）。她该记得自己看过什么。 */
+  const readWatched = async (): Promise<Map<string, string>> => {
+    const seen = new Map<string, string>();
+    try {
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as {
+            type?: string;
+            ts?: string;
+            data?: { kind?: string; bvid?: string };
+          };
+          if (event.type === "note" && event.data?.kind === "watched" && event.data.bvid) {
+            seen.set(event.data.bvid, event.ts ?? "");
+          }
+        } catch {
+          // 坏行跳过
+        }
+      }
+    } catch {
+      // 没有账本就当没看过
+    }
+    return seen;
+  };
+
   /** 她看进去一条视频：封面、几帧画面、底下人的评论，还有她自己要记的那一条。 */
   const lookIntoVideo = async (
     video: { title: string; bvid: string; desc: string },
     facts: string[],
     images: Array<{ data: string; mediaType: string }>,
+    seen: ReadonlyMap<string, string>,
   ): Promise<void> => {
     facts.push(`你打开了《${video.title}》。`);
+    const when = seen.get(video.bvid);
+    if (when !== undefined) facts.push(`这条你看过了（${when.slice(0, 16).replace("T", " ")}）。`);
     if (video.desc !== "") facts.push(`简介：${video.desc.slice(0, 120)}`);
 
     const subtitle = await fetchSubtitle(video.bvid);
@@ -356,6 +385,7 @@ export async function startRuntime(
 
     const facts: string[] = [];
     const images: Array<{ data: string; mediaType: string }> = [];
+    const seen = await readWatched();
     for (const place of looks.places) {
       if (place === "b站") {
         const look = await fetchRanking();
@@ -365,7 +395,11 @@ export async function startRuntime(
         }
         const lines = look.videos
           .slice(0, 10)
-          .map((video, index) => `${index + 1}. ${describeVideo(video)}`);
+          .map((video, index) => {
+            const when = seen.get(video.bvid);
+            const mark = when === undefined ? "" : `（你看过，${when.slice(5, 16).replace("T", " ")}）`;
+            return `${index + 1}. ${describeVideo(video)}${mark}`;
+          });
         facts.push("B站热榜（此刻）：", ...lines);
         log("senses.ndjson", { event: "look", place, count: look.videos.length });
       } else if (/^BV[0-9A-Za-z]+$/.test(place)) {
@@ -387,7 +421,7 @@ export async function startRuntime(
         }
 
         await recordWatched(video);
-        await lookIntoVideo(video, facts, images);
+        await lookIntoVideo(video, facts, images, seen);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
@@ -411,7 +445,7 @@ export async function startRuntime(
             else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
 
             await recordWatched(video);
-            await lookIntoVideo(video, facts, images);
+            await lookIntoVideo(video, facts, images, seen);
             log("senses.ndjson", { event: "watched", bvid: found.bvid, subtitle: subtitle.ok });
           }
         }
