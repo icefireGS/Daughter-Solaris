@@ -11,6 +11,7 @@ import {
   fetchSubtitle,
   fetchVideo,
   findInRanking,
+  stitchImages,
 } from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
@@ -310,12 +311,17 @@ export async function startRuntime(
     if (subtitle.ok) facts.push("字幕（开头这些）：", ...subtitle.lines.slice(0, 10));
     else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
 
+    // 封面 + 几帧，最后拼成**一张**——像素不变，固定开销只付一次
+    const shots: Array<{ data: string; mediaType: string }> = [];
     const cover = await fetchCover(video.bvid);
-    if (cover !== null) images.push(cover);
+    if (cover !== null) shots.push(cover);
 
     const frames = await fetchFrames(video.bvid, { count: 3 });
-    if (frames.length > 0) images.push(...frames);
+    if (frames.length > 0) shots.push(...frames);
     else facts.push("这几个画面取不到。");
+
+    const stitched = await stitchImages(shots);
+    if (stitched !== null) images.push(stitched);
 
     const comments = await fetchComments(video.bvid, { limit: 6 });
     if (comments.ok) facts.push("底下有人说：", ...comments.lines);

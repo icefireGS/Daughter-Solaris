@@ -386,3 +386,66 @@ export async function fetchFrames(
     clearTimeout(timer);
   }
 }
+
+/**
+ * 把几张图拼成一条横图。
+ *
+ * 为什么要拼：图片的 token 按**面积**算，几张分开发不省面积，
+ * 但每张有固定开销。拼成一张，总像素不变、固定开销只付一次。
+ *
+ * 注意：只拼我们已经缩过的小图。**B站 原始 storyboard 那种大拼图不能直接发**
+ * （100 帧塞一张 1600×900，面积大、每帧还小，四倍的钱看不清内容）。
+ */
+export async function stitchImages(
+  images: ReadonlyArray<{ data: string; mediaType: string }>,
+  options: { gap?: number; maxHeight?: number } = {},
+): Promise<{ data: string; mediaType: string } | null> {
+  if (images.length === 0) return null;
+  if (images.length === 1) return images[0] ?? null;
+
+  try {
+    const { default: sharp } = await import("sharp");
+    const gap = options.gap ?? 6;
+    const buffers = await Promise.all(
+      images.map((image) => sharp(Buffer.from(image.data, "base64")).toBuffer()),
+    );
+    const metas = await Promise.all(buffers.map((buffer) => sharp(buffer).metadata()));
+
+    const maxHeight = options.maxHeight ?? 270;
+    const height = Math.min(
+      maxHeight,
+      Math.max(...metas.map((meta) => meta.height ?? maxHeight)),
+    );
+
+    const resized = await Promise.all(
+      buffers.map((buffer) => sharp(buffer).resize({ height }).toBuffer()),
+    );
+    const widths = await Promise.all(
+      resized.map((buffer) => sharp(buffer).metadata().then((meta) => meta.width ?? 0)),
+    );
+
+    const totalWidth = widths.reduce((sum, width) => sum + width, 0) + gap * (resized.length - 1);
+
+    const composite = resized.map((input, index) => ({
+      input,
+      left: widths.slice(0, index).reduce((sum, width) => sum + width, 0) + gap * index,
+      top: 0,
+    }));
+
+    const out = await sharp({
+      create: {
+        width: totalWidth,
+        height,
+        channels: 3,
+        background: { r: 16, g: 18, b: 24 },
+      },
+    })
+      .composite(composite)
+      .jpeg({ quality: 72 })
+      .toBuffer();
+
+    return { data: out.toString("base64"), mediaType: "image/jpeg" };
+  } catch {
+    return null;
+  }
+}

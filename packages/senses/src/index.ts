@@ -9,6 +9,7 @@ export {
   findByIndex,
   findInRanking,
   fetchVideo,
+  stitchImages,
   type BiliLook,
   type BiliOptions,
   type BiliVideo,
