@@ -96,6 +96,34 @@ export async function embed(
 
   if (missing.length === 0) return out;
 
+  // 一次别发太多：接口对批量有限制，超了整批被拒
+  const BATCH = 16;
+  const MAX_CHARS = 200;
+
+  for (let start = 0; start < missing.length; start += BATCH) {
+    const slice = missing.slice(start, start + BATCH);
+    const vectors = await embedBatch(
+      slice.map((item) => item.text.slice(0, MAX_CHARS)),
+      config,
+      options,
+    );
+
+    vectors.forEach((vector, position) => {
+      const item = slice[position];
+      if (item === undefined || vector.length === 0) return;
+      out[item.index] = vector;
+      remember(options.cachePath, item.text, vector);
+    });
+  }
+
+  return out;
+}
+
+async function embedBatch(
+  texts: readonly string[],
+  config: EmbeddingConfig,
+  options: { cachePath?: string; timeoutMs?: number },
+): Promise<number[][]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
   timer.unref?.();
@@ -109,7 +137,7 @@ export async function embed(
       },
       body: JSON.stringify({
         model: config.model,
-        input: missing.map((item) => item.text),
+        input: texts,
       }),
       signal: controller.signal,
     });
@@ -118,16 +146,9 @@ export async function embed(
 
     const body = (await response.json()) as EmbedResponse;
     const vectors = body.data ?? [];
-    if (vectors.length !== missing.length) return [];
+    if (vectors.length !== texts.length) return [];
 
-    missing.forEach((item, position) => {
-      const vector = vectors[position]?.embedding ?? [];
-      if (vector.length === 0) return;
-      out[item.index] = vector;
-      remember(options.cachePath, item.text, vector);
-    });
-
-    return out;
+    return vectors.map((entry) => entry.embedding ?? []);
   } catch {
     return [];
   } finally {
