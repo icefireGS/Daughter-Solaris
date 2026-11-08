@@ -18,6 +18,7 @@
     "@daughter/llm": "workspace:*",
     "@daughter/port-qq": "workspace:*",
     "@daughter/state": "workspace:*",
-    "@daughter/runtime": "workspace:*"
+    "@daughter/runtime": "workspace:*",
+    "@daughter/senses": "workspace:*"
   }
 }

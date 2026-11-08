@@ -16,6 +16,7 @@ export default defineConfig({
       "@daughter/standalone": pkg("standalone"),
       "@daughter/runtime": pkg("runtime"),
       "@daughter/acp": pkg("acp"),
+      "@daughter/senses": pkg("senses"),
     },
   },
   test: {
