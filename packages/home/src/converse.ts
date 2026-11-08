@@ -651,10 +651,17 @@ async function readTurns(log: EventLog): Promise<TurnRecord[]> {
 
   for (const event of events) {
     if (event.type !== "turn") continue;
-    const thread = (event as { thread?: string | null }).thread;
-    if (typeof thread !== "string" || thread === "") continue;
+    // thread 存在 data 里（appendTurn 写在那儿）；顶层那个字段是老的，别只看它
+    const data = (event as { data?: { role?: string; text?: string; thread?: string | null; mood?: { valence: number; energy: number } } }).data;
+    const topThread = (event as { thread?: string | null }).thread;
+    // 老事件里可能一个 thread 都没有——那就当"跟当前这个人"的，别整段丢掉
+    const thread =
+      typeof data?.thread === "string" && data.thread !== ""
+        ? data.thread
+        : typeof topThread === "string" && topThread !== ""
+          ? topThread
+          : "";
 
-    const data = (event as { data?: { role?: string; text?: string; mood?: { valence: number; energy: number } } }).data;
     const role = data?.role;
     const text = data?.text ?? "";
     if (role !== "user" && role !== "assistant") continue;

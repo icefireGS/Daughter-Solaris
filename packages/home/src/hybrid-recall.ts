@@ -25,6 +25,7 @@ export async function hybridRecall(
   const lexical = recall(query, candidates, limit, context);
 
   // 没配向量、或者候选太少，就别花那个钱
+  console.error(`[recall] 候选 ${candidates.length} 条 | 向量:${context.embedding === undefined ? "没配" : "有"}`);
   if (context.embedding === undefined || candidates.length < 5) return lexical;
 
   const texts = candidates.map((candidate) => candidate.text);
