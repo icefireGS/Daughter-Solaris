@@ -106,6 +106,9 @@ export interface RuntimeConfig {
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 本地网页聊天窗。给她一个不依赖 QQ 的说话的地方。 */
   web?: { port?: number; enabled?: boolean };
+  /** 向量检索配置（硅基流动）。没有就纯字面。 */
+  embedding?: { apiKey: string; baseUrl: string; model: string };
+
   /** 借来的手：DSH 的 ACP 工具窗口。默认不开。 */
   tools?: {
     enabled: boolean;
@@ -268,6 +271,7 @@ export async function startRuntime(
           ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
+          ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
         }),
     });
 

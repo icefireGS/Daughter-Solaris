@@ -28,7 +28,6 @@ import {
   personOf,
   TALK_WARMTH,
   temperatureFor,
-  recall,
   renderPersona,
   toCandidates,
   type PersonaPerson,
@@ -41,6 +40,7 @@ import { appendEventSafe, recordStarved } from "./event-id.js";
 import { addPrinciples } from "./principles.js";
 import { recordPrompt } from "./prompt-log.js";
 import { addWant } from "./needs.js";
+import { hybridRecall } from "./hybrid-recall.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
@@ -111,6 +111,8 @@ export interface ConverseOptions {
   memories?: ReadonlyArray<{ id: string; when: string; text: string }>;
   /** 此刻的场合：群聊、私聊、旁听。**告诉她，不替她决定。** */
   situation?: string;
+  /** 向量检索配置。不传就纯字面。 */
+  embedding?: { apiKey: string; baseUrl: string; model: string };
   /** 她记得的日常事实（他刚才在用什么、上次说话多久前）。 */
   memory?: readonly string[];
 }
@@ -226,7 +228,7 @@ export async function converse(
     text: note.text,
   }));
 
-  const recalled = recall(
+  const recalled = await hybridRecall(
     options.input.text,
     [
       ...toCandidates(turns.slice(0, Math.max(0, turns.length - limit))),
@@ -234,7 +236,13 @@ export async function converse(
       ...importCandidates,
     ],
     DEFAULT_RECALL_LIMIT,
-    { now, currentValence: state.mood.valence, person: currentPerson },
+    {
+      now,
+      currentValence: state.mood.valence,
+      person: currentPerson,
+      ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
+      cachePath: `${options.homeDir}/memory/embeddings.ndjson`,
+    },
   );
   const memories = [...(options.memories ?? []), ...recalled];
 

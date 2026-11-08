@@ -27,6 +27,8 @@ export interface StandaloneConfig {
   web?: { enabled?: boolean; port?: number };
   /** 借来的手。默认关。 */
   tools?: { enabled?: boolean; cwd?: string };
+  /** 向量检索用的 embedding（硅基流动）。没有就退回纯字面。 */
+  embedding?: { apiKey: string; baseUrl: string; model: string };
 }
 
 interface RawConfig {
@@ -43,6 +45,7 @@ interface RawConfig {
   observe?: { enabled?: boolean; apps?: string[]; titles?: boolean };
   web?: { enabled?: boolean; port?: number };
   tools?: { enabled?: boolean; cwd?: string };
+  embedding?: { apiKey?: string; baseUrl?: string; model?: string };
 }
 
 export class StandaloneConfigError extends Error {
@@ -92,6 +95,15 @@ export function loadConfig(homeDir: string): StandaloneConfig {
     },
     ...(parsed.web === undefined ? {} : { web: parsed.web }),
     ...(parsed.tools === undefined ? {} : { tools: parsed.tools }),
+    ...(parsed.embedding?.apiKey === undefined || parsed.embedding.apiKey === ""
+      ? {}
+      : {
+          embedding: {
+            apiKey: parsed.embedding.apiKey,
+            baseUrl: parsed.embedding.baseUrl ?? "https://api.siliconflow.cn/v1",
+            model: parsed.embedding.model ?? "BAAI/bge-m3",
+          },
+        }),
   };
 }
 
