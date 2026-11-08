@@ -494,8 +494,7 @@ export async function startRuntime(
           homeDir,
           llm: config.llm,
           input: {
-            text: `（我翻了账本，这是找到的：
-${fact}）`,
+            text: `（这不是爸说的，是我自己去翻的账本。）\n${fact}`,
             thread,
             person: FATHER,
             source: "father",
