@@ -277,6 +277,23 @@ export async function startRuntime(
    * 她想动手：把 <动手>…</动手> 取出来交给工具窗口，再把结果带回给她。
    * 手是借的（DSH 的 agent），用完就关。
    */
+  /** 她真的看了一条视频：落进"手头在做"和事件账本。 */
+  const recordWatched = async (video: { title: string; bvid: string }): Promise<void> => {
+    await noteActivity(fs, homeDir, `在看 B站：《${video.title}》`).catch(() => undefined);
+    await appendEventSafe(
+      fs,
+      `${homeDir}/memory/events.ndjson`,
+      { now: new Date(), timezone: config.timezone },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        data: { kind: "watched", what: video.title, bvid: video.bvid },
+      }),
+    ).catch(() => undefined);
+  };
+
   /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
   const finishWithLooks = async (
     raw: string,
@@ -318,19 +335,7 @@ export async function startRuntime(
         }
 
         // 她真的看了——落成事实，记忆和日记都会用到
-        await noteActivity(fs, homeDir, `在看 B站：《${video.title}》`).catch(() => undefined);
-        await appendEventSafe(
-          fs,
-          `${homeDir}/memory/events.ndjson`,
-          { now: new Date(), timezone: config.timezone },
-          (id, ts) => ({
-            v: 1,
-            id,
-            ts,
-            type: "note",
-            data: { kind: "watched", what: video.title, bvid: video.bvid },
-          }),
-        ).catch(() => undefined);
+        await recordWatched(video);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
@@ -353,7 +358,7 @@ export async function startRuntime(
             if (subtitle.ok) facts.push("字幕（开头这些）：", ...subtitle.lines.slice(0, 12));
             else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
 
-            await noteActivity(fs, homeDir, `在看 B站：《${video.title}》`).catch(() => undefined);
+            await recordWatched(video);
             log("senses.ndjson", { event: "watched", bvid: found.bvid, subtitle: subtitle.ok });
           }
         }
