@@ -287,22 +287,24 @@ export async function startRuntime(
    * 必须走这里，不能绕过——否则 <动手>、<记下> 这些标记在网页窗里不生效。
    */
   const answerOfText = async (text: string): Promise<{ reply: string | null }> => {
+    // 和 QQ 用同一条线程：同一个人，记忆必须连得上
+    const thread = `qq:${fatherQq ?? ""}`;
     const answer = await mouth.enqueue({
-      label: "web:father",
+      label: thread,
       run: () =>
         converse(fs, {
           homeDir,
           llm: config.llm,
-          input: { text, thread: "web:father", person: FATHER, source: "father" },
+          input: { text, thread, person: FATHER, source: "father" },
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
         }),
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    const looked = await finishWithLooks(answer.reply, "web:father", FATHER);
+    const looked = await finishWithLooks(answer.reply, thread, FATHER);
     if (looked.reply === null) return { reply: null };
-    return finishWithHands(looked.reply, "web:father", FATHER);
+    return finishWithHands(looked.reply, thread, FATHER);
   };
 
   /**
