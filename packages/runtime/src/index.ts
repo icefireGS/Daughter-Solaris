@@ -1,7 +1,7 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
-import { describeVideo, fetchRanking } from "@daughter/senses";
+import { describeVideo, fetchRanking, fetchSubtitle, fetchVideo } from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -29,6 +29,7 @@ import {
 } from "@daughter/port-qq";
 import {
   acquireLock,
+  appendEventSafe,
   ageWants,
   closeEyes,
   converse,
@@ -291,6 +292,40 @@ export async function startRuntime(
           .map((video, index) => `${index + 1}. ${describeVideo(video)}`);
         facts.push("B站热榜（此刻）：", ...lines);
         log("senses.ndjson", { event: "look", place, count: look.videos.length });
+      } else if (/^BV[0-9A-Za-z]+$/.test(place)) {
+        // 她挑中了某一条——看进去
+        const video = await fetchVideo(place);
+        if (video === null) {
+          facts.push("那条视频打不开。");
+          continue;
+        }
+
+        facts.push(`你打开了《${video.title}》。`);
+        if (video.desc !== "") facts.push(`简介：${video.desc}`);
+
+        const subtitle = await fetchSubtitle(place);
+        if (subtitle.ok) {
+          facts.push("字幕（开头这些）：", ...subtitle.lines.slice(0, 12));
+        } else {
+          facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
+        }
+
+        // 她真的看了——落成事实，记忆和日记都会用到
+        await noteActivity(fs, homeDir, `在看 B站：《${video.title}》`).catch(() => undefined);
+        await appendEventSafe(
+          fs,
+          `${homeDir}/memory/events.ndjson`,
+          { now: new Date(), timezone: config.timezone },
+          (id, ts) => ({
+            v: 1,
+            id,
+            ts,
+            type: "note",
+            data: { kind: "watched", what: video.title, bvid: video.bvid },
+          }),
+        ).catch(() => undefined);
+
+        log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
         facts.push(`我不知道怎么去「${place}」。`);
       }

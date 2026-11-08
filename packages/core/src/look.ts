@@ -18,6 +18,8 @@ export interface LookExtract {
 
 export function normalizePlace(raw: string): string {
   const text = raw.trim().toLowerCase();
+  // 一条具体的视频：BV号原样留着
+  if (/^bv[0-9a-z]+$/i.test(text)) return text.toUpperCase().replace(/^BV/i, "BV");
   if (text === "b站" || text === "bilibili" || text === "哔哩哔哩" || text === "b站热榜") {
     return "b站";
   }

@@ -156,3 +156,52 @@ export function describeVideo(video: BiliVideo): string {
 export function clearBiliCache(): void {
   cache.clear();
 }
+
+/**
+ * 一条视频的字幕（有就给，没有就说没有）。
+ *
+ * 路径：先拿 cid，再问播放器要字幕列表。
+ * 很多视频没有字幕、或者字幕要登录——那就如实说"看不到"，不许编。
+ */
+export async function fetchSubtitle(
+  bvid: string,
+  options: BiliOptions = {},
+): Promise<{ ok: boolean; lines: string[]; why?: string }> {
+  if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return { ok: false, lines: [], why: "不是一条视频" };
+
+  const pages = await getJson(`/x/player/pagelist?bvid=${bvid}`, options);
+  const list = pages?.data as Array<{ cid?: number }> | undefined;
+  const cid = Array.isArray(list) ? list[0]?.cid : undefined;
+  if (cid === undefined) return { ok: false, lines: [], why: "拿不到分P" };
+
+  const player = await getJson(`/x/player/v2?bvid=${bvid}&cid=${cid}`, options);
+  const subtitles = (player?.data as { subtitle?: { subtitles?: unknown[] } } | undefined)?.subtitle
+    ?.subtitles;
+  const first = Array.isArray(subtitles) ? (subtitles[0] as Record<string, unknown>) : undefined;
+  const url = typeof first?.["subtitle_url"] === "string" ? first["subtitle_url"] : "";
+  if (url === "") return { ok: false, lines: [], why: "这条没有字幕" };
+
+  const full = url.startsWith("//") ? `https:${url}` : url;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 5_000);
+  timer.unref?.();
+
+  try {
+    const response = await (options.fetchImpl ?? fetch)(full, { signal: controller.signal });
+    if (!response.ok) return { ok: false, lines: [], why: "字幕取不到" };
+
+    const body = (await response.json()) as { body?: Array<{ content?: string }> };
+    const lines = (body.body ?? [])
+      .map((line) => String(line.content ?? "").trim())
+      .filter((line) => line !== "")
+      .slice(0, 40);
+
+    return lines.length === 0
+      ? { ok: false, lines: [], why: "字幕是空的" }
+      : { ok: true, lines };
+  } catch {
+    return { ok: false, lines: [], why: "字幕取不到" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
