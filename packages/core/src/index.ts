@@ -374,3 +374,11 @@ export { renderVitals, type Vitals } from "./vitals.js";
 export { forgetHint, type ForgetHint } from "./forget.js";
 
 export { renderWorld, type WorldParts } from "./world.js";
+
+export {
+  LOOK_CLOSE,
+  LOOK_OPEN,
+  extractLook,
+  normalizePlace,
+  type LookExtract,
+} from "./look.js";

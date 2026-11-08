@@ -20,6 +20,7 @@
     "@daughter/state": "workspace:*"
   },
   "dependencies": {
-    "@daughter/acp": "workspace:*"
+    "@daughter/acp": "workspace:*",
+    "@daughter/senses": "workspace:*"
   }
 }

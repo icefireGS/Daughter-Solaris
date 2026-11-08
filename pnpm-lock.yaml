@@ -101,6 +101,9 @@ importers:
       '@daughter/acp':
         specifier: workspace:*
         version: link:../acp
+      '@daughter/senses':
+        specifier: workspace:*
+        version: link:../senses
     devDependencies:
       '@daughter/contracts':
         specifier: workspace:*

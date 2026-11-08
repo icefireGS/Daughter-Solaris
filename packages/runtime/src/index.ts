@@ -1,6 +1,7 @@
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
+import { describeVideo, fetchRanking } from "@daughter/senses";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -12,6 +13,7 @@ import {
   quietSituation,
   shouldSkipObservation,
   splitMessage,
+  extractLook,
   extractHands,
   type ForegroundSnapshot,
   type Observation,
@@ -235,7 +237,9 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    return finishWithHands(answer.reply, thread, person);
+    const looked = await finishWithLooks(answer.reply, thread, person);
+    if (looked.reply === null) return { reply: null };
+    return finishWithHands(looked.reply, thread, person);
   };
 
   /**
@@ -256,13 +260,59 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    return finishWithHands(answer.reply, "web:father", FATHER);
+    const looked = await finishWithLooks(answer.reply, "web:father", FATHER);
+    if (looked.reply === null) return { reply: null };
+    return finishWithHands(looked.reply, "web:father", FATHER);
   };
 
   /**
    * 她想动手：把 <动手>…</动手> 取出来交给工具窗口，再把结果带回给她。
    * 手是借的（DSH 的 agent），用完就关。
    */
+  /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
+  const finishWithLooks = async (
+    raw: string,
+    thread: string,
+    person: { name: string; relation: "father" | "stranger" },
+  ): Promise<{ reply: string | null }> => {
+    const looks = extractLook(raw);
+    if (looks.places.length === 0) return { reply: looks.reply };
+
+    const facts: string[] = [];
+    for (const place of looks.places) {
+      if (place === "b站") {
+        const look = await fetchRanking();
+        if (!look.ok) {
+          facts.push("B站这会儿打不开。");
+          continue;
+        }
+        const lines = look.videos
+          .slice(0, 10)
+          .map((video, index) => `${index + 1}. ${describeVideo(video)}`);
+        facts.push("B站热榜（此刻）：", ...lines);
+        log("senses.ndjson", { event: "look", place, count: look.videos.length });
+      } else {
+        facts.push(`我不知道怎么去「${place}」。`);
+      }
+    }
+
+    // 把看到的交回给她——她自己决定有没有想说的
+    const followUp = await converse(fs, {
+      homeDir,
+      llm: config.llm,
+      input: {
+        text: `（你朝那个地方看了一眼，看到的是：\n${facts.join("\n")}）`,
+        thread,
+        person,
+        source: "self",
+      },
+      ...(config.budget === undefined ? {} : { budget: config.budget }),
+    });
+
+    const spoken = followUp.silent ? looks.reply : followUp.reply;
+    return { reply: spoken.trim() === "" ? null : spoken };
+  };
+
   const finishWithHands = async (
     raw: string,
     thread: string,
