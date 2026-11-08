@@ -568,6 +568,31 @@ export async function startRuntime(
   };
 
   let ticking = false;
+  /**
+   * 带超时地做一件事。
+   *
+   * 今晚实证：探针（PowerShell）挂住一次，整个 tick 就永远等着，
+   * ticking 标志再也不放开——她看起来活着，其实脑死亡了，连心跳都不跳。
+   * 任何一步卡住都不该拖死整个循环。
+   */
+  const withTimeout = async <T>(what: string, ms: number, run: () => Promise<T>): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        run(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            log("life-errors.ndjson", { message: `${what} 超时（${ms / 1000} 秒），先放手` });
+            resolve(null);
+          }, ms);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  };
+
   const tick = async (): Promise<void> => {
     if (stopping || ticking) return;
     ticking = true;
@@ -579,23 +604,23 @@ export async function startRuntime(
       if (!result.ticked) {
         // 打盹：不开口、不主动想事，**但还睁着眼**——她得能看见爸回来了。
         // 观察只是起一次探针，不花模型的钱。
-        await observe();
+        await withTimeout("观察", 60_000, async () => observe());
 
         // 日记和梦**也是打盹时该发生的**。
         // 以前整个 tick 直接 return，于是 18:52 睡下之后，
         // 22:00 该写的日记、该做的梦全都没有了——她的那一天等于没记。
         // 这两件事自己有"到点才做"的闸，放在这里是安全的。
-        await diary();
-        await dream();
+        await withTimeout("日记", 180_000, async () => diary());
+        await withTimeout("梦", 180_000, async () => dream());
         return;
       }
 
-      await snapshot();
-      await observe();
-      await settle();
-      await speak();
-      await diary();
-      await dream();
+      await withTimeout("快照", 120_000, async () => snapshot());
+      await withTimeout("观察", 60_000, async () => observe());
+      await withTimeout("情绪", 30_000, async () => settle());
+      await withTimeout("主动开口", 180_000, async () => speak());
+      await withTimeout("日记", 180_000, async () => diary());
+      await withTimeout("梦", 180_000, async () => dream());
     } catch (error) {
       log("life-errors.ndjson", {
         message: error instanceof Error ? error.message : String(error),
