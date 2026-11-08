@@ -3,6 +3,7 @@ import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
 import {
   describeVideo,
+  fetchFeed,
   findByIndex,
   fetchRanking,
   fetchComments,
@@ -399,8 +400,10 @@ export async function startRuntime(
     const images: Array<{ data: string; mediaType: string }> = [];
     const seen = await readWatched();
     for (const place of looks.places) {
-      if (place === "b站") {
-        const look = await fetchRanking();
+      if (place === "b站" || place === "首页" || place === "推荐" || place === "主页") {
+        // 首页 = 此刻首页上有什么（每次都不同），热榜 = 这几天的总榜
+        const isFeed = place !== "b站";
+        const look = isFeed ? await fetchFeed({ count: 12 }) : await fetchRanking();
         if (!look.ok) {
           facts.push("B站这会儿打不开。");
           continue;
@@ -412,7 +415,7 @@ export async function startRuntime(
             const mark = when === undefined ? "" : `（你看过，${when.slice(5, 16).replace("T", " ")}）`;
             return `${index + 1}. ${describeVideo(video)}${mark}`;
           });
-        facts.push("B站热榜（此刻）：", ...lines);
+        facts.push(isFeed ? "B站首页（我刷出来的）：" : "B站热榜（此刻）：", ...lines);
         log("senses.ndjson", { event: "look", place, count: look.videos.length });
       } else if (/^BV[0-9A-Za-z]+$/.test(place)) {
         // 她挑中了某一条——看进去

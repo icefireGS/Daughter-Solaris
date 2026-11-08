@@ -130,7 +130,7 @@ export async function fetchRanking(options: BiliOptions = {}): Promise<BiliLook>
     .slice(0, 20);
 
   const look: BiliLook = { ok: videos.length > 0, videos };
-  if (look.ok) lastRanking = videos;
+  if (look.ok) rememberList(videos);
   if (look.ok) cache.set(key, { at: Date.now(), look });
   return look;
 }
@@ -158,6 +158,11 @@ export function describeVideo(video: BiliVideo): string {
 
 /** 测试用：清缓存。 */
 let lastRanking: BiliVideo[] = [];
+
+/** 把她刚看到的名单记下来，序号就能对着它点。 */
+export function rememberList(videos: readonly BiliVideo[]): void {
+  lastRanking = [...videos];
+}
 
 /** 按标题找一条（她记得的是标题，不是 BV 号）。 */
 export function findInRanking(text: string): BiliVideo | null {
@@ -551,7 +556,48 @@ export async function searchVideos(
     .filter((video): video is BiliVideo => video !== null)
     .slice(0, options.limit ?? 15);
 
+  if (videos.length > 0) rememberList(videos);
   return videos.length === 0
     ? { ok: false, why: "搜不到", videos: [] }
+    : { ok: true, videos };
+}
+
+/**
+ * 首页推荐流。
+ *
+ * 热榜是"这几天的总榜"，推荐流是"此刻首页上有什么"——
+ * 而且**每次调都不一样**，像人往下划一屏。
+ *
+ * fresh 参数换一换就是"刷新一次"。
+ */
+export async function fetchFeed(
+  options: BiliOptions & { count?: number; refresh?: number } = {},
+): Promise<BiliLook> {
+  const count = options.count ?? 12;
+  const fresh = options.refresh ?? Math.floor(Math.random() * 4) + 1;
+
+  const body = await getJson(
+    `/x/web-interface/wbi/index/top/feed/rcmd?ps=${count}&fresh_type=3&fresh_idx=${fresh}`,
+    options,
+  );
+
+  const list = (body?.data as { item?: unknown[] } | undefined)?.item;
+  if (!Array.isArray(list)) return { ok: false, why: "首页没刷出来", videos: [] };
+
+  const videos = list
+    .map((item) => {
+      const record = item as Record<string, unknown>;
+      // 首页的字段和热榜不一样：bvid 在顶层，播放量在 stat.view
+      return normalize({
+        ...record,
+        play: (record["stat"] as Record<string, unknown> | undefined)?.["view"] ?? 0,
+      });
+    })
+    .filter((video): video is BiliVideo => video !== null)
+    .slice(0, count);
+
+  if (videos.length > 0) rememberList(videos);
+  return videos.length === 0
+    ? { ok: false, why: "首页没刷出来", videos: [] }
     : { ok: true, videos };
 }
