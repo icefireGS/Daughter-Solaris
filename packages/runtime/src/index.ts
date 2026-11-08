@@ -27,7 +27,6 @@ import {
 } from "@daughter/port-qq";
 import {
   acquireLock,
-  addWant,
   ageWants,
   closeEyes,
   converse,
@@ -489,12 +488,6 @@ export async function startRuntime(
       );
       if (doing !== null) await noteActivity(fs, homeDir, doing);
 
-      if (result.observation.kind === "focus") {
-        await addWant(fs, homeDir, {
-          what: `想知道他在用 ${result.observation.app} 做什么`,
-          since: new Date().toISOString(),
-        });
-      }
     } catch (error) {
       log("life-errors.ndjson", { message: `观察失败：${String(error)}` });
     }
