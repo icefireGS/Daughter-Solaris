@@ -21,7 +21,8 @@
     "verify": "tsdown && node scripts/smoke-built.mjs",
     "daughter": "tsx packages/home/bin/daughter.ts",
     "serve": "tsx packages/standalone/bin/serve.ts",
-    "bili:login": "tsx scripts/bili-login.mjs"
+    "bili:login": "tsx scripts/bili-login.mjs",
+    "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {

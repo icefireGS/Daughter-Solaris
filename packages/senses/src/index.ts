@@ -40,3 +40,14 @@ export {
   loadEmbeddingCache,
   type EmbeddingConfig,
 } from "./embedding.js";
+
+export {
+  DEFAULT_COLLECTION,
+  deletePoint,
+  ensureCollection,
+  searchPoints,
+  upsertPoints,
+  type QdrantConfig,
+  type QdrantHit,
+  type QdrantPoint,
+} from "./qdrant.js";
