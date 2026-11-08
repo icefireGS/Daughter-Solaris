@@ -12,9 +12,8 @@
  * 不加 --upload：网盘客户端自己会把同步目录传上去，我们不碰它的接口。
  */
 import { execFileSync } from "node:child_process";
+import { createCipheriv, randomBytes } from "node:crypto";
 import {
-  createCipheriv,
-  randomBytes,
   readFileSync,
   writeFileSync,
   existsSync,
@@ -50,7 +49,9 @@ if (key.length !== 32) {
 }
 
 // 打包
-const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+const now = new Date();
+const pad = (n) => String(n).padStart(2, "0");
+const stamp = ;
 const zipPath = join(tmpdir(), `daughter-${stamp}.zip`);
 
 execFileSync(
