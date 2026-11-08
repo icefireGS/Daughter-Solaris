@@ -24,7 +24,9 @@
     "bili:login": "tsx scripts/bili-login.mjs",
     "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs",
     "memory:backup": "node scripts/backup-upload.mjs",
-    "memory:auth": "node scripts/baidu-auth.mjs"
+    "memory:auth": "node scripts/baidu-auth.mjs",
+    "memory:restore": "node scripts/restore.mjs",
+    "memory:list": "node scripts/restore.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {
