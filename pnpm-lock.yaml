@@ -74,6 +74,9 @@ importers:
       '@daughter/core':
         specifier: workspace:*
         version: link:../core
+      '@daughter/senses':
+        specifier: workspace:*
+        version: link:../senses
       '@daughter/state':
         specifier: workspace:*
         version: link:../state

@@ -14,7 +14,8 @@
   "dependencies": {
     "@daughter/contracts": "workspace:*",
     "@daughter/state": "workspace:*",
-    "@daughter/core": "workspace:*"
+    "@daughter/core": "workspace:*",
+    "@daughter/senses": "workspace:*"
   },
   "devDependencies": {
     "@daughter/llm": "workspace:*"

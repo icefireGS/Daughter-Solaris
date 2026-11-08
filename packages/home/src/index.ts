@@ -199,3 +199,5 @@ export {
 } from "./event-id.js";
 
 export { recordPrompt, type PromptRecord } from "./prompt-log.js";
+
+export { hybridRecall } from "./hybrid-recall.js";

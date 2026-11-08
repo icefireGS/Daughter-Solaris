@@ -29,3 +29,14 @@ export {
   type QrPoll,
   type QrSession,
 } from "./login.js";
+
+export {
+  DEFAULT_EMBEDDING_BASE,
+  DEFAULT_EMBEDDING_MODEL,
+  cosine,
+  embed,
+  fingerprint,
+  hasEmbedding,
+  loadEmbeddingCache,
+  type EmbeddingConfig,
+} from "./embedding.js";
