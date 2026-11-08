@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractHands } from "../src/hands.js";
+import { extractWish } from "../src/wish.js";
+import { extractToldName } from "../src/name.js";
 
 describe("手是按租期租来的", () => {
   it("她不写租期就按默认五分钟", () => {
@@ -29,5 +31,18 @@ describe("手是按租期租来的", () => {
 
   it("标记本身不进她的话", () => {
     expect(extractHands("<动手 10分>做事</动手>").reply).toBe("");
+  });
+});
+
+describe("标记里的中文要能匹配上", () => {
+  it("<想> 里的中文能取出来——模板串里的 \s 会被吞成 s", () => {
+    const out = extractWish("<想>轮椅是什么东西</想>\n\n我想知道轮椅。");
+    expect(out.wishes).toEqual(["轮椅是什么东西"]);
+    expect(out.reply).toBe("我想知道轮椅。");
+  });
+
+  it("<名字> 里的中文也能取出来", () => {
+    const out = extractToldName("<名字>老王</名字>");
+    expect(out.name).toBe("老王");
   });
 });

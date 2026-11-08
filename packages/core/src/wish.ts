@@ -18,7 +18,8 @@ export interface WishExtract {
 }
 
 export function extractWish(raw: string): WishExtract {
-  const pattern = new RegExp(`${WISH_OPEN}([\s\S]*?)${WISH_CLOSE}`, "g");
+  // 注意：模板字符串里的 \s 会被吞成 s，必须写成 \\s
+  const pattern = new RegExp(`${WISH_OPEN}([\\s\\S]*?)${WISH_CLOSE}`, "g");
   const wishes: string[] = [];
 
   const reply = raw.replace(pattern, (_match, body: string) => {

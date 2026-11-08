@@ -18,7 +18,8 @@ export interface NameExtract {
 }
 
 export function extractToldName(raw: string): NameExtract {
-  const pattern = new RegExp(`${NAME_OPEN}([\s\S]*?)${NAME_CLOSE}`, "g");
+  // 模板字符串里的 \s 会被吞成 s，必须写成 \\s（这个坑踩过两次）
+  const pattern = new RegExp(`${NAME_OPEN}([\\s\\S]*?)${NAME_CLOSE}`, "g");
   let name: string | undefined;
 
   const reply = raw.replace(pattern, (_match, body: string) => {
