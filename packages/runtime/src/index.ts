@@ -5,7 +5,9 @@ import {
   describeVideo,
   findByIndex,
   fetchRanking,
+  fetchComments,
   fetchCover,
+  fetchFrames,
   fetchSubtitle,
   fetchVideo,
   findInRanking,
@@ -295,6 +297,39 @@ export async function startRuntime(
     ).catch(() => undefined);
   };
 
+  /** 她看进去一条视频：封面、几帧画面、底下人的评论，还有她自己要记的那一条。 */
+  const lookIntoVideo = async (
+    video: { title: string; bvid: string; desc: string },
+    facts: string[],
+    images: Array<{ data: string; mediaType: string }>,
+  ): Promise<void> => {
+    facts.push(`你打开了《${video.title}》。`);
+    if (video.desc !== "") facts.push(`简介：${video.desc.slice(0, 120)}`);
+
+    const subtitle = await fetchSubtitle(video.bvid);
+    if (subtitle.ok) facts.push("字幕（开头这些）：", ...subtitle.lines.slice(0, 10));
+    else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
+
+    const cover = await fetchCover(video.bvid);
+    if (cover !== null) images.push(cover);
+
+    const frames = await fetchFrames(video.bvid, { count: 3 });
+    if (frames.length > 0) images.push(...frames);
+    else facts.push("这几个画面取不到。");
+
+    const comments = await fetchComments(video.bvid, { limit: 6 });
+    if (comments.ok) facts.push("底下有人说：", ...comments.lines);
+    else facts.push(`底下没什么人说话（${comments.why ?? "空"}）。`);
+
+    log("senses.ndjson", {
+      event: "watched",
+      bvid: video.bvid,
+      subtitle: subtitle.ok,
+      frames: frames.length,
+      comments: comments.ok,
+    });
+  };
+
   /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
   const finishWithLooks = async (
     raw: string,
@@ -336,10 +371,8 @@ export async function startRuntime(
           facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
         }
 
-        // 她真的看了——落成事实，记忆和日记都会用到
         await recordWatched(video);
-        const cover = await fetchCover(video.bvid);
-        if (cover !== null) images.push(cover);
+        await lookIntoVideo(video, facts, images);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
       } else {
@@ -363,8 +396,7 @@ export async function startRuntime(
             else facts.push(`这台看不见字幕（${subtitle.why ?? "没有"}）。`);
 
             await recordWatched(video);
-            const cover = await fetchCover(found.bvid);
-            if (cover !== null) images.push(cover);
+            await lookIntoVideo(video, facts, images);
             log("senses.ndjson", { event: "watched", bvid: found.bvid, subtitle: subtitle.ok });
           }
         }

@@ -268,3 +268,121 @@ export async function fetchCover(
     clearTimeout(timer);
   }
 }
+
+/**
+ * 别人在这个视频底下说了什么。
+ *
+ * 她看不见视频，但看得见别人的反应——那是另一种"看见"。
+ * 取不到就说取不到。
+ */
+export async function fetchComments(
+  bvid: string,
+  options: BiliOptions & { limit?: number } = {},
+): Promise<{ ok: boolean; lines: string[]; why?: string }> {
+  if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return { ok: false, lines: [], why: "不是一条视频" };
+
+  const body = await getJson(`/x/web-interface/view?bvid=${bvid}`, options);
+  const aid = (body?.data as { aid?: number } | undefined)?.aid;
+  if (aid === undefined) return { ok: false, lines: [], why: "拿不到编号" };
+
+  const reply = await getJson(`/x/v2/reply?type=1&oid=${aid}&sort=2&ps=20`, options);
+  const list = (reply?.data as { replies?: unknown[] } | undefined)?.replies;
+  if (!Array.isArray(list) || list.length === 0) {
+    return { ok: false, lines: [], why: "还没有人评论" };
+  }
+
+  const limit = options.limit ?? 8;
+  const lines = list
+    .map((item) => {
+      const record = item as Record<string, unknown>;
+      const content = (record["content"] ?? {}) as Record<string, unknown>;
+      const message = typeof content["message"] === "string" ? content["message"] : "";
+      const likes = Number(record["like"] ?? 0);
+      return { message: message.replace(/\s+/g, " ").trim(), likes };
+    })
+    .filter((item) => item.message !== "")
+    .sort((a, b) => b.likes - a.likes)
+    .slice(0, limit)
+    .map((item) => `${item.message.slice(0, 80)}（${item.likes} 赞）`);
+
+  return lines.length === 0
+    ? { ok: false, lines: [], why: "评论都是空的" }
+    : { ok: true, lines };
+}
+
+/**
+ * 从视频里抽几帧。
+ *
+ * 她看不见视频本身，但看得见**画面**——几帧就是"翻了几页"。
+ * B站 自带 storyboard（一整张拼图），我们切下来再缩小。
+ *
+ * 拿不到就返回空数组：不编、不放封面冒充。
+ */
+export async function fetchFrames(
+  bvid: string,
+  options: BiliOptions & { count?: number } = {},
+): Promise<Array<{ data: string; mediaType: string }>> {
+  if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return [];
+
+  const body = await getJson(`/x/player/videoshot?bvid=${bvid}&index=1`, options);
+  const data = body?.data as
+    | {
+        image?: string[];
+        index?: Array<{ time?: number }>;
+        img_x_len?: number;
+        img_y_len?: number;
+        img_x_size?: number;
+        img_y_size?: number;
+      }
+    | undefined;
+
+  const sheetUrl = data?.image?.[0];
+  const cols = Number(data?.img_x_len ?? 0);
+  const rows = Number(data?.img_y_len ?? 0);
+  const width = Number(data?.img_x_size ?? 0);
+  const height = Number(data?.img_y_size ?? 0);
+
+  if (sheetUrl === undefined || cols <= 0 || rows <= 0 || width <= 0 || height <= 0) return [];
+
+  const url = sheetUrl.startsWith("//") ? `https:${sheetUrl}` : sheetUrl;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 10_000);
+  timer.unref?.();
+
+  try {
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      headers: { ...HEADERS, accept: "image/*" },
+      signal: controller.signal,
+    });
+    if (!response.ok) return [];
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength === 0) return [];
+
+    const { default: sharp } = await import("sharp");
+    const total = cols * rows;
+    const wanted = Math.min(options.count ?? 3, total);
+    const frames: Array<{ data: string; mediaType: string }> = [];
+
+    for (let n = 0; n < wanted; n += 1) {
+      // 均匀取：开头、中间、结尾
+      const at = Math.floor((n * (total - 1)) / Math.max(1, wanted - 1 || 1));
+      const left = (at % cols) * width;
+      const top = Math.floor(at / cols) * height;
+
+      const cropped = await sharp(buffer)
+        .extract({ left, top, width, height })
+        .resize({ width: Math.min(width, 480) })
+        .jpeg({ quality: 70 })
+        .toBuffer();
+
+      frames.push({ data: cropped.toString("base64"), mediaType: "image/jpeg" });
+    }
+
+    return frames;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
