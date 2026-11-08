@@ -7,6 +7,7 @@ import {
   type Mood,
 } from "@daughter/core";
 import { StateStore, type FileSystemPort } from "@daughter/state";
+import { appendEventSafe } from "./event-id.js";
 import { HOME_PATHS, homePath } from "./layout.js";
 
 /**
@@ -36,6 +37,7 @@ export interface AppraiseResult {
   mood: Mood;
 }
 
+/** 她心情变了的时候，旧的那一笔要留下——不然写过"委屈"，下次就没了。 */
 export async function feel(
   fs: FileSystemPort,
   homeDir: string,
@@ -55,6 +57,26 @@ export async function feel(
     next.labels.join("|") !== state.mood.labels.join("|");
 
   if (!changed) return { changed: false, mood: next };
+
+  // 她自己写过的情绪（<心里>）要留下历史——当前状态会被覆盖，
+  // 但"我那天觉得委屈"不能就那么没了。
+  const written = next.labels.filter(
+    (label) => label.trim() !== "" && !state.mood.labels.includes(label),
+  );
+  if (written.length > 0) {
+    await appendEventSafe(
+      fs,
+      `${homeDir}/memory/events.ndjson`,
+      { now, timezone },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        data: { kind: "felt", what: written.join("、") },
+      }),
+    ).catch(() => undefined);
+  }
 
   await store.save({
     ...state,

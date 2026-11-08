@@ -92,7 +92,9 @@ export interface PersonaInput {
   warmth?: number;
 }
 
-const MAX_PRINCIPLES = 20; // 原则要完整召回：她信的事不该被裁掉一半
+// 一次给她看几条原则。太多了 token 会炸，太少了等于把她信过的东西丢掉。
+// 取最近的 12 条，剩下的如实报个数（"还有 N 条更早的"）。
+const MAX_PRINCIPLES = 12;
 const MAX_MEMORIES = 6;
 
 export function renderPersona(input: PersonaInput): string {
@@ -181,12 +183,19 @@ export function renderPersona(input: PersonaInput): string {
   // 3. 她相信的事：**对谁都一样**。
   //    以前对陌生人不给——那等于她站在陌生人面前就没有立场了。
   //    她是谁不随对面是谁而变；该说的不该说的，由那句"保护自己"提醒。
-  const principles = (input.principles ?? []).slice(0, MAX_PRINCIPLES);
+  const allPrinciples = input.principles ?? [];
+
+  // 原则会越来越多。**取最近的，并如实说还有多少更早的**——
+  // 不全塞进来（token 会炸），也不假装只有这几条。
+  const principles = allPrinciples.slice(-MAX_PRINCIPLES);
+  const olderCount = Math.max(0, allPrinciples.length - principles.length);
+
   if (principles.length > 0) {
-    blocks.push({
-      drop: 2,
-      text: ["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)].join("\n"),
-    });
+    const lines = ["你相信的事：", ...principles.map((line) => `- ${line.trim()}`)];
+    if (olderCount > 0) {
+      lines.push(`（另外还有 ${olderCount} 条更早的，一时想不起来。）`);
+    }
+    blocks.push({ drop: 2, text: lines.join("\n") });
   }
 
   // 6.5 她和他之间的远近：这是状态，不是要求

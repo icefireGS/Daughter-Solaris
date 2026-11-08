@@ -800,7 +800,22 @@ export async function startRuntime(
     if (qqHandle.sendPrivate(fatherQq, reply)) {
       lastSpokeAt = new Date();
       await markProactive(fs, homeDir).catch(() => undefined);
-      if (need !== null) await dropWant(fs, homeDir, need.what).catch(() => undefined);
+      if (need !== null) {
+        // 她说过的事要留下——不能因为说出口了就当没发生过
+        await appendEventSafe(
+          fs,
+          `${homeDir}/memory/events.ndjson`,
+          { now: new Date(), timezone: config.timezone },
+          (id, ts) => ({
+            v: 1,
+            id,
+            ts,
+            type: "note",
+            data: { kind: "wished", what: need.what },
+          }),
+        ).catch(() => undefined);
+        await dropWant(fs, homeDir, need.what).catch(() => undefined);
+      }
       log("qq.ndjson", {
         event: "proactive",
         ...(need === null ? { reason: "闷" } : { need: need.what, days: need.unmet_days }),

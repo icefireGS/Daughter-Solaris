@@ -339,3 +339,22 @@ describe("她知道今天还能想几次", () => {
     expect(text).not.toContain("省着点");
   });
 });
+
+describe("原则会越来越多，不能无限塞", () => {
+  it("只给最近 12 条，并如实说还有多少更早的", () => {
+    const many = Array.from({ length: 20 }, (_, i) => `第${i + 1}条`);
+    const text = renderPersona({
+      core: CORE,
+      state: state(),
+      person: { name: "爸", relation: "father" },
+      principles: many,
+    });
+
+    // 最近的 12 条在里面
+    expect(text).toContain("第20条");
+    expect(text).toContain("第9条");
+    // 更早的不塞进来，但要报数
+    expect(text).not.toContain("第8条");
+    expect(text).toContain("还有 8 条更早的");
+  });
+});
