@@ -1,4 +1,4 @@
-import { cosine, embed, type EmbeddingConfig } from "@daughter/senses";
+import { cosine, embed, searchPoints, type EmbeddingConfig, type QdrantConfig } from "@daughter/senses";
 import { recall, type PersonaMemory, type RecallCandidate } from "@daughter/core";
 
 /**
@@ -19,10 +19,30 @@ export async function hybridRecall(
     currentValence?: number;
     person?: string;
     embedding?: EmbeddingConfig;
+    /** 云端向量索引。配了就先问它要 id，再本地取原文。 */
+    qdrant?: QdrantConfig;
     cachePath?: string;
   } = {},
 ): Promise<PersonaMemory[]> {
   const lexical = recall(query, candidates, limit, context);
+
+  // 有云端索引就先问云端：只发一个查询向量，不发候选内容
+  if (context.qdrant !== undefined && context.embedding !== undefined) {
+    const queryVector = await embed([query], context.embedding);
+    const vector = queryVector[0] ?? [];
+    if (vector.length > 0) {
+      const hits = await searchPoints(context.qdrant, vector, limit * 2);
+      if (hits.length > 0) {
+        const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+        const fromCloud = hits
+          .map((hit) => byId.get(hit.id))
+          .filter((candidate): candidate is RecallCandidate => candidate !== undefined)
+          .slice(0, limit)
+          .map((candidate) => ({ id: candidate.id, when: candidate.when, text: candidate.text }));
+        if (fromCloud.length > 0) return fromCloud;
+      }
+    }
+  }
 
   // 没配向量、或者候选太少，就别花那个钱
   console.error(`[recall] 候选 ${candidates.length} 条 | 向量:${context.embedding === undefined ? "没配" : "有"}`);

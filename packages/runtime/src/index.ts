@@ -106,6 +106,9 @@ export interface RuntimeConfig {
   budget?: { dailyCalls: number; dailyTokens: number };
   /** 本地网页聊天窗。给她一个不依赖 QQ 的说话的地方。 */
   web?: { port?: number; enabled?: boolean };
+  /** 云端向量索引（Qdrant）。配了就优先问它。 */
+  qdrant?: { url: string; apiKey: string; collection: string };
+
   /** 向量检索配置（硅基流动）。没有就纯字面。 */
   embedding?: { apiKey: string; baseUrl: string; model: string };
 
@@ -272,6 +275,7 @@ export async function startRuntime(
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+          ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
         }),
     });
 

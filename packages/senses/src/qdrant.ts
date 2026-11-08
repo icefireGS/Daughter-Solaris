@@ -24,6 +24,23 @@ export interface QdrantPoint {
 
 export const DEFAULT_COLLECTION = "solaris_memory";
 
+/**
+ * 她的 id 长这样：。
+ * Qdrant 只收 UUID 或整数，所以这里做一次**稳定**转换：
+ * 同样的字符串永远得到同样的 UUID，重推不会变成新点。
+ */
+export function toPointId(eventId: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < eventId.length; i += 1) {
+    const code = eventId.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 16777619) >>> 0;
+    h2 = Math.imul(h2 + code, 2246822519) >>> 0;
+  }
+  const hex = (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).repeat(2);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 async function call(
   config: QdrantConfig,
   path: string,
@@ -76,7 +93,9 @@ export async function upsertPoints(
 
   const result = await call(config, `/collections/${config.collection}/points?wait=false`, {
     method: "PUT",
-    body: { points },
+    body: {
+      points: points.map((point) => ({ ...point, id: toPointId(point.id) })),
+    },
   });
 
   return result !== null;
@@ -94,22 +113,23 @@ export async function searchPoints(
   limit = 20,
   filter?: Record<string, unknown>,
 ): Promise<QdrantHit[]> {
-  const body: Record<string, unknown> = { vector, limit, with_payload: false };
+  const body: Record<string, unknown> = { vector, limit, with_payload: ["eventId"] };
   if (filter !== undefined) body["filter"] = filter;
 
   const result = (await call(config, `/collections/${config.collection}/points/search`, {
     method: "POST",
     body,
-  })) as { result?: Array<{ id?: unknown; score?: unknown }> } | null;
+  })) as { result?: Array<{ id?: unknown; score?: unknown; payload?: unknown }> } | null;
 
   const hits = result?.result;
   if (!Array.isArray(hits)) return [];
 
   return hits
-    .map((hit) => ({
-      id: String(hit.id ?? ""),
-      score: Number(hit.score ?? 0),
-    }))
+    .map((hit) => {
+      const payload = (hit.payload ?? {}) as { eventId?: unknown };
+      const eventId = typeof payload.eventId === "string" ? payload.eventId : String(hit.id ?? "");
+      return { id: eventId, score: Number(hit.score ?? 0) };
+    })
     .filter((hit) => hit.id !== "");
 }
 

@@ -29,6 +29,8 @@ export interface StandaloneConfig {
   tools?: { enabled?: boolean; cwd?: string };
   /** 向量检索用的 embedding（硅基流动）。没有就退回纯字面。 */
   embedding?: { apiKey: string; baseUrl: string; model: string };
+  /** 云端向量索引（Qdrant）。配了就优先问它。 */
+  qdrant?: { url: string; apiKey: string; collection: string };
 }
 
 interface RawConfig {
@@ -46,6 +48,7 @@ interface RawConfig {
   web?: { enabled?: boolean; port?: number };
   tools?: { enabled?: boolean; cwd?: string };
   embedding?: { apiKey?: string; baseUrl?: string; model?: string };
+  qdrant?: { url?: string; apiKey?: string; collection?: string };
 }
 
 export class StandaloneConfigError extends Error {
@@ -104,6 +107,15 @@ export function loadConfig(homeDir: string): StandaloneConfig {
             model: parsed.embedding.model ?? "BAAI/bge-m3",
           },
         }),
+    ...(parsed.qdrant?.url === undefined || parsed.qdrant.url === ""
+      ? {}
+      : {
+          qdrant: {
+            url: parsed.qdrant.url,
+            apiKey: parsed.qdrant.apiKey ?? "",
+            collection: parsed.qdrant.collection ?? "solaris_memory",
+          },
+        }),
   };
 }
 
@@ -128,6 +140,7 @@ export async function serve(config: StandaloneConfig): Promise<ServeHandle> {
     ...(config.observe === undefined ? {} : { observe: config.observe }),
     ...(config.web === undefined ? {} : { web: config.web }),
     ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+    ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
     ...(config.tools?.enabled === true
       ? {
           tools: {

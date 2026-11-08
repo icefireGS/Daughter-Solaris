@@ -113,6 +113,8 @@ export interface ConverseOptions {
   situation?: string;
   /** 向量检索配置。不传就纯字面。 */
   embedding?: { apiKey: string; baseUrl: string; model: string };
+  /** 云端向量索引。 */
+  qdrant?: { url: string; apiKey: string; collection: string };
   /** 她记得的日常事实（他刚才在用什么、上次说话多久前）。 */
   memory?: readonly string[];
 }
@@ -241,6 +243,7 @@ export async function converse(
       currentValence: state.mood.valence,
       person: currentPerson,
       ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
+      ...(options.qdrant === undefined ? {} : { qdrant: options.qdrant }),
       cachePath: `${options.homeDir}/memory/embeddings.ndjson`,
     },
   );

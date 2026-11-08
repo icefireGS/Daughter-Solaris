@@ -103,7 +103,7 @@ for (let start = 0; start < todo.length; start += BATCH) {
     points.push({
       id: item.id,
       vector,
-      payload: { kind: item.kind, ts: item.ts },
+      payload: { eventId: item.id, kind: item.kind, ts: item.ts },
     });
   });
 
