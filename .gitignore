@@ -43,3 +43,4 @@ desktop.ini
 credentials*
 .secrets/
 .bench-tmp/
+standalone.json

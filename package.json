@@ -23,7 +23,8 @@
     "serve": "tsx packages/standalone/bin/serve.ts",
     "bili:login": "tsx scripts/bili-login.mjs",
     "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs",
-    "memory:backup": "node scripts/backup.mjs"
+    "memory:backup": "node scripts/backup-upload.mjs",
+    "memory:auth": "node scripts/baidu-auth.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {
