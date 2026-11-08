@@ -7,6 +7,7 @@ import {
   fetchRanking,
   fetchComments,
   fetchCover,
+  fetchDanmaku,
   fetchFrames,
   fetchSubtitle,
   fetchVideo,
@@ -322,6 +323,14 @@ export async function startRuntime(
 
     const stitched = await stitchImages(shots);
     if (stitched !== null) images.push(stitched);
+
+    const danmaku = await fetchDanmaku(video.bvid, { limit: 8 });
+    if (danmaku.ok) {
+      facts.push(`屏幕上飘过去的话（一共 ${danmaku.total ?? danmaku.lines.length} 条）：`);
+      facts.push(...danmaku.lines.map((line) => `· ${line}`));
+    } else {
+      facts.push(`没人发弹幕（${danmaku.why ?? "空"}）。`);
+    }
 
     const comments = await fetchComments(video.bvid, { limit: 6 });
     if (comments.ok) facts.push("底下有人说：", ...comments.lines);

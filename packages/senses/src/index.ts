@@ -4,6 +4,7 @@ export {
   fetchRanking,
   fetchComments,
   fetchCover,
+  fetchDanmaku,
   fetchFrames,
   fetchSubtitle,
   findByIndex,

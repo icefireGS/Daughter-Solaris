@@ -449,3 +449,78 @@ export async function stitchImages(
     return null;
   }
 }
+
+/**
+ * 弹幕：屏幕上飘过去的那些话。
+ *
+ * 和评论不一样——评论是有话想说的人写的，弹幕是**看的时候随口说的**。
+ * 接口返回的是 deflate 压缩的 XML，要自己解。
+ *
+ * 取不到就说取不到；一条没有也是一种回答。
+ */
+export async function fetchDanmaku(
+  bvid: string,
+  options: BiliOptions & { limit?: number } = {},
+): Promise<{ ok: boolean; lines: string[]; why?: string; total?: number }> {
+  if (!/^BV[0-9A-Za-z]+$/.test(bvid)) return { ok: false, lines: [], why: "不是一条视频" };
+
+  const pages = await getJson(`/x/player/pagelist?bvid=${bvid}`, options);
+  const list = pages?.data as Array<{ cid?: number }> | undefined;
+  const cid = Array.isArray(list) ? list[0]?.cid : undefined;
+  if (cid === undefined) return { ok: false, lines: [], why: "拿不到分P" };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
+  timer.unref?.();
+
+  let xml = "";
+  try {
+    const response = await (options.fetchImpl ?? fetch)(
+      `https://api.bilibili.com/x/v1/dm/list.so?oid=${cid}`,
+      {
+        headers: { ...HEADERS, accept: "*/*" },
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) return { ok: false, lines: [], why: "弹幕取不到" };
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+
+    // 通常是 raw deflate；偶尔是明文 XML 或 zlib 包装，都试一下
+    const { inflateRawSync, inflateSync } = await import("node:zlib");
+    for (const inflate of [inflateRawSync, inflateSync]) {
+      try {
+        xml = inflate(buffer).toString("utf8");
+        break;
+      } catch {
+        // 换下一种
+      }
+    }
+    if (xml === "") xml = buffer.toString("utf8");
+  } catch {
+    return { ok: false, lines: [], why: "弹幕取不到" };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  // B站的默认弹幕（"哔哩哔哩干杯"那串）会刷屏，先滤掉——
+  // 那不是观众在说话，是系统塞的。
+  const SPAM = /哔哩哔哩|bilibili|干杯|゜|∀|つロ/i;
+
+  const all = [...xml.matchAll(/<d[^>]*>([\s\S]*?)<\/d>/g)]
+    .map((match) => String(match[1] ?? "").replace(/\s+/g, " ").trim())
+    .filter((text) => text !== "" && text.length <= 60 && !SPAM.test(text));
+
+  if (all.length === 0) return { ok: false, lines: [], why: "这条没人发弹幕" };
+
+  // 均匀取样：开头、中间、结尾都有一点
+  const limit = Math.min(options.limit ?? 12, all.length);
+  const sampled: string[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    const at = Math.floor((i * (all.length - 1)) / Math.max(1, limit - 1 || 1));
+    const text = all[at];
+    if (text !== undefined && !sampled.includes(text)) sampled.push(text);
+  }
+
+  return { ok: true, lines: sampled.slice(0, limit), total: all.length };
+}
