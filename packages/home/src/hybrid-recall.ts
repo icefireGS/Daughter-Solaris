@@ -66,15 +66,17 @@ export async function hybridRecall(
       }
     }
 
-    // 云端没配/没结果：本地算（候选少时才划算）
+    // 云端没配/没结果：本地算。**最多算最近的 60 条**——
+    // 不然 500 条候选算一遍要十几秒，回复就卡住了。
     if (vectorScores.size === 0 && candidates.length >= 5) {
-      const vectors = await embed([query, ...candidates.map((candidate) => candidate.text)], context.embedding, {
+      const recent = candidates.slice(-60);
+      const vectors = await embed([query, ...recent.map((candidate) => candidate.text)], context.embedding, {
         ...(context.cachePath === undefined ? {} : { cachePath: context.cachePath }),
       });
 
       const q = vectors[0] ?? [];
       if (q.length > 0) {
-        const scored = candidates
+        const scored = recent
           .map((candidate, index) => ({
             id: candidate.id,
             score: cosine(q, vectors[index + 1] ?? []),
