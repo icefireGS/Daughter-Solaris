@@ -1084,6 +1084,35 @@ ${body}`;
     }
   };
 
+  /** 想说的值：今天看过/做过的件数 + 多久没跟他讲。连续量 0..1。 */
+  const readShare = async (): Promise<number> => {
+    try {
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+      let count = 0;
+
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as { ts?: string; type?: string; data?: { kind?: string } };
+          if (event.type !== "note") continue;
+          if (event.data?.kind === "heard") continue;
+          const local = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(event.ts ?? ""));
+          if (local === today) count += 1;
+        } catch {
+          // 坏行跳过
+        }
+      }
+
+      const quietHours =
+        lastTalkAt === null ? 24 : Math.min(24, (Date.now() - lastTalkAt.getTime()) / 3_600_000);
+
+      return Math.min(1, Math.min(1, count / 3) * 0.6 + (quietHours / 24) * 0.4);
+    } catch {
+      return 0;
+    }
+  };
+
   const speak = async (): Promise<void> => {
     if (qqHandle === null || !qqHandle.connected() || fatherQq === undefined) return;
 
@@ -1099,7 +1128,8 @@ ${body}`;
     // 心里有没弄明白的事越多、越久没跟人说话，它越高。
     // 高到一定程度她会想找人——要不要开口仍然是她定。
     const curiosity = await readCuriosity();
-    if (need === null && !lonely && curiosity < 0.6) return;
+    const share = await readShare();
+    if (need === null && !lonely && curiosity < 0.6 && share < 0.6) return;
 
     const warmth = await readWarmth(fs, homeDir, "father");
     const decision = decideToSpeak({

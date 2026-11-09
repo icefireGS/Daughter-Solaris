@@ -19,6 +19,8 @@ export interface Vitals {
   fatigue: number;
   /** 好奇 0..1：心里有没弄明白的事，时间越久越想知道。像饿一样是身体状态。 */
   curiosity?: number;
+  /** 想说 0..1：有想跟他讲的事（今天看了什么、做了什么），攒着没讲会涨。 */
+  share?: number;
   /** 今天已经想了几次。 */
   usedCalls: number;
   /** 今天最多几次。 */
@@ -55,6 +57,9 @@ export function renderVitals(vitals: Vitals): string {
     ...(vitals.curiosity === undefined
       ? []
       : [`好奇 ${bar(vitals.curiosity)}   0=不想知道 1=很想知道`]),
+    ...(vitals.share === undefined
+      ? []
+      : [`想说 ${bar(vitals.share)}   0=没什么好说的 1=很想讲给他听`]),
     `今天想过的次数 ${vitals.usedCalls} / ${vitals.limitCalls}（上限 ${vitals.limitCalls}）`,
   ];
 

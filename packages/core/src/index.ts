@@ -402,3 +402,5 @@ export { dayBounds, parseRecallTarget, type RecallTarget } from "./recall-target
 export { extractUse, USE_CLOSE, USE_OPEN, type UseRequest } from "./use.js";
 
 export { hasMarkers, stripMarkers } from "./markers.js";
+
+export { parseSelfState, STATE_CLOSE, STATE_OPEN, type SelfState } from "./self-state.js";

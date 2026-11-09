@@ -1,3 +1,4 @@
+import { parseSelfState } from "@daughter/core";
 import {
   MigrationRegistry,
   STATE_SCHEMA_VERSION,
@@ -43,6 +44,7 @@ import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
+import { applySelfState, readOverrides } from "./self-state-store.js";
 import { findEntities, fromJsonl, renderNeighborhood, unresolvedTopics } from "./graph.js";
 import { readReflections, renderReflections } from "./reflections.js";
 import { listSkills, renderSkillIndex } from "./skills.js";
@@ -240,7 +242,9 @@ export async function converse(
   const skillIndex = renderSkillIndex(listSkills(homePath(options.homeDir, "skills")));
 
   // 还没弄明白的事（从图里取，只给事实）
+  const overrides = await readOverrides(fs, options.homeDir);
   const openQuestions = await readOpenQuestions(fs, options.homeDir);
+
 
   // 认知：她最近自己归纳出来的
   const reflectionText = renderReflections(
@@ -255,6 +259,17 @@ export async function converse(
   // **整本账本 → 一个池子**：对话、她看过的、想过的、心里难受过的都在里面。
   // 以前笔记只进云端索引、不进本地候选池，同一本账本两种读法。
   const space = await readMemorySpace(log);
+
+
+  // 今天做过/看过的事：分享欲的来源（不是我们替她想讲什么）
+  const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
+  const todayDid = space
+    .filter((entry) => entry.source === "note" && entry.kind !== "heard")
+    .filter((entry) => {
+      const at = Date.parse(entry.ts);
+      return Number.isFinite(at) && new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(at)) === todayKey;
+    })
+    .map((entry) => entry.text);
 
   const spaceCandidates = space
     .filter((entry) => entry.source === "note")
@@ -384,9 +399,15 @@ export async function converse(
     vitals: {
       now: isoZoned(now, timezone),
       // 好奇心是刻度和她一起看：没弄明白的事越多、越久没说话，它越高
-      curiosity: Math.min(
+      curiosity: overrides.curiosity ?? Math.min(
         1,
         Math.min(1, openQuestions.length / 3) * 0.6 +
+          (Math.min(24, (now.getTime() - lastTalk) / 3_600_000) / 24) * 0.4,
+      ),
+      // 想说：今天看过/做过的件数越攒越多，越想讲给他听
+      share: overrides.share ?? Math.min(
+        1,
+        Math.min(1, todayDid.length / 3) * 0.6 +
           (Math.min(24, (now.getTime() - lastTalk) / 3_600_000) / 24) * 0.4,
       ),
       stamina: body.stamina,
@@ -445,6 +466,12 @@ export async function converse(
   // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
   const extracted = extractTeaching(result.text, options.principles ?? []);
   // 她可以自己说「<心里>委屈</心里>」——那是她自己承认的，不是别人判的
+  // 她自己写的刻度：情绪和驱动力由她更新，不是我们算的
+  // 她自己写的刻度（<状态>…</状态>）：情绪和驱动力由她更新
+  const selfParsed = parseSelfState(extracted.reply);
+  const selfStated = selfParsed.state;
+  extracted.reply = selfParsed.reply;
+
   const read = extractReading(extracted.reply);
   const reported = extractFeeling(read.reply);
   // 她可以顺手要一个表情；文件不存在就不发
@@ -614,6 +641,11 @@ export async function converse(
       now,
       timezone,
     });
+  }
+
+  // 她写了刻度就照她的存
+  if (selfStated !== null) {
+    await applySelfState(fs, options.homeDir, selfStated).catch(() => undefined);
   }
 
   const silent = isSilence(scarred.reply);
