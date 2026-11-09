@@ -187,11 +187,20 @@ export function recentDigest(
 
     // 那天说过话没有，也说出来——不然她不知道"那天的对话值得去翻"
     if (bucket.turns.length > 0) {
-      const lastHe = [...bucket.turns].reverse().find((turn) => turn.role === "user");
-      const said = lastHe === undefined ? "" : `，他最后说的是「${lastHe.text.replace(/s+/g, " ").slice(0, 22)}」`;
-      lines.push(
-        `${label}：说过 ${bucket.turns.length} 句${said}`,
-      );
+      // 只挑**他真说过的话**：系统回执（"（你朝那个地方看了一眼…）"）
+      // 和主动开口的自述（"（你现在想主动给爸发一条消息…）"）都不是他说的
+      const synthetic = (text: string): boolean => {
+        const trimmed = text.trimStart();
+        return trimmed.startsWith("（") || trimmed.startsWith("(") || trimmed.includes("你现在想主动给爸发一条消息");
+      };
+
+      const lastHe = [...bucket.turns]
+        .reverse()
+        .find((turn) => turn.role === "user" && !synthetic(turn.text));
+
+      const said =
+        lastHe === undefined ? "" : `，他最后说的是「${lastHe.text.replace(/\s+/g, " ").slice(0, 24)}」`;
+      lines.push(`${label}：说过 ${bucket.turns.length} 句${said}`);
     }
 
     // 一天一行，说清楚**那天看没看**。
