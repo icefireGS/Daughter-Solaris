@@ -1,4 +1,4 @@
-import { cachedFileSystem } from "@daughter/home";
+import { cachedFileSystem, hybridRecall } from "@daughter/home";
 import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -515,7 +515,18 @@ ${body}`;
           const ts = event.ts ?? "";
 
           if (event.type === "note" && typeof event.data?.what === "string") {
-            entries.push({ ts, text: `看：${event.data.what}`, kind: event.data.kind });
+            // 种类不同，念起来不一样：看过、想过、听到、心里
+            const label =
+              event.data.kind === "watched"
+                ? "看"
+                : event.data.kind === "wished"
+                  ? "想"
+                  : event.data.kind === "heard"
+                    ? "听到"
+                    : event.data.kind === "felt"
+                      ? "心里"
+                      : "";
+            entries.push({ ts, text: `${label}：${event.data.what}`, kind: event.data.kind });
           } else if (event.type === "turn" && typeof event.data?.text === "string") {
             if ((event.data.text ?? "").trim() === "") continue;
             entries.push({ ts, text: event.data.text.trim() });
@@ -539,20 +550,43 @@ ${body}`;
     const recentFrom =
       target.recentDays === null ? null : now.getTime() - target.recentDays * 86_400_000;
 
-    const picked =
-      recentFrom !== null
-        ? entries.filter((entry) => {
-            const at = Date.parse(entry.ts);
-            return Number.isFinite(at) && at >= recentFrom;
-          })
-        : bounds === null
-        ? entries
-            .filter((entry) => entry.text.includes(wanted.query!.slice(0, 8)))
-            .slice(-20)
-        : entries.filter((entry) => {
-            const at = Date.parse(entry.ts);
-            return Number.isFinite(at) && at >= bounds.from.getTime() && at < bounds.to.getTime();
-          });
+    // 写了日期就按日期取；没写日期就**按意思找**（向量检索），
+    // 不是整句字面匹配——"昨天聊了什么吗"这种整句是永远匹配不上的。
+    let picked: Array<{ ts: string; text: string }> = [];
+
+    if (recentFrom !== null) {
+      picked = entries.filter((entry) => {
+        const at = Date.parse(entry.ts);
+        return Number.isFinite(at) && at >= recentFrom;
+      });
+    } else if (bounds !== null) {
+      picked = entries.filter((entry) => {
+        const at = Date.parse(entry.ts);
+        return Number.isFinite(at) && at >= bounds.from.getTime() && at < bounds.to.getTime();
+      });
+    } else {
+      try {
+        const hits = await hybridRecall(
+          wanted.query,
+          entries.map((entry, index) => ({ id: `e${index}`, text: entry.text, when: entry.ts })),
+          12,
+          {
+            now,
+            currentValence: undefined,
+            ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+            ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
+            cachePath: `${homeDir}/memory/embeddings.ndjson`,
+          },
+        );
+        const byId = new Map(entries.map((entry, index) => [`e${index}`, entry]));
+        picked = hits.flatMap((hit) => {
+          const found = byId.get(hit.id);
+          return found === undefined ? [] : [found];
+        });
+      } catch {
+        picked = [];
+      }
+    }
 
     const lines = picked.slice(-24).map((entry) => {
       const at = new Date(entry.ts);
