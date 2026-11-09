@@ -269,3 +269,5 @@ export {
   writeSkillCandidates,
   type SkillCandidate,
 } from "./skill-distill.js";
+
+export { cachedFileSystem } from "./cached-fs.js";

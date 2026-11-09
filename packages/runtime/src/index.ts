@@ -1,3 +1,4 @@
+import { cachedFileSystem } from "@daughter/home";
 import { dayBounds, extractRecall, extractUse, parseRecallTarget } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -154,9 +155,28 @@ export async function startRuntime(
   config: RuntimeConfig,
   options: RuntimeOptions = {},
 ): Promise<RuntimeHandle> {
-  const fs = options.fs ?? nodeFileSystem;
+  // 账本读一次就留在内存里，之后只追加——不然每说一句都要重读整个文件
+  const fs = cachedFileSystem(options.fs ?? nodeFileSystem);
   const { homeDir, timezone } = config;
   let stopping = false;
+
+  let writeQueue: Promise<void> = Promise.resolve();
+
+  /** 写盘排队：调用方不等，顺序不乱。 */
+  const queueWrite = (
+    port: typeof fs,
+    path: string,
+    context: { now: Date; timezone: string },
+    build: (id: string, ts: string) => Record<string, unknown>,
+  ): void => {
+    writeQueue = writeQueue
+      .then(async () => {
+        await appendEventSafe(port, path, context, build);
+      })
+      .catch((error: unknown) => {
+        log("life-errors.ndjson", { message: `写盘失败：${String(error)}` });
+      });
+  };
 
   const log = (file: string, payload: Record<string, unknown>): void => {
     options.onLog?.(file, { ts: new Date().toISOString(), ...payload });
@@ -874,23 +894,19 @@ ${body}`;
 
       // **来过的每一条都先进记忆**，再谈能不能回。
       // 她说"没看见过"应该是真没看见，而不是看见了却没记住。
-      await appendEventSafe(
-        fs,
-        `${homeDir}/memory/events.ndjson`,
-        { now: new Date(), timezone: config.timezone },
-        (id, ts) => ({
-          v: 1,
-          id,
-          ts,
-          type: "note",
-          data: {
-            kind: "heard",
-            what: String(message.text ?? "").slice(0, 120),
-            thread: threadOf(message),
-            from: message.nickname ?? message.userId ?? "",
-          },
-        }),
-      ).catch(() => undefined);
+      // 写盘排队，不挡她的回复。
+      queueWrite(fs, `${homeDir}/memory/events.ndjson`, { now: new Date(), timezone: config.timezone }, (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        data: {
+          kind: "heard",
+          what: String(message.text ?? "").slice(0, 120),
+          thread: threadOf(message),
+          from: message.nickname ?? message.userId ?? "",
+        },
+      }));
 
       // 白名单管的是**她能不能看见**，不是"她能不能回"。
       if (message.kind === "group" && !(config.qq.groups ?? []).includes(message.groupId ?? "")) {
