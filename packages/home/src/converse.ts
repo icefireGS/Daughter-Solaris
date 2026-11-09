@@ -262,7 +262,8 @@ export async function converse(
 
   // 候选池：对话、她看过的、日记、迁移进来的旧事
   const pool = [
-    ...toCandidates(samePerson.slice(0, Math.max(0, samePerson.length - limit))),
+    // 候选是**所有**说过的话：跟谁说话都能想起跟别人说过什么
+    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))),
     ...spaceCandidates,
     ...diaryCandidates,
     ...importCandidates,
@@ -278,7 +279,8 @@ export async function converse(
       const hits = await hybridRecall(query, pool, 6, {
         now,
         currentValence: state.mood.valence,
-        person: currentPerson,
+        // 记忆是通用的：跟谁说话都能想起跟别人说过的话
+        person: undefined,
         ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
         ...(options.qdrant === undefined ? {} : { qdrant: options.qdrant }),
         cachePath: `${options.homeDir}/memory/embeddings.ndjson`,

@@ -1,5 +1,5 @@
 import { cachedFileSystem } from "@daughter/home";
-import { dayBounds, extractRecall, extractUse, parseRecallTarget } from "@daughter/core";
+import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
@@ -314,7 +314,8 @@ export async function startRuntime(
     if (recalled.reply === null) return { reply: null };
     const looked = await finishWithLooks(recalled.reply, thread, person);
     if (looked.reply === null) return { reply: null };
-    return finishWithHands(looked.reply, thread, person);
+    const finalReply = await finishWithHands(looked.reply, thread, person);
+    return { reply: finalReply.reply === null ? null : stripMarkers(finalReply.reply) || null };
   };
 
   /**
@@ -354,7 +355,8 @@ export async function startRuntime(
     if (recalled.reply === null) return { reply: null };
     const looked = await finishWithLooks(recalled.reply, thread, FATHER);
     if (looked.reply === null) return { reply: null };
-    return finishWithHands(looked.reply, thread, FATHER);
+    const finalReply = await finishWithHands(looked.reply, thread, FATHER);
+    return { reply: finalReply.reply === null ? null : stripMarkers(finalReply.reply) || null };
   };
 
   /**
@@ -484,7 +486,8 @@ ${body}`;
         }),
     });
 
-    return { reply: answered === undefined || answered.silent ? null : answered.reply };
+    const cleaned = stripMarkers(answered?.reply ?? "");
+    return { reply: cleaned };
   };
 
   /** 她自己要回忆的时候，把那段记忆原样摆出来（带时间）。 */
@@ -510,10 +513,6 @@ ${body}`;
             data?: { role?: string; text?: string; kind?: string; what?: string; thread?: string };
           };
           const ts = event.ts ?? "";
-
-          // 只取**当前这个人**的记录；笔记是她自己的，永远在里面
-          const owner = event.data?.thread ?? "";
-          if (event.type !== "note" && owner !== "" && owner !== thread) continue;
 
           if (event.type === "note" && typeof event.data?.what === "string") {
             entries.push({ ts, text: `看：${event.data.what}`, kind: event.data.kind });

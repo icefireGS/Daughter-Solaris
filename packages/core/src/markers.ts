@@ -1,0 +1,31 @@
+/**
+ * 把她写给系统看的标记全部去掉。
+ *
+ * 这些标记是**给代码读的**，不该出现在她对人说的话里。
+ * 以前只有各条路径自己 extract；第二遍思考又写了同样的标记就漏出去了。
+ */
+
+const PATTERNS: RegExp[] = [
+  /<回忆>[\s\S]*?<\/回忆>/g,
+  /<看>[\s\S]*?<\/看>/g,
+  /<用>[\s\S]*?<\/用>/g,
+  /<动手[^>]*>[\s\S]*?<\/动手>/g,
+  /<想>[\s\S]*?<\/想>/g,
+  /<记下>[\s\S]*?<\/记下>/g,
+  /<心里>[\s\S]*?<\/心里>/g,
+  /<读到>[\s\S]*?<\/读到>/g,
+  /<名字>[\s\S]*?<\/名字>/g,
+  /<不回复>/g,
+];
+
+/** 去掉所有标记，再收拾多余的空白。 */
+export function stripMarkers(text: string): string {
+  let out = text;
+  for (const pattern of PATTERNS) out = out.replace(pattern, "");
+  return out.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** 她这句话里还剩标记吗（用来判断要不要再走一遍）。 */
+export function hasMarkers(text: string): boolean {
+  return PATTERNS.some((pattern) => pattern.test(text));
+}
