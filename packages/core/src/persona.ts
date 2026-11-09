@@ -74,6 +74,8 @@ export interface PersonaInput {
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 这一轮的话——记忆检索的查询。 */
+  /** 技能索引：只有名字和什么时候用，正文她自己要才读。 */
+  skillLines?: string;
   /** 她最近自己归纳出来的认知（"我发现…"）。 */
   reflections?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
@@ -181,6 +183,11 @@ export function renderPersona(input: PersonaInput): string {
   // 和"此刻"同级，不能被预算裁掉。
   if (input.vitals !== undefined) {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
+  }
+
+  // 2.35 技能索引（渐进披露）：只给名字和触发条件
+  if (input.skillLines !== undefined && input.skillLines.trim() !== "") {
+    blocks.push({ drop: 3, text: input.skillLines.trim() });
   }
 
   // 2.4 认知：她自己归纳出来的东西（不是流水账）

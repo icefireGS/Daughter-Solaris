@@ -1,4 +1,5 @@
-import { dayBounds, extractRecall, parseRecallTarget } from "@daughter/core";
+import { dayBounds, extractRecall, extractUse, parseRecallTarget } from "@daughter/core";
+import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
 import { openToolWindow } from "@daughter/acp";
@@ -289,7 +290,9 @@ export async function startRuntime(
     });
 
     if (answer === undefined || answer.silent) return { reply: null };
-    const recalled = await finishWithRecall(answer.reply, thread);
+    const used = await finishWithUse(answer.reply, thread);
+    if (used.reply === null) return { reply: null };
+    const recalled = await finishWithRecall(used.reply, thread);
     if (recalled.reply === null) return { reply: null };
     const looked = await finishWithLooks(recalled.reply, thread, person);
     if (looked.reply === null) return { reply: null };
@@ -484,6 +487,38 @@ export async function startRuntime(
         }).format(new Date(entry.ts));
         return `${stamp} ${entry.role === "user" ? "他" : "我"}：${entry.text.replace(/s+/g, " ").slice(0, 46)}`;
       });
+  };
+
+  /** 她要用一个做法：把那份 SKILL.md 读出来，再让她说。 */
+  const finishWithUse = async (
+    reply: string,
+    thread: string,
+  ): Promise<{ reply: string | null }> => {
+    const wanted = extractUse(reply);
+    if (wanted.name === null) {
+      return { reply: wanted.reply === "" ? null : wanted.reply };
+    }
+
+    const body = readSkill(`${homeDir}/skills`, wanted.name);
+    const fact =
+      body === null
+        ? `我翻了做法，没有叫「${wanted.name}」的。`
+        : `（我自己翻出这个做法，不是我爸说的。）\n${body}`;
+
+    const answered = await mouth.enqueue({
+      label: thread === "" ? "use" : thread,
+      run: () =>
+        converse(fs, {
+          homeDir,
+          llm: config.llm,
+          input: { text: fact, thread, person: FATHER, source: "father" },
+          ...(config.budget === undefined ? {} : { budget: config.budget }),
+          ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
+          ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
+        }),
+    });
+
+    return { reply: answered === undefined || answered.silent ? null : answered.reply };
   };
 
   /** 她自己要回忆的时候，把那段记忆原样摆出来（带时间）。 */
