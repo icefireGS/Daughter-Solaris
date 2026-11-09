@@ -404,3 +404,16 @@ export { extractUse, USE_CLOSE, USE_OPEN, type UseRequest } from "./use.js";
 export { hasMarkers, stripMarkers } from "./markers.js";
 
 export { parseSelfState, STATE_CLOSE, STATE_OPEN, type SelfState } from "./self-state.js";
+
+export {
+  EFFECTS,
+  EMOTION_BASELINE,
+  apply as applyEmotion,
+  decay as decayEmotion,
+  deriveDrives,
+  feedback as emotionFeedback,
+  tick as tickEmotion,
+  wakeThreshold,
+  type EmotionEvent,
+  type EmotionState,
+} from "./emotion-machine.js";

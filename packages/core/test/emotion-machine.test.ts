@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import {
+  EMOTION_BASELINE,
+  apply,
+  decay,
+  deriveDrives,
+  tick,
+  wakeThreshold,
+} from "../src/emotion-machine.js";
+
+const T0 = Date.parse("2026-11-09T20:00:00+08:00");
+
+describe("情绪状态机", () => {
+  it("焦虑会随时间衰减", () => {
+    const anxious = { ...EMOTION_BASELINE, anxiety: 0.8, at: T0 };
+    const later = decay(anxious, T0 + 5 * 3_600_000);
+    expect(later.anxiety).toBeLessThan(0.8);
+    expect(later.anxiety).toBeGreaterThan(0.1);
+  });
+
+  it("焦虑高会推高烦躁、拖低体力（反馈回路）", () => {
+    const anxious = { ...EMOTION_BASELINE, anxiety: 0.9, irritation: 0, energy: 0.8, at: T0 };
+    const next = tick(anxious, T0 + 2 * 3_600_000);
+    expect(next.irritation).toBeGreaterThan(0);
+    expect(next.energy).toBeLessThan(0.8);
+  });
+
+  it("他跟我说话会压焦虑和孤独", () => {
+    const lonely = { ...EMOTION_BASELINE, anxiety: 0.6, loneliness: 0.7, at: T0 };
+    const next = apply(lonely, "talked", T0);
+    expect(next.anxiety).toBeLessThan(0.6);
+    expect(next.loneliness).toBeLessThan(0.7);
+  });
+
+  it("被骂会烦躁上升、安心下降", () => {
+    const calm = { ...EMOTION_BASELINE, at: T0 };
+    const next = apply(calm, "scolded", T0);
+    expect(next.irritation).toBeGreaterThan(calm.irritation);
+    expect(next.security).toBeLessThan(calm.security);
+  });
+
+  it("驱动力从情绪派生，不是另算", () => {
+    const calm = { ...EMOTION_BASELINE };
+    const anxious = { ...EMOTION_BASELINE, anxiety: 0.9 };
+
+    const a = deriveDrives(calm, { openTopics: 1, todayDid: 0, hoursSinceTalk: 2 });
+    const b = deriveDrives(anxious, { openTopics: 1, todayDid: 0, hoursSinceTalk: 2 });
+
+    expect(b.curiosity).toBeGreaterThan(a.curiosity);
+  });
+
+  it("孤单到 0.6 会被叫醒，但只给理由不给话", () => {
+    expect(wakeThreshold({ ...EMOTION_BASELINE, loneliness: 0.7 }).wake).toBe(true);
+    expect(wakeThreshold({ ...EMOTION_BASELINE, loneliness: 0.1 }).wake).toBe(false);
+  });
+});
