@@ -276,17 +276,10 @@ export async function converse(
   }));
 
   // 候选池：对话、她看过的、日记、迁移进来的旧事
-  // 一句"在。""没找到。"不是记忆：太短、或者只是应答，别塞进检索池
-  const isTrivial = (text: string): boolean => {
-    const clean = text.replace(/[s。！？，、：；]/g, "");
-    if (clean.length <= 3) return true;
-    return /^(嗯|在|好|不|没有|没找到|不知道|记得|看到了|听到了|问第几遍|只有我问的|都是问话|没看|都是问话)$/.test(clean);
-  };
-
   const pool = [
     // 候选是**所有**说过的话：跟谁说话都能想起跟别人说过什么
-    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit)).filter((turn) => !isTrivial(turn.text))),
-    ...spaceCandidates.filter((candidate) => !isTrivial(candidate.text)),
+    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))),
+    ...spaceCandidates,
     ...diaryCandidates,
     ...importCandidates,
   ];
