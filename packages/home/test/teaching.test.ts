@@ -171,35 +171,33 @@ describe("她记得刚才说过什么", () => {
 
 describe("说话的样子", () => {
   it("她自己写的那份进人设（原始样本不再注入）", async () => {
-    const fsx = new MemoryFileSystem();
-    await writeHome(fsx, "style-learned.md", "我会这么说：
-- 「在。」
-- 句子短，一次说一件事。");
-    await writeHome(
-      fsx,
-      "style.md",
-      "# 我怎么说话
-原始样本：
-- 「嗯。」
-- 「……爸？」
-",
+    const fsx = await born();
+    await fsx.writeFile(
+      `${DIR}/style-learned.md`,
+      "我会这么说：\n- 「在。」\n- 句子短，一次说一件事。",
     );
+    await fsx.writeFile(`${DIR}/style.md`, "# 我怎么说话\n原始样本：\n- 「嗯。」\n- 「……爸？」\n");
 
-    const out = await converse(fsx, {
-      homeDir: HOME,
-      llm: fakeLlm,
-      input: { text: "在吗", thread: "qq:1", person: { name: "爸", relation: "father" } },
+    const llm = new FakeLlm(["在。"]);
+    await converse(fsx, {
+      homeDir: DIR,
+      llm,
+      now: NOW,
+      timezone: TZ,
+      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
     });
 
+    const text = (llm.requests[0]?.messages ?? []).map((message) => message.content).join("\n");
+
     // 她自己写的那份在里面
-    expect(out.prompt).toContain("句子短，一次说一件事");
+    expect(text).toContain("句子短，一次说一件事");
     // 原始样本不再整块塞进来
-    expect(out.prompt).not.toContain("原始样本");
+    expect(text).not.toContain("原始样本");
   });
 
-  it("删掉 style-learned.md 就不带——不编一个默认人格", async () => {
+  it("没有 style-learned.md 就不带——不编一个默认人格", async () => {
     const fs = await born();
-    await fs.remove(homePath(DIR, HOME_PATHS.style));
+    await fs.remove(`${DIR}/style-learned.md`);
 
     const llm = new FakeLlm(["嗯。"]);
     await converse(fs, {
@@ -210,6 +208,7 @@ describe("说话的样子", () => {
       input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
     });
 
-    expect(llm.requests[0]?.messages[0]?.content).not.toContain("我绝不这么说");
+    const system = llm.requests[0]?.messages[0]?.content ?? "";
+    expect(system).not.toContain("句子短，一次说一件事");
   });
 });
