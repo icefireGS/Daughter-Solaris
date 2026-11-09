@@ -30,7 +30,8 @@
     "memory:migrate": "node scripts/restore.mjs latest --migrate --to",
     "train:style": "node scripts/train-style.mjs",
     "graph:build": "cd packages/home && tsx scripts/graph-build.ts",
-    "graph:extract": "cd packages/home && tsx scripts/graph-extract.ts"
+    "graph:extract": "cd packages/home && tsx scripts/graph-extract.ts",
+    "train:darwin": "node scripts/darwin-loop.mjs"
   },
   "license": "Apache-2.0",
   "devDependencies": {
