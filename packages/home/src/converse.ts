@@ -185,6 +185,7 @@ export async function converse(
   // 说话方式只用**她自己写的那份**（pnpm train:style 产出）。
   // 原始样本只当语料，不再进提示词——抄作业不等于学会。
   const style = await readLearnedStyle(fs, options.homeDir);
+  const character = await readCharacter(fs, options.homeDir);
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
   const ts = isoZoned(now, timezone);
@@ -356,6 +357,7 @@ export async function converse(
           ]),
       ...(options.memory ?? []),
     ],
+    ...(character === "" ? {} : { character }),
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
@@ -776,6 +778,13 @@ async function readTurns(log: EventLog): Promise<TurnRecord[]> {
   }
 
   return turns;
+}
+
+/** 她是谁（性格/处境/经历）。读不到就什么都不加。 */
+async function readCharacter(fs: FileSystemPort, homeDir: string): Promise<string> {
+  const path = homePath(homeDir, "character.md");
+  if (!(await fs.exists(path))) return "";
+  return (await fs.readFile(path)).trim();
 }
 
 /** 她说话的样子。**只读她自己写的那份**（pnpm train:style 产出）。

@@ -76,6 +76,8 @@ export interface PersonaInput {
   /** 这一轮的话——记忆检索的查询。 */
   /** 技能索引：只有名字和什么时候用，正文她自己要才读。 */
   skillLines?: string;
+  /** 她是谁（性格、处境、经历）。从剧本里学出来的，不是编的。 */
+  character?: string;
   /** 她最近自己归纳出来的认知（"我发现…"）。 */
   reflections?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
@@ -141,6 +143,11 @@ export function renderPersona(input: PersonaInput): string {
     "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
+
+  // 1.45 她是什么样的人：性格在内，说话方式在外
+  if (input.character !== undefined && input.character.trim() !== "") {
+    blocks.push({ text: input.character.trim(), drop: 1 });
+  }
 
   // 1.5 说话的样子：样本比形容词有用得多
   if (input.style !== undefined && input.style.trim() !== "") {
