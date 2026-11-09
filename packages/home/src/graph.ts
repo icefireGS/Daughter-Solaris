@@ -369,3 +369,29 @@ export function mergeTriples(
     edges,
   };
 }
+
+/** 她想过但还没弄明白的话题。**只给事实，不替她发问。** */
+export function unresolvedTopics(graph: Graph, limit = 5): string[] {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+
+  const out: string[] = [];
+  for (const edge of graph.edges) {
+    if (edge.rel !== "想知道") continue;
+    if (edge.valid_to !== null && edge.valid_to !== undefined) continue;
+
+    const topic = byId.get(edge.to);
+    if (topic === undefined) continue;
+
+    // 同一件事的两种说法只留一条（"轮椅" / "轮椅是什么东西"）
+    const key = topic.name.replace(/[s，。？！、：；「」（）]/g, "");
+    if (out.some((existing) => {
+      const other = existing.replace(/[s，。？！、：；「」（）]/g, "");
+      return other.includes(key) || key.includes(other);
+    })) continue;
+
+    out.push(topic.name);
+    if (out.length >= limit) break;
+  }
+
+  return out;
+}

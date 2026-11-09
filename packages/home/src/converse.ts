@@ -43,7 +43,7 @@ import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
-import { findEntities, fromJsonl, renderNeighborhood } from "./graph.js";
+import { findEntities, fromJsonl, renderNeighborhood, unresolvedTopics } from "./graph.js";
 import { readReflections, renderReflections } from "./reflections.js";
 import { listSkills, renderSkillIndex } from "./skills.js";
 import { setToldName } from "./people.js";
@@ -234,6 +234,9 @@ export async function converse(
   // 技能索引（只有名字和触发条件，正文不在这里）
   const skillIndex = renderSkillIndex(listSkills(homePath(options.homeDir, "skills")));
 
+  // 还没弄明白的事（从图里取，只给事实）
+  const openQuestions = await readOpenQuestions(fs, options.homeDir);
+
   // 认知：她最近自己归纳出来的
   const reflectionText = renderReflections(
     readReflections(homePath(options.homeDir, "memory/reflections.jsonl"), 4),
@@ -268,10 +271,17 @@ export async function converse(
   }));
 
   // 候选池：对话、她看过的、日记、迁移进来的旧事
+  // 一句"在。""没找到。"不是记忆：太短、或者只是应答，别塞进检索池
+  const isTrivial = (text: string): boolean => {
+    const clean = text.replace(/[s。！？，、：；]/g, "");
+    if (clean.length <= 3) return true;
+    return /^(嗯|在|好|不|没有|没找到|不知道|记得|看到了|听到了|问第几遍)$/.test(clean);
+  };
+
   const pool = [
     // 候选是**所有**说过的话：跟谁说话都能想起跟别人说过什么
-    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))),
-    ...spaceCandidates,
+    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit)).filter((turn) => !isTrivial(turn.text))),
+    ...spaceCandidates.filter((candidate) => !isTrivial(candidate.text)),
     ...diaryCandidates,
     ...importCandidates,
   ];
@@ -347,7 +357,7 @@ export async function converse(
         ? []
         : [
             "顺着想的（越往下越具体）：",
-            ...layered.items.map((item) => `- ${item.text.replace(/s+/g, " ").slice(0, 50)}`),
+            ...layered.items.map((item) => `- ${item.text.replace(/^s*-s*/, "").replace(/s+/g, " ").slice(0, 50)}`),
           ]),
       ...(options.memory ?? []),
     ],
@@ -355,6 +365,7 @@ export async function converse(
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
+    ...(openQuestions.length === 0 ? {} : { openQuestions }),
     ...(graphLines.length === 0 ? {} : { graphLines }),
     ...(reflectionText === null ? {} : { reflections: [reflectionText] }),
     ...(skillIndex === null ? {} : { skillLines: skillIndex }),
@@ -722,6 +733,16 @@ async function readImported(
         : null;
     })
     .filter((item): item is { id: string; ts: string; text: string } => item !== null);
+}
+
+/** 她想过还没弄明白的事。 */
+async function readOpenQuestions(fs: FileSystemPort, homeDir: string): Promise<string[]> {
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  if (!(await fs.exists(nodesPath)) || !(await fs.exists(edgesPath))) return [];
+
+  const graph = fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath));
+  return unresolvedTopics(graph);
 }
 
 /** 从图里找跟她这句话有关的关系。没有图就返回空——不编。 */

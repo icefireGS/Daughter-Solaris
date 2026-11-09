@@ -80,6 +80,8 @@ export interface PersonaInput {
   character?: string;
   /** 她最近自己归纳出来的认知（"我发现…"）。 */
   reflections?: readonly string[];
+  /** 她想过但还没弄明白的事（事实，不是愿望）。 */
+  openQuestions?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
   graphLines?: readonly string[];
   /** 最近几天跟这个人的交流（她自己翻的，带时间）。不进记忆预算。 */
@@ -204,6 +206,14 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push({
       drop: 2,
       text: ["我最近发现的：", ...input.reflections.map((line) => `- ${line.trim()}`)].join("\n"),
+    });
+  }
+
+  // 2.45 还没弄明白的事：给她一个"可以问"的由头，问不问是她的事
+  if (input.openQuestions !== undefined && input.openQuestions.length > 0) {
+    blocks.push({
+      drop: 3,
+      text: ["我还没弄明白的：", ...input.openQuestions.map((item) => `- ${item}`)].join("\n"),
     });
   }
 

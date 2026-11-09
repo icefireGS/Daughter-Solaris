@@ -223,6 +223,7 @@ export {
   personId,
   renderNeighborhood,
   toJsonl,
+  unresolvedTopics,
   topicId,
   workId,
   type EntityType,
