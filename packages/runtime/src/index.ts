@@ -164,12 +164,12 @@ export async function startRuntime(
   let writeQueue: Promise<void> = Promise.resolve();
 
   // 云端索引不能只在夜里补——当天说的话白天就搜不到。
-  // 但也不能每句都调 embedding。折中：**最多每 5 分钟补一次**。
+  // 但也不能每句都调 embedding。折中：**每小时补一次**（配合"最近 1 小时直接进上下文"）。
   let lastIndexAt = 0;
   let indexing = false;
 
   const scheduleIndex = (): void => {
-    if (indexing || Date.now() - lastIndexAt < 5 * 60_000) return;
+    if (indexing || Date.now() - lastIndexAt < 60 * 60_000) return;
     indexing = true;
     lastIndexAt = Date.now();
 
