@@ -275,7 +275,7 @@ export async function converse(
   const isTrivial = (text: string): boolean => {
     const clean = text.replace(/[s。！？，、：；]/g, "");
     if (clean.length <= 3) return true;
-    return /^(嗯|在|好|不|没有|没找到|不知道|记得|看到了|听到了|问第几遍)$/.test(clean);
+    return /^(嗯|在|好|不|没有|没找到|不知道|记得|看到了|听到了|问第几遍|只有我问的|都是问话|没看|都是问话)$/.test(clean);
   };
 
   const pool = [
@@ -357,7 +357,10 @@ export async function converse(
         ? []
         : [
             "顺着想的（越往下越具体）：",
-            ...layered.items.map((item) => `- ${item.text.replace(/^s*-s*/, "").replace(/s+/g, " ").slice(0, 50)}`),
+            ...layered.items.map(
+              (item) =>
+                `- ${item.text.replace(/^[\s-]+/, "").replace(/\s+/g, " ").slice(0, 50)}`,
+            ),
           ]),
       ...(options.memory ?? []),
     ],
