@@ -79,6 +79,7 @@ import {
   writeDiary,
   REFLECTION_PROMPT,
   extractGraph,
+  indexNewEvents,
   distillCandidates,
   writeSkillCandidates,
   appendReflections,
@@ -389,6 +390,7 @@ export async function startRuntime(
         if (line.trim() === "") continue;
         try {
           const event = JSON.parse(line) as {
+            id?: string;
             type?: string;
             ts?: string;
             data?: { kind?: string; bvid?: string };
@@ -501,13 +503,14 @@ ${body}`;
     }
 
     // 从账本里读全部记忆（原文在本地，这条路径不花检索的钱）
-    let entries: Array<{ ts: string; text: string; kind?: string }> = [];
+    let entries: Array<{ id: string; ts: string; text: string; kind?: string; role?: string }> = [];
     try {
       const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
       for (const line of text.split("\n")) {
         if (line.trim() === "") continue;
         try {
           const event = JSON.parse(line) as {
+            id?: string;
             type?: string;
             ts?: string;
             data?: { role?: string; text?: string; kind?: string; what?: string; thread?: string };
@@ -526,10 +529,10 @@ ${body}`;
                     : event.data.kind === "felt"
                       ? "心里"
                       : "";
-            entries.push({ ts, text: `${label}：${event.data.what}`, kind: event.data.kind });
+            entries.push({ id: event.id ?? `${ts}-n`, ts, text: `${label}：${event.data.what}`, kind: event.data.kind });
           } else if (event.type === "turn" && typeof event.data?.text === "string") {
             if ((event.data.text ?? "").trim() === "") continue;
-            entries.push({ ts, text: event.data.text.trim() });
+            entries.push({ id: event.id ?? `${ts}-t`, ts, text: event.data.text.trim(), role: event.data.role });
           }
         } catch {
           // 坏行跳过
@@ -552,7 +555,7 @@ ${body}`;
 
     // 写了日期就按日期取；没写日期就**按意思找**（向量检索），
     // 不是整句字面匹配——"昨天聊了什么吗"这种整句是永远匹配不上的。
-    let picked: Array<{ ts: string; text: string }> = [];
+    let picked: Array<{ id?: string; ts: string; text: string; role?: string }> = [];
 
     if (recentFrom !== null) {
       picked = entries.filter((entry) => {
@@ -568,7 +571,7 @@ ${body}`;
       try {
         const hits = await hybridRecall(
           wanted.query,
-          entries.map((entry, index) => ({ id: `e${index}`, text: entry.text, when: entry.ts })),
+          entries.map((entry) => ({ id: entry.id, text: entry.text, when: entry.ts })),
           12,
           {
             now,
@@ -578,13 +581,28 @@ ${body}`;
             cachePath: `${homeDir}/memory/embeddings.ndjson`,
           },
         );
-        const byId = new Map(entries.map((entry, index) => [`e${index}`, entry]));
+        const byId = new Map(entries.map((entry) => [entry.id, entry]));
         picked = hits.flatMap((hit) => {
           const found = byId.get(hit.id);
           return found === undefined ? [] : [found];
         });
       } catch {
         picked = [];
+      }
+
+      // 语义没捞到：退回关键词片段（"昨晚我几点睡的" 里"睡觉"这类能命中）
+      if (picked.length === 0) {
+        const fragments = (wanted.query.match(/[一-龥]{2,3}/g) ?? []).slice(0, 6);
+        const scored = entries
+          .map((entry) => ({
+            entry,
+            hit: fragments.reduce((sum, fragment) => (entry.text.includes(fragment) ? sum + 1 : sum), 0),
+          }))
+          .filter((item) => item.hit > 0)
+          .sort((a, b) => b.hit - a.hit || a.entry.ts.localeCompare(b.entry.ts))
+          .slice(-12);
+
+        picked = scored.map((item) => item.entry);
       }
     }
 
@@ -598,7 +616,9 @@ ${body}`;
         minute: "2-digit",
         hour12: false,
       }).format(at);
-      return `${stamp} ${entry.text.replace(/s+/g, " ").slice(0, 60)}`;
+      const who =
+        entry.role === "user" ? "他说：" : entry.role === "assistant" ? "我说：" : "";
+      return `${stamp} ${who}${entry.text.replace(/s+/g, " ").slice(0, 60)}`;
     });
 
     const label =
@@ -1142,6 +1162,8 @@ ${body}`;
       await reflect(day).catch(() => undefined);
       // 图：抽一次关系（受 schema 约束，抽不出来就不动）
       await extractGraph(fs, homeDir, config.llm, { days: 3 }).catch(() => undefined);
+      // 云端索引：把新记录补进去（不然语义检索永远停在旧数据）
+      await indexNewEvents(fs, homeDir, config.embedding, config.qdrant).catch(() => undefined);
       // 技能：做过 ≥3 次的，写成候选让她自己认
       try {
         const events = (await fs.readFile(`${homeDir}/memory/events.ndjson`))

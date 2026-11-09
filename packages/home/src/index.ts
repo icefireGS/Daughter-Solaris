@@ -271,3 +271,5 @@ export {
 } from "./skill-distill.js";
 
 export { cachedFileSystem } from "./cached-fs.js";
+
+export { indexNewEvents, type IndexResult } from "./memory-index.js";
