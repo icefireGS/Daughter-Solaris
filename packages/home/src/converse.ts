@@ -367,6 +367,7 @@ export async function converse(
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
     ...(openQuestions.length === 0 ? {} : { openQuestions }),
+    ...(options.stickers === undefined || options.stickers.length === 0 ? {} : { stickers: options.stickers }),
     ...(graphLines.length === 0 ? {} : { graphLines }),
     ...(reflectionText === null ? {} : { reflections: [reflectionText] }),
     ...(skillIndex === null ? {} : { skillLines: skillIndex }),

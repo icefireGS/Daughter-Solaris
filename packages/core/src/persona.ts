@@ -80,6 +80,8 @@ export interface PersonaInput {
   character?: string;
   /** 她最近自己归纳出来的认知（"我发现…"）。 */
   reflections?: readonly string[];
+  /** 她手上有的表情包名字。 */
+  stickers?: readonly string[];
   /** 她想过但还没弄明白的事（事实，不是愿望）。 */
   openQuestions?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
@@ -149,6 +151,17 @@ export function renderPersona(input: PersonaInput): string {
   // 1.45 她是什么样的人：性格在内，说话方式在外
   if (input.character !== undefined && input.character.trim() !== "") {
     blocks.push({ text: input.character.trim(), drop: 1 });
+  }
+
+  // 1.48 表情包：有什么、怎么发
+  if (input.stickers !== undefined && input.stickers.length > 0) {
+    blocks.push({
+      drop: 4,
+      text: [
+        `我能发的表情：${input.stickers.join("、")}（写 <表情>名字</表情>，一次一个）`,
+        "不想说话的时候发一个也可以。",
+      ].join("\n"),
+    });
   }
 
   // 1.5 说话的样子：样本比形容词有用得多
