@@ -17,6 +17,8 @@ export interface Vitals {
   fullness: number;
   /** 累 0..1。 */
   fatigue: number;
+  /** 好奇 0..1：心里有没弄明白的事，时间越久越想知道。像饿一样是身体状态。 */
+  curiosity?: number;
   /** 今天已经想了几次。 */
   usedCalls: number;
   /** 今天最多几次。 */
@@ -50,6 +52,9 @@ export function renderVitals(vitals: Vitals): string {
     `体力 ${bar(vitals.stamina)}   0=空 1=满`,
     `饱   ${bar(vitals.fullness)}   0=饿 1=饱`,
     `累   ${bar(vitals.fatigue)}   0=不累 1=很累`,
+    ...(vitals.curiosity === undefined
+      ? []
+      : [`好奇 ${bar(vitals.curiosity)}   0=不想知道 1=很想知道`]),
     `今天想过的次数 ${vitals.usedCalls} / ${vitals.limitCalls}（上限 ${vitals.limitCalls}）`,
   ];
 

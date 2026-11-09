@@ -252,7 +252,7 @@ export function connect(options: ClientOptions): ClientHandle {
             params: { user_id: Number(userId), message: [{ type: "text", data: { text } }] },
           }),
         );
-        log({ ts: new Date().toISOString(), event: "proactive", userId, length: text.length });
+        log({ ts: new Date().toISOString(), event: "proactive", userId, length: text.length, delivered: false });
         return true;
       } catch (error) {
         log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });

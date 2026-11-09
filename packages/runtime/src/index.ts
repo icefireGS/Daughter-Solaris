@@ -1,4 +1,4 @@
-import { cachedFileSystem, hybridRecall } from "@daughter/home";
+import { cachedFileSystem, fromJsonl, hybridRecall, unresolvedTopics } from "@daughter/home";
 import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -1064,6 +1064,26 @@ ${body}`;
     }
   };
 
+  /** 好奇心的值：未解话题 × 沉默时长。连续量，0..1。 */
+  const readCuriosity = async (): Promise<number> => {
+    try {
+      const nodesPath = `${homeDir}/memory/graph/nodes.jsonl`;
+      const edgesPath = `${homeDir}/memory/graph/edges.jsonl`;
+      const graph = fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath));
+      const open = unresolvedTopics(graph, 5);
+
+      const quietHours =
+        lastTalkAt === null ? 24 : Math.min(24, (Date.now() - lastTalkAt.getTime()) / 3_600_000);
+
+      // 未解的事占 60%，沉默时长占 40%
+      const topicPart = Math.min(1, open.length / 3);
+      const timePart = quietHours / 24;
+      return Math.min(1, topicPart * 0.6 + timePart * 0.4);
+    } catch {
+      return 0;
+    }
+  };
+
   const speak = async (): Promise<void> => {
     if (qqHandle === null || !qqHandle.connected() || fatherQq === undefined) return;
 
@@ -1074,7 +1094,12 @@ ${body}`;
     // 注意区别——我们只决定**要不要叫她考虑一下**，说不说是她的事。
     const mood = await readMood(fs, homeDir);
     const lonely = mood.valence <= -0.2;
-    if (need === null && !lonely) return;
+
+    // 好奇心是**身体状态**，不是"该说话了"的开关：
+    // 心里有没弄明白的事越多、越久没跟人说话，它越高。
+    // 高到一定程度她会想找人——要不要开口仍然是她定。
+    const curiosity = await readCuriosity();
+    if (need === null && !lonely && curiosity < 0.6) return;
 
     const warmth = await readWarmth(fs, homeDir, "father");
     const decision = decideToSpeak({
@@ -1168,6 +1193,66 @@ ${body}`;
     if (items.length > 0) log("senses.ndjson", { event: "reflection", count: items.length });
   };
 
+  /** 把某一天的对话总结成一两条记忆（单句没价值，合起来有）。 */
+  const summarizeDay = async (day: string): Promise<void> => {
+    try {
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      const lines: string[] = [];
+
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as { ts?: string; type?: string; data?: { role?: string; text?: string; what?: string } };
+          const ts = event.ts ?? "";
+          const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(ts));
+          if (localDay !== day) continue;
+
+          const body = event.type === "turn" ? (event.data?.text ?? "") : (event.data?.what ?? "");
+          if (body.trim() === "" || body.startsWith("（")) continue;
+          lines.push(`${event.data?.role === "user" ? "他" : "我"}：${body.trim().slice(0, 60)}`);
+        } catch {
+          // 坏行跳过
+        }
+      }
+
+      if (lines.length < 5) return;
+
+      const answer = await withTimeout("总结", 120_000, () =>
+        config.llm.complete({
+          messages: [
+            {
+              role: "system",
+              content: [
+                "把下面这一天的对话，压缩成 1~2 条**你自己记得住的事**。",
+                "格式：一行一条，不超过 40 字，写具体的事（谁说了什么、发生了什么）。",
+                "不要总结心情，不要写「今天聊了很多」这种空话。",
+              ].join("\n"),
+            },
+            { role: "user", content: lines.slice(-120).join("\n") },
+          ],
+        }),
+      ).catch(() => null);
+
+      const summary = (answer?.text ?? "").trim();
+      if (summary === "") return;
+
+      await appendEventSafe(
+        fs,
+        `${homeDir}/memory/events.ndjson`,
+        { now: new Date(), timezone },
+        (id, ts) => ({
+          v: 1,
+          id,
+          ts,
+          type: "note",
+          data: { kind: "summary", what: summary.slice(0, 200), day },
+        }),
+      );
+    } catch {
+      // 总结失败不影响别的
+    }
+  };
+
   const diary = async (): Promise<void> => {
     const now = new Date();
     const day = await pendingDiaryDay(fs, homeDir, now, timezone);
@@ -1182,6 +1267,7 @@ ${body}`;
     // 学会 ≠ 记住：写完日记，从今天的流水里抽 0~2 条"我发现…"
     if (result.written) {
       await reflect(day).catch(() => undefined);
+      await summarizeDay(day).catch(() => undefined);
       // 图：抽一次关系（受 schema 约束，抽不出来就不动）
       await extractGraph(fs, homeDir, config.llm, { days: 3 }).catch(() => undefined);
       // 云端索引：把新记录补进去（不然语义检索永远停在旧数据）

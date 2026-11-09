@@ -185,6 +185,11 @@ export async function converse(
   // 说话方式只用**她自己写的那份**（pnpm train:style 产出）。
   // 原始样本只当语料，不再进提示词——抄作业不等于学会。
   const style = await readLearnedStyle(fs, options.homeDir);
+
+  const lastTalkAt = state.runtime.last_talk === undefined
+    ? now.getTime() - 24 * 3_600_000
+    : Date.parse(String(state.runtime.last_talk));
+  const lastTalk = Number.isFinite(lastTalkAt) ? lastTalkAt : now.getTime() - 24 * 3_600_000;
   const character = await readCharacter(fs, options.homeDir);
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
@@ -384,6 +389,12 @@ export async function converse(
     }).format(now),
     vitals: {
       now: isoZoned(now, timezone),
+      // 好奇心是刻度和她一起看：没弄明白的事越多、越久没说话，它越高
+      curiosity: Math.min(
+        1,
+        Math.min(1, openQuestions.length / 3) * 0.6 +
+          (Math.min(24, (now.getTime() - lastTalk) / 3_600_000) / 24) * 0.4,
+      ),
       stamina: body.stamina,
       fullness: body.fullness,
       fatigue: body.fatigue,
