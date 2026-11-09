@@ -41,7 +41,7 @@ import { addPrinciples } from "./principles.js";
 import { recordPrompt } from "./prompt-log.js";
 import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
-import { readMemorySpace, recentDigest } from "./memory-space.js";
+import { readMemorySpace } from "./memory-space.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
@@ -220,7 +220,6 @@ export async function converse(
   // **整本账本 → 一个池子**：对话、她看过的、想过的、心里难受过的都在里面。
   // 以前笔记只进云端索引、不进本地候选池，同一本账本两种读法。
   const space = await readMemorySpace(log);
-  const recentLines = recentDigest(space, now, options.timezone ?? "Asia/Shanghai", 3, 16, currentPerson);
 
   const spaceCandidates = space
     .filter((entry) => entry.source === "note")
@@ -300,10 +299,6 @@ export async function converse(
     memory: [
       // 她自己写下的"想要"要能再看见——写了才有反馈，否则等于没写
       ...(state.needs ?? []).map((need) => `我一直想着：${need.what}`),
-      // 带时间戳的近况："昨天"是哪一段由她自己算，我们不解释
-      ...(recentLines.length === 0
-        ? []
-        : ["最近几天（时间是我记下的）：", ...recentLines]),
       ...(options.memory ?? []),
     ],
     ...(style === "" ? {} : { style }),
