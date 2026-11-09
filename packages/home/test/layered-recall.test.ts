@@ -35,10 +35,10 @@ describe("一层一层地回忆", () => {
     expect(result.items.map((item) => item.id)).toEqual(["1", "2", "3"]);
   });
 
-  it("线索挑得出具体的词，不吞掉短词", () => {
-    const clues = cluesOf(["我写 影之刃零 左殇，没搜到", "左殇掉下悬崖了"]);
-    expect(clues).toContain("左殇");
-    expect(clues).not.toContain("我");
+  it("线索用上一轮的原句片段，不挑无意义的词", () => {
+    const clues = cluesOf(["我写 <看>影之刃零 左殇</看>，没搜到"]);
+    expect(clues[0]).toContain("左殇");
+    expect(clues.length).toBeLessThanOrEqual(2);
   });
 
   it("已经知道的不重复给", async () => {
