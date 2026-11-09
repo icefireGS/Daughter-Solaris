@@ -163,6 +163,26 @@ export async function startRuntime(
 
   let writeQueue: Promise<void> = Promise.resolve();
 
+  // 云端索引不能只在夜里补——当天说的话白天就搜不到。
+  // 但也不能每句都调 embedding。折中：**最多每 5 分钟补一次**。
+  let lastIndexAt = 0;
+  let indexing = false;
+
+  const scheduleIndex = (): void => {
+    if (indexing || Date.now() - lastIndexAt < 5 * 60_000) return;
+    indexing = true;
+    lastIndexAt = Date.now();
+
+    void indexNewEvents(fs, homeDir, config.embedding, config.qdrant)
+      .then((result) => {
+        if (result.pushed > 0) log("senses.ndjson", { event: "index", pushed: result.pushed, total: result.total });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        indexing = false;
+      });
+  };
+
   /** 写盘排队：调用方不等，顺序不乱。 */
   const queueWrite = (
     port: typeof fs,
@@ -966,6 +986,8 @@ ${body}`;
         log("qq.ndjson", { event: "ignored", reason: "group-not-allowed", thread: threadOf(message) });
         return null;
       }
+
+      scheduleIndex();
 
       // 群里的每条话她都听得见；回不回是她自己的事。
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
