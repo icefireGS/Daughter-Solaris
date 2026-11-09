@@ -227,17 +227,31 @@ export function neighborhood(
 
 /** 按名字找实体（给检索当入口）。 */
 export function findEntities(graph: Graph, query: string, limit = 5): GraphNode[] {
-  const clean = query.replace(/\s+/g, "");
+  const clean = query.replace(/s+/g, "").replace(/[「」《》<>/\?？!！,，。.：:；;'"（）()]/g, "");
   if (clean === "") return [];
 
+  // 整句对整名比较是匹配不上的（"你还记得影之刃零吗" vs "【影之刃零】真最终boss战"）。
+  // 用 2~4 字的片段比：**名字里出现的片段越长，分越高**。
   const scored = graph.nodes
     .map((node) => {
+      const name = node.name.replace(/[「」《》【】]/g, "");
       let score = 0;
-      if (clean.includes(node.name)) score += node.name.length * 2;
-      if (node.name.includes(clean)) score += clean.length;
+
+      for (const size of [4, 3, 2]) {
+        for (let i = 0; i + size <= clean.length; i += 1) {
+          const chunk = clean.slice(i, i + size);
+          if (chunk.length < 2) continue;
+          if (name.includes(chunk)) {
+            score += size * size;
+            break; // 同一个长度只算一次
+          }
+        }
+      }
+
+      if (score > 0 && clean.includes(name)) score += name.length * 4;
       return { node, score };
     })
-    .filter((item) => item.score > 0)
+    .filter((item) => item.score >= 8)
     .sort((a, b) => b.score - a.score);
 
   return scored.slice(0, limit).map((item) => item.node);
@@ -255,10 +269,21 @@ export function renderNeighborhood(
   const byId = new Map(piece.nodes.map((node) => [node.id, node]));
   const nameOf = (nodeId: string): string => byId.get(nodeId)?.name ?? nodeId;
 
-  const lines = piece.edges.map((edge) => {
+  // 同一件事去过很多次（同一部片子看了三遍）只写一行——
+  // 关系是"我和它是什么关系"，不是流水账
+  const seen = new Set<string>();
+  const lines: string[] = [];
+
+  for (const edge of piece.edges) {
+    const key = `${edge.from}|${edge.rel}|${edge.to}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
     const day = edge.when.slice(5, 10);
-    return `- ${nameOf(edge.from)} ${edge.rel} ${nameOf(edge.to)}（${day}）${edge.valid_to === null ? "" : "（已失效）"}`;
-  });
+    lines.push(
+      `- ${nameOf(edge.from)} ${edge.rel} ${nameOf(edge.to)}（${day}）${edge.valid_to === null ? "" : "（已失效）"}`,
+    );
+  }
 
   return lines.join("\n");
 }
