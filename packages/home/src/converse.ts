@@ -41,6 +41,7 @@ import { addPrinciples } from "./principles.js";
 import { recordPrompt } from "./prompt-log.js";
 import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
+import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
@@ -242,6 +243,36 @@ export async function converse(
     text: note.text,
   }));
 
+  // 候选池：对话、她看过的、日记、迁移进来的旧事
+  const pool = [
+    ...toCandidates(samePerson.slice(0, Math.max(0, samePerson.length - limit))),
+    ...spaceCandidates,
+    ...diaryCandidates,
+    ...importCandidates,
+  ];
+
+  // 一层一层地回忆：每轮用**真实的检索**（云端向量优先，没配就字面），
+  // 上一轮找到的线索拼进下一轮的查询。
+  const layered = await layeredRecall({
+    query: options.input.text,
+    rounds: 2,
+    perRound: 4,
+    search: async (query, seen) => {
+      const hits = await hybridRecall(query, pool, 6, {
+        now,
+        currentValence: state.mood.valence,
+        person: currentPerson,
+        ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
+        ...(options.qdrant === undefined ? {} : { qdrant: options.qdrant }),
+        cachePath: `${options.homeDir}/memory/embeddings.ndjson`,
+      });
+
+      return hits
+        .filter((hit) => !seen.has(hit.id))
+        .map((hit) => ({ id: hit.id, text: hit.text, ...(hit.when === undefined ? {} : { when: hit.when }) }));
+    },
+  });
+
   const recalled = await hybridRecall(
     options.input.text,
     [
@@ -301,6 +332,12 @@ export async function converse(
     memory: [
       // 她自己写下的"想要"要能再看见——写了才有反馈，否则等于没写
       ...(state.needs ?? []).map((need) => `我一直想着：${need.what}`),
+      ...(layered.items.length === 0
+        ? []
+        : [
+            "顺着想的（越往下越具体）：",
+            ...layered.items.map((item) => `- ${item.text.replace(/s+/g, " ").slice(0, 50)}`),
+          ]),
       ...(options.memory ?? []),
     ],
     ...(style === "" ? {} : { style }),

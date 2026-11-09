@@ -211,3 +211,5 @@ export {
   type MemoryEntry,
   type MemorySource,
 } from "./memory-space.js";
+
+export { cluesOf, layeredRecall, type LayeredRecallInput, type LayeredRecallResult, type RecallItem } from "./layered-recall.js";
