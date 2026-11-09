@@ -220,7 +220,7 @@ export async function converse(
   // **整本账本 → 一个池子**：对话、她看过的、想过的、心里难受过的都在里面。
   // 以前笔记只进云端索引、不进本地候选池，同一本账本两种读法。
   const space = await readMemorySpace(log);
-  const recentLines = recentDigest(space, now, options.timezone ?? "Asia/Shanghai");
+  const recentLines = recentDigest(space, now, options.timezone ?? "Asia/Shanghai", 3, 16, currentPerson);
 
   const spaceCandidates = space
     .filter((entry) => entry.source === "note")

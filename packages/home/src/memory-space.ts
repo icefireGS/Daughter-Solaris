@@ -135,6 +135,7 @@ export function recentDigest(
   timezone: string,
   days = 3,
   maxLines = 16,
+  person?: string,
 ): string[] {
   const dayKey = (at: Date): string =>
     new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(at);
@@ -156,10 +157,13 @@ export function recentDigest(
     const at = Date.parse(entry.ts);
     if (!Number.isFinite(at) || at < from || at > now.getTime()) continue;
 
+    // 别人的对话不能串进来（笔记是公共的，对话按人分）
+    if (entry.source === "turn" && person !== undefined && entry.person !== person) continue;
+
     const key = dayKey(new Date(at));
     const bucket = byDay.get(key) ?? { notes: [], turns: [] };
     if (entry.source === "note") bucket.notes.push(entry);
-    else if (entry.role === "assistant") bucket.turns.push(entry);
+    else if (entry.role === "assistant" || entry.role === "user") bucket.turns.push(entry);
     byDay.set(key, bucket);
   }
 
@@ -180,6 +184,15 @@ export function recentDigest(
 
     const watched = bucket.notes.filter((note) => note.kind === "watched");
     const other = bucket.notes.filter((note) => note.kind !== "watched");
+
+    // 那天说过话没有，也说出来——不然她不知道"那天的对话值得去翻"
+    if (bucket.turns.length > 0) {
+      const lastHe = [...bucket.turns].reverse().find((turn) => turn.role === "user");
+      const said = lastHe === undefined ? "" : `，他最后说的是「${lastHe.text.replace(/s+/g, " ").slice(0, 22)}」`;
+      lines.push(
+        `${label}：说过 ${bucket.turns.length} 句${said}`,
+      );
+    }
 
     // 一天一行，说清楚**那天看没看**。
     // 只列"有记录的日子"不行——空白那天她会把今天的算上去。
