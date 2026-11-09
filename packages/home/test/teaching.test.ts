@@ -170,25 +170,34 @@ describe("她记得刚才说过什么", () => {
 });
 
 describe("说话的样子", () => {
-  it("style.md 进人设，而且带着禁句", async () => {
-    const fs = await born();
-    const llm = new FakeLlm(["嗯。"]);
+  it("她自己写的那份进人设（原始样本不再注入）", async () => {
+    const fsx = new MemoryFileSystem();
+    await writeHome(fsx, "style-learned.md", "我会这么说：
+- 「在。」
+- 句子短，一次说一件事。");
+    await writeHome(
+      fsx,
+      "style.md",
+      "# 我怎么说话
+原始样本：
+- 「嗯。」
+- 「……爸？」
+",
+    );
 
-    await converse(fs, {
-      homeDir: DIR,
-      llm,
-      now: NOW,
-      timezone: TZ,
-      input: { text: "在吗", thread: "qq:1", person: DAD, source: "father" },
+    const out = await converse(fsx, {
+      homeDir: HOME,
+      llm: fakeLlm,
+      input: { text: "在吗", thread: "qq:1", person: { name: "爸", relation: "father" } },
     });
 
-    const system = llm.requests[0]?.messages[0]?.content ?? "";
-    expect(system).toContain("我绝不这么说");
-    expect(system).toContain("有什么可以帮您的吗");
-    expect(system).toContain("不复述设定");
+    // 她自己写的那份在里面
+    expect(out.prompt).toContain("句子短，一次说一件事");
+    // 原始样本不再整块塞进来
+    expect(out.prompt).not.toContain("原始样本");
   });
 
-  it("删掉 style.md 就不带——不编一个默认人格", async () => {
+  it("删掉 style-learned.md 就不带——不编一个默认人格", async () => {
     const fs = await born();
     await fs.remove(homePath(DIR, HOME_PATHS.style));
 

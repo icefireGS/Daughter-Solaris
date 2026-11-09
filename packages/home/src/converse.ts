@@ -179,7 +179,9 @@ export async function converse(
   };
 
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
-  const style = await readStyle(fs, options.homeDir);
+  // 说话方式只用**她自己写的那份**（pnpm train:style 产出）。
+  // 原始样本只当语料，不再进提示词——抄作业不等于学会。
+  const style = await readLearnedStyle(fs, options.homeDir);
 
   const log = await EventLog.open(fs, homePath(options.homeDir, HOME_PATHS.events));
   const ts = isoZoned(now, timezone);
@@ -737,9 +739,10 @@ async function readTurns(log: EventLog): Promise<TurnRecord[]> {
   return turns;
 }
 
-/** 她说话的样子。没有这个文件就什么都不加——不编一个默认人格。 */
-async function readStyle(fs: FileSystemPort, homeDir: string): Promise<string> {
-  const path = homePath(homeDir, HOME_PATHS.style);
+/** 她说话的样子。**只读她自己写的那份**（pnpm train:style 产出）。
+ *  原始样本只当语料，不再进提示词——抄作业不等于学会。 */
+async function readLearnedStyle(fs: FileSystemPort, homeDir: string): Promise<string> {
+  const path = homePath(homeDir, "style-learned.md");
   if (!(await fs.exists(path))) return "";
   return (await fs.readFile(path)).trim();
 }
