@@ -290,25 +290,10 @@ export async function converse(
     },
   });
 
-  const recalled = await hybridRecall(
-    options.input.text,
-    [
-      // 候选是**全部**历史（不只是最近 6 小时），最近的 limit 条已经直接带上，不重复
-      ...toCandidates(samePerson.slice(0, Math.max(0, samePerson.length - limit))),
-      ...diaryCandidates,
-      ...spaceCandidates,
-      ...importCandidates,
-    ],
-    DEFAULT_RECALL_LIMIT,
-    {
-      now,
-      currentValence: state.mood.valence,
-      person: currentPerson,
-      ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
-      ...(options.qdrant === undefined ? {} : { qdrant: options.qdrant }),
-      cachePath: `${options.homeDir}/memory/embeddings.ndjson`,
-    },
-  );
+  // 迭代检索的结果就是最终结果——不再单独再查一遍（那是白花的钱和重复的记忆）
+  const recalled = layered.items
+    .slice(0, DEFAULT_RECALL_LIMIT)
+    .map((item) => ({ id: item.id, text: item.text, when: item.when ?? "" }));
   const memories = [...(options.memories ?? []), ...recalled];
 
   // 想不起来就说想不起来——不编，也别当成没发生

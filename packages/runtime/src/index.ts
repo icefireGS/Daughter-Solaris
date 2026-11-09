@@ -265,10 +265,6 @@ export async function startRuntime(
     // 主动开口时，输入里只留"没有新消息"这一条世界事实
     const selfText = "（没有新消息。）";
 
-    // 先翻最近三天跟他的交流——这是"回忆"的第一层，人一开口就会先想起来
-    const recentWithHim =
-      message === null ? [] : await recallRecent(3);
-
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -284,7 +280,6 @@ export async function startRuntime(
           principles: message === null ? [] : principles,
           ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
           ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
-          ...(recentWithHim.length === 0 ? {} : { recentLines: recentWithHim }),
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
@@ -319,7 +314,6 @@ export async function startRuntime(
         : "",
     ].filter((line) => line !== "");
 
-    const recentWithHim = await recallRecent(3);
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -329,7 +323,6 @@ export async function startRuntime(
           llm: config.llm,
           input: { text, thread, person: FATHER, source: "father" },
           ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
-          ...(recentWithHim.length === 0 ? {} : { recentLines: recentWithHim }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
           ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
@@ -441,57 +434,6 @@ export async function startRuntime(
   };
 
   /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
-  /** 翻最近几天的记录（跟这个人）。带时间，原样给她。 */
-  const recallRecent = async (days: number, limit = 14): Promise<string[]> => {
-    let entries: Array<{ ts: string; text: string; role?: string }> = [];
-    try {
-      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
-      for (const line of text.split("\n")) {
-        if (line.trim() === "") continue;
-        try {
-          const event = JSON.parse(line) as {
-            type?: string;
-            ts?: string;
-            data?: { role?: string; text?: string; kind?: string; what?: string; thread?: string };
-          };
-          const ts = event.ts ?? "";
-          const thread = event.data?.thread ?? "";
-          if (thread !== "" && fatherQq !== undefined && !thread.includes(fatherQq)) continue;
-          if (event.type === "note" && typeof event.data?.what === "string") {
-            entries.push({ ts, text: `看：${event.data.what}` });
-          } else if (event.type === "turn" && typeof event.data?.text === "string") {
-            const body = event.data.text.trim();
-            if (body === "" || body.startsWith("（")) continue;
-            entries.push({ ts, text: body, role: event.data.role });
-          }
-        } catch {
-          // 坏行跳过
-        }
-      }
-    } catch {
-      return [];
-    }
-
-    const from = Date.now() - days * 86_400_000;
-    return entries
-      .filter((entry) => {
-        const at = Date.parse(entry.ts);
-        return Number.isFinite(at) && at >= from;
-      })
-      .slice(-limit)
-      .map((entry) => {
-        const stamp = new Intl.DateTimeFormat("zh-CN", {
-          timeZone: config.timezone,
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }).format(new Date(entry.ts));
-        return `${stamp} ${entry.role === "user" ? "他" : "我"}：${entry.text.replace(/s+/g, " ").slice(0, 46)}`;
-      });
-  };
-
   /** 她要用一个做法：把那份 SKILL.md 读出来，再让她说。 */
   const finishWithUse = async (
     reply: string,
@@ -506,7 +448,8 @@ export async function startRuntime(
     const fact =
       body === null
         ? `我翻了做法，没有叫「${wanted.name}」的。`
-        : `（我自己翻出这个做法，不是我爸说的。）\n${body}`;
+        : `（我自己翻出这个做法，不是我爸说的。）
+${body}`;
 
     const answered = await mouth.enqueue({
       label: thread === "" ? "use" : thread,
@@ -544,9 +487,14 @@ export async function startRuntime(
           const event = JSON.parse(line) as {
             type?: string;
             ts?: string;
-            data?: { role?: string; text?: string; kind?: string; what?: string };
+            data?: { role?: string; text?: string; kind?: string; what?: string; thread?: string };
           };
           const ts = event.ts ?? "";
+
+          // 只取**当前这个人**的记录；笔记是她自己的，永远在里面
+          const owner = event.data?.thread ?? "";
+          if (event.type !== "note" && owner !== "" && owner !== thread) continue;
+
           if (event.type === "note" && typeof event.data?.what === "string") {
             entries.push({ ts, text: `看：${event.data.what}`, kind: event.data.kind });
           } else if (event.type === "turn" && typeof event.data?.text === "string") {
@@ -923,6 +871,26 @@ export async function startRuntime(
     onMessage: async (message) => {
       if (stopping) return null;
       await touchInbound(fs, homeDir).catch(() => undefined);
+
+      // **来过的每一条都先进记忆**，再谈能不能回。
+      // 她说"没看见过"应该是真没看见，而不是看见了却没记住。
+      await appendEventSafe(
+        fs,
+        `${homeDir}/memory/events.ndjson`,
+        { now: new Date(), timezone: config.timezone },
+        (id, ts) => ({
+          v: 1,
+          id,
+          ts,
+          type: "note",
+          data: {
+            kind: "heard",
+            what: String(message.text ?? "").slice(0, 120),
+            thread: threadOf(message),
+            from: message.nickname ?? message.userId ?? "",
+          },
+        }),
+      ).catch(() => undefined);
 
       // 白名单管的是**她能不能看见**，不是"她能不能回"。
       if (message.kind === "group" && !(config.qq.groups ?? []).includes(message.groupId ?? "")) {

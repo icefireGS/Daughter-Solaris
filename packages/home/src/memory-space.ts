@@ -68,13 +68,16 @@ export function toMemoryEntry(event: RawEvent): MemoryEntry | null {
     const what = data?.what ?? "";
     if (what.trim() === "") return null;
     const kind = data?.kind ?? "note";
+    // 听来的（群消息）要按线程隔离；她自己的笔记是公共的
+    const owner = typeof data?.thread === "string" ? data.thread : "";
+
     return {
       id: event.id,
       ts: event.ts,
-      text: `${KIND_LABEL[kind] ?? ""}：${what.trim()}`,
+      text: `${KIND_LABEL[kind] ?? "听到"}：${what.trim()}`,
       source: "note",
       kind,
-      person: "",
+      person: owner,
     };
   }
 
