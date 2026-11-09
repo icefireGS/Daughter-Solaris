@@ -77,6 +77,9 @@ import {
   touchInbound,
   writeDiary,
   REFLECTION_PROMPT,
+  extractGraph,
+  distillCandidates,
+  writeSkillCandidates,
   appendReflections,
   parseReflections,
   writeDream,
@@ -1120,6 +1123,28 @@ export async function startRuntime(
     // 学会 ≠ 记住：写完日记，从今天的流水里抽 0~2 条"我发现…"
     if (result.written) {
       await reflect(day).catch(() => undefined);
+      // 图：抽一次关系（受 schema 约束，抽不出来就不动）
+      await extractGraph(fs, homeDir, config.llm, { days: 3 }).catch(() => undefined);
+      // 技能：做过 ≥3 次的，写成候选让她自己认
+      try {
+        const events = (await fs.readFile(`${homeDir}/memory/events.ndjson`))
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .flatMap((line) => {
+            try {
+              return [JSON.parse(line)];
+            } catch {
+              return [];
+            }
+          });
+        const candidates = distillCandidates(events);
+        if (candidates.length > 0) {
+          await writeSkillCandidates(fs, homeDir, candidates);
+          log("senses.ndjson", { event: "skill-candidates", count: candidates.length });
+        }
+      } catch {
+        // 提炼失败不影响别的
+      }
     }
     log("diary.ndjson", { day, written: result.written, reason: result.reason });
   };

@@ -287,3 +287,85 @@ export function renderNeighborhood(
 
   return lines.join("\n");
 }
+
+/**
+ * 把抽出来的三元组合进图里。
+ *
+ * 两条规则：
+ *   · 同名同类只留一个节点（幂等，重跑不会越来越多）
+ *   · "在"这类临时关系，新事实来了就把旧的 `valid_to` 填上——
+ *     不是删掉，她知道"那会儿他在玩游戏"
+ */
+export function mergeTriples(
+  graph: Graph,
+  triples: Array<{
+    from: { type: EntityType; name: string };
+    rel: string;
+    to: { type: EntityType; name: string };
+    evidence?: string;
+  }>,
+  options: { when: string; source?: string } = { when: new Date().toISOString() },
+): Graph {
+  const nodes = new Map(graph.nodes.map((node) => [node.id, { ...node }]));
+  const edges = graph.edges.map((edge) => ({ ...edge }));
+
+  const idOf = (entity: { type: EntityType; name: string }): string => {
+    const slugged = slug(entity.name);
+    return `n:${entity.type}:${slugged}`;
+  };
+
+  const touch = (entity: { type: EntityType; name: string }): void => {
+    const id = idOf(entity);
+    const existing = nodes.get(id);
+    if (existing === undefined) {
+      nodes.set(id, {
+        id,
+        type: entity.type,
+        name: entity.name.trim(),
+        first_seen: options.when,
+        last_seen: options.when,
+      });
+      return;
+    }
+    if (existing.last_seen === undefined || options.when > existing.last_seen) {
+      existing.last_seen = options.when;
+    }
+  };
+
+  // 会"过期"的关系：同一个人同一类，新的来了旧的就失效
+  const expiring = new Set(["在"]);
+
+  for (const triple of triples) {
+    touch(triple.from);
+    touch(triple.to);
+
+    const from = idOf(triple.from);
+    const to = idOf(triple.to);
+
+    if (expiring.has(triple.rel)) {
+      for (const edge of edges) {
+        if (edge.from !== from || edge.rel !== triple.rel) continue;
+        if (edge.valid_to === undefined || edge.valid_to === null) edge.valid_to = options.when;
+      }
+    }
+
+    const duplicate = edges.some(
+      (edge) => edge.from === from && edge.rel === triple.rel && edge.to === to,
+    );
+    if (duplicate) continue;
+
+    edges.push({
+      from,
+      rel: triple.rel,
+      to,
+      when: options.when,
+      ...(options.source === undefined ? {} : { source: options.source }),
+      valid_to: null,
+    });
+  }
+
+  return {
+    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    edges,
+  };
+}

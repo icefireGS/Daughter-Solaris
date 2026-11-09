@@ -218,6 +218,7 @@ export {
   buildGraph,
   findEntities,
   fromJsonl,
+  mergeTriples,
   neighborhood,
   personId,
   renderNeighborhood,
@@ -247,3 +248,24 @@ export {
   renderSkillIndex,
   type SkillSummary,
 } from "./skills.js";
+
+export {
+  EXTRACT_PROMPT,
+  SCHEMA,
+  acceptTriple,
+  isNoisyTriple,
+  parseTriples,
+  type AcceptedTriple,
+  type CandidateTriple,
+  type EntitySpec,
+  type RelationName,
+  type RelationSpec,
+} from "./graph-extract.js";
+
+export { extractGraph, type ExtractGraphResult } from "./graph-nightly.js";
+
+export {
+  distillCandidates,
+  writeSkillCandidates,
+  type SkillCandidate,
+} from "./skill-distill.js";

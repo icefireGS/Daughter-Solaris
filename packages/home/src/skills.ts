@@ -13,6 +13,8 @@ import { join } from "node:path";
 
 export interface SkillSummary {
   name: string;
+  /** candidate = 还没转正（她自己认了才算）。 */
+  status?: string;
   /** 什么时候用——从 SKILL.md 的 front matter 里读。 */
   when: string;
   /** 文件路径。 */
@@ -59,7 +61,8 @@ export function listSkills(skillsDir: string): SkillSummary[] {
       if (!existsSync(file)) return [];
       try {
         const parsed = parseSkill(readFileSync(file, "utf8"), entry.name);
-        return [{ name: parsed.name, when: parsed.when, path: file }];
+        const status = /status:s*(w+)/.exec(readFileSync(file, "utf8"))?.[1];
+        return [{ name: parsed.name, when: parsed.when, path: file, ...(status === undefined ? {} : { status }) }];
       } catch {
         return [];
       }
@@ -81,8 +84,9 @@ export function readSkill(skillsDir: string, name: string): string | null {
 /** 渲染进提示词的那几行（只有索引）。 */
 export function renderSkillIndex(skills: readonly SkillSummary[]): string | null {
   if (skills.length === 0) return null;
-  const lines = skills.map((skill) =>
-    skill.when === "" ? `- ${skill.name}` : `- ${skill.name}：${skill.when}`,
-  );
+  const lines = skills.map((skill) => {
+    const mark = skill.status === "candidate" ? "（候选）" : "";
+    return skill.when === "" ? `- ${skill.name}${mark}` : `- ${skill.name}${mark}：${skill.when}`;
+  });
   return ["我会的做法（要用就写 <用>名字</用>）：", ...lines].join("\n");
 }
