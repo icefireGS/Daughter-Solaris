@@ -2,14 +2,17 @@ import { cosine, embed, searchPoints, type EmbeddingConfig, type QdrantConfig } 
 import { recall, type PersonaMemory, type RecallCandidate } from "@daughter/core";
 
 /**
- * 字面 + 向量，一起找。
+ * 混合检索：BM25 和语义**加权融合**，不是二选一。
  *
- * BM25 只认字面重合；向量认意思。两个都要：
- *   · 字面准（她说"轮椅"，记忆里就是"轮椅"）
- *   · 语义宽（她说"带轮子的东西"，也能找到"轮椅"）
+ *   BM25   认字面（她说"轮椅"，记忆里就是"轮椅"）
+ *   语义   认意思（她说"带轮子的东西"，也能找到"轮椅"）
  *
- * 没有 embedding key 的时候自动退回纯字面——不报错、不挡路。
+ * 融合方式：两路各自归一化，0.5 + 0.5 相加后重排。
+ * 没有向量配置就退回纯 BM25——不报错、不挡路。
  */
+const LEXICAL_WEIGHT = 0.5;
+const VECTOR_WEIGHT = 0.5;
+
 export async function hybridRecall(
   query: string,
   candidates: readonly RecallCandidate[],
@@ -19,68 +22,91 @@ export async function hybridRecall(
     currentValence?: number;
     person?: string;
     embedding?: EmbeddingConfig;
-    /** 云端向量索引。配了就先问它要 id，再本地取原文。 */
+    /** 云端向量索引（只存 id 和向量，原文在本地）。 */
     qdrant?: QdrantConfig;
     cachePath?: string;
   } = {},
 ): Promise<PersonaMemory[]> {
-  const lexical = recall(query, candidates, limit, context);
+  if (candidates.length === 0) return [];
 
-  // 有云端索引就先问云端：只发一个查询向量，不发候选内容
-  if (context.qdrant !== undefined && context.embedding !== undefined) {
-    const queryVector = await embed([query], context.embedding);
-    const vector = queryVector[0] ?? [];
-    if (vector.length > 0) {
-      const hits = await searchPoints(context.qdrant, vector, limit * 2);
-      if (hits.length > 0) {
-        const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-        const fromCloud = hits
-          .map((hit) => byId.get(hit.id))
-          .filter((candidate): candidate is RecallCandidate => candidate !== undefined)
-          .slice(0, limit)
-          .map((candidate) => ({ id: candidate.id, when: candidate.when, text: candidate.text }));
-        if (fromCloud.length > 0) return fromCloud;
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+
+  /** 一路结果的归一化分数：第 1 名 1.0，往后线性递减。 */
+  const normalize = (ids: readonly string[], scores?: readonly number[]): Map<string, number> => {
+    const out = new Map<string, number>();
+    const top = Math.max(1, ids.length);
+
+    ids.forEach((id, index) => {
+      const raw = scores?.[index];
+      const value = raw === undefined ? 1 - index / top : Math.min(1, Math.max(0, raw));
+      out.set(id, value);
+    });
+
+    return out;
+  };
+
+  // ① 字面（BM25）：多取一倍，融合时才有得挑
+  const lexical = recall(query, candidates, limit * 2, context);
+  const lexicalScores = normalize(lexical.map((item) => item.id));
+
+  // ② 语义：优先云端索引（只发查询向量），否则本地算
+  let vectorScores = new Map<string, number>();
+
+  if (context.embedding !== undefined) {
+    const queryVector = (await embed([query], context.embedding))[0] ?? [];
+
+    if (queryVector.length > 0 && context.qdrant !== undefined) {
+      const hits = await searchPoints(context.qdrant, queryVector, limit * 2);
+      const known = hits.filter((hit) => byId.has(hit.id));
+      if (known.length > 0) {
+        vectorScores = normalize(
+          known.map((hit) => hit.id),
+          known.map((hit) => hit.score),
+        );
+      }
+    }
+
+    // 云端没配/没结果：本地算（候选少时才划算）
+    if (vectorScores.size === 0 && candidates.length >= 5) {
+      const vectors = await embed([query, ...candidates.map((candidate) => candidate.text)], context.embedding, {
+        ...(context.cachePath === undefined ? {} : { cachePath: context.cachePath }),
+      });
+
+      const q = vectors[0] ?? [];
+      if (q.length > 0) {
+        const scored = candidates
+          .map((candidate, index) => ({
+            id: candidate.id,
+            score: cosine(q, vectors[index + 1] ?? []),
+          }))
+          .filter((item) => item.score > 0.2)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, limit * 2);
+
+        vectorScores = normalize(
+          scored.map((item) => item.id),
+          scored.map((item) => item.score),
+        );
       }
     }
   }
 
-  // 没配向量、或者候选太少，就别花那个钱
-  console.error(`[recall] 候选 ${candidates.length} 条 | 向量:${context.embedding === undefined ? "没配" : "有"}`);
-  if (context.embedding === undefined || candidates.length < 5) return lexical;
+  // ③ 融合：两路加分。只在一路出现的，另一路算 0
+  const fused = new Map<string, number>();
+  for (const [id, score] of lexicalScores) {
+    fused.set(id, (fused.get(id) ?? 0) + score * LEXICAL_WEIGHT);
+  }
+  for (const [id, score] of vectorScores) {
+    fused.set(id, (fused.get(id) ?? 0) + score * VECTOR_WEIGHT);
+  }
 
-  const texts = candidates.map((candidate) => candidate.text);
-  const vectors = await embed([query, ...texts], context.embedding, {
-    ...(context.cachePath === undefined ? {} : { cachePath: context.cachePath }),
-  });
-  if (vectors.length === 0) return lexical;
-
-  const queryVector = vectors[0] ?? [];
-  if (queryVector.length === 0) return lexical;
-
-  // 字面结果给个基础分，向量补上"意思像"的那些
-  const scores = new Map<string, number>();
-  lexical.forEach((memory, index) => {
-    scores.set(memory.id, 1 - index / Math.max(1, lexical.length));
-  });
-
-  candidates.forEach((candidate, index) => {
-    const vector = vectors[index + 1] ?? [];
-    const similarity = cosine(queryVector, vector);
-    if (similarity <= 0.2) return;
-
-    const previous = scores.get(candidate.id) ?? 0;
-    scores.set(candidate.id, previous + similarity * 0.8);
-  });
-
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  return [...scores.entries()]
+  return [...fused.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
-    .map(([id]) => byId.get(id))
-    .filter((candidate): candidate is RecallCandidate => candidate !== undefined)
-    .map((candidate) => ({
-      id: candidate.id,
-      when: candidate.when,
-      text: candidate.text,
-    }));
+    .flatMap(([id]) => {
+      const candidate = byId.get(id);
+      return candidate === undefined
+        ? []
+        : [{ id: candidate.id, when: candidate.when, text: candidate.text }];
+    });
 }
