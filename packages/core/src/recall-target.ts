@@ -13,6 +13,8 @@
 export interface RecallTarget {
   /** 明确的日期（YYYY-MM-DD）。没写就是 null。 */
   date: string | null;
+  /** 她说"最近 N 天"时填 N。跟 date 二选一。 */
+  recentDays: number | null;
   /** 她自己写的说明（可能为空）。 */
   note: string;
 }
@@ -33,6 +35,7 @@ export function parseRecallTarget(query: string, now: Date = new Date(), timezon
     const [, y, m, d] = full;
     return {
       date: `${y}-${pad(Number(m))}-${pad(Number(d))}`,
+      recentDays: null,
       note: trimmed.replace(full[0], "").trim(),
     };
   }
@@ -46,11 +49,21 @@ export function parseRecallTarget(query: string, now: Date = new Date(), timezon
     const [, m, d] = short;
     return {
       date: `${year}-${pad(Number(m))}-${pad(Number(d))}`,
+      recentDays: null,
       note: trimmed.replace(short[0], "").trim(),
     };
   }
 
-  return { date: null, note: trimmed };
+  // "最近三天""最近7天"——天数她自己说，我们只按数字取
+  const recent = /最近s*([一二三四五六七八九十d]+)s*天/.exec(trimmed);
+  if (recent !== null) {
+    const raw = recent[1] ?? "";
+    const zh = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>;
+    const days = Number(raw) || zh[raw] || 3;
+    return { date: null, recentDays: Math.min(30, days), note: trimmed.replace(recent[0], "").trim() };
+  }
+
+  return { date: null, recentDays: null, note: trimmed };
 }
 
 /** 这一天在某个时区的起止时刻（时区换算是算术，不是判断）。 */

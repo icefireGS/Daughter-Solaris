@@ -468,8 +468,17 @@ export async function startRuntime(
     const target = parseRecallTarget(wanted.query, now, timezone);
     const bounds = target.date === null ? null : dayBounds(target.date, timezone);
 
+    // "最近三天"：按**她说的天数**往回推，只取跟他之间的对话
+    const recentFrom =
+      target.recentDays === null ? null : now.getTime() - target.recentDays * 86_400_000;
+
     const picked =
-      bounds === null
+      recentFrom !== null
+        ? entries.filter((entry) => {
+            const at = Date.parse(entry.ts);
+            return Number.isFinite(at) && at >= recentFrom;
+          })
+        : bounds === null
         ? entries
             .filter((entry) => entry.text.includes(wanted.query!.slice(0, 8)))
             .slice(-20)
@@ -491,7 +500,8 @@ export async function startRuntime(
       return `${stamp} ${entry.text.replace(/s+/g, " ").slice(0, 60)}`;
     });
 
-    const label = target.date ?? wanted.query;
+    const label =
+      target.date ?? (target.recentDays === null ? wanted.query : `最近 ${target.recentDays} 天`);
     const fact =
       lines.length === 0
         ? `我翻了账本：${label} 没有记录。`
