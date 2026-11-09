@@ -44,3 +44,7 @@ credentials*
 .secrets/
 .bench-tmp/
 standalone.json
+
+# 训练语料（CLANNAD 剧本，仅本地个人使用，不进仓库）
+training/
+*.rar
