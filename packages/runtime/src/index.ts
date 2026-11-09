@@ -258,6 +258,10 @@ export async function startRuntime(
     // 主动开口时，输入里只留"没有新消息"这一条世界事实
     const selfText = "（没有新消息。）";
 
+    // 先翻最近三天跟他的交流——这是"回忆"的第一层，人一开口就会先想起来
+    const recentWithHim =
+      message === null ? [] : await recallRecent(3);
+
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -272,7 +276,16 @@ export async function startRuntime(
           },
           principles: message === null ? [] : principles,
           ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
-          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
+          ...(memoryFacts.length === 0 && recentWithHim.length === 0
+            ? {}
+            : {
+                memory: [
+                  ...(recentWithHim.length === 0
+                    ? []
+                    : ["我刚翻了自己最近三天的记录：", ...recentWithHim]),
+                  ...memoryFacts,
+                ],
+              }),
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
@@ -305,6 +318,8 @@ export async function startRuntime(
         : "",
     ].filter((line) => line !== "");
 
+    const recentWithHim = await recallRecent(3);
+
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -312,7 +327,16 @@ export async function startRuntime(
           homeDir,
           llm: config.llm,
           input: { text, thread, person: FATHER, source: "father" },
-          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
+          ...(memoryFacts.length === 0 && recentWithHim.length === 0
+            ? {}
+            : {
+                memory: [
+                  ...(recentWithHim.length === 0
+                    ? []
+                    : ["我刚翻了自己最近三天的记录：", ...recentWithHim]),
+                  ...memoryFacts,
+                ],
+              }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
           ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
@@ -424,6 +448,57 @@ export async function startRuntime(
   };
 
   /** 她想看一眼哪里。看到什么就给她什么，看不到就说看不到。 */
+  /** 翻最近几天的记录（跟这个人）。带时间，原样给她。 */
+  const recallRecent = async (days: number, limit = 14): Promise<string[]> => {
+    let entries: Array<{ ts: string; text: string; role?: string }> = [];
+    try {
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as {
+            type?: string;
+            ts?: string;
+            data?: { role?: string; text?: string; kind?: string; what?: string; thread?: string };
+          };
+          const ts = event.ts ?? "";
+          const thread = event.data?.thread ?? "";
+          if (thread !== "" && fatherQq !== undefined && !thread.includes(fatherQq)) continue;
+          if (event.type === "note" && typeof event.data?.what === "string") {
+            entries.push({ ts, text: `看：${event.data.what}` });
+          } else if (event.type === "turn" && typeof event.data?.text === "string") {
+            const body = event.data.text.trim();
+            if (body === "" || body.startsWith("（")) continue;
+            entries.push({ ts, text: body, role: event.data.role });
+          }
+        } catch {
+          // 坏行跳过
+        }
+      }
+    } catch {
+      return [];
+    }
+
+    const from = Date.now() - days * 86_400_000;
+    return entries
+      .filter((entry) => {
+        const at = Date.parse(entry.ts);
+        return Number.isFinite(at) && at >= from;
+      })
+      .slice(-limit)
+      .map((entry) => {
+        const stamp = new Intl.DateTimeFormat("zh-CN", {
+          timeZone: config.timezone,
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(new Date(entry.ts));
+        return `${stamp} ${entry.role === "user" ? "他" : "我"}：${entry.text.replace(/s+/g, " ").slice(0, 46)}`;
+      });
+  };
+
   /** 她自己要回忆的时候，把那段记忆原样摆出来（带时间）。 */
   const finishWithRecall = async (
     reply: string,
