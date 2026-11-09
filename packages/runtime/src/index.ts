@@ -276,16 +276,8 @@ export async function startRuntime(
           },
           principles: message === null ? [] : principles,
           ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
-          ...(memoryFacts.length === 0 && recentWithHim.length === 0
-            ? {}
-            : {
-                memory: [
-                  ...(recentWithHim.length === 0
-                    ? []
-                    : ["我刚翻了自己最近三天的记录：", ...recentWithHim]),
-                  ...memoryFacts,
-                ],
-              }),
+          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
+          ...(recentWithHim.length === 0 ? {} : { recentLines: recentWithHim }),
           ...(stickers.length === 0 ? {} : { stickers }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
@@ -327,16 +319,8 @@ export async function startRuntime(
           homeDir,
           llm: config.llm,
           input: { text, thread, person: FATHER, source: "father" },
-          ...(memoryFacts.length === 0 && recentWithHim.length === 0
-            ? {}
-            : {
-                memory: [
-                  ...(recentWithHim.length === 0
-                    ? []
-                    : ["我刚翻了自己最近三天的记录：", ...recentWithHim]),
-                  ...memoryFacts,
-                ],
-              }),
+          ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
+          ...(recentWithHim.length === 0 ? {} : { recentLines: recentWithHim }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
           ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),

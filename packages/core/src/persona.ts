@@ -74,6 +74,8 @@ export interface PersonaInput {
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 这一轮的话——记忆检索的查询。 */
+  /** 最近几天跟这个人的交流（她自己翻的，带时间）。不进记忆预算。 */
+  recentLines?: readonly string[];
   /** 今天是几号、星期几。她算日期要靠这个。 */
   clock?: string;
   query?: string;
@@ -175,6 +177,15 @@ export function renderPersona(input: PersonaInput): string {
   // 和"此刻"同级，不能被预算裁掉。
   if (input.vitals !== undefined) {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
+  }
+
+  // 2.55 最近几天跟他的交流：这是"回忆"的第一层，人一开口就会先想起来。
+  // 不放进记忆预算——被裁掉的话，她就会拿今天的对话当昨天答。
+  if (input.recentLines !== undefined && input.recentLines.length > 0) {
+    blocks.push({
+      drop: 2,
+      text: ["我刚翻了自己最近几天的记录（时间在上面）：", ...input.recentLines.map((line) => `- ${line}`)].join("\n"),
+    });
   }
 
   // 2.6 记忆：**一份预算，所有块一起竞争**。

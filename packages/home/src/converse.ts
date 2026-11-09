@@ -112,6 +112,8 @@ export interface ConverseOptions {
   memories?: ReadonlyArray<{ id: string; when: string; text: string }>;
   /** 此刻的场合：群聊、私聊、旁听。**告诉她，不替她决定。** */
   situation?: string;
+  /** 最近几天跟这个人的交流（带时间），独立成块，不吃记忆预算。 */
+  recentLines?: readonly string[];
   /** 向量检索配置。不传就纯字面。 */
   embedding?: { apiKey: string; baseUrl: string; model: string };
   /** 云端向量索引。 */
@@ -304,6 +306,9 @@ export async function converse(
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
+    ...(options.recentLines === undefined || options.recentLines.length === 0
+      ? {}
+      : { recentLines: options.recentLines }),
     clock: new Intl.DateTimeFormat("zh-CN", {
       timeZone: timezone,
       year: "numeric",
