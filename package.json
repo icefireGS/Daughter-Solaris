@@ -28,7 +28,8 @@
     "memory:restore": "node scripts/restore.mjs",
     "memory:list": "node scripts/restore.mjs",
     "memory:migrate": "node scripts/restore.mjs latest --migrate --to",
-    "train:style": "node scripts/train-style.mjs"
+    "train:style": "node scripts/train-style.mjs",
+    "graph:build": "cd packages/home && tsx scripts/graph-build.ts"
   },
   "license": "Apache-2.0",
   "devDependencies": {

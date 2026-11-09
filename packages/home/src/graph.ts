@@ -1,0 +1,264 @@
+/**
+ * 从账本里派生出图（L1）。
+ *
+ * 依据 docs/ontology-design.md：**确定性派生优先**——
+ * 看过的、想过的、说过话的人，这些都是白拿的，不用模型。
+ * 只有"角色关系/因果/概念"才留给 LLM 抽取（后面再说）。
+ *
+ * 图是可重建的：删了重新跑一遍就行，原始记录才是家底。
+ */
+
+export type EntityType = "person" | "work" | "topic" | "event" | "place";
+
+export interface GraphNode {
+  id: string;
+  type: EntityType;
+  name: string;
+  attrs?: Record<string, string>;
+  /** 什么时候知道的。 */
+  first_seen?: string;
+  last_seen?: string;
+}
+
+export interface GraphEdge {
+  from: string;
+  rel: string;
+  to: string;
+  /** 发生时间。 */
+  when: string;
+  /** 这条事实从哪条事件来的。 */
+  source?: string;
+  /** 有效期：null 表示到现在还成立。 */
+  valid_to?: string | null;
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+/** 账本里能当输入的形状。 */
+export interface GraphSourceEvent {
+  id: string;
+  ts: string;
+  type: string;
+  data?: {
+    role?: string;
+    text?: string;
+    kind?: string;
+    what?: string;
+    thread?: string;
+  };
+}
+
+const SELF = "n:person:self";
+
+function slug(text: string, max = 24): string {
+  return text
+    .replace(/[\s\u3000]+/g, "")
+    .replace(/[「」《》<>/\\?？!！,，。.：:；;'"（）()]/g, "")
+    .slice(0, max);
+}
+
+export function personId(thread: string): string {
+  return `n:person:${slug(thread, 30) || "unknown"}`;
+}
+
+export function workId(title: string): string {
+  return `n:work:${slug(title)}`;
+}
+
+export function topicId(name: string): string {
+  return `n:topic:${slug(name)}`;
+}
+
+/**
+ * 账本 → 图。
+ *
+ * 不调模型、不联网，同样输入永远得到同样输出。
+ */
+export function buildGraph(events: readonly GraphSourceEvent[]): Graph {
+  const nodes = new Map<string, GraphNode>();
+  const edges: GraphEdge[] = [];
+
+  const touch = (node: GraphNode, ts: string): void => {
+    const existing = nodes.get(node.id);
+    if (existing === undefined) {
+      nodes.set(node.id, { ...node, first_seen: ts, last_seen: ts });
+      return;
+    }
+    if (existing.last_seen === undefined || ts > existing.last_seen) existing.last_seen = ts;
+    if (existing.first_seen === undefined || ts < existing.first_seen) existing.first_seen = ts;
+  };
+
+  // 她自己
+  if (events.length > 0) {
+    const first = events[0];
+    if (first !== undefined) {
+      touch({ id: SELF, type: "person", name: "我", attrs: { relation: "self" } }, first.ts);
+    }
+  }
+
+  for (const event of events) {
+    const data = event.data;
+    if (data === undefined) continue;
+
+    // 对话：说话的人
+    if (event.type === "turn") {
+      const thread = data.thread ?? "";
+      if (thread !== "") {
+        touch(
+          { id: personId(thread), type: "person", name: thread.replace(/^qq:/, ""), attrs: { thread } },
+          event.ts,
+        );
+      }
+      continue;
+    }
+
+    if (event.type !== "note") continue;
+
+    // 看过的：她 --看过--> 作品
+    if (data.kind === "watched" && typeof data.what === "string") {
+      const title = data.what.trim();
+      if (title === "") continue;
+      touch({ id: workId(title), type: "work", name: title, attrs: { kind: "video" } }, event.ts);
+      edges.push({
+        from: SELF,
+        rel: "看过",
+        to: workId(title),
+        when: event.ts,
+        source: event.id,
+        valid_to: null,
+      });
+      continue;
+    }
+
+    // 想知道的：她 --想知道--> 话题（未解）
+    if (data.kind === "wished" && typeof data.what === "string") {
+      const name = data.what.trim();
+      if (name === "") continue;
+      touch({ id: topicId(name), type: "topic", name, attrs: { status: "未解" } }, event.ts);
+      edges.push({
+        from: SELF,
+        rel: "想知道",
+        to: topicId(name),
+        when: event.ts,
+        source: event.id,
+        valid_to: null,
+      });
+      continue;
+    }
+  }
+
+  return {
+    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    edges,
+  };
+}
+
+/** 把图渲染成 JSONL（一行一个，方便 diff 和追加）。 */
+export function toJsonl(graph: Graph): { nodes: string; edges: string } {
+  return {
+    nodes: graph.nodes.map((node) => JSON.stringify(node)).join("\n") + (graph.nodes.length ? "\n" : ""),
+    edges: graph.edges.map((edge) => JSON.stringify(edge)).join("\n") + (graph.edges.length ? "\n" : ""),
+  };
+}
+
+/** 从 JSONL 读回来（坏行跳过）。 */
+export function fromJsonl(nodesText: string, edgesText: string): Graph {
+  const parse = <T>(text: string): T[] =>
+    text
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as T];
+        } catch {
+          return [];
+        }
+      });
+
+  return { nodes: parse<GraphNode>(nodesText), edges: parse<GraphEdge>(edgesText) };
+}
+
+/** 某个实体在几跳之内连着谁——给她的是"一小块图"，不是一堆句子。 */
+export function neighborhood(
+  graph: Graph,
+  id: string,
+  hops = 2,
+  limit = 24,
+): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+  const seenNodes = new Set<string>([id]);
+  const takenEdges: GraphEdge[] = [];
+  let frontier = [id];
+
+  for (let hop = 0; hop < hops; hop += 1) {
+    const next: string[] = [];
+
+    for (const current of frontier) {
+      for (const edge of graph.edges) {
+        if (edge.from !== current && edge.to !== current) continue;
+        if (takenEdges.some((existing) => existing === edge)) continue;
+
+        takenEdges.push(edge);
+        const other = edge.from === current ? edge.to : edge.from;
+        if (!seenNodes.has(other)) {
+          seenNodes.add(other);
+          next.push(other);
+        }
+        if (takenEdges.length >= limit) break;
+      }
+      if (takenEdges.length >= limit) break;
+    }
+
+    frontier = next;
+    if (frontier.length === 0) break;
+  }
+
+  return {
+    nodes: [...seenNodes].flatMap((nodeId) => {
+      const node = byId.get(nodeId);
+      return node === undefined ? [] : [node];
+    }),
+    edges: takenEdges,
+  };
+}
+
+/** 按名字找实体（给检索当入口）。 */
+export function findEntities(graph: Graph, query: string, limit = 5): GraphNode[] {
+  const clean = query.replace(/\s+/g, "");
+  if (clean === "") return [];
+
+  const scored = graph.nodes
+    .map((node) => {
+      let score = 0;
+      if (clean.includes(node.name)) score += node.name.length * 2;
+      if (node.name.includes(clean)) score += clean.length;
+      return { node, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  return scored.slice(0, limit).map((item) => item.node);
+}
+
+/** 一块图 → 给她看的几行话。 */
+export function renderNeighborhood(
+  graph: Graph,
+  id: string,
+  hops = 2,
+): string | null {
+  const piece = neighborhood(graph, id, hops);
+  if (piece.nodes.length <= 1) return null;
+
+  const byId = new Map(piece.nodes.map((node) => [node.id, node]));
+  const nameOf = (nodeId: string): string => byId.get(nodeId)?.name ?? nodeId;
+
+  const lines = piece.edges.map((edge) => {
+    const day = edge.when.slice(5, 10);
+    return `- ${nameOf(edge.from)} ${edge.rel} ${nameOf(edge.to)}（${day}）${edge.valid_to === null ? "" : "（已失效）"}`;
+  });
+
+  return lines.join("\n");
+}

@@ -74,6 +74,8 @@ export interface PersonaInput {
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 这一轮的话——记忆检索的查询。 */
+  /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
+  graphLines?: readonly string[];
   /** 最近几天跟这个人的交流（她自己翻的，带时间）。不进记忆预算。 */
   recentLines?: readonly string[];
   /** 今天是几号、星期几。她算日期要靠这个。 */
@@ -177,6 +179,15 @@ export function renderPersona(input: PersonaInput): string {
   // 和"此刻"同级，不能被预算裁掉。
   if (input.vitals !== undefined) {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
+  }
+
+  // 2.5 关系图：命中实体之后一两跳以内的关联。
+  // 这是"我知道谁和谁是什么关系"，不是流水账，所以单独一块。
+  if (input.graphLines !== undefined && input.graphLines.length > 0) {
+    blocks.push({
+      drop: 2,
+      text: ["我知道的关系：", ...input.graphLines.map((line) => line.trim())].join("\n"),
+    });
   }
 
   // 2.55 最近几天跟他的交流：这是"回忆"的第一层，人一开口就会先想起来。

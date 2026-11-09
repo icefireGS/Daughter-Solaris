@@ -213,3 +213,20 @@ export {
 } from "./memory-space.js";
 
 export { cluesOf, layeredRecall, type LayeredRecallInput, type LayeredRecallResult, type RecallItem } from "./layered-recall.js";
+
+export {
+  buildGraph,
+  findEntities,
+  fromJsonl,
+  neighborhood,
+  personId,
+  renderNeighborhood,
+  toJsonl,
+  topicId,
+  workId,
+  type EntityType,
+  type Graph,
+  type GraphEdge,
+  type GraphNode,
+  type GraphSourceEvent,
+} from "./graph.js";
