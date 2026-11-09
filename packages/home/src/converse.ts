@@ -44,6 +44,7 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { findEntities, fromJsonl, renderNeighborhood } from "./graph.js";
+import { readReflections, renderReflections } from "./reflections.js";
 import { setToldName } from "./people.js";
 import { appendImpression } from "./impressions.js";
 import { addScar, readScars } from "./scars.js";
@@ -221,6 +222,11 @@ export async function converse(
   // 以前对陌生人**不给她日记**——那是怕她说漏家里的私事，
   // 但代价是"面对陌生人时她少了一部分自己"。记忆不删：
   // 日记照给，只在人设里告诉她"这是私事，说给谁听你自己定"。
+  // 认知：她最近自己归纳出来的
+  const reflectionText = renderReflections(
+    readReflections(homePath(options.homeDir, "memory/reflections.jsonl"), 4),
+  );
+
   // 图：命中她这句话里的实体，取一两跳以内的关联
   const graphLines = await readGraphLines(fs, options.homeDir, options.input.text);
 
@@ -350,6 +356,7 @@ export async function converse(
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
     ...(graphLines.length === 0 ? {} : { graphLines }),
+    ...(reflectionText === null ? {} : { reflections: [reflectionText] }),
     ...(options.recentLines === undefined || options.recentLines.length === 0
       ? {}
       : { recentLines: options.recentLines }),

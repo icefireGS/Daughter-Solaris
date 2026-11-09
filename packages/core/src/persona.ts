@@ -74,6 +74,8 @@ export interface PersonaInput {
   /** 检索到的相关记忆，最多取 6 条。 */
   memories?: readonly PersonaMemory[];
   /** 这一轮的话——记忆检索的查询。 */
+  /** 她最近自己归纳出来的认知（"我发现…"）。 */
+  reflections?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
   graphLines?: readonly string[];
   /** 最近几天跟这个人的交流（她自己翻的，带时间）。不进记忆预算。 */
@@ -179,6 +181,14 @@ export function renderPersona(input: PersonaInput): string {
   // 和"此刻"同级，不能被预算裁掉。
   if (input.vitals !== undefined) {
     blocks.push({ text: renderVitals(input.vitals), drop: 1 });
+  }
+
+  // 2.4 认知：她自己归纳出来的东西（不是流水账）
+  if (input.reflections !== undefined && input.reflections.length > 0) {
+    blocks.push({
+      drop: 2,
+      text: ["我最近发现的：", ...input.reflections.map((line) => `- ${line.trim()}`)].join("\n"),
+    });
   }
 
   // 2.5 关系图：命中实体之后一两跳以内的关联。

@@ -230,3 +230,12 @@ export {
   type GraphNode,
   type GraphSourceEvent,
 } from "./graph.js";
+
+export {
+  REFLECTION_PROMPT,
+  appendReflections,
+  parseReflections,
+  readReflections,
+  renderReflections,
+  type Reflection,
+} from "./reflections.js";

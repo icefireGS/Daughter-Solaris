@@ -75,6 +75,9 @@ import {
   tickLife,
   touchInbound,
   writeDiary,
+  REFLECTION_PROMPT,
+  appendReflections,
+  parseReflections,
   writeDream,
 } from "@daughter/home";
 
@@ -1024,6 +1027,50 @@ export async function startRuntime(
     }
   };
 
+  /** 从某一天的记录里归纳出"我发现…"。抽不出来就一条不存。 */
+  const reflect = async (day: string): Promise<void> => {
+    const path = `${homeDir}/memory/events.ndjson`;
+    const text = await fs.readFile(path).catch(() => "");
+    if (text === "") return;
+
+    const dayLines: string[] = [];
+    for (const line of text.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const event = JSON.parse(line) as { ts?: string; type?: string; data?: { text?: string; what?: string; role?: string } };
+        const ts = event.ts ?? "";
+        if (!ts.startsWith(new Date(`${day}T12:00:00+08:00`).toISOString().slice(0, 10))) {
+          // 只取这一天的（用本地日期判断）
+          const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(ts));
+          if (localDay !== day) continue;
+        }
+        const body = event.type === "turn" ? (event.data?.text ?? "") : (event.data?.what ?? "");
+        if (body.trim() === "" || body.startsWith("（")) continue;
+        dayLines.push(body.trim().slice(0, 80));
+      } catch {
+        // 坏行跳过
+      }
+    }
+
+    if (dayLines.length < 3) return;
+
+    const answer = await withTimeout("反思", 120_000, () =>
+      config.llm.complete({
+        messages: [
+          { role: "system", content: REFLECTION_PROMPT },
+          { role: "user", content: dayLines.slice(-40).join("\n") },
+        ],
+      }),
+    ).catch(() => null);
+
+    const raw = typeof answer?.text === "string" ? answer.text : "";
+    if (raw === "") return;
+
+    const items = parseReflections(raw, day, new Date().toISOString());
+    appendReflections(`${homeDir}/memory/reflections.jsonl`, items);
+    if (items.length > 0) log("senses.ndjson", { event: "reflection", count: items.length });
+  };
+
   const diary = async (): Promise<void> => {
     const now = new Date();
     const day = await pendingDiaryDay(fs, homeDir, now, timezone);
@@ -1034,6 +1081,11 @@ export async function startRuntime(
     if (day === today && now.getHours() < 22) return;
 
     const result = await writeDiary(fs, { homeDir, llm: config.llm, day, timezone });
+
+    // 学会 ≠ 记住：写完日记，从今天的流水里抽 0~2 条"我发现…"
+    if (result.written) {
+      await reflect(day).catch(() => undefined);
+    }
     log("diary.ndjson", { day, written: result.written, reason: result.reason });
   };
 
