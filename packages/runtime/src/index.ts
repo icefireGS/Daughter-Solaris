@@ -1,7 +1,6 @@
 import {
   APPRAISE_PROMPT,
   cachedFileSystem,
-  feelEvent,
   feelEventScaled,
   fingerprint,
   fromJsonl,
@@ -326,8 +325,11 @@ export async function startRuntime(
     // 主动开口时，输入里只留"没有新消息"这一条世界事实
     const selfText = "（没有新消息。）";
 
-    void noteTalked();
-    if (message !== null) void appraiseAndFeel(String(message.text ?? ""));
+    // 只有别人真的跟她说话才算——自言自语不降压
+    if (message !== null) {
+      void noteTalked(message.userId === fatherQq ? 1 : 0.5);
+      void appraiseAndFeel(String(message.text ?? ""));
+    }
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -1141,9 +1143,14 @@ ${body}`;
     }
   };
 
-  /** 他说话 = 她被回应：焦虑和孤独会降。 */
-  const noteTalked = async (): Promise<void> => {
-    await feelEvent(fs, homeDir, "talked", new Date()).catch(() => undefined);
+  /**
+   * 有人跟她说话 = 她被回应：焦虑和孤独会降。
+   * **自言自语不算**——自己跟自己说话解不了压。
+   * 陌生人说话也算被回应，但比爸爸弱（按强度缩放）。
+   */
+  const noteTalked = async (weight = 1): Promise<void> => {
+    if (weight <= 0) return;
+    await feelEventScaled(fs, homeDir, "talked", Math.min(1, weight), new Date()).catch(() => undefined);
   };
 
   /** 每轮结束的事件评估：LLM 只判类别和强度，数值仍由状态机算。 */
