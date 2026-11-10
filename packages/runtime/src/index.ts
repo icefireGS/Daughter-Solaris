@@ -393,7 +393,10 @@ export async function startRuntime(
    *
    * 必须走这里，不能绕过——否则 <动手>、<记下> 这些标记在网页窗里不生效。
    */
-  const answerOfText = async (text: string): Promise<{ reply: string | null }> => {
+  const answerOfText = async (
+    text: string,
+    options: { persist?: boolean } = {},
+  ): Promise<{ reply: string | null }> => {
     // 和 QQ 用同一条线程：同一个人，记忆必须连得上
     const thread = `qq:${fatherQq ?? ""}`;
 
@@ -415,6 +418,7 @@ export async function startRuntime(
         converse(fs, {
           homeDir,
           llm: config.llm,
+          persist: options.persist !== false,
           input: { text, thread, person: FATHER, source: "father" },
           ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
@@ -1610,8 +1614,8 @@ ${body}`;
         homeDir,
         llm: config.llm,
         fs,
-        respond: async (text) => {
-          const { reply } = await answerOfText(text);
+        respond: async (text, sayOptions) => {
+          const { reply } = await answerOfText(text, { persist: sayOptions?.test !== true });
           return reply === null ? { why: "她这次没说话" } : { reply };
         },
         ...(config.web.port === undefined ? {} : { port: config.web.port }),

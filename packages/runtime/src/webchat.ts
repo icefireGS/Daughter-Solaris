@@ -29,7 +29,10 @@ export interface WebChatOptions {
    * 把她的话交出去。**必须走 runtime 那条统一的通路**——
    * 否则 <动手>、<记下> 这些标记在网页窗里全都不生效。
    */
-  respond?: (text: string) => Promise<{ reply?: string; why?: string }>;
+  respond?: (
+    text: string,
+    options?: { test?: boolean },
+  ) => Promise<{ reply?: string; why?: string }>;
 }
 
 export interface WebChatHandle {
@@ -137,10 +140,13 @@ export async function startWebChat(options: WebChatOptions): Promise<WebChatHand
 
     if (request.method === "POST" && url === "/say") {
       let text = "";
+      let isTest = false;
       try {
         const body = await readBody(request);
-        const parsed = JSON.parse(body) as { text?: unknown };
+        const parsed = JSON.parse(body) as { text?: unknown; test?: unknown };
         text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+        // 测试消息不进记忆池：只是窗口里试一句
+        isTest = parsed.test === true;
       } catch {
         json(response, 400, { why: "看不懂这个请求" });
         return;
@@ -165,7 +171,7 @@ export async function startWebChat(options: WebChatOptions): Promise<WebChatHand
                 },
                 ...(options.timezone === undefined ? {} : { timezone: options.timezone }),
               }).then((result) => ({ reply: result.reply, silent: result.silent }))
-            : await options.respond(text).then((result) => ({
+            : await options.respond(text, { test: isTest }).then((result) => ({
                 reply: result.reply ?? "",
                 silent: result.reply === undefined,
                 why: result.why,

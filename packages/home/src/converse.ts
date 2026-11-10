@@ -102,6 +102,8 @@ export interface ConverseOptions {
    * 否则每跑一次自检，就假装跟她亲了一次。
    */
   ephemeral?: boolean;
+  /** 只回话、不写进记忆池（测试消息用）。 */
+  persist?: boolean;
   /** 人设总量上限（字符）。默认 6000，超了先砍记忆与风格，核不砍。 */
   maxPersonaChars?: number;
   /** 她的表情库（名字列表）。不传就是不能发表情。 */
@@ -433,11 +435,14 @@ export async function converse(
     prompt: persona,
   }).catch(() => undefined);
 
+  const persist = options.persist !== false;
+
   const userEventId = await appendTurn(fs, log, now, timezone, {
     role: "user",
     text: options.input.text,
     source: options.input.source,
     thread: options.input.thread,
+    ...(persist ? {} : { test: true }),
   });
 
   // 历史走**人设**，不走 assistant 消息。
@@ -725,6 +730,7 @@ async function appendTurn(
     tokensIn?: number;
     tokensOut?: number;
     mood?: { valence: number; energy: number };
+    test?: boolean;
   },
 ): Promise<string> {
   return appendEventSafe(fs, log.path, { now, timezone }, (id, ts) => ({
@@ -738,6 +744,7 @@ async function appendTurn(
     data: {
       role: data.role,
       text: data.text,
+      ...(data.test === undefined ? {} : { test: data.test }),
       ...(data.model === undefined ? {} : { model: data.model }),
       ...(data.tokensIn === undefined ? {} : { tokens_in: data.tokensIn }),
       ...(data.tokensOut === undefined ? {} : { tokens_out: data.tokensOut }),
@@ -808,6 +815,8 @@ async function readTurns(log: EventLog): Promise<TurnRecord[]> {
 
   for (const event of events) {
     if (event.type !== "turn") continue;
+    // 测试消息不进记忆池
+    if ((event.data as { test?: boolean } | undefined)?.test === true) continue;
     // thread 存在 data 里（appendTurn 写在那儿）；顶层那个字段是老的，别只看它
     const data = (event as { data?: { role?: string; text?: string; thread?: string | null; mood?: { valence: number; energy: number } } }).data;
     const topThread = (event as { thread?: string | null }).thread;
