@@ -233,7 +233,7 @@ describe("她读到的言外之意", () => {
     expect((reading?.["data"] as { text?: string }).text).toBe("他今天话很少。");
   });
 
-  it("自己说委屈会真的进状态", async () => {
+  it("她说自己委屈只是记下来，不改情绪", async () => {
     const fs = await born();
     const llm = new FakeLlm(["<心里>委屈</心里>……嗯。"]);
 
@@ -245,9 +245,13 @@ describe("她读到的言外之意", () => {
       input: { text: "刚才那样不对", thread: "qq:1", person: DAD, source: "father" },
     });
 
+    // 情绪只能由状态机给：她写什么都不该直接改数值
     const status = await inspectHome(fs, DIR);
-    expect(status.state?.mood.labels).toContain("委屈");
-    expect(status.state?.mood.valence).toBeLessThan(0);
+    expect(status.state?.mood.valence).toBeGreaterThanOrEqual(0);
+
+    // 但她说的话要留下痕迹：账本里有一条 felt
+    const ledger = await fs.readFile(`${DIR}/memory/events.ndjson`);
+    expect(ledger).toContain("委屈");
   });
 });
 

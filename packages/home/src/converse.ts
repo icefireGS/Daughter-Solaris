@@ -8,6 +8,7 @@ import {
 import {
   extractFeeling,
   extractReading,
+  labelsOf,
   extractSilence,
   extractReport,
   extractImpression,
@@ -23,7 +24,6 @@ import {
   extractWish,
   extractTeaching,
   DEFAULT_RECALL_LIMIT,
-  bodyMoodCeiling,
   bodyOf,
   computeBody,
   personOf,
@@ -61,7 +61,6 @@ import { addScar, readScars } from "./scars.js";
 import { ageGaps, readGaps, writeGaps } from "./gaps.js";
 import { recordStarved as appendStarvedNote } from "./event-id.js";
 import { readDiaries } from "./diary.js";
-import { feel, feelSelf } from "./emotion.js";
 import { touchRelation } from "./relations.js";
 
 /**
@@ -186,11 +185,7 @@ export async function converse(
   });
   state.body = body;
 
-  // 身体只**压**兴奋的上限：饿着累着，高兴不起来。反过来不成立。
-  state.mood = {
-    ...state.mood,
-    energy: Math.min(state.mood.energy, bodyMoodCeiling(body)),
-  };
+  // 体力压低兴奋上限这件事，现在由情绪状态机里的 bodyDrift 负责
 
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
   // 说话方式只用**她自己写的那份**（pnpm train:style 产出）。
@@ -375,7 +370,12 @@ export async function converse(
     ...(resume === undefined ? {} : { resume }),
     state: {
       ...state,
-      mood: { ...state.mood, valence: emotion.valence, energy: emotion.energy },
+      mood: {
+        valence: emotion.valence,
+        energy: emotion.energy,
+        labels: labelsOf(emotion),
+        since: new Date(emotion.at).toISOString(),
+      },
     },
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
@@ -499,6 +499,22 @@ export async function converse(
   const read = extractReading(extracted.reply);
   const reported = extractFeeling(read.reply);
   // 她可以顺手要一个表情；文件不存在就不发
+  // 她说自己心里什么感觉：只记下来，情绪数值仍由状态机给
+  if (options.ephemeral !== true && reported.feeling !== undefined && options.persist !== false) {
+    await appendEventSafe(
+      fs,
+      `${options.homeDir}/memory/events.ndjson`,
+      { now, timezone },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        data: { kind: "felt", what: reported.feeling, thread: options.input.thread },
+      }),
+    ).catch(() => undefined);
+  }
+
   const stickered = extractSticker(reported.reply, options.stickers ?? []);
   // 她可以记住"他告诉我他叫什么"——和平台显示的名字分开存
   const named = extractToldName(stickered.reply);
@@ -538,7 +554,6 @@ export async function converse(
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",
     text: scarred.reply,
-    mood: { valence: state.mood.valence, energy: state.mood.energy },
     source: "self",
     thread: options.input.thread,
     turnId: userEventId,
@@ -625,12 +640,6 @@ export async function converse(
     for (const what of scarred.guilt) {
       await addScar(fs, options.homeDir, what, { now, kind: "guilt" }).catch(() => undefined);
     }
-    // 内疚要多压一刀：不是被说了，是**自己觉得自己做错了**
-    if (scarred.guilt.length > 0) {
-      await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone }).catch(
-        () => undefined,
-      );
-    }
   }
 
   if (options.ephemeral !== true && impressed.impressions.length > 0) {
@@ -645,17 +654,6 @@ export async function converse(
     await setToldName(fs, options.homeDir, options.input.thread, named.name).catch(() => false);
   }
 
-  // 谁来跟她说话都是**事件**。不能因为"是个陌生人"就不心动——那是在替她关机。
-  if (options.ephemeral !== true) {
-    const talkedAt = Date.parse(state.runtime.last_talk ?? "");
-    const gapHours = Number.isFinite(talkedAt) ? (now.getTime() - talkedAt) / 3_600_000 : 0;
-    await feel(
-      fs,
-      options.homeDir,
-      { kind: gapHours > 24 ? "reunion" : "talked" },
-      { now, timezone },
-    );
-  }
 
   // 她读到了什么，只记下来，不发给对方
   if (read.reading !== undefined) {
@@ -664,14 +662,6 @@ export async function converse(
       thread: options.input.thread,
       turnId: assistantEventId,
     });
-  }
-
-  if (options.ephemeral !== true && reported.feeling !== undefined) {
-    await feelSelf(fs, options.homeDir, reported.feeling, { now, timezone });
-  }
-
-  if (options.ephemeral !== true && learned.added.length > 0) {
-    await feel(fs, options.homeDir, { kind: "corrected" }, { now, timezone });
   }
 
   // 亲近感对谁都长：不然她永远不可能跟一个"陌生人"变熟。

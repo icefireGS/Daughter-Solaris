@@ -414,6 +414,7 @@ export {
   BASELINE_BOUNDS,
   bodyDrift,
   driftBaseline,
+  labelsOf,
   decay as decayEmotion,
   deriveDrives,
   feedback as emotionFeedback,

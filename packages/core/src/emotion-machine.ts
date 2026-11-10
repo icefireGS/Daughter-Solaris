@@ -298,3 +298,20 @@ export function wakeThreshold(state: EmotionState): { wake: boolean; why: string
   if (state.valence >= 0.7 && state.energy >= 0.6) return { wake: true, why: "高兴" };
   return { wake: false, why: "没什么" };
 }
+
+/** 用情绪给此刻起个名字——标签也由状态机给，不是谁写的。 */
+export function labelsOf(state: EmotionState): string[] {
+  const labels: Array<[string, boolean]> = [
+    ["安心", state.security >= 0.6 && state.anxiety < 0.2],
+    ["高兴", state.valence >= 0.55],
+    ["闷", state.loneliness >= 0.45],
+    ["烦", state.irritation >= 0.4],
+    ["不安", state.anxiety >= 0.45],
+    ["累", state.energy <= 0.3],
+    ["平静", state.anxiety < 0.2 && Math.abs(state.valence) < 0.3],
+  ];
+
+  const picked = labels.filter(([, ok]) => ok).map(([name]) => name);
+  if (picked.length === 0) picked.push("说不上来");
+  return picked.slice(0, 3);
+}
