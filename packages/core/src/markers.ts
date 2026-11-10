@@ -65,3 +65,16 @@ export function extractRecipient(text: string): { reply: string; name: string | 
   const reply = text.replace(/<发给>[\s\S]*?<\/发给>/g, "").trim();
   return { reply, name: name === "" ? null : name };
 }
+
+/**
+ * 她怎么叫他：<叫他>老爸</叫他>。
+ *
+ * 跟 <名字> 分开：<名字> 是"他告诉我他叫什么"（事实），
+ * <叫他> 是"我以后就这么叫他"（她的偏好）。
+ */
+export function extractCallName(text: string): { reply: string; call: string | null } {
+  const matched = /<叫他>([\s\S]*?)<\/叫他>/.exec(text);
+  const call = matched === null ? null : String(matched[1]).trim().slice(0, 16);
+  const reply = text.replace(/<叫他>[\s\S]*?<\/叫他>/g, "").trim();
+  return { reply, call: call === "" ? null : call };
+}

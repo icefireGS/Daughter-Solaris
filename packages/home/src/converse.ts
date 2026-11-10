@@ -7,6 +7,7 @@ import {
 } from "@daughter/contracts";
 import {
   extractFeeling,
+  extractCallName,
   extractReading,
   labelsOf,
   extractSilence,
@@ -45,6 +46,7 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { drivesOf, feelEventScaled, readEmotion } from "./emotion-store.js";
+import { findByQq, readEntities, setPreferredName } from "./entities.js";
 import {
   addCommitment,
   markReported,
@@ -535,6 +537,18 @@ export async function converse(
       : await addPrinciples(fs, options.homeDir, extracted.lessons);
 
   // 她说"做完了"：把那件事从欠着的列表里拿掉
+  // 她改了对这个人的称呼（<叫他>老爸</叫他>）：存进实体，preferredBy=her
+  const called = extractCallName(scarred.reply);
+  scarred.reply = called.reply;
+  if (called.call !== null && options.ephemeral !== true && options.persist !== false) {
+    const qq = options.input.thread.replace(/^qq:/, "");
+    const people = await readEntities(fs, options.homeDir);
+    const target = findByQq(people, qq);
+    if (target !== undefined) {
+      await setPreferredName(fs, options.homeDir, target.id, called.call).catch(() => null);
+    }
+  }
+
   const reportExtract = extractReport(scarred.reply);
   for (const item of reportExtract.reported) {
     await markReported(fs, options.homeDir, item).catch(() => undefined);

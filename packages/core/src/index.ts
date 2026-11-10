@@ -424,4 +424,11 @@ export {
   type EmotionState,
 } from "./emotion-machine.js";
 
-export { extractRecipient, extractReport, extractSilence, REPORT_CLOSE, REPORT_OPEN } from "./markers.js";
+export {
+  extractCallName,
+  extractRecipient,
+  extractReport,
+  extractSilence,
+  REPORT_CLOSE,
+  REPORT_OPEN,
+} from "./markers.js";
