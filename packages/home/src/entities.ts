@@ -1,30 +1,68 @@
 /**
- * 实体与称呼。
+ * 实体（人）的结构化记录。
  *
- * 问题本质：记忆里只有字符串名字，没有"对象"。
- * 同一个人有 QQ 昵称、备注、id、她起的名字——这些是**别名集**；
- * 她习惯怎么叫，是**她的偏好**（preferred），不是任何外部字段。
+ * 一个人身上挂的不止一个名字：
+ *   · 外部身份：QQ 号、昵称、备注
+ *   · 他自称什么（"爸爸回来了"里的"爸爸"）
+ *   · 她怎么叫他（preferred，可以是她自己起的）
+ *   · 跟她的关系（父亲/朋友/陌生人）
+ *   · 其他实体指向他的关系（谁是谁的谁）
  *
- * 用 id 认人，用 preferred 称呼。名字能重，id 不会。
+ * 这些放到一起才叫"认得这个人"。只存一个名字，换个昵称她就认不出了。
+ *
+ * 形状（v2）：
+ *   {
+ *     id: "entity:person:<qq>",
+ *     kind: "person",
+ *     identity: { qq, nickname, remark, selfCall: [] },   ← 外部给的身份
+ *     names: ["示例联系人A", "700003", "爸"],            ← 别名集（自动包含 identity 里的值）
+ *     preferred: "爸",                                     ← 她习惯怎么叫
+ *     preferredBy: "her" | "derived",
+ *     relations: [{ rel: "是父亲于", to: "entity:self" }],  ← 本体关系（以后进图）
+ *     since, lastSeen
+ *   }
+ *
+ * 认人靠 id；称呼靠 preferred；关系结构留给图和查询。
  */
 import type { FileSystemPort } from "@daughter/state";
 import { homePath } from "./layout.js";
 
 export type EntityKind = "person" | "work" | "topic" | "place";
 
+export interface EntityIdentity {
+  /** QQ 号等外部账号。 */
+  qq?: string;
+  /** QQ 昵称。 */
+  nickname?: string;
+  /** QQ 备注。 */
+  remark?: string;
+  /** 他自称什么（"爸爸回来了"里的"爸爸"）。 */
+  selfCall?: string[];
+}
+
+export interface EntityRelation {
+  /** 关系名：是父亲于 / 是朋友于 / 工作于… */
+  rel: string;
+  /** 指向的实体 id 或实体名。 */
+  to: string;
+}
+
 export interface Entity {
-  /** 稳定身份：entity:person:<qq号> */
   id: string;
   kind: EntityKind;
-  /** 所有已知叫法（别人怎么称呼、id、她起过的名字）。 */
+  /** 外部身份（结构化，不只一个名字）。 */
+  identity?: EntityIdentity;
+  /** 所有已知叫法。 */
   names: string[];
   /** 她习惯怎么叫。 */
   preferred: string;
-  /** 这个称呼是她自己定的，还是外部给的默认值。 */
+  /** 称呼是谁定的。 */
   preferredBy?: "her" | "derived";
-  /** 外部绑定：qq 号等。 */
-  bound?: { qq?: string };
+  /** 本体关系。 */
+  relations?: EntityRelation[];
   since: string;
+  /** 最后一次出现（说话/被提到）。 */
+  lastSeen?: string;
 }
 
 const FILE = "entities.json";
@@ -33,11 +71,60 @@ export function personEntityId(qq: string): string {
   return `entity:person:${qq}`;
 }
 
+/** 把 identity 里的名字都算进别名集。 */
+function withIdentityNames(entity: Entity): Entity {
+  const extra = [
+    entity.identity?.nickname,
+    entity.identity?.remark,
+    entity.identity?.qq,
+    ...(entity.identity?.selfCall ?? []),
+  ].filter((value): value is string => typeof value === "string" && value.trim() !== "");
+
+  return { ...entity, names: [...new Set([...entity.names, ...extra])] };
+}
+
+/** 读旧格式也能用（v1 只有 names/preferred/bound）。 */
+function migrate(raw: unknown): Entity | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const item = raw as Partial<Entity> & { bound?: { qq?: string } };
+
+  if (typeof item.id !== "string" || item.id === "") return null;
+
+  const qq = item.identity?.qq ?? item.bound?.qq;
+  const identity: EntityIdentity = {
+    ...(item.identity ?? {}),
+    ...(qq === undefined ? {} : { qq }),
+  };
+
+  const names = Array.isArray(item.names) ? item.names.filter((n): n is string => typeof n === "string") : [];
+
+  return withIdentityNames({
+    id: item.id,
+    kind: item.kind ?? "person",
+    ...(Object.keys(identity).length === 0 ? {} : { identity }),
+    names: names.length === 0 ? [item.id] : names,
+    preferred:
+      typeof item.preferred === "string" && item.preferred !== ""
+        ? item.preferred
+        : (identity.nickname ?? qq ?? item.id),
+    ...(item.preferredBy === "her" || item.preferredBy === "derived"
+      ? { preferredBy: item.preferredBy }
+      : {}),
+    ...(Array.isArray(item.relations) ? { relations: item.relations } : {}),
+    since: typeof item.since === "string" ? item.since : new Date().toISOString(),
+    ...(typeof item.lastSeen === "string" ? { lastSeen: item.lastSeen } : {}),
+  });
+}
+
 export async function readEntities(fs: FileSystemPort, homeDir: string): Promise<Entity[]> {
   const path = homePath(homeDir, FILE);
   if (!(await fs.exists(path))) return [];
   try {
-    return JSON.parse(await fs.readFile(path)) as Entity[];
+    const raw = JSON.parse(await fs.readFile(path)) as unknown[];
+    return raw.flatMap((item) => {
+      const migrated = migrate(item);
+      return migrated === null ? [] : [migrated];
+    });
   } catch {
     return [];
   }
@@ -51,14 +138,13 @@ export async function writeEntities(
   await fs.writeFile(homePath(homeDir, FILE), `${JSON.stringify(list, null, 2)}\n`);
 }
 
-/** 按 QQ 号找实体。 */
 export function findByQq(list: readonly Entity[], qq: string): Entity | undefined {
-  return list.find((item) => item.bound?.qq === qq || item.id === personEntityId(qq));
+  return list.find((item) => item.identity?.qq === qq || item.id === personEntityId(qq));
 }
 
 /**
- * 认人：有就更新别名，没有就新建。
- * 新建时 preferred 依次取：备注/昵称 → id。
+ * 认人：有就补身份信息（昵称/备注），没有就新建。
+ * 称呼的默认值依次取：备注 → 昵称 → id。
  */
 export async function ensurePerson(
   fs: FileSystemPort,
@@ -69,33 +155,44 @@ export async function ensurePerson(
   const list = await readEntities(fs, homeDir);
   const found = findByQq(list, person.qq);
 
-  const incoming = [person.remark, person.nickname, person.qq].filter(
-    (name): name is string => typeof name === "string" && name.trim() !== "",
-  );
+  const identity: EntityIdentity = {
+    qq: person.qq,
+    ...(person.nickname === undefined ? {} : { nickname: person.nickname }),
+    ...(person.remark === undefined ? {} : { remark: person.remark }),
+  };
 
   if (found !== undefined) {
-    const merged = [...new Set([...found.names, ...incoming])];
-    if (merged.length !== found.names.length) {
-      const next = list.map((item) => (item.id === found.id ? { ...item, names: merged } : item));
-      await writeEntities(fs, homeDir, next);
-    }
-    return { ...found, names: merged };
+    const mergedIdentity: EntityIdentity = { ...found.identity, ...identity };
+    const next = withIdentityNames({
+      ...found,
+      identity: mergedIdentity,
+      lastSeen: now.toISOString(),
+    });
+
+    await writeEntities(
+      fs,
+      homeDir,
+      list.map((item) => (item.id === found.id ? next : item)),
+    );
+    return next;
   }
 
-  const created: Entity = {
+  const created = withIdentityNames({
     id: personEntityId(person.qq),
-    kind: "person",
-    names: [...new Set(incoming.length === 0 ? [person.qq] : incoming)],
-    preferred: incoming[0] ?? person.qq,
-    bound: { qq: person.qq },
+    kind: "person" as const,
+    identity,
+    names: [person.qq],
+    preferred: person.remark ?? person.nickname ?? person.qq,
+    preferredBy: "derived" as const,
     since: now.toISOString(),
-  };
+    lastSeen: now.toISOString(),
+  });
 
   await writeEntities(fs, homeDir, [...list, created]);
   return created;
 }
 
-/** 她自己改称呼：<名字>老爸</名字>。原名字留在别名里。 */
+/** 她自己改称呼：原名字留在别名里。 */
 export async function setPreferredName(
   fs: FileSystemPort,
   homeDir: string,
@@ -106,12 +203,12 @@ export async function setPreferredName(
   const found = list.find((item) => item.id === entityId);
   if (found === undefined || name.trim() === "") return null;
 
-  const next: Entity = {
+  const next = withIdentityNames({
     ...found,
     preferred: name.trim(),
-    preferredBy: "her",
-    names: [...new Set([...found.names, name.trim()])],
-  };
+    preferredBy: "her" as const,
+    names: [...found.names, name.trim()],
+  });
 
   await writeEntities(
     fs,
@@ -121,7 +218,52 @@ export async function setPreferredName(
   return next;
 }
 
-/** 把名字解析成实体（账号里出现的人名/昵称/她起的名字都能对上）。 */
+/** 他自称什么（"爸爸回来了"）——以后由评估器填，现在先提供入口。 */
+export async function addSelfCall(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  call: string,
+): Promise<Entity | null> {
+  const list = await readEntities(fs, homeDir);
+  const found = list.find((item) => item.id === entityId);
+  if (found === undefined || call.trim() === "") return null;
+
+  const identity: EntityIdentity = {
+    ...found.identity,
+    selfCall: [...new Set([...(found.identity?.selfCall ?? []), call.trim()])],
+  };
+
+  const next = withIdentityNames({ ...found, identity });
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => (item.id === entityId ? next : item)),
+  );
+  return next;
+}
+
+/** 加一条本体关系（以后由 nightly 图抽取合并进图）。 */
+export async function addRelation(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  relation: EntityRelation,
+): Promise<void> {
+  const list = await readEntities(fs, homeDir);
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => {
+      if (item.id !== entityId) return item;
+      const relations = item.relations ?? [];
+      const exists = relations.some((r) => r.rel === relation.rel && r.to === relation.to);
+      return exists ? item : { ...item, relations: [...relations, relation] };
+    }),
+  );
+}
+
+/** 名字 → 实体（preferred、别名、id 都能对上）。 */
 export function resolveByName(list: readonly Entity[], name: string): Entity | undefined {
   const clean = name.trim();
   if (clean === "") return undefined;
@@ -129,6 +271,7 @@ export function resolveByName(list: readonly Entity[], name: string): Entity | u
   return (
     list.find((item) => item.preferred === clean) ??
     list.find((item) => item.names.includes(clean)) ??
+    list.find((item) => item.id === clean) ??
     undefined
   );
 }

@@ -351,3 +351,10 @@ export {
   type Entity,
   type EntityKind,
 } from "./entities.js";
+
+export {
+  addRelation,
+  addSelfCall,
+  type EntityIdentity,
+  type EntityRelation,
+} from "./entities.js";

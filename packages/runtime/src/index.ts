@@ -318,7 +318,7 @@ export async function startRuntime(
           new Date(),
         );
         person = {
-          name: entity.bound?.qq === fatherQq ? "爸" : entity.preferred,
+          name: entity.identity?.qq === fatherQq ? "爸" : entity.preferred,
           relation: message.userId === fatherQq ? "father" : "stranger",
         };
       } catch {
@@ -1379,7 +1379,7 @@ ${body}`;
     const roster = people
       .filter((person) => person.kind === "person")
       .slice(0, 8)
-      .map((person) => (person.bound?.qq === fatherQq ? "爸" : person.preferred))
+      .map((person) => (person.identity?.qq === fatherQq ? "爸" : person.preferred))
       .join("、");
 
     const { reply } = await answerOf(null, need, roster === "" ? undefined : `我认识的人：${roster}`);
@@ -1388,7 +1388,7 @@ ${body}`;
     const chosen = extractRecipient(reply);
     const picked = chosen.name === null ? undefined : resolveByName(people, chosen.name);
     const target = {
-      id: picked?.bound?.qq ?? String(fatherQq ?? ""),
+      id: picked?.identity?.qq ?? String(fatherQq ?? ""),
       name: picked?.preferred ?? "爸",
     };
     const body = chosen.reply === "" ? reply : chosen.reply;
