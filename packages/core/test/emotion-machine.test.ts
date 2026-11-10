@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMOTION_BASELINE,
   bodyDrift,
+  driftBaseline,
   apply,
   decay,
   deriveDrives,
@@ -94,5 +95,25 @@ describe("身体拖着情绪", () => {
     const calm = { ...EMOTION_BASELINE, energy: 0.8 };
     const late = bodyDrift(calm, { fullness: 1, fatigue: 0, hour: 1 }, 3);
     expect(late.energy).toBeLessThan(0.8);
+  });
+});
+
+describe("基线漂移", () => {
+  it("长期偏高会把平时往上推，但有边界", () => {
+    const baseline = { ...EMOTION_BASELINE, anxiety: 0.05 };
+    const current = { ...EMOTION_BASELINE, anxiety: 0.9 };
+
+    let b = baseline;
+    for (let i = 0; i < 2000; i += 1) b = driftBaseline(b, current, 1);
+
+    expect(b.anxiety).toBeGreaterThan(0.05);
+    expect(b.anxiety).toBeLessThanOrEqual(0.4); // BASELINE_BOUNDS 上限
+  });
+
+  it("只漂一点，不会一夜之间变人", () => {
+    const baseline = { ...EMOTION_BASELINE };
+    const current = { ...EMOTION_BASELINE, anxiety: 0.9 };
+    const after = driftBaseline(baseline, current, 1);
+    expect(after.anxiety).toBeLessThan(0.3);
   });
 });

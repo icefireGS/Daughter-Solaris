@@ -62,7 +62,11 @@ export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, nu
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 /** 时间衰减：焦虑/烦躁/孤独半衰期约 4.6 小时；愉悦/安心往基线回落。 */
-export function decay(state: EmotionState, now: number): EmotionState {
+export function decay(
+  state: EmotionState,
+  now: number,
+  baseline: EmotionState = EMOTION_BASELINE,
+): EmotionState {
   const hours = Math.max(0, (now - state.at) / 3_600_000);
   if (hours === 0) return state;
 
@@ -74,8 +78,8 @@ export function decay(state: EmotionState, now: number): EmotionState {
     anxiety: state.anxiety * fade,
     irritation: state.irritation * fade,
     loneliness: state.loneliness * fade,
-    valence: drift(state.valence, EMOTION_BASELINE.valence),
-    security: drift(state.security, EMOTION_BASELINE.security),
+    valence: drift(state.valence, baseline.valence),
+    security: drift(state.security, baseline.security),
     energy: clamp(state.energy, 0, 1),
     at: now,
   };
@@ -153,9 +157,10 @@ export function tick(
   state: EmotionState,
   now: number,
   event?: EmotionEvent,
+  baseline: EmotionState = EMOTION_BASELINE,
 ): EmotionState {
   const hours = Math.max(0, (now - state.at) / 3_600_000);
-  let next = decay(state, now);
+  let next = decay(state, now, baseline);
   next = feedback(next, hours);
   if (event !== undefined) next = apply(next, event, now);
   return { ...next, at: now };
@@ -224,6 +229,39 @@ export function bodyDrift(
     anxiety: clamp(anxiety, 0, 1),
     energy: clamp(energy, 0, 1),
   };
+}
+
+/** 基线能漂的范围（防极端经历把人钉死）。 */
+export const BASELINE_BOUNDS = {
+  valence: [-0.2, 0.6],
+  energy: [0.3, 0.9],
+  anxiety: [0.05, 0.4],
+  irritation: [0.02, 0.35],
+  loneliness: [0, 0.4],
+  security: [0.25, 0.9],
+} as const;
+
+/**
+ * 享乐适应：长期偏高的状态会把"平时"往上推一点。
+ * 很慢——每小时只挪 0.5%，而且有边界。
+ * **只能来自事件**（状态本身），不能来自自报。
+ */
+export function driftBaseline(
+  baseline: EmotionState,
+  current: EmotionState,
+  hours: number,
+): EmotionState {
+  if (hours <= 0) return baseline;
+  const rate = Math.min(0.05, 0.005 * hours); // 每小时 0.5%，最多 5%
+
+  const next: EmotionState = { ...baseline };
+  for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
+    const moved = baseline[key] + (current[key] - baseline[key]) * rate;
+    const [lo, hi] = BASELINE_BOUNDS[key];
+    next[key] = clamp(moved, lo, hi);
+  }
+
+  return { ...next, at: baseline.at };
 }
 
 /** 从情绪派生驱动力——驱动不再由我们单独算。 */

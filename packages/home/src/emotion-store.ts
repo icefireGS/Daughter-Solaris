@@ -8,6 +8,7 @@ import type { FileSystemPort } from "@daughter/state";
 import {
   EMOTION_BASELINE,
   applyScaled,
+  driftBaseline,
   bodyDrift,
   deriveDrives,
   tickEmotion as tick,
@@ -20,21 +21,38 @@ import { readPersonality } from "./personality.js";
 const FILE = "emotion.json";
 
 /** 读出来，顺便按现在的时间做一次衰减——读到的一直是"此刻的她"。 */
+/** 长期那个"平时"（会随经历缓慢漂移）。 */
+export async function readBaseline(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<EmotionState> {
+  try {
+    const raw = JSON.parse(await fs.readFile(homePath(homeDir, FILE))) as {
+      baseline?: Partial<EmotionState>;
+    };
+    return { ...EMOTION_BASELINE, ...(raw.baseline ?? {}) };
+  } catch {
+    return { ...EMOTION_BASELINE };
+  }
+}
+
 export async function readEmotion(
   fs: FileSystemPort,
   homeDir: string,
   now: Date,
 ): Promise<EmotionState> {
   const path = homePath(homeDir, FILE);
+  const baseline = await readBaseline(fs, homeDir);
+
   if (!(await fs.exists(path))) {
-    return { ...EMOTION_BASELINE, at: now.getTime() };
+    return { ...baseline, at: now.getTime() };
   }
 
   try {
     const raw = JSON.parse(await fs.readFile(path)) as Partial<EmotionState>;
-    return tick({ ...EMOTION_BASELINE, ...raw, at: raw.at ?? now.getTime() }, now.getTime());
+    return tick({ ...baseline, ...raw, at: raw.at ?? now.getTime() }, now.getTime(), undefined, baseline);
   } catch {
-    return { ...EMOTION_BASELINE, at: now.getTime() };
+    return { ...baseline, at: now.getTime() };
   }
 }
 
@@ -55,7 +73,14 @@ export async function feelEvent(
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
   const next = tick(current, now.getTime(), event);
-  await saveEmotion(fs, homeDir, next);
+  // 基线：很慢地朝现在的状态挪（享乐适应），每小时挪一点
+  const baseline = await readBaseline(fs, homeDir);
+  const drifted = driftBaseline(baseline, next, 1 / 12);
+  await fs.writeFile(
+    homePath(homeDir, FILE),
+    `${JSON.stringify({ ...next, baseline: drifted }, null, 2)}
+`,
+  );
   return next;
 }
 
