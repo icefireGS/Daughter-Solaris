@@ -1069,7 +1069,11 @@ ${body}`;
     onConnected: async () => {
       // 她"知道有谁"的来源：好友列表。新出现的人=有人加了她。
       try {
-        const friends = ((await qqHandle?.listFriends()) ?? []).map((friend) => ({
+        const selfId = config.qq.selfId;
+        const friends = ((await qqHandle?.listFriends()) ?? [])
+          // 她自己也在好友列表里——那不是"认识的人"
+          .filter((friend) => selfId === undefined || friend.userId !== selfId)
+          .map((friend) => ({
           ...friend,
           name: friend.name.trim() === "" ? friend.userId : friend.name,
         }));
