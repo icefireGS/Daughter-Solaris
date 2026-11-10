@@ -25,7 +25,7 @@ export function entityTriples(entity: Entity): Array<{ rel: string; to: string }
   if (entity.identity?.qq !== undefined) triples.push({ rel: "QQ号", to: entity.identity.qq });
   if (entity.identity?.nickname !== undefined) triples.push({ rel: "QQ昵称", to: entity.identity.nickname });
   if (entity.identity?.remark !== undefined) triples.push({ rel: "备注", to: entity.identity.remark });
-  for (const call of entity.identity?.selfCall ?? []) triples.push({ rel: "他自称", to: call });
+  for (const call of entity.identity?.saidNames ?? []) triples.push({ rel: "他自称", to: call });
   for (const relation of entity.relations ?? []) triples.push({ rel: relation.rel, to: relation.to });
 
   return triples;

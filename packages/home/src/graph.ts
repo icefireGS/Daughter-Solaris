@@ -20,6 +20,22 @@ export interface GraphNode {
   last_seen?: string;
 }
 
+/** 可信度排序：她自己认的 > 直接观察 > 引述 > 抽取推断。 */
+export function provenanceRank(edge: GraphEdge): number {
+  switch (edge.provenance) {
+    case "hers":
+      return 0;
+    case "observed":
+      return 1;
+    case "claim":
+      return 2;
+    case "inferred":
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 export interface GraphEdge {
   from: string;
   rel: string;
@@ -275,6 +291,9 @@ export function renderNeighborhood(
 ): string | null {
   const piece = neighborhood(graph, id, hops);
   if (piece.nodes.length <= 1) return null;
+
+  // 她自己认的、直接看到的东西排前面；抽取推断的排后面
+  piece.edges.sort((a, b) => provenanceRank(a) - provenanceRank(b));
 
   const byId = new Map(piece.nodes.map((node) => [node.id, node]));
   const nameOf = (nodeId: string): string => byId.get(nodeId)?.name ?? nodeId;

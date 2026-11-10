@@ -36,8 +36,8 @@ export interface EntityIdentity {
   nickname?: string;
   /** QQ 备注。 */
   remark?: string;
-  /** 他自称什么（"爸爸回来了"里的"爸爸"）。 */
-  selfCall?: string[];
+  /** 他说过自己叫什么（"叫我老王"）。**声明，不是认定**。 */
+  saidNames?: string[];
 }
 
 export interface EntityRelation {
@@ -82,7 +82,7 @@ function withIdentityNames(entity: Entity): Entity {
     entity.identity?.nickname,
     entity.identity?.remark,
     entity.identity?.qq,
-    ...(entity.identity?.selfCall ?? []),
+    ...(entity.identity?.saidNames ?? []),
   ].filter((value): value is string => typeof value === "string" && value.trim() !== "");
 
   return { ...entity, names: [...new Set([...entity.names, ...extra])] };
@@ -96,9 +96,14 @@ function migrate(raw: unknown): Entity | null {
   if (typeof item.id !== "string" || item.id === "") return null;
 
   const qq = item.identity?.qq ?? item.bound?.qq;
+  const legacy = item.identity as { selfCall?: string[] } | undefined;
   const identity: EntityIdentity = {
     ...(item.identity ?? {}),
     ...(qq === undefined ? {} : { qq }),
+    // 旧字段 selfCall 并进来
+    ...(legacy?.selfCall === undefined
+      ? {}
+      : { saidNames: [...new Set([...(item.identity?.saidNames ?? []), ...legacy.selfCall])] }),
   };
 
   const names = Array.isArray(item.names) ? item.names.filter((n): n is string => typeof n === "string") : [];
@@ -223,8 +228,8 @@ export async function setPreferredName(
   return next;
 }
 
-/** 他自称什么（"爸爸回来了"）——以后由评估器填，现在先提供入口。 */
-export async function addSelfCall(
+/** 他说过自己叫什么（声明）——只记原话，不认定。 */
+export async function addSaidName(
   fs: FileSystemPort,
   homeDir: string,
   entityId: string,
@@ -236,7 +241,7 @@ export async function addSelfCall(
 
   const identity: EntityIdentity = {
     ...found.identity,
-    selfCall: [...new Set([...(found.identity?.selfCall ?? []), call.trim()])],
+    saidNames: [...new Set([...(found.identity?.saidNames ?? []), call.trim()])],
   };
 
   const next = withIdentityNames({ ...found, identity });

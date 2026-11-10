@@ -222,6 +222,7 @@ export {
   neighborhood,
   personId,
   renderNeighborhood,
+  provenanceRank,
   toJsonl,
   unresolvedTopics,
   topicId,
@@ -354,7 +355,7 @@ export {
 
 export {
   addRelation,
-  addSelfCall,
+  addSaidName,
   type EntityIdentity,
   type EntityRelation,
 } from "./entities.js";

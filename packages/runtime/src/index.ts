@@ -8,7 +8,7 @@ import {
   parseAppraisal,
   readAppraiseCache,
   addCommitment,
-  addSelfCall,
+  addSaidName,
   observePersonFacts,
   advanceRumination,
   ensurePerson,
@@ -328,7 +328,7 @@ export async function startRuntime(
         // 他自称 / 他跟我的关系：只认明确说出口的
         const observed = observePersonFacts(String(message.text ?? ""));
         for (const call of observed.selfCall ?? []) {
-          await addSelfCall(fs, homeDir, entity.id, call).catch(() => null);
+          await addSaidName(fs, homeDir, entity.id, call).catch(() => null);
         }
       } catch {
         // 认不出来就用原样
