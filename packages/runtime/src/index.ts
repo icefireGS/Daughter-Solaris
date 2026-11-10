@@ -1299,6 +1299,30 @@ ${body}`;
       await reflect(day).catch(() => undefined);
       await summarizeDay(day).catch(() => undefined);
       // 图：抽一次关系（受 schema 约束，抽不出来就不动）
+      // 备份是不是还活着：静默失败一整天没人知道，这里主动查一次
+      try {
+        const backupLog = `${homeDir}/log/backup.ndjson`;
+        if (await fs.exists(backupLog)) {
+          const lines = (await fs.readFile(backupLog)).split("\n").filter(Boolean).slice(-20);
+          const lastOk = lines
+            .flatMap((line) => {
+              try {
+                return [JSON.parse(line)];
+              } catch {
+                return [];
+              }
+            })
+            .filter((entry) => entry.ok === true)
+            .at(-1);
+          const age = lastOk === undefined ? Infinity : Date.now() - Date.parse(lastOk.ts);
+          if (!Number.isFinite(age) || age > 26 * 3_600_000) {
+            log("life-errors.ndjson", { message: "备份超过 26 小时没成功，检查 wscript 任务" });
+          }
+        }
+      } catch {
+        // 检查失败就算了
+      }
+
       await extractGraph(fs, homeDir, config.llm, { days: 3 }).catch(() => undefined);
       // 云端索引：把新记录补进去（不然语义检索永远停在旧数据）
       await indexNewEvents(fs, homeDir, config.embedding, config.qdrant).catch(() => undefined);
@@ -1383,6 +1407,7 @@ ${body}`;
         return;
       }
 
+      scheduleIndex();
       await withTimeout("快照", 120_000, async () => snapshot());
       await withTimeout("观察", 60_000, async () => observe());
       await withTimeout("情绪", 30_000, async () => settle());

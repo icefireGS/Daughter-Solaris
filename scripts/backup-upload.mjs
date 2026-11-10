@@ -11,6 +11,19 @@ import { execFileSync } from "node:child_process";
 import { createCipheriv, randomBytes, createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { appendFileSync } from "node:fs";
+
+/** 备份结果必须留痕——静默失败一整天没人看得见。 */
+function record(entry) {
+  try {
+    appendFileSync(
+      join(homedir(), "daughter", "log", "backup.ndjson"),
+      JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n",
+    );
+  } catch {
+    // 记不下来也没别的办法
+  }
+}
 import { join } from "node:path";
 
 const home = join(homedir(), "daughter");
@@ -93,6 +106,7 @@ const pre = await fetch(
 ).then((r) => r.json());
 
 if (pre.errno !== 0 && pre.errno !== 3 && pre.errno !== 10) {
+  record({ ok: false, stage: "precreate", errno: pre.errno, message: pre.errmsg ?? "" });
   console.log(`预创建失败：${pre.errno} ${pre.errmsg ?? ""}`);
   process.exit(1);
 }
@@ -114,6 +128,7 @@ const uploadResponse = await fetch(
 const uploaded = await uploadResponse.json();
 
 if (uploaded.md5 === undefined) {
+  record({ ok: false, stage: "upload", message: JSON.stringify(uploaded).slice(0, 160) });
   console.log(`上传失败：${JSON.stringify(uploaded).slice(0, 160)}`);
   process.exit(1);
 }
@@ -136,9 +151,11 @@ const create = await fetch(
 ).then((r) => r.json());
 
 if (create.errno !== 0) {
+  record({ ok: false, stage: "create", errno: create.errno, message: create.errmsg ?? "" });
   console.log(`确认失败：${create.errno} ${create.errmsg ?? ""}`);
   process.exit(1);
 }
 
+record({ ok: true, file: remotePath, size });
 console.log(`备份完成：${remotePath}`);
 console.log(`  ${(size / 1024).toFixed(0)} KB，本机没有留任何副本。`);
