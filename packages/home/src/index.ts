@@ -358,3 +358,9 @@ export {
   type EntityIdentity,
   type EntityRelation,
 } from "./entities.js";
+
+export {
+  entityTriples,
+  mergeEntitiesIntoGraph,
+  syncEntitiesToGraph,
+} from "./entity-graph.js";

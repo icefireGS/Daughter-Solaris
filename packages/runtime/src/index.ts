@@ -15,6 +15,7 @@ import {
   resolveByName,
   setPreferredName,
   markTalked,
+  syncEntitiesToGraph,
   syncFriends,
   markDone,
   clearPending,
@@ -1631,6 +1632,7 @@ ${body}`;
 
       await extractGraph(fs, homeDir, config.llm, { days: 3 }).catch(() => undefined);
       // 云端索引：把新记录补进去（不然语义检索永远停在旧数据）
+      await syncEntitiesToGraph(fs, homeDir).catch(() => undefined);
       await indexNewEvents(fs, homeDir, config.embedding, config.qdrant).catch(() => undefined);
       // 技能：做过 ≥3 次的，写成候选让她自己认
       try {
