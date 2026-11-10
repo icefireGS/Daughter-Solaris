@@ -47,7 +47,15 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { drivesOf, feelEventScaled, readEmotion } from "./emotion-store.js";
-import { addRelation, findByQq, readEntities, setPreferredName } from "./entities.js";
+import {
+  addRelation,
+  addSaidName,
+  ensurePerson,
+  findByQq,
+  readEntities,
+  setPreferredName,
+} from "./entities.js";
+import { observePersonFacts } from "./entity-observe.js";
 import {
   addCommitment,
   markReported,
@@ -249,6 +257,20 @@ export async function converse(
   const skillIndex = renderSkillIndex(listSkills(homePath(options.homeDir, "skills")));
 
   // 还没弄明白的事（从图里取，只给事实）
+  // 他说的关于自己的事（"我是老王"）：只记声明，不认定
+  if (options.ephemeral !== true && options.persist !== false) {
+    const qq = options.input.thread.replace(/^qq:/, "");
+    if (/^\d+$/.test(qq)) {
+      const observed = observePersonFacts(options.input.text);
+      if (observed.saidNames !== undefined && observed.saidNames.length > 0) {
+        const entity = await ensurePerson(fs, options.homeDir, { qq }, now);
+        for (const name of observed.saidNames) {
+          await addSaidName(fs, options.homeDir, entity.id, name).catch(() => null);
+        }
+      }
+    }
+  }
+
   // 欠着的事：做完没说、或者他交代了还没做
   const commitments = await readCommitments(fs, options.homeDir);
   const openLoops = [

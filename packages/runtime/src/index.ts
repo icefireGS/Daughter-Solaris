@@ -8,8 +8,6 @@ import {
   parseAppraisal,
   readAppraiseCache,
   addCommitment,
-  addSaidName,
-  observePersonFacts,
   advanceRumination,
   ensurePerson,
   findByQq,
@@ -325,11 +323,6 @@ export async function startRuntime(
           relation: message.userId === fatherQq ? "father" : "stranger",
         };
 
-        // 他自称 / 他跟我的关系：只认明确说出口的
-        const observed = observePersonFacts(String(message.text ?? ""));
-        for (const call of observed.selfCall ?? []) {
-          await addSaidName(fs, homeDir, entity.id, call).catch(() => null);
-        }
       } catch {
         // 认不出来就用原样
       }
