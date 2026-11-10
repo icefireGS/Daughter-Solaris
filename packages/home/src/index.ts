@@ -275,4 +275,20 @@ export { cachedFileSystem } from "./cached-fs.js";
 
 export { indexNewEvents, type IndexResult } from "./memory-index.js";
 
-export { drivesOf, feelEvent, readEmotion, saveEmotion, tickEmotion } from "./emotion-store.js";
+export {
+  drivesOf,
+  feelEvent,
+  feelEventScaled,
+  readEmotion,
+  saveEmotion,
+  tickEmotion,
+} from "./emotion-store.js";
+
+export {
+  APPRAISE_PROMPT,
+  fingerprint,
+  parseAppraisal,
+  readAppraiseCache,
+  writeAppraiseCache,
+  type Appraisal,
+} from "./appraise.js";

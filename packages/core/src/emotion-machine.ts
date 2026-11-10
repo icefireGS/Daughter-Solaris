@@ -139,6 +139,31 @@ export function tick(
   return { ...next, at: now };
 }
 
+/** 按强度缩放的一次事件。单次事件的效应总和不超过 0.2，防一次暴击。 */
+export function applyScaled(
+  state: EmotionState,
+  event: EmotionEvent,
+  intensity: number,
+  now: number,
+): EmotionState {
+  const clamped = clamp(intensity, 0, 1);
+  const effects = EFFECTS[event];
+
+  // 先看总和，超了就整体缩
+  const total = Object.values(effects).reduce((sum, value) => sum + Math.abs(value), 0);
+  const scale = total * clamped > 0.2 ? 0.2 / total : clamped;
+
+  const next: EmotionState = { ...state };
+  for (const [key, delta] of Object.entries(effects) as Array<[keyof EmotionState, number]>) {
+    if (key === "at") continue;
+    const value = (next[key] as number) + delta * scale;
+    next[key] = key === "valence" ? clamp(value, -1, 1) : clamp(value, 0, 1);
+  }
+
+  next.at = now;
+  return next;
+}
+
 /** 从情绪派生驱动力——驱动不再由我们单独算。 */
 export function deriveDrives(state: EmotionState, context: {
   openTopics: number;

@@ -409,6 +409,7 @@ export {
   EFFECTS,
   EMOTION_BASELINE,
   apply as applyEmotion,
+  applyScaled,
   decay as decayEmotion,
   deriveDrives,
   feedback as emotionFeedback,

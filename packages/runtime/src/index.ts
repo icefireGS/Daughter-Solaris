@@ -1,4 +1,18 @@
-import { cachedFileSystem, feelEvent, fromJsonl, hybridRecall, tickEmotion, unresolvedTopics } from "@daughter/home";
+import {
+  APPRAISE_PROMPT,
+  cachedFileSystem,
+  feelEvent,
+  feelEventScaled,
+  fingerprint,
+  fromJsonl,
+  hybridRecall,
+  parseAppraisal,
+  readAppraiseCache,
+  readEmotion,
+  tickEmotion,
+  unresolvedTopics,
+  writeAppraiseCache,
+} from "@daughter/home";
 import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -307,6 +321,7 @@ export async function startRuntime(
     const selfText = "（没有新消息。）";
 
     void noteTalked();
+    if (message !== null) void appraiseAndFeel(String(message.text ?? ""));
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -991,6 +1006,7 @@ ${body}`;
 
       scheduleIndex();
       void noteTalked();
+      void appraiseAndFeel(String(message.text ?? ""));
 
       // 群里的每条话她都听得见；回不回是她自己的事。
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
@@ -1119,6 +1135,50 @@ ${body}`;
   /** 他说话 = 她被回应：焦虑和孤独会降。 */
   const noteTalked = async (): Promise<void> => {
     await feelEvent(fs, homeDir, "talked", new Date()).catch(() => undefined);
+  };
+
+  /** 每轮结束的事件评估：LLM 只判类别和强度，数值仍由状态机算。 */
+  const appraiseAndFeel = async (text: string): Promise<void> => {
+    try {
+      const cache = await readAppraiseCache(fs, homeDir);
+      const key = fingerprint(text);
+      const hit = cache[key];
+
+      const appraisal =
+        hit ?? (() => null)();
+      let result = appraisal ?? null;
+
+      if (result === null) {
+        const answer = await withTimeout("评估", 30_000, () =>
+          config.llm.complete({
+            messages: [
+              { role: "system", content: APPRAISE_PROMPT },
+              { role: "user", content: text.slice(0, 300) },
+            ],
+          }),
+        ).catch(() => null);
+
+        result = answer === null ? null : parseAppraisal(answer.text);
+        if (result === null) return;
+
+        cache[key] = result;
+        await writeAppraiseCache(fs, homeDir, cache).catch(() => undefined);
+      }
+
+      if (result.event === null) return;
+
+      const before = await readEmotion(fs, homeDir, new Date());
+      const after = await feelEventScaled(fs, homeDir, result.event, result.intensity, new Date());
+      log("emotion.ndjson", {
+        event: result.event,
+        intensity: result.intensity,
+        why: result.why,
+        anxiety: [before.anxiety, after.anxiety],
+        loneliness: [before.loneliness, after.loneliness],
+      });
+    } catch {
+      // 评估失败不影响回复
+    }
   };
 
   const speak = async (): Promise<void> => {

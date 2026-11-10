@@ -7,6 +7,7 @@
 import type { FileSystemPort } from "@daughter/state";
 import {
   EMOTION_BASELINE,
+  applyScaled,
   deriveDrives,
   tickEmotion as tick,
   type EmotionEvent,
@@ -52,6 +53,20 @@ export async function feelEvent(
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
   const next = tick(current, now.getTime(), event);
+  await saveEmotion(fs, homeDir, next);
+  return next;
+}
+
+/** 按强度缩放的事件（LLM 判完幅度之后用这个）。 */
+export async function feelEventScaled(
+  fs: FileSystemPort,
+  homeDir: string,
+  event: EmotionEvent,
+  intensity: number,
+  now: Date,
+): Promise<EmotionState> {
+  const current = await readEmotion(fs, homeDir, now);
+  const next = applyScaled(current, event, intensity, now.getTime());
   await saveEmotion(fs, homeDir, next);
   return next;
 }
