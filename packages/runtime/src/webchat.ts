@@ -1,3 +1,4 @@
+import { EMOTION_PAGE } from "./emotion-page.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { LlmPort } from "@daughter/llm";
 import { converse } from "@daughter/home";
@@ -135,6 +136,43 @@ export async function startWebChat(options: WebChatOptions): Promise<WebChatHand
     if (request.method === "GET" && (url === "/" || url.startsWith("/?"))) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(PAGE);
+      return;
+    }
+
+    // 情绪调试页：本地看她的六维和最近事件（只读）
+    if (request.method === "GET" && url === "/emotion") {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(EMOTION_PAGE);
+      return;
+    }
+
+    if (request.method === "GET" && url === "/emotion.json") {
+      try {
+        const raw = await options.fs.readFile(`${options.homeDir}/emotion.json`);
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+
+        let events: unknown[] = [];
+        try {
+          const logText = await options.fs.readFile(`${options.homeDir}/log/emotion.ndjson`);
+          events = logText
+            .split("\n")
+            .filter(Boolean)
+            .slice(-60)
+            .flatMap((line) => {
+              try {
+                return [JSON.parse(line)];
+              } catch {
+                return [];
+              }
+            });
+        } catch {
+          // 没有事件也照常显示
+        }
+
+        json(response, 200, { state: parsed, events });
+      } catch {
+        json(response, 200, { state: null, events: [] });
+      }
       return;
     }
 
