@@ -311,3 +311,12 @@ export {
   type DerivedTraits,
   type Ocean,
 } from "./personality.js";
+
+export {
+  REPLY_TIMEOUT_MS,
+  clearPending,
+  isExpired,
+  readPending,
+  writePending,
+  type PendingReply,
+} from "./pending-reply.js";

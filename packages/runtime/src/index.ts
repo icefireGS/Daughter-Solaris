@@ -8,6 +8,10 @@ import {
   parseAppraisal,
   readAppraiseCache,
   advanceRumination,
+  clearPending,
+  isExpired,
+  readPending,
+  writePending,
   applyRuminationEffects,
   maybeStartRumination,
   readEmotion,
@@ -327,7 +331,12 @@ export async function startRuntime(
 
     // 只有别人真的跟她说话才算——自言自语不降压
     if (message !== null) {
-      void noteTalked(message.userId === fatherQq ? 1 : 0.5);
+      // 群里说话不一定是对她说的：只有点到她/回她，才算被回应
+      const addressedToHer = message.kind !== "group" || message.mentionedSelf === true;
+      if (addressedToHer) {
+        void noteTalked(message.userId === fatherQq ? 1 : 0.5);
+        void clearPending(fs, homeDir).catch(() => undefined);
+      }
       void appraiseAndFeel(String(message.text ?? ""));
     }
 
@@ -1237,6 +1246,12 @@ ${body}`;
 
     if (qqHandle.sendPrivate(fatherQq, reply)) {
       lastSpokeAt = new Date();
+      // 她开了口，就在等回音——回音来了才降压
+      await writePending(fs, homeDir, {
+        at: Date.now(),
+        thread: `qq:${fatherQq ?? ""}`,
+        said: reply.slice(0, 60),
+      }).catch(() => undefined);
       await markProactive(fs, homeDir).catch(() => undefined);
       if (need !== null) {
         // 她说过的事要留下——不能因为说出口了就当没发生过
@@ -1500,6 +1515,18 @@ ${body}`;
 
       scheduleIndex();
       await tickEmotion(fs, homeDir, new Date()).catch(() => undefined);
+
+      // 等了很久没人回：焦虑和孤独往上走
+      try {
+        const pending = await readPending(fs, homeDir);
+        if (pending !== null && isExpired(pending, Date.now())) {
+          await feelEventScaled(fs, homeDir, "ignored", 1, new Date()).catch(() => undefined);
+          await clearPending(fs, homeDir).catch(() => undefined);
+          log("emotion.ndjson", { event: "ignored", why: "她说了话，两小时没人回" });
+        }
+      } catch {
+        // 检查失败不影响别的
+      }
 
       // 反刍：还在心里打转的事，继续影响情绪
       try {
