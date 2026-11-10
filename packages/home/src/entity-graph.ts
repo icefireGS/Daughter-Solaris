@@ -21,10 +21,8 @@ export function entityTriples(entity: Entity): Array<{ rel: string; to: string }
 
   const triples: Array<{ rel: string; to: string }> = [];
 
-  // 人节点本身就是她对他的称呼，不另建自环
-  if (entity.identity?.qq !== undefined) triples.push({ rel: "QQ号", to: entity.identity.qq });
-  if (entity.identity?.nickname !== undefined) triples.push({ rel: "QQ昵称", to: entity.identity.nickname });
-  if (entity.identity?.remark !== undefined) triples.push({ rel: "备注", to: entity.identity.remark });
+  // 身份属性（QQ号/昵称/备注）只留在 entities.json——
+  // 放进图只会多出一堆和谁都没关系的节点。
   for (const call of entity.identity?.saidNames ?? []) triples.push({ rel: "他自称", to: call });
   for (const relation of entity.relations ?? []) triples.push({ rel: relation.rel, to: relation.to });
 
@@ -37,11 +35,17 @@ export function mergeEntitiesIntoGraph(
   entities: ReadonlyArray<Entity>,
   when: string,
 ): Graph {
+  const list = entities;
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const edges = graph.edges.map((edge) => ({ ...edge }));
 
   const touch = (name: string, type: GraphNode["type"]): string => {
-    const id = slug(name);
+    const id =
+      type === "person" && name === "我"
+        ? "n:person:self"
+        : type === "person"
+          ? `n:person:${name.trim()}`
+          : slug(name);
     const existing = nodes.get(id);
     if (existing === undefined) {
       nodes.set(id, { id, type, name: name.trim(), first_seen: when, last_seen: when });
@@ -52,15 +56,22 @@ export function mergeEntitiesIntoGraph(
   };
 
   for (const entity of entities) {
-    const personName = entity.preferred;
+    const personName = entity.id === "entity:self" ? "我" : entity.preferred;
     if (personName.trim() === "") continue;
 
     const fromId = touch(personName, "person");
 
     for (const triple of entityTriples(entity)) {
+      const target = list.find((item) => item.id === triple.to);
+      if (target !== undefined) {
+        triple.to = target.id === "entity:self" ? "我" : target.preferred;
+      }
       if (triple.to.trim() === "") continue;
       if (triple.to.trim() === personName) continue;
-      const toId = touch(triple.to, triple.rel === "她叫他" || triple.rel === "QQ昵称" || triple.rel === "备注" || triple.rel === "他自称" ? "person" : "topic");
+      const toId = touch(
+        triple.to,
+        triple.rel === "他自称" || triple.rel.startsWith("是") ? "person" : "topic",
+      );
 
       const exists = edges.some(
         (edge) => edge.from === fromId && edge.rel === triple.rel && edge.to === toId,
@@ -73,7 +84,7 @@ export function mergeEntitiesIntoGraph(
         to: toId,
         when,
         source: 'entity',
-        provenance: triple.rel === '他自称' ? 'claim' : 'observed',
+        provenance: triple.rel === "他自称" ? "claim" : "hers",
         valid_to: null,
       });
     }
