@@ -8,6 +8,9 @@ import {
   parseAppraisal,
   readAppraiseCache,
   addCommitment,
+  addRelation,
+  addSelfCall,
+  observePersonFacts,
   advanceRumination,
   ensurePerson,
   findByQq,
@@ -322,6 +325,15 @@ export async function startRuntime(
           name: entity.identity?.qq === fatherQq ? "爸" : entity.preferred,
           relation: message.userId === fatherQq ? "father" : "stranger",
         };
+
+        // 他自称 / 他跟我的关系：只认明确说出口的
+        const observed = observePersonFacts(String(message.text ?? ""));
+        for (const call of observed.selfCall ?? []) {
+          await addSelfCall(fs, homeDir, entity.id, call).catch(() => null);
+        }
+        for (const relation of observed.relations ?? []) {
+          await addRelation(fs, homeDir, entity.id, relation).catch(() => undefined);
+        }
       } catch {
         // 认不出来就用原样
       }
