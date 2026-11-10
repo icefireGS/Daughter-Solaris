@@ -11,6 +11,7 @@ import {
   advanceRumination,
   markDone,
   clearPending,
+  drivesOf,
   isExpired,
   readPending,
   writePending,
@@ -1157,55 +1158,6 @@ ${body}`;
     }
   };
 
-  /** 好奇心的值：未解话题 × 沉默时长。连续量，0..1。 */
-  const readCuriosity = async (): Promise<number> => {
-    try {
-      const nodesPath = `${homeDir}/memory/graph/nodes.jsonl`;
-      const edgesPath = `${homeDir}/memory/graph/edges.jsonl`;
-      const graph = fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath));
-      const open = unresolvedTopics(graph, 5);
-
-      const quietHours =
-        lastTalkAt === null ? 24 : Math.min(24, (Date.now() - lastTalkAt.getTime()) / 3_600_000);
-
-      // 未解的事占 60%，沉默时长占 40%
-      const topicPart = Math.min(1, open.length / 3);
-      const timePart = quietHours / 24;
-      return Math.min(1, topicPart * 0.6 + timePart * 0.4);
-    } catch {
-      return 0;
-    }
-  };
-
-  /** 想说的值：今天看过/做过的件数 + 多久没跟他讲。连续量 0..1。 */
-  const readShare = async (): Promise<number> => {
-    try {
-      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
-      const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
-      let count = 0;
-
-      for (const line of text.split("\n")) {
-        if (line.trim() === "") continue;
-        try {
-          const event = JSON.parse(line) as { ts?: string; type?: string; data?: { kind?: string } };
-          if (event.type !== "note") continue;
-          if (event.data?.kind === "heard") continue;
-          const local = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(event.ts ?? ""));
-          if (local === today) count += 1;
-        } catch {
-          // 坏行跳过
-        }
-      }
-
-      const quietHours =
-        lastTalkAt === null ? 24 : Math.min(24, (Date.now() - lastTalkAt.getTime()) / 3_600_000);
-
-      return Math.min(1, Math.min(1, count / 3) * 0.6 + (quietHours / 24) * 0.4);
-    } catch {
-      return 0;
-    }
-  };
-
   /**
    * 有人跟她说话 = 她被回应：焦虑和孤独会降。
    * **自言自语不算**——自己跟自己说话解不了压。
@@ -1267,6 +1219,43 @@ ${body}`;
     }
   };
 
+  /** 图里还没弄明白的事有多少（只数，不判断）。 */
+  const readOpenTopicCount = async (): Promise<number> => {
+    try {
+      const graph = fromJsonl(
+        await fs.readFile(`${homeDir}/memory/graph/nodes.jsonl`),
+        await fs.readFile(`${homeDir}/memory/graph/edges.jsonl`),
+      );
+      return unresolvedTopics(graph, 5).length;
+    } catch {
+      return 0;
+    }
+  };
+
+  /** 今天她看过/做过几件事（不含"听到"）。 */
+  const countTodayDid = async (): Promise<number> => {
+    try {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+      const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+      let count = 0;
+      for (const line of text.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as { ts?: string; type?: string; data?: { kind?: string } };
+          if (event.type !== "note") continue;
+          if (event.data?.kind === "heard") continue;
+          const local = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(event.ts ?? ""));
+          if (local === today) count += 1;
+        } catch {
+          // 坏行跳过
+        }
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  };
+
   const speak = async (): Promise<void> => {
     if (qqHandle === null || !qqHandle.connected() || fatherQq === undefined) return;
 
@@ -1278,11 +1267,19 @@ ${body}`;
     const mood = await readMood(fs, homeDir);
     const lonely = mood.valence <= -0.2;
 
-    // 好奇心是**身体状态**，不是"该说话了"的开关：
-    // 心里有没弄明白的事越多、越久没跟人说话，它越高。
-    // 高到一定程度她会想找人——要不要开口仍然是她定。
-    const curiosity = await readCuriosity();
-    const share = await readShare();
+    // 三个驱动的值跟她的刻度条用同一套（情绪派生），
+    // 不然会出现"刻度显示不急、系统却叫她开口"这种事。
+    const emotion = await readEmotion(fs, homeDir, new Date());
+    const openCount = await readOpenTopicCount();
+    const drives = drivesOf(emotion, {
+      openTopics: openCount,
+      todayDid: await countTodayDid(),
+      hoursSinceTalk:
+        lastTalkAt === null ? 24 : Math.min(24, (Date.now() - lastTalkAt.getTime()) / 3_600_000),
+    });
+
+    const curiosity = drives.curiosity;
+    const share = drives.share;
     if (need === null && !lonely && curiosity < 0.6 && share < 0.6) return;
 
     const warmth = await readWarmth(fs, homeDir, "father");
@@ -1325,7 +1322,9 @@ ${body}`;
       }
       log("qq.ndjson", {
         event: "proactive",
-        ...(need === null ? { reason: "闷" } : { need: need.what, days: need.unmet_days }),
+        ...(need === null
+          ? { reason: curiosity >= 0.6 ? "好奇" : share >= 0.6 ? "想说" : "闷" }
+          : { need: need.what, days: need.unmet_days }),
       });
     }
   };
