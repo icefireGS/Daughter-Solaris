@@ -366,3 +366,5 @@ export {
 } from "./entity-graph.js";
 
 export { observePersonFacts, type ObservedFacts } from "./entity-observe.js";
+
+export { addClaim, confirmClaim } from "./entities.js";

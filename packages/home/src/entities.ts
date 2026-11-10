@@ -58,8 +58,13 @@ export interface Entity {
   preferred: string;
   /** 称呼是谁定的。 */
   preferredBy?: "her" | "derived";
-  /** 本体关系。 */
+  /** 认定过的关系（可信）。 */
   relations?: EntityRelation[];
+  /**
+   * 他自己声称的关系——**没有经过认定**。
+   * 任何账号都能说"我是你爸"，所以声明不等于事实。
+   */
+  claims?: Array<{ rel: string; to: string; saidAt: string }>;
   since: string;
   /** 最后一次出现（说话/被提到）。 */
   lastSeen?: string;
@@ -241,6 +246,49 @@ export async function addSelfCall(
     list.map((item) => (item.id === entityId ? next : item)),
   );
   return next;
+}
+
+/** 他声称自己跟她什么关系。只是声明，不进"事实"那一栏。 */
+export async function addClaim(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  claim: EntityRelation,
+  now: Date,
+): Promise<void> {
+  const list = await readEntities(fs, homeDir);
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => {
+      if (item.id !== entityId) return item;
+      const claims = item.claims ?? [];
+      const exists = claims.some((c) => c.rel === claim.rel && c.to === claim.to);
+      return exists ? item : { ...item, claims: [...claims, { ...claim, saidAt: now.toISOString() }] };
+    }),
+  );
+}
+
+/** 把一条声明提升为事实（经过认定之后才调）。 */
+export async function confirmClaim(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  claim: EntityRelation,
+  now: Date,
+): Promise<void> {
+  await addRelation(fs, homeDir, entityId, claim);
+  const list = await readEntities(fs, homeDir);
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) =>
+      item.id === entityId
+        ? { ...item, claims: (item.claims ?? []).filter((c) => !(c.rel === claim.rel && c.to === claim.to)) }
+        : item,
+    ),
+  );
+  void now;
 }
 
 /** 加一条本体关系（以后由 nightly 图抽取合并进图）。 */

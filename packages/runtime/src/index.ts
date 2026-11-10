@@ -7,6 +7,7 @@ import {
   hybridRecall,
   parseAppraisal,
   readAppraiseCache,
+  addClaim,
   addCommitment,
   addRelation,
   addSelfCall,
@@ -331,8 +332,31 @@ export async function startRuntime(
         for (const call of observed.selfCall ?? []) {
           await addSelfCall(fs, homeDir, entity.id, call).catch(() => null);
         }
+        const trusted = message.userId === fatherQq;
         for (const relation of observed.relations ?? []) {
-          await addRelation(fs, homeDir, entity.id, relation).catch(() => undefined);
+          if (trusted) {
+            await addRelation(fs, homeDir, entity.id, relation).catch(() => undefined);
+          } else {
+            // 任何账号都能说自己是谁——这只是声明，不是事实
+            await addClaim(fs, homeDir, entity.id, relation, new Date()).catch(() => undefined);
+            await appendEventSafe(
+              fs,
+              `${homeDir}/memory/events.ndjson`,
+              { now: new Date(), timezone },
+              (id, ts) => ({
+                v: 1,
+                id,
+                ts,
+                type: "note",
+                data: {
+                  kind: "heard",
+                  what: `${person.name} 说他是${relation.rel.replace("是", "").replace("于", "")}（他自己说的，还没确认）`,
+                  thread: threadOf(message),
+                  from: person.name,
+                },
+              }),
+            ).catch(() => undefined);
+          }
         }
       } catch {
         // 认不出来就用原样
