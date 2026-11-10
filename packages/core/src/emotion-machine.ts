@@ -81,33 +81,55 @@ export function decay(state: EmotionState, now: number): EmotionState {
   };
 }
 
-/** 反馈回路：情绪之间互相推、身体被拖累。按小时算。 */
+/** 耦合矩阵：某种情绪每小时后会推高/压低哪些维度。
+ *  数值 = 源维度当前值 × 系数 × 小时数。配置化，方便加新链路。 */
+export interface Coupling {
+  from: keyof EmotionState;
+  to: keyof EmotionState;
+  /** 每小时系数（正=推高，负=压低）。 */
+  perHour: number;
+  /** 可选：只在该维度高于此值时生效（阈值型耦合）。 */
+  above?: number;
+}
+
+export const COUPLING: readonly Coupling[] = [
+  // 焦虑推烦躁、拖体力
+  { from: "anxiety", to: "irritation", perHour: 0.5 },
+  { from: "anxiety", to: "energy", perHour: -0.02 },
+  // 烦躁压愉悦
+  { from: "irritation", to: "valence", perHour: -0.3 },
+  // 孤独推焦虑
+  { from: "loneliness", to: "anxiety", perHour: 0.3 },
+  // 安心、愉悦压焦虑
+  { from: "security", to: "anxiety", perHour: -0.4 },
+  { from: "valence", to: "anxiety", perHour: -0.2 },
+  // 高焦虑会吃掉安心（阈值型：焦虑超过 0.5 才开始）
+  { from: "anxiety", to: "security", perHour: -0.15, above: 0.5 },
+  // 孤独久了会压愉悦（阈值型：孤独超过 0.4）
+  { from: "loneliness", to: "valence", perHour: -0.2, above: 0.4 },
+];
+
+/** 单步反馈：按矩阵推一遍。 */
 export function feedback(state: EmotionState, hours: number): EmotionState {
   if (hours <= 0) return state;
 
-  let { irritation, energy, valence, anxiety, loneliness } = state;
+  const next: EmotionState = { ...state };
 
-  // 焦虑推烦躁、拖体力
-  irritation += state.anxiety * 0.5 * hours;
-  energy -= state.anxiety * 0.02 * hours;
-
-  // 烦躁压愉悦
-  valence -= state.irritation * 0.3 * hours;
-
-  // 孤独推焦虑
-  anxiety += state.loneliness * 0.3 * hours;
-
-  // 安心和愉悦压焦虑
-  anxiety -= state.security * 0.4 * hours;
-  anxiety -= Math.max(0, state.valence) * 0.2 * hours;
+  for (const link of COUPLING) {
+    const source = state[link.from] as number;
+    if (link.above !== undefined && source <= link.above) continue;
+    const target = next[link.to] as number;
+    next[link.to] = target + source * link.perHour * hours;
+  }
 
   return {
-    ...state,
-    irritation: clamp(irritation, 0, 1),
-    energy: clamp(energy, 0, 1),
-    valence: clamp(valence, -1, 1),
-    anxiety: clamp(anxiety, 0, 1),
-    loneliness: clamp(loneliness, 0, 1),
+    ...next,
+    irritation: clamp(next.irritation, 0, 1),
+    energy: clamp(next.energy, 0, 1),
+    valence: clamp(next.valence, -1, 1),
+    anxiety: clamp(next.anxiety, 0, 1),
+    loneliness: clamp(next.loneliness, 0, 1),
+    security: clamp(next.security, 0, 1),
   };
 }
 

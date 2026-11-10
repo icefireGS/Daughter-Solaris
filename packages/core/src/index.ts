@@ -406,6 +406,7 @@ export { hasMarkers, stripMarkers } from "./markers.js";
 export { parseSelfState, STATE_CLOSE, STATE_OPEN, type SelfState } from "./self-state.js";
 
 export {
+  COUPLING,
   EFFECTS,
   EMOTION_BASELINE,
   apply as applyEmotion,

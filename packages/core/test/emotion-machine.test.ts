@@ -54,3 +54,23 @@ describe("情绪状态机", () => {
     expect(wakeThreshold({ ...EMOTION_BASELINE, loneliness: 0.1 }).wake).toBe(false);
   });
 });
+
+describe("耦合矩阵", () => {
+  it("焦虑高会推烦躁、拖体力（矩阵里的链路）", () => {
+    const anxious = { ...EMOTION_BASELINE, anxiety: 0.9, irritation: 0, energy: 0.8, at: T0 };
+    const next = tick(anxious, T0 + 2 * 3_600_000);
+    expect(next.irritation).toBeGreaterThan(0);
+    expect(next.energy).toBeLessThan(0.8);
+  });
+
+  it("焦虑超过 0.5 才开始吃安心（阈值型）", () => {
+    const low = tick({ ...EMOTION_BASELINE, anxiety: 0.3, security: 0.6, at: T0 }, T0 + 2 * 3_600_000);
+    const high = tick({ ...EMOTION_BASELINE, anxiety: 0.9, security: 0.6, at: T0 }, T0 + 2 * 3_600_000);
+    expect(high.security).toBeLessThan(low.security);
+  });
+
+  it("孤独久了压愉悦（阈值型）", () => {
+    const lonely = tick({ ...EMOTION_BASELINE, loneliness: 0.8, valence: 0.3, at: T0 }, T0 + 2 * 3_600_000);
+    expect(lonely.valence).toBeLessThan(0.3);
+  });
+});
