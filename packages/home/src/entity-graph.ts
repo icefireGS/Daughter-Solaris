@@ -73,6 +73,7 @@ export function mergeEntitiesIntoGraph(
         to: toId,
         when,
         source: 'entity',
+        provenance: triple.rel === '他自称' ? 'claim' : 'observed',
         valid_to: null,
       });
     }

@@ -30,6 +30,14 @@ export interface GraphEdge {
   source?: string;
   /** 有效期：null 表示到现在还成立。 */
   valid_to?: string | null;
+  /**
+   * 这条事实怎么来的：
+   *   observed 直接观察（系统事实）
+   *   claim    某人说过
+   *   inferred 抽取层判断（LLM）
+   *   hers     她自己认定
+   */
+  provenance?: "observed" | "claim" | "inferred" | "hers";
 }
 
 export interface Graph {
@@ -129,6 +137,7 @@ export function buildGraph(events: readonly GraphSourceEvent[]): Graph {
         when: event.ts,
         source: event.id,
         valid_to: null,
+        provenance: "observed",
       });
       continue;
     }
@@ -145,6 +154,7 @@ export function buildGraph(events: readonly GraphSourceEvent[]): Graph {
         when: event.ts,
         source: event.id,
         valid_to: null,
+        provenance: "hers",
       });
       continue;
     }
@@ -358,6 +368,7 @@ export function mergeTriples(
       from,
       rel: triple.rel,
       to,
+      provenance: "inferred",
       when: options.when,
       ...(options.source === undefined ? {} : { source: options.source }),
       valid_to: null,
