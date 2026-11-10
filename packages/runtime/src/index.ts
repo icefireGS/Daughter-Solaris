@@ -9,6 +9,9 @@ import {
   readAppraiseCache,
   addCommitment,
   advanceRumination,
+  markTalked,
+  readContacts,
+  syncFriends,
   markDone,
   clearPending,
   drivesOf,
@@ -25,7 +28,14 @@ import {
   unresolvedTopics,
   writeAppraiseCache,
 } from "@daughter/home";
-import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
+import {
+  dayBounds,
+  extractRecall,
+  extractRecipient,
+  extractUse,
+  parseRecallTarget,
+  stripMarkers,
+} from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
 import type { LlmPort } from "@daughter/llm";
@@ -286,6 +296,7 @@ export async function startRuntime(
   const answerOf = async (
     message: InboundMessage | null,
     need: ReturnType<typeof mostUrgent>,
+    extra?: string,
   ): Promise<{ reply: string | null }> => {
     const fromFather =
       message !== null && fatherQq !== undefined && message.userId === fatherQq;
@@ -294,6 +305,7 @@ export async function startRuntime(
       : { name: message?.nickname ?? STRANGER, relation: "stranger" as const };
 
     const parts: string[] = [];
+  if (extra !== undefined) parts.push(extra);
     // 群里的场合：**说清楚，不说教**。回不回她自己定。
     if (message?.kind === "group") {
       const called = message.mentionedSelf === true;
@@ -1031,6 +1043,36 @@ ${body}`;
     ...(config.qq.selfId === undefined ? {} : { selfId: config.qq.selfId }),
     onLog: (entry) => log("qq.ndjson", entry as Record<string, unknown>),
     onConnected: async () => {
+      // 她"知道有谁"的来源：好友列表。新出现的人=有人加了她。
+      try {
+        const friends = ((await qqHandle?.listFriends()) ?? []).map((friend) => ({
+          ...friend,
+          name: friend.name.trim() === "" ? friend.userId : friend.name,
+        }));
+        if (friends.length > 0) {
+          const added = (await syncFriends(fs, homeDir, friends, new Date())).filter(
+            (person) => person.id !== fatherQq,
+          );
+          for (const person of added) {
+            await appendEventSafe(
+              fs,
+              `${homeDir}/memory/events.ndjson`,
+              { now: new Date(), timezone },
+              (id, ts) => ({
+                v: 1,
+                id,
+                ts,
+                type: "note",
+                data: { kind: "met", what: `有人加了我：${person.name}（还没说过话）`, thread: `qq:${person.id}` },
+              }),
+            ).catch(() => undefined);
+          }
+          if (added.length > 0) log("qq.ndjson", { event: "friends-added", count: added.length });
+        }
+      } catch {
+        // 拉不到就算了
+      }
+
       if (fatherQq === undefined) return;
       const since = await lastInboundAt(fs, homeDir);
       if (since === null) {
@@ -1076,6 +1118,8 @@ ${body}`;
         log("qq.ndjson", { event: "ignored", reason: "group-not-allowed", thread: threadOf(message) });
         return null;
       }
+
+      void markTalked(fs, homeDir, String(message.userId ?? ""), message.nickname ?? String(message.userId ?? ""), new Date()).catch(() => undefined);
 
       scheduleIndex();
       void noteTalked();
@@ -1290,10 +1334,23 @@ ${body}`;
     });
     if (!decision.speak) return;
 
-    const { reply } = await answerOf(null, need);
+    const contacts = await readContacts(fs, homeDir);
+    const roster = contacts
+      .slice(0, 8)
+      .map((person) => `${person.name}（${person.talked ? "说过话" : "还没说过话"}）`)
+      .join("、");
+
+    const { reply } = await answerOf(null, need, roster === "" ? undefined : `我认识的人：${roster}`);
     if (reply === null) return;
 
-    if (qqHandle.sendPrivate(fatherQq, reply)) {
+    const chosen = extractRecipient(reply);
+    const target =
+      contacts.find((person) => chosen.name !== null && person.name === chosen.name) ??
+      contacts.find((person) => person.id === fatherQq) ??
+      { id: String(fatherQq ?? ""), name: "爸" };
+    const body = chosen.reply === "" ? reply : chosen.reply;
+
+    if (qqHandle.sendPrivate(target.id, body)) {
       lastSpokeAt = new Date();
       // 她开了口，就在等回音——回音来了才降压
       await writePending(fs, homeDir, {

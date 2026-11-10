@@ -330,3 +330,12 @@ export {
   unreported as unreportedCommitments,
   type Commitment,
 } from "./commitments.js";
+
+export {
+  addContactFact,
+  markTalked,
+  readContacts,
+  syncFriends,
+  writeContacts,
+  type Contact,
+} from "./contacts.js";

@@ -57,3 +57,11 @@ export function extractSilence(text: string): { reply: string; silent: boolean; 
 
   return { reply, silent: matched !== null || reply === "", reason };
 }
+
+/** 她想主动找谁：<发给>张三</发给>。不写就默认发给爸。 */
+export function extractRecipient(text: string): { reply: string; name: string | null } {
+  const matched = /<发给>([\s\S]*?)<\/发给>/.exec(text);
+  const name = matched === null ? null : String(matched[1]).trim();
+  const reply = text.replace(/<发给>[\s\S]*?<\/发给>/g, "").trim();
+  return { reply, name: name === "" ? null : name };
+}

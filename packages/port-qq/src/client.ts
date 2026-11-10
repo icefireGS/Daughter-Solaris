@@ -54,6 +54,7 @@ export interface ClientHandle {
   sendPrivate: (userId: string, text: string) => boolean;
   /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
   sendImage: (userId: string, base64: string) => boolean;
+  listFriends: () => Promise<Array<{ userId: string; name: string }>>;
   /** 发一个 OneBot 请求并等回应。 */
   call: (action: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
 }
@@ -241,6 +242,22 @@ export function connect(options: ClientOptions): ClientHandle {
       } catch (error) {
         log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
         return false;
+      }
+    },
+    /** 好友列表：她"知道有谁"的来源（不知道存在的人，她不会想起）。 */
+    listFriends: async () => {
+      try {
+        const result = (await call("get_friend_list", {})) as {
+          status?: string;
+          data?: Array<{ user_id?: number | string; nickname?: string; remark?: string }>;
+        };
+        if (result?.status !== "ok" || !Array.isArray(result.data)) return [];
+        return result.data.flatMap((item) => {
+          if (item.user_id === undefined) return [];
+          return [{ userId: String(item.user_id), name: String(item.remark ?? item.nickname ?? item.user_id) }];
+        });
+      } catch {
+        return [];
       }
     },
     sendPrivate: (userId, text) => {
