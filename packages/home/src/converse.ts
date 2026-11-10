@@ -280,6 +280,16 @@ export async function converse(
 
   // 情绪：她自己写不了，只能由状态机维护
   const emotion = await readEmotion(fs, options.homeDir, now);
+
+  // state.json 里的 mood 只是镜像：别的读取方（渲染、后台）看到的是同一份
+  if (options.ephemeral !== true) {
+    state.mood = {
+      valence: emotion.valence,
+      energy: emotion.energy,
+      labels: labelsOf(emotion),
+      since: state.mood.since,
+    };
+  }
   const openQuestions = await readOpenQuestions(fs, options.homeDir);
 
 
