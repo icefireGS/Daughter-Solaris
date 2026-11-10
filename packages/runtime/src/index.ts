@@ -394,7 +394,7 @@ export async function startRuntime(
       const namedHer =
         message.kind === "group" &&
         message.mentionedSelf !== true &&
-        /汐|索拉里斯/.test(String(message.text ?? ""));
+        /索拉里斯/.test(String(message.text ?? ""));
 
       if (namedHer) {
         // 有人念到她的名字：被看见了一下
