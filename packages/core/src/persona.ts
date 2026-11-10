@@ -82,6 +82,8 @@ export interface PersonaInput {
   reflections?: readonly string[];
   /** 她手上有的表情包名字。 */
   stickers?: readonly string[];
+  /** 做完还没告诉他、或者他交代了还没做的事。 */
+  openLoops?: readonly string[];
   /** 她想过但还没弄明白的事（事实，不是愿望）。 */
   openQuestions?: readonly string[];
   /** 图里跟她这句话有关的关系（谁跟谁什么关系）。 */
@@ -151,6 +153,14 @@ export function renderPersona(input: PersonaInput): string {
   // 1.45 她是什么样的人：性格在内，说话方式在外
   if (input.character !== undefined && input.character.trim() !== "") {
     blocks.push({ text: input.character.trim(), drop: 1 });
+  }
+
+  // 1.47 欠着的事：做完没说、或者说了没做
+  if (input.openLoops !== undefined && input.openLoops.length > 0) {
+    blocks.push({
+      drop: 4,
+      text: ["我欠着的：", ...input.openLoops.map((item) => `- ${item}`)].join("\n"),
+    });
   }
 
   // 1.48 表情包：有什么、怎么发

@@ -420,3 +420,5 @@ export {
   type EmotionEvent,
   type EmotionState,
 } from "./emotion-machine.js";
+
+export { extractReport, REPORT_CLOSE, REPORT_OPEN } from "./markers.js";

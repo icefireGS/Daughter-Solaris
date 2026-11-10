@@ -8,6 +8,7 @@ import {
 import {
   extractFeeling,
   extractReading,
+  extractReport,
   extractImpression,
   addGap,
   closeUnderstood,
@@ -44,6 +45,7 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { drivesOf, readEmotion } from "./emotion-store.js";
+import { markReported, pending as pendingCommitments, readCommitments, unreported as unreportedCommitments } from "./commitments.js";
 import { findEntities, fromJsonl, renderNeighborhood, unresolvedTopics } from "./graph.js";
 import { readReflections, renderReflections } from "./reflections.js";
 import { listSkills, renderSkillIndex } from "./skills.js";
@@ -243,6 +245,13 @@ export async function converse(
   const skillIndex = renderSkillIndex(listSkills(homePath(options.homeDir, "skills")));
 
   // 还没弄明白的事（从图里取，只给事实）
+  // 欠着的事：做完没说、或者他交代了还没做
+  const commitments = await readCommitments(fs, options.homeDir);
+  const openLoops = [
+    ...unreportedCommitments(commitments).map((item) => `${item.what}（做完了，还没告诉他）`),
+    ...pendingCommitments(commitments).map((item) => `${item.what}（说了要做，还没做）`),
+  ];
+
   // 情绪：她自己写不了，只能由状态机维护
   const emotion = await readEmotion(fs, options.homeDir, now);
   const openQuestions = await readOpenQuestions(fs, options.homeDir);
@@ -383,6 +392,7 @@ export async function converse(
     ...(style === "" ? {} : { style }),
     ...(options.maxPersonaChars === undefined ? {} : { maxChars: options.maxPersonaChars }),
     // 身体和次数是**刻度**，不是形容词。以前这里是 describeBody 拼出来的一句话。
+    ...(openLoops.length === 0 ? {} : { openLoops }),
     ...(openQuestions.length === 0 ? {} : { openQuestions }),
     ...(options.stickers === undefined || options.stickers.length === 0 ? {} : { stickers: options.stickers }),
     ...(graphLines.length === 0 ? {} : { graphLines }),
@@ -498,6 +508,13 @@ export async function converse(
     extracted.lessons.length === 0
       ? { added: [] as string[], principles: options.principles ?? [] }
       : await addPrinciples(fs, options.homeDir, extracted.lessons);
+
+  // 她说"做完了"：把那件事从欠着的列表里拿掉
+  const reportExtract = extractReport(scarred.reply);
+  for (const item of reportExtract.reported) {
+    await markReported(fs, options.homeDir, item).catch(() => undefined);
+  }
+  scarred.reply = reportExtract.reply;
 
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",

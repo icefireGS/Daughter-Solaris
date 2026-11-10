@@ -29,3 +29,18 @@ export function stripMarkers(text: string): string {
 export function hasMarkers(text: string): boolean {
   return PATTERNS.some((pattern) => pattern.test(text));
 }
+
+/** 她写 <交差>做了什么</交差> 表示这件事交出去了。 */
+export const REPORT_OPEN = "<交差>";
+export const REPORT_CLOSE = "</交差>";
+
+export function extractReport(text: string): { reply: string; reported: string[] } {
+  const reported: string[] = [];
+  const reply = text.replace(/<交差>([\s\S]*?)<\/交差>/g, (_all, body: string) => {
+    const item = String(body).trim();
+    if (item !== "") reported.push(item);
+    return "";
+  });
+
+  return { reply: reply.replace(/\n{3,}/g, "\n\n").trim(), reported };
+}

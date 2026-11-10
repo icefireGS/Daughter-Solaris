@@ -320,3 +320,13 @@ export {
   writePending,
   type PendingReply,
 } from "./pending-reply.js";
+
+export {
+  addCommitment,
+  markDone,
+  markReported,
+  pending as pendingCommitments,
+  readCommitments,
+  unreported as unreportedCommitments,
+  type Commitment,
+} from "./commitments.js";

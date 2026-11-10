@@ -7,7 +7,9 @@ import {
   hybridRecall,
   parseAppraisal,
   readAppraiseCache,
+  addCommitment,
   advanceRumination,
+  markDone,
   clearPending,
   isExpired,
   readPending,
@@ -967,6 +969,8 @@ ${body}`;
 
       try {
         const result = await window.run(task);
+        // 这是"要去办的事"：做完先记着，交差才消
+        await addCommitment(fs, homeDir, task, "爸", new Date()).catch(() => undefined);
         log("tools.ndjson", {
           event: "tool-run",
           task,
@@ -976,6 +980,8 @@ ${body}`;
         });
 
         if (result.text === "") {
+          await markDone(fs, homeDir, task, new Date()).catch(() => undefined);
+
           void feelEventScaled(
             fs,
             homeDir,
