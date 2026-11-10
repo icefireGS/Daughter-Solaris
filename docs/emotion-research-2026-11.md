@@ -192,3 +192,60 @@ agent 一次调用就能把 joy 从 0 拉到 1。
 
 affectus 的做法（无脑信任 + 夹轴范围）在玩具项目里没问题，
 在"要长期跑、要可测、人格不能被自己改写"的场景里不够。
+
+---
+
+## 六、偷师清单（按优先级）
+
+### P0 — 不做就没有"持续情绪"
+
+| # | 事项 | 来源 | 为什么排 P0 |
+|---|---|---|---|
+| 1 | **情绪状态接进运行时**（六维落盘 + 心跳 tick） | affectus 的 tick 循环 | 现在状态机只是死代码，情绪根本没在流动 |
+| 2 | **撤掉 `<状态>` 绝对自报**，改成 `<感受>` 事件评估 + 四层护栏 | openfeelz agent_end 分类 | 她自己填数值 = 人格可被自己改写 |
+| 3 | **驱动从情绪派生**（好奇/想说） | openfeelz goal-aware | 现在的公式跟情绪无关，等于两套系统 |
+| 4 | **心跳里跑衰减 + 耦合** | affectus decay | 不然她睡着的时候情绪不动 |
+
+### P1 — 让情绪"有记忆"
+
+| # | 事项 | 来源 | 理由 |
+|---|---|---|---|
+| 5 | **耦合矩阵化**（配置驱动，任意两维可连） | SentiCore interlocking | 现在写死 4 条，扩不了 |
+| 6 | **Rumination（挂起未消的情绪）** | openfeelz rumination.ts | "她一直想着那句话"——现在只有衰减没有挂起 |
+| 7 | **每晚对账**：自报 vs 事件表 | 自创 | 连续偏离说明规则有问题 |
+
+### P2 — 长期演化
+
+| # | 事项 | 来源 | 理由 |
+|---|---|---|---|
+| 8 | **基线漂移**（享乐适应，有上限） | SentiCore baseline drift | 她跑一周后"平时什么样"应该变 |
+| 9 | **性格系数映射到 OCEAN** | openfeelz | 比手写四系数系统，但别丢汐的特性 |
+| 10 | **viz 调试页** | affectus viz | 本地看情绪漂移，调参用 |
+
+### 不采用
+
+- affectus 的运行时（Go 二进制 / Unix 锁）
+- SentiCore 的代码（AGPL）
+- openfeelz 的插件形态（OpenClaw hook）
+- Plutchik 八情绪（我们的六维更适合她的行为）
+- 30 维（大部分永远不动）
+
+## 七、即读即用的两个实现细节
+
+**affectus 的衰减写法**（干净，可抄思路）：
+
+```go
+factor := math.Pow(0.5, elapsed/ax.HalflifeMinutes)   // 半衰期可配
+v = baseline + (v-baseline)*factor                     // 朝基线回落
+```
+
+**openfeelz 的 rumination**：
+
+```ts
+// 超过阈值 → 挂起一条（带 label、stage、intensity）
+// 每轮：intensity *= decayFactor (0.8)，stage+1
+// stage ≥ maxStages 或 intensity < 0.05 → 消失
+// 生效时按 0.3 倍权重持续影响状态（比直接刺激弱）
+```
+
+**关键参数**：`MIN_INTENSITY=0.05`、`RUMINATION_EFFECT_SCALE=0.3`、`decayFactor=0.8`。
