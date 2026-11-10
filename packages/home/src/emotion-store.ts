@@ -1,0 +1,76 @@
+/**
+ * 情绪状态的落地：读、写、随时间演化。
+ *
+ * 存在 `~/daughter/emotion.json`，跟 state.json 分开——
+ * 情绪是高频变化的量，别让它去动人格状态的 schema。
+ */
+import type { FileSystemPort } from "@daughter/state";
+import {
+  EMOTION_BASELINE,
+  deriveDrives,
+  tickEmotion as tick,
+  type EmotionEvent,
+  type EmotionState,
+} from "@daughter/core";
+import { homePath } from "./layout.js";
+
+const FILE = "emotion.json";
+
+/** 读出来，顺便按现在的时间做一次衰减——读到的一直是"此刻的她"。 */
+export async function readEmotion(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date,
+): Promise<EmotionState> {
+  const path = homePath(homeDir, FILE);
+  if (!(await fs.exists(path))) {
+    return { ...EMOTION_BASELINE, at: now.getTime() };
+  }
+
+  try {
+    const raw = JSON.parse(await fs.readFile(path)) as Partial<EmotionState>;
+    return tick({ ...EMOTION_BASELINE, ...raw, at: raw.at ?? now.getTime() }, now.getTime());
+  } catch {
+    return { ...EMOTION_BASELINE, at: now.getTime() };
+  }
+}
+
+export async function saveEmotion(
+  fs: FileSystemPort,
+  homeDir: string,
+  state: EmotionState,
+): Promise<void> {
+  await fs.writeFile(homePath(homeDir, FILE), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** 一个事件落在她身上：先演化到此刻，再叠加这件事。 */
+export async function feelEvent(
+  fs: FileSystemPort,
+  homeDir: string,
+  event: EmotionEvent,
+  now: Date,
+): Promise<EmotionState> {
+  const current = await readEmotion(fs, homeDir, now);
+  const next = tick(current, now.getTime(), event);
+  await saveEmotion(fs, homeDir, next);
+  return next;
+}
+
+/** 只随时间演化（心跳调用）。 */
+export async function tickEmotion(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date,
+): Promise<EmotionState> {
+  const current = await readEmotion(fs, homeDir, now);
+  await saveEmotion(fs, homeDir, current);
+  return current;
+}
+
+/** 从情绪派生驱动力（好奇/想说）。 */
+export function drivesOf(
+  emotion: EmotionState,
+  context: { openTopics: number; todayDid: number; hoursSinceTalk: number },
+): { curiosity: number; share: number } {
+  return deriveDrives(emotion, context);
+}

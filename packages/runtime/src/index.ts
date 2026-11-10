@@ -1,4 +1,4 @@
-import { cachedFileSystem, fromJsonl, hybridRecall, unresolvedTopics } from "@daughter/home";
+import { cachedFileSystem, feelEvent, fromJsonl, hybridRecall, tickEmotion, unresolvedTopics } from "@daughter/home";
 import { dayBounds, extractRecall, extractUse, parseRecallTarget, stripMarkers } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -305,6 +305,8 @@ export async function startRuntime(
 
     // 主动开口时，输入里只留"没有新消息"这一条世界事实
     const selfText = "（没有新消息。）";
+
+    void noteTalked();
 
     const answer = await mouth.enqueue({
       label: thread,
@@ -988,6 +990,7 @@ ${body}`;
       }
 
       scheduleIndex();
+      void noteTalked();
 
       // 群里的每条话她都听得见；回不回是她自己的事。
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
@@ -1111,6 +1114,11 @@ ${body}`;
     } catch {
       return 0;
     }
+  };
+
+  /** 他说话 = 她被回应：焦虑和孤独会降。 */
+  const noteTalked = async (): Promise<void> => {
+    await feelEvent(fs, homeDir, "talked", new Date()).catch(() => undefined);
   };
 
   const speak = async (): Promise<void> => {
@@ -1408,6 +1416,7 @@ ${body}`;
       }
 
       scheduleIndex();
+      await tickEmotion(fs, homeDir, new Date()).catch(() => undefined);
       await withTimeout("快照", 120_000, async () => snapshot());
       await withTimeout("观察", 60_000, async () => observe());
       await withTimeout("情绪", 30_000, async () => settle());

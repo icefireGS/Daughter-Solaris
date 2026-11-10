@@ -21,6 +21,12 @@ export interface Vitals {
   curiosity?: number;
   /** 想说 0..1：有想跟他讲的事（今天看了什么、做了什么），攒着没讲会涨。 */
   share?: number;
+  /** 焦虑 0..1 */
+  anxiety?: number;
+  /** 孤独 0..1 */
+  loneliness?: number;
+  /** 安心 0..1 */
+  security?: number;
   /** 今天已经想了几次。 */
   usedCalls: number;
   /** 今天最多几次。 */
@@ -60,6 +66,15 @@ export function renderVitals(vitals: Vitals): string {
     ...(vitals.share === undefined
       ? []
       : [`想说 ${bar(vitals.share)}   0=没什么好说的 1=很想讲给他听`]),
+    ...(vitals.anxiety === undefined
+      ? []
+      : [`焦虑 ${bar(vitals.anxiety)}   0=没事 1=很不安`]),
+    ...(vitals.loneliness === undefined
+      ? []
+      : [`孤独 ${bar(vitals.loneliness)}   0=不孤单 1=很想有人`]),
+    ...(vitals.security === undefined
+      ? []
+      : [`安心 ${bar(vitals.security)}   0=悬着 1=踏实`]),
     `今天想过的次数 ${vitals.usedCalls} / ${vitals.limitCalls}（上限 ${vitals.limitCalls}）`,
   ];
 
