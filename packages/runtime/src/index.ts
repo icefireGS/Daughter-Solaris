@@ -373,6 +373,9 @@ export async function startRuntime(
         : "",
     ].filter((line) => line !== "");
 
+    // 网页窗里他也是"在跟她说话"：降焦虑，并留给事件的评估钩子
+    void noteTalked();
+    void appraiseAndFeel(text);
 
     const answer = await mouth.enqueue({
       label: thread,
