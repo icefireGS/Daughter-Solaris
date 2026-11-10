@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EMOTION_BASELINE,
+  bodyDrift,
   apply,
   decay,
   deriveDrives,
@@ -72,5 +73,26 @@ describe("耦合矩阵", () => {
   it("孤独久了压愉悦（阈值型）", () => {
     const lonely = tick({ ...EMOTION_BASELINE, loneliness: 0.8, valence: 0.3, at: T0 }, T0 + 2 * 3_600_000);
     expect(lonely.valence).toBeLessThan(0.3);
+  });
+});
+
+describe("身体拖着情绪", () => {
+  it("饿了会烦躁", () => {
+    const calm = { ...EMOTION_BASELINE };
+    const hungry = bodyDrift(calm, { fullness: 0.1, fatigue: 0, hour: 12 }, 2);
+    expect(hungry.irritation).toBeGreaterThan(calm.irritation);
+  });
+
+  it("累了高兴不起来，也更容易不安", () => {
+    const calm = { ...EMOTION_BASELINE };
+    const tired = bodyDrift(calm, { fullness: 1, fatigue: 0.9, hour: 12 }, 2);
+    expect(tired.valence).toBeLessThan(calm.valence);
+    expect(tired.anxiety).toBeGreaterThan(calm.anxiety);
+  });
+
+  it("深夜精力往下掉", () => {
+    const calm = { ...EMOTION_BASELINE, energy: 0.8 };
+    const late = bodyDrift(calm, { fullness: 1, fatigue: 0, hour: 1 }, 3);
+    expect(late.energy).toBeLessThan(0.8);
   });
 });

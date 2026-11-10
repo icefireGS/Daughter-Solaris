@@ -411,6 +411,7 @@ export {
   EMOTION_BASELINE,
   apply as applyEmotion,
   applyScaled,
+  bodyDrift,
   decay as decayEmotion,
   deriveDrives,
   feedback as emotionFeedback,

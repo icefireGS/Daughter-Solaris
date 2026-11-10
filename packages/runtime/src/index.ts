@@ -252,6 +252,9 @@ export async function startRuntime(
   await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
 
   let lastObservation: Observation | null = null;
+  // 她"看见"他的最后一次（观察器给的）。用来判断他是不是很久没出现。
+  let lastSeenFatherAt = 0;
+  let lastLeftLongAt = 0;
   let skippedObservation = false;
   // **必须落盘**：只放内存的话，每重启一次她就忘了刚说过话，又来烦人。
   let lastSpokeAt: Date | null = await lastProactiveAt(fs, homeDir);
@@ -335,6 +338,16 @@ export async function startRuntime(
     if (message !== null) {
       // 群里说话不一定是对她说的：只有点到她/回她，才算被回应
       const addressedToHer = message.kind !== "group" || message.mentionedSelf === true;
+      const namedHer =
+        message.kind === "group" &&
+        message.mentionedSelf !== true &&
+        /汐|索拉里斯/.test(String(message.text ?? ""));
+
+      if (namedHer) {
+        // 有人念到她的名字：被看见了一下
+        void feelEventScaled(fs, homeDir, "praised", 0.2, new Date()).catch(() => undefined);
+      }
+
       if (addressedToHer) {
         void noteTalked(message.userId === fatherQq ? 1 : 0.5);
         void clearPending(fs, homeDir).catch(() => undefined);
@@ -1411,6 +1424,8 @@ ${body}`;
     if (day === today && now.getHours() < 22) return;
 
     const result = await writeDiary(fs, { homeDir, llm: config.llm, day, timezone });
+    // 把一天写下来，松一口气
+    void feelEventScaled(fs, homeDir, "slept", 0.2, new Date()).catch(() => undefined);
 
     // 学会 ≠ 记住：写完日记，从今天的流水里抽 0~2 条"我发现…"
     if (result.written) {
@@ -1538,6 +1553,17 @@ ${body}`;
         }
       } catch {
         // 检查失败不影响别的
+      }
+
+      // 他很久没出现（可能是走了，也可能只是没动电脑）
+      if (
+        lastSeenFatherAt > 0 &&
+        Date.now() - lastSeenFatherAt > 6 * 3_600_000 &&
+        Date.now() - lastLeftLongAt > 3_600_000
+      ) {
+        lastLeftLongAt = Date.now();
+        await feelEventScaled(fs, homeDir, "left-long", 0.3, new Date()).catch(() => undefined);
+        log("emotion.ndjson", { event: "left-long", why: "六个小时没看到他" });
       }
 
       // 反刍：还在心里打转的事，继续影响情绪

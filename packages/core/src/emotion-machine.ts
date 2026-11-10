@@ -192,6 +192,40 @@ export function applyScaled(
   return next;
 }
 
+/**
+ * 身体拖着情绪走：饿了烦躁、累了没劲、深夜困。
+ * 每小时的小幅推移，不是事件。
+ */
+export function bodyDrift(
+  state: EmotionState,
+  body: { fullness: number; fatigue: number; hour: number },
+  hours: number,
+): EmotionState {
+  if (hours <= 0) return state;
+
+  let { irritation, valence, anxiety, energy } = state;
+
+  // 饿（饱 < 0.3）：脾气变差
+  if (body.fullness < 0.3) irritation += 0.08 * hours;
+
+  // 累（累 > 0.7）：高兴不起来，也更容易不安
+  if (body.fatigue > 0.7) {
+    valence -= 0.05 * hours;
+    anxiety += 0.03 * hours;
+  }
+
+  // 深夜（23 点到凌晨 5 点）：精力往下掉
+  if (body.hour >= 23 || body.hour < 5) energy -= 0.04 * hours;
+
+  return {
+    ...state,
+    irritation: clamp(irritation, 0, 1),
+    valence: clamp(valence, -1, 1),
+    anxiety: clamp(anxiety, 0, 1),
+    energy: clamp(energy, 0, 1),
+  };
+}
+
 /** 从情绪派生驱动力——驱动不再由我们单独算。 */
 export function deriveDrives(state: EmotionState, context: {
   openTopics: number;

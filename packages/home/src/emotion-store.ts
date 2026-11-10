@@ -8,6 +8,7 @@ import type { FileSystemPort } from "@daughter/state";
 import {
   EMOTION_BASELINE,
   applyScaled,
+  bodyDrift,
   deriveDrives,
   tickEmotion as tick,
   type EmotionEvent,
@@ -73,15 +74,45 @@ export async function feelEventScaled(
   return next;
 }
 
-/** 只随时间演化（心跳调用）。 */
+/** 只随时间演化（心跳调用），顺带让身体拖着情绪走。 */
 export async function tickEmotion(
   fs: FileSystemPort,
   homeDir: string,
   now: Date,
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
-  await saveEmotion(fs, homeDir, current);
-  return current;
+
+  // 身体：饿了、累了、深夜
+  const body = await readBody(fs, homeDir);
+  const next =
+    body === null
+      ? current
+      : bodyDrift(
+          current,
+          { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
+          1 / 12, // 心跳约每 5 分钟一次，折成小时
+        );
+
+  await saveEmotion(fs, homeDir, next);
+  return next;
+}
+
+/** 从 state.json 读身体三项（读不到就 null）。 */
+async function readBody(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<{ fullness: number; fatigue: number } | null> {
+  try {
+    const raw = JSON.parse(await fs.readFile(homePath(homeDir, "state.json"))) as {
+      body?: { fullness?: number; fatigue?: number };
+    };
+    const fullness = raw.body?.fullness;
+    const fatigue = raw.body?.fatigue;
+    if (typeof fullness !== "number" || typeof fatigue !== "number") return null;
+    return { fullness, fatigue };
+  } catch {
+    return null;
+  }
 }
 
 /** 从情绪派生驱动力（好奇/想说）。 */
