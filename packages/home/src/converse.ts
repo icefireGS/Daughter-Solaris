@@ -8,6 +8,7 @@ import {
 import {
   extractFeeling,
   extractCallName,
+  extractRelation,
   extractReading,
   labelsOf,
   extractSilence,
@@ -46,7 +47,7 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { drivesOf, feelEventScaled, readEmotion } from "./emotion-store.js";
-import { findByQq, readEntities, setPreferredName } from "./entities.js";
+import { addRelation, findByQq, readEntities, setPreferredName } from "./entities.js";
 import {
   addCommitment,
   markReported,
@@ -546,6 +547,23 @@ export async function converse(
     const target = findByQq(people, qq);
     if (target !== undefined) {
       await setPreferredName(fs, options.homeDir, target.id, called.call).catch(() => null);
+    }
+  }
+
+  // 她自己认定关系（<关系>爸</关系>）：判断是她的活，我们只记录
+  const relationExtract = extractRelation(scarred.reply);
+  scarred.reply = relationExtract.reply;
+  if (relationExtract.relations.length > 0 && options.ephemeral !== true && options.persist !== false) {
+    const qq = options.input.thread.replace(/^qq:/, "");
+    const people = await readEntities(fs, options.homeDir);
+    const target = findByQq(people, qq);
+    if (target !== undefined) {
+      for (const word of relationExtract.relations) {
+        const rel = word.startsWith("是") ? `${word}于` : `是${word}于`;
+        await addRelation(fs, options.homeDir, target.id, { rel, to: "entity:self" }).catch(
+          () => undefined,
+        );
+      }
     }
   }
 

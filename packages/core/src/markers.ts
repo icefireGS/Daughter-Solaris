@@ -78,3 +78,19 @@ export function extractCallName(text: string): { reply: string; call: string | n
   const reply = text.replace(/<叫他>[\s\S]*?<\/叫他>/g, "").trim();
   return { reply, call: call === "" ? null : call };
 }
+
+/**
+ * 她自己认定一条关系：<关系>爸</关系>。
+ *
+ * 判断"这是玩笑还是真话"是她的活，不是正则的活。
+ * 她说记，才记。
+ */
+export function extractRelation(text: string): { reply: string; relations: string[] } {
+  const relations: string[] = [];
+  const reply = text.replace(/<关系>([\s\S]*?)<\/关系>/g, (_all, body: string) => {
+    const item = String(body).trim().slice(0, 12);
+    if (item !== "") relations.push(item);
+    return "";
+  });
+  return { reply: reply.trim(), relations };
+}

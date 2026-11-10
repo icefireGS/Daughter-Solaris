@@ -426,6 +426,7 @@ export {
 
 export {
   extractCallName,
+  extractRelation,
   extractRecipient,
   extractReport,
   extractSilence,
