@@ -393,7 +393,7 @@ function renderNow(state: State): string {
   const labels = state.mood.labels.map((label) => label.trim()).filter((label) => label !== "");
   const moodLine =
     `- 情绪 愉悦 ${state.mood.valence.toFixed(2)} / 精力 ${state.mood.energy.toFixed(2)}` +
-    (labels.length === 0 ? "" : `（她自己写的：${labels.join("、")}）`);
+    (labels.length === 0 ? "" : `（此刻：${labels.join("、")}）`);
   lines.push(moodLine);
 
   // 这里**只放她身体上的事**。

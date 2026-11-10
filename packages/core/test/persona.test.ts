@@ -74,13 +74,13 @@ describe("人格装配（A3）", () => {
     // 数值是事实
     expect(text).toContain("愉悦 0.62");
     expect(text).toContain("精力 0.41");
-    // 标签是她自己写的，允许出现；但"心情不错""有点闷"这种我们替她形容的话不许有
-    expect(text).toContain("她自己写的：");
+    // 标签由情绪派生（状态机给），但我们替她写的形容词仍然不许有
+    expect(text).toContain("此刻：");
     expect(text).not.toContain("心情不错");
     expect(text).not.toContain("不太高兴");
   });
 
-  it("她自己写的标签才显示", () => {
+  it("标签由情绪派生，不靠谁写", () => {
     const text = renderPersona({
       core: CORE,
       state: state({ mood: { valence: -0.6, energy: 0.8, labels: ["说不上来"], since: "2026-11-06" } }),
