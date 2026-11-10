@@ -1109,7 +1109,7 @@ ${body}`;
           kind: "heard",
           what: String(message.text ?? "").slice(0, 120),
           thread: threadOf(message),
-          from: message.nickname ?? message.userId ?? "",
+          from: message.userId === fatherQq ? "爸" : (message.nickname ?? message.userId ?? ""),
         },
       }));
 
@@ -1337,7 +1337,10 @@ ${body}`;
     const contacts = await readContacts(fs, homeDir);
     const roster = contacts
       .slice(0, 8)
-      .map((person) => `${person.name}（${person.talked ? "说过话" : "还没说过话"}）`)
+      .map(
+        (person) =>
+          `${person.id === fatherQq ? "爸" : person.name}（${person.talked ? "说过话" : "还没说过话"}）`,
+      )
       .join("、");
 
     const { reply } = await answerOf(null, need, roster === "" ? undefined : `我认识的人：${roster}`);
