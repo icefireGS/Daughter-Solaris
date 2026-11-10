@@ -339,3 +339,15 @@ export {
   writeContacts,
   type Contact,
 } from "./contacts.js";
+
+export {
+  ensurePerson,
+  findByQq,
+  personEntityId,
+  readEntities,
+  resolveByName,
+  setPreferredName,
+  writeEntities,
+  type Entity,
+  type EntityKind,
+} from "./entities.js";

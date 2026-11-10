@@ -9,8 +9,12 @@ import {
   readAppraiseCache,
   addCommitment,
   advanceRumination,
+  ensurePerson,
+  findByQq,
+  readEntities,
+  resolveByName,
+  setPreferredName,
   markTalked,
-  readContacts,
   syncFriends,
   markDone,
   clearPending,
@@ -300,9 +304,27 @@ export async function startRuntime(
   ): Promise<{ reply: string | null }> => {
     const fromFather =
       message !== null && fatherQq !== undefined && message.userId === fatherQq;
-    const person = fromFather
+    // 认人靠 id，称呼用她习惯的那个
+    let person = fromFather
       ? FATHER
       : { name: message?.nickname ?? STRANGER, relation: "stranger" as const };
+
+    if (message !== null && typeof message.userId === "string" && message.userId !== "") {
+      try {
+        const entity = await ensurePerson(
+          fs,
+          homeDir,
+          { qq: message.userId, ...(message.nickname === null ? {} : { nickname: message.nickname }) },
+          new Date(),
+        );
+        person = {
+          name: entity.bound?.qq === fatherQq ? "爸" : entity.preferred,
+          relation: message.userId === fatherQq ? "father" : "stranger",
+        };
+      } catch {
+        // 认不出来就用原样
+      }
+    }
 
     const parts: string[] = [];
   if (extra !== undefined) parts.push(extra);
@@ -1049,6 +1071,25 @@ ${body}`;
           ...friend,
           name: friend.name.trim() === "" ? friend.userId : friend.name,
         }));
+
+        // 每个人都是一个实体：别名集 + 她习惯的称呼
+        for (const friend of friends) {
+          await ensurePerson(
+            fs,
+            homeDir,
+            { qq: friend.userId, nickname: friend.name },
+            new Date(),
+          ).catch(() => undefined);
+        }
+
+        // 爸的初始称呼：她可以以后自己改
+        if (fatherQq !== undefined) {
+          const people = await readEntities(fs, homeDir);
+          const father = findByQq(people, fatherQq);
+          if (father !== undefined && father.preferredBy !== "her") {
+            await setPreferredName(fs, homeDir, father.id, "爸").catch(() => undefined);
+          }
+        }
         if (friends.length > 0) {
           const added = (await syncFriends(fs, homeDir, friends, new Date())).filter(
             (person) => person.id !== fatherQq,
@@ -1334,23 +1375,22 @@ ${body}`;
     });
     if (!decision.speak) return;
 
-    const contacts = await readContacts(fs, homeDir);
-    const roster = contacts
+    const people = await readEntities(fs, homeDir);
+    const roster = people
+      .filter((person) => person.kind === "person")
       .slice(0, 8)
-      .map(
-        (person) =>
-          `${person.id === fatherQq ? "爸" : person.name}（${person.talked ? "说过话" : "还没说过话"}）`,
-      )
+      .map((person) => (person.bound?.qq === fatherQq ? "爸" : person.preferred))
       .join("、");
 
     const { reply } = await answerOf(null, need, roster === "" ? undefined : `我认识的人：${roster}`);
     if (reply === null) return;
 
     const chosen = extractRecipient(reply);
-    const target =
-      contacts.find((person) => chosen.name !== null && person.name === chosen.name) ??
-      contacts.find((person) => person.id === fatherQq) ??
-      { id: String(fatherQq ?? ""), name: "爸" };
+    const picked = chosen.name === null ? undefined : resolveByName(people, chosen.name);
+    const target = {
+      id: picked?.bound?.qq ?? String(fatherQq ?? ""),
+      name: picked?.preferred ?? "爸",
+    };
     const body = chosen.reply === "" ? reply : chosen.reply;
 
     if (qqHandle.sendPrivate(target.id, body)) {
