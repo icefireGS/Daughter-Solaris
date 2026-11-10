@@ -21,7 +21,7 @@ export function entityTriples(entity: Entity): Array<{ rel: string; to: string }
 
   const triples: Array<{ rel: string; to: string }> = [];
 
-  triples.push({ rel: "她叫他", to: entity.preferred });
+  // 人节点本身就是她对他的称呼，不另建自环
   if (entity.identity?.qq !== undefined) triples.push({ rel: "QQ号", to: entity.identity.qq });
   if (entity.identity?.nickname !== undefined) triples.push({ rel: "QQ昵称", to: entity.identity.nickname });
   if (entity.identity?.remark !== undefined) triples.push({ rel: "备注", to: entity.identity.remark });
@@ -59,6 +59,7 @@ export function mergeEntitiesIntoGraph(
 
     for (const triple of entityTriples(entity)) {
       if (triple.to.trim() === "") continue;
+      if (triple.to.trim() === personName) continue;
       const toId = touch(triple.to, triple.rel === "她叫他" || triple.rel === "QQ昵称" || triple.rel === "备注" || triple.rel === "他自称" ? "person" : "topic");
 
       const exists = edges.some(
