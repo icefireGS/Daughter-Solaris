@@ -145,13 +145,19 @@ export function applyScaled(
   event: EmotionEvent,
   intensity: number,
   now: number,
+  /** 人格系数：负面事件放大的倍数（1 = 不变）。 */
+  sensitivity = 1,
 ): EmotionState {
   const clamped = clamp(intensity, 0, 1);
   const effects = EFFECTS[event];
 
   // 先看总和，超了就整体缩
-  const total = Object.values(effects).reduce((sum, value) => sum + Math.abs(value), 0);
-  const scale = total * clamped > 0.2 ? 0.2 / total : clamped;
+  // 负面事件按人格放大：她越敏感，同一件事砸得越重
+  const isNegative = (effects.valence ?? 0) < 0 || (effects.anxiety ?? 0) > 0;
+  const weight = isNegative ? Math.max(0.3, sensitivity) : 1;
+
+  const total = Object.values(effects).reduce((sum, value) => sum + Math.abs(value), 0) * weight;
+  const scale = total * clamped > 0.2 ? (0.2 / total) * weight : clamped * weight;
 
   const next: EmotionState = { ...state };
   for (const [key, delta] of Object.entries(effects) as Array<[keyof EmotionState, number]>) {

@@ -303,3 +303,11 @@ export {
   type RuminationEntry,
   type RuminationState,
 } from "./rumination.js";
+
+export {
+  XIAOYS_OCEAN,
+  deriveTraits,
+  readPersonality,
+  type DerivedTraits,
+  type Ocean,
+} from "./personality.js";

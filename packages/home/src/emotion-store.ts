@@ -14,6 +14,7 @@ import {
   type EmotionState,
 } from "@daughter/core";
 import { homePath } from "./layout.js";
+import { readPersonality } from "./personality.js";
 
 const FILE = "emotion.json";
 
@@ -66,7 +67,8 @@ export async function feelEventScaled(
   now: Date,
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
-  const next = applyScaled(current, event, intensity, now.getTime());
+  const { traits } = await readPersonality(fs, homeDir);
+  const next = applyScaled(current, event, intensity, now.getTime(), traits.sensitivity);
   await saveEmotion(fs, homeDir, next);
   return next;
 }
