@@ -292,3 +292,14 @@ export {
   writeAppraiseCache,
   type Appraisal,
 } from "./appraise.js";
+
+export {
+  RUMINATION_THRESHOLD,
+  advance as advanceRumination,
+  applyEffects as applyRuminationEffects,
+  maybeStart as maybeStartRumination,
+  readRumination,
+  writeRumination,
+  type RuminationEntry,
+  type RuminationState,
+} from "./rumination.js";

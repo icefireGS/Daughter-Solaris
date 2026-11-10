@@ -8,8 +8,14 @@ import {
   hybridRecall,
   parseAppraisal,
   readAppraiseCache,
+  advanceRumination,
+  applyRuminationEffects,
+  maybeStartRumination,
   readEmotion,
+  readRumination,
+  saveEmotion,
   tickEmotion,
+  writeRumination,
   unresolvedTopics,
   writeAppraiseCache,
 } from "@daughter/home";
@@ -1172,6 +1178,13 @@ ${body}`;
 
       const before = await readEmotion(fs, homeDir, new Date());
       const after = await feelEventScaled(fs, homeDir, result.event, result.intensity, new Date());
+      const ruminate = await readRumination(fs, homeDir);
+      await writeRumination(
+        fs,
+        homeDir,
+        maybeStartRumination(ruminate, result.event, result.intensity, result.why, Date.now()),
+      ).catch(() => undefined);
+
       log("emotion.ndjson", {
         event: result.event,
         intensity: result.intensity,
@@ -1480,6 +1493,21 @@ ${body}`;
 
       scheduleIndex();
       await tickEmotion(fs, homeDir, new Date()).catch(() => undefined);
+
+      // 反刍：还在心里打转的事，继续影响情绪
+      try {
+        const ruminate = await readRumination(fs, homeDir);
+        const { state: nextRumination, effects } = advanceRumination(ruminate, Date.now());
+        if (effects.length > 0) {
+          const current = await readEmotion(fs, homeDir, new Date());
+          const next = applyRuminationEffects(current, effects, Date.now());
+          await saveEmotion(fs, homeDir, next);
+          log("emotion.ndjson", { rumination: effects.map((item) => [item.event, Number(item.intensity.toFixed(3))]) });
+        }
+        await writeRumination(fs, homeDir, nextRumination);
+      } catch {
+        // 反刍失败不影响别的
+      }
       await withTimeout("快照", 120_000, async () => snapshot());
       await withTimeout("观察", 60_000, async () => observe());
       await withTimeout("情绪", 30_000, async () => settle());
