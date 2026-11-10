@@ -1264,14 +1264,14 @@ ${body}`;
 
     // 没有"想要"也可以叫她：闷了本身就是一个理由。
     // 注意区别——我们只决定**要不要叫她考虑一下**，说不说是她的事。
-    const mood = await readMood(fs, homeDir);
-    const lonely = mood.valence <= -0.2;
+    // 判"闷"用情绪状态机，别再读老的 mood
+    const nowMood = await readEmotion(fs, homeDir, new Date());
+    const lonely = nowMood.valence <= -0.2 || nowMood.loneliness >= 0.6;
 
     // 三个驱动的值跟她的刻度条用同一套（情绪派生），
     // 不然会出现"刻度显示不急、系统却叫她开口"这种事。
-    const emotion = await readEmotion(fs, homeDir, new Date());
     const openCount = await readOpenTopicCount();
-    const drives = drivesOf(emotion, {
+    const drives = drivesOf(nowMood, {
       openTopics: openCount,
       todayDid: await countTodayDid(),
       hoursSinceTalk:

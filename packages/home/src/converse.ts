@@ -373,7 +373,10 @@ export async function converse(
     ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
     ...(describedGap === null ? {} : { gap: describedGap }),
     ...(resume === undefined ? {} : { resume }),
-    state,
+    state: {
+      ...state,
+      mood: { ...state.mood, valence: emotion.valence, energy: emotion.energy },
+    },
     person: options.input.person,
     ...(options.principles === undefined ? {} : { principles: options.principles }),
     ...(memories.length === 0 ? {} : { memories }),
@@ -481,8 +484,8 @@ export async function converse(
     messages,
     // 心情真的影响输出：低落时收敛，高兴时发散
     temperature: temperatureFor({
-      valence: state.mood.valence,
-      energy: state.mood.energy,
+      valence: emotion.valence,
+      energy: emotion.energy,
     }),
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
   });
