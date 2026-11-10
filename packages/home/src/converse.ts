@@ -45,7 +45,13 @@ import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
 import { drivesOf, feelEventScaled, readEmotion } from "./emotion-store.js";
-import { markReported, pending as pendingCommitments, readCommitments, unreported as unreportedCommitments } from "./commitments.js";
+import {
+  addCommitment,
+  markReported,
+  pending as pendingCommitments,
+  readCommitments,
+  unreported as unreportedCommitments,
+} from "./commitments.js";
 import { findEntities, fromJsonl, renderNeighborhood, unresolvedTopics } from "./graph.js";
 import { readReflections, renderReflections } from "./reflections.js";
 import { listSkills, renderSkillIndex } from "./skills.js";
@@ -515,6 +521,16 @@ export async function converse(
     await markReported(fs, options.homeDir, item).catch(() => undefined);
   }
   scarred.reply = reportExtract.reply;
+
+  // 她答应了什么（"我明天给你看"）→ 记一笔欠着的，别说完就忘
+  const promise = /我[^。！？]{0,6}(明天|待会|晚点|回头|一会儿|马上|今晚)[^。！？]{0,12}(给你|帮你|去|查|看|找|写|弄)/.exec(
+    scarred.reply,
+  );
+  if (promise !== null) {
+    await addCommitment(fs, options.homeDir, scarred.reply.slice(0, 40), "答应的事", now).catch(
+      () => undefined,
+    );
+  }
 
   const assistantEventId = await appendTurn(fs, log, now, timezone, {
     role: "assistant",

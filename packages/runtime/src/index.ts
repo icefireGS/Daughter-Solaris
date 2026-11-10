@@ -250,6 +250,9 @@ export async function startRuntime(
   }
 
   await openEyes(fs, { homeDir, timezone });
+
+  // 刚醒：世界重启过一次，她不知道刚才怎么了
+  await feelEventScaled(fs, homeDir, "failed", 0.4, new Date()).catch(() => undefined);
   // 睡了一觉：焦虑、烦躁降，精力回一点
   await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
 
@@ -1441,6 +1444,53 @@ ${body}`;
     if (result.written) {
       await reflect(day).catch(() => undefined);
       await summarizeDay(day).catch(() => undefined);
+
+      // 对账：今天情绪发生了什么，有没有一直贴着地板/天花板
+      try {
+        const logText = await fs.readFile(`${homeDir}/log/emotion.ndjson`);
+        const counts: Record<string, number> = {};
+        for (const line of logText.split("\n")) {
+          if (!line.trim().startsWith("{")) continue;
+          try {
+            const entry = JSON.parse(line) as { ts?: string; event?: string };
+            if (!String(entry.ts ?? "").startsWith(day)) continue;
+            if (entry.event === undefined) continue;
+            counts[entry.event] = (counts[entry.event] ?? 0) + 1;
+          } catch {
+            // 坏行跳过
+          }
+        }
+
+        const emotion = await readEmotion(fs, homeDir, new Date());
+        const saturated: string[] = [];
+        if (emotion.anxiety >= 0.95) saturated.push("焦虑贴顶");
+        if (emotion.loneliness >= 0.95) saturated.push("孤独贴顶");
+        if (emotion.valence <= -0.9) saturated.push("愉悦贴底");
+
+        await appendEventSafe(
+          fs,
+          `${homeDir}/memory/events.ndjson`,
+          { now: new Date(), timezone },
+          (id, ts) => ({
+            v: 1,
+            id,
+            ts,
+            type: "note",
+            data: {
+              kind: "emotion-day",
+              day,
+              counts,
+              ...(saturated.length === 0 ? {} : { saturated }),
+            },
+          }),
+        ).catch(() => undefined);
+
+        if (saturated.length > 0) {
+          log("life-errors.ndjson", { message: `情绪贴着边：${saturated.join("、")}（${day}）` });
+        }
+      } catch {
+        // 对账失败不影响别的
+      }
       // 图：抽一次关系（受 schema 约束，抽不出来就不动）
       // 备份是不是还活着：静默失败一整天没人知道，这里主动查一次
       try {
@@ -1574,6 +1624,32 @@ ${body}`;
         lastLeftLongAt = Date.now();
         await feelEventScaled(fs, homeDir, "left-long", 0.3, new Date()).catch(() => undefined);
         log("emotion.ndjson", { event: "left-long", why: "六个小时没看到他" });
+      }
+
+      // 群里很吵：一小时里超过 20 条没叫她的消息
+      try {
+        const text = await fs.readFile(`${homeDir}/memory/events.ndjson`);
+        const hourAgo = Date.now() - 3_600_000;
+        let noisy = 0;
+
+        for (const line of text.split("\n")) {
+          if (!line.includes('"kind":"heard"')) continue;
+          try {
+            const event = JSON.parse(line) as { ts?: string; data?: { kind?: string; thread?: string } };
+            if (!String(event.data?.thread ?? "").includes("group")) continue;
+            if (Date.parse(event.ts ?? "") < hourAgo) continue;
+            noisy += 1;
+          } catch {
+            // 坏行跳过
+          }
+        }
+
+        if (noisy >= 20) {
+          await feelEventScaled(fs, homeDir, "failed", 0.2, new Date()).catch(() => undefined);
+          log("emotion.ndjson", { event: "noisy-group", count: noisy });
+        }
+      } catch {
+        // 吵不吵都别把心跳搞挂
       }
 
       // 反刍：还在心里打转的事，继续影响情绪
