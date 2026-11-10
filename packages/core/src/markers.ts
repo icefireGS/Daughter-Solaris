@@ -44,3 +44,16 @@ export function extractReport(text: string): { reply: string; reported: string[]
 
   return { reply: reply.replace(/\n{3,}/g, "\n\n").trim(), reported };
 }
+
+/** 她选择不说的时候可以带一句理由：<不回复>怕添麻烦</不回复>。 */
+export function extractSilence(text: string): { reply: string; silent: boolean; reason: string } {
+  const matched = /<不回复>([\s\S]*?)<\/不回复>/.exec(text);
+  const reason = matched === null ? "" : String(matched[1]).trim();
+
+  const reply = text
+    .replace(/<不回复>[\s\S]*?<\/不回复>/g, "")
+    .replace(/<不回复>/g, "")
+    .trim();
+
+  return { reply, silent: matched !== null || reply === "", reason };
+}

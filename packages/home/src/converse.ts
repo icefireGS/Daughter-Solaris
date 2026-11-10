@@ -8,6 +8,7 @@ import {
 import {
   extractFeeling,
   extractReading,
+  extractSilence,
   extractReport,
   extractImpression,
   addGap,
@@ -21,7 +22,6 @@ import {
   extractToldName,
   extractWish,
   extractTeaching,
-  isSilence,
   DEFAULT_RECALL_LIMIT,
   bodyMoodCeiling,
   bodyOf,
@@ -44,7 +44,7 @@ import { addWant } from "./needs.js";
 import { hybridRecall } from "./hybrid-recall.js";
 import { layeredRecall } from "./layered-recall.js";
 import { readMemorySpace } from "./memory-space.js";
-import { drivesOf, readEmotion } from "./emotion-store.js";
+import { drivesOf, feelEventScaled, readEmotion } from "./emotion-store.js";
 import { markReported, pending as pendingCommitments, readCommitments, unreported as unreportedCommitments } from "./commitments.js";
 import { findEntities, fromJsonl, renderNeighborhood, unresolvedTopics } from "./graph.js";
 import { readReflections, renderReflections } from "./reflections.js";
@@ -665,7 +665,32 @@ export async function converse(
     });
   }
 
-  const silent = isSilence(scarred.reply);
+  // 她不说话：允许，但要留下痕迹（选择沉默 vs 没被叫醒是两件事）
+  const silence = extractSilence(scarred.reply);
+  scarred.reply = silence.reply;
+  const silent = silence.silent;
+
+  if (silence.silent) {
+    // 憋着不说是她的选择，但心里会紧一点
+    await feelEventScaled(fs, options.homeDir, "withheld", silence.reason === "" ? 0.3 : 0.5, now).catch(
+      () => undefined,
+    );
+  }
+
+  if (silence.silent && silence.reason !== "") {
+    await appendEventSafe(
+      fs,
+      `${options.homeDir}/memory/events.ndjson`,
+      { now, timezone },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        data: { kind: "withheld", what: silence.reason.slice(0, 60), thread: options.input.thread },
+      }),
+    ).catch(() => undefined);
+  }
 
   return {
     reply: silent ? "" : scarred.reply,

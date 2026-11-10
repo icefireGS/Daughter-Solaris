@@ -45,7 +45,8 @@ export type EmotionEvent =
   | "scolded" // 被骂/被纠正
   | "failed" // 想做的事没做成
   | "understood" // 自己看懂了什么
-  | "slept"; // 睡了一觉
+  | "slept" // 睡了一觉
+  | "withheld"; // 想说什么，憋着没说
 
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
@@ -57,6 +58,8 @@ export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, nu
   failed: { valence: -0.1, anxiety: 0.1, irritation: 0.05, security: -0.05, energy: -0.02 },
   understood: { valence: 0.12, anxiety: -0.08, security: 0.05 },
   slept: { valence: 0.05, anxiety: -0.2, irritation: -0.15, energy: 0.15, loneliness: 0.05 },
+  // 憋着：一点点焦虑，但不至于掀桌
+  withheld: { anxiety: 0.05, irritation: 0.02, valence: -0.02 },
 };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
