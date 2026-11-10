@@ -248,6 +248,8 @@ export async function startRuntime(
   }
 
   await openEyes(fs, { homeDir, timezone });
+  // 睡了一觉：焦虑、烦躁降，精力回一点
+  await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
 
   let lastObservation: Observation | null = null;
   let skippedObservation = false;
@@ -757,6 +759,8 @@ ${body}`;
         await lookIntoVideo(video, facts, images, seen);
 
         log("senses.ndjson", { event: "watched", bvid: video.bvid, subtitle: subtitle.ok });
+        // 看完一条片子：分心 + 有点意思，焦虑轻降
+        void feelEventScaled(fs, homeDir, "understood", 0.3, new Date()).catch(() => undefined);
       } else if (/爸在看|你在看|他在看|爸看的/.test(place)) {
         const seenTitle = lastObservation?.kind === "focus" ? (lastObservation.title ?? "") : "";
         if (seenTitle === "") {
@@ -955,6 +959,14 @@ ${body}`;
         });
 
         if (result.text === "") {
+          void feelEventScaled(
+            fs,
+            homeDir,
+            result.tools.length === 0 ? "failed" : "understood",
+            result.tools.length === 0 ? 0.4 : 0.5,
+            new Date(),
+          ).catch(() => undefined);
+
           return result.tools.length === 0 ? "没有做成（没动手）" : "动手了，但没留下结果";
         }
 
