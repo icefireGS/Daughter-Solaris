@@ -62,6 +62,7 @@ import {
   searchVideos,
   stitchImages,
 } from "@daughter/senses";
+import { loadImages } from "./images.js";
 import { startWebChat } from "./webchat.js";
 import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
@@ -284,6 +285,8 @@ export async function startRuntime(
 
 
   let lastObservation: Observation | null = null;
+  // 这一轮/上一轮的图（<偷> 时用）
+  let lastPictures: Awaited<ReturnType<typeof loadImages>> = [];
   // 她"看见"他的最后一次（观察器给的）。用来判断他是不是很久没出现。
   let lastSeenFatherAt = 0;
   let lastLeftLongAt = 0;
@@ -408,6 +411,13 @@ export async function startRuntime(
       void appraiseAndFeel(String(message.text ?? ""));
     }
 
+    // 有图就让她自己看
+    const pictures =
+      message === null || message.imageSources.length === 0
+        ? []
+        : await loadImages(message.imageSources);
+    if (pictures.length > 0) lastPictures = pictures;
+
     const answer = await mouth.enqueue({
       label: thread,
       run: () =>
@@ -416,6 +426,9 @@ export async function startRuntime(
           llm: config.llm,
           input: {
             text: message?.text ?? selfText,
+            ...(pictures.length === 0
+              ? {}
+              : { images: pictures.map((pic) => ({ data: pic.data, mediaType: pic.mediaType })) }),
             thread,
             person,
             source: message === null ? "self" : fromFather ? "father" : "foreign",
@@ -446,6 +459,21 @@ export async function startRuntime(
    *
    * 必须走这里，不能绕过——否则 <动手>、<记下> 这些标记在网页窗里不生效。
    */
+  /** 把 stickers/名字.* 当图片发出去。 */
+  const sendSticker = async (userId: string, name: string): Promise<void> => {
+    try {
+      const dir = `${homeDir}/stickers`;
+      const entries = (await fs.list(dir)).map((entry) => entry.name);
+      const file = entries.find((entry) => entry.replace(/.[^.]+$/, "") === name);
+      if (file === undefined) return;
+      const bytes = await fs.readFile(`${dir}/${file}`);
+      qqHandle?.sendImage(userId, Buffer.from(bytes).toString("base64"));
+      log("senses.ndjson", { event: "sticker-sent", name });
+    } catch {
+      // 发不出去就算了
+    }
+  };
+
   const answerOfText = async (
     text: string,
     options: { persist?: boolean } = {},
@@ -1174,8 +1202,37 @@ ${body}`;
 
       // 群里的每条话她都听得见；回不回是她自己的事。
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
-      const { reply } = await answerOf(message, null);
+      const answer = await answerOf(message, null);
+      let reply = answer.reply;
       if (reply === null) return null;
+
+    // 她想留下这张图：<偷>名字</偷>
+    let text = reply;
+    const STEAL_RE = /<偷>([\s\S]*?)<\/偷>/g;
+    for (const match of reply.matchAll(STEAL_RE)) {
+      const name = String(match[1]).trim().slice(0, 16);
+      const picture = lastPictures[0];
+      if (name === "" || picture === undefined) continue;
+      const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
+      await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
+      log("senses.ndjson", { event: "sticker-stolen", name });
+    }
+    text = text.replace(STEAL_RE, "").trim();
+
+    // 她想发表情：<表情>名字</表情>
+    const FACE_RE = /<表情>([\s\S]*?)<\/表情>/;
+    const faceMatch = FACE_RE.exec(text);
+    const faceName = faceMatch === null ? undefined : String(faceMatch[1]).trim();
+    text = text.replace(FACE_RE, "").trim();
+
+    if (faceName !== undefined && faceName !== "") {
+      await sendSticker(message.userId, faceName);
+      if (text === "") return null;
+      reply = text;
+    } else if (text !== reply) {
+      reply = text === "" ? null : text;
+    }
+    if (reply === null) return null;
 
       const chunks = splitMessage(reply);
       if (chunks.length <= 1) return reply;
