@@ -61,7 +61,10 @@ export async function saveEmotion(
   homeDir: string,
   state: EmotionState,
 ): Promise<void> {
-  await fs.writeFile(homePath(homeDir, FILE), `${JSON.stringify(state, null, 2)}\n`);
+  // 保存时把"平时那个基线"一起带上，别丢了
+  const baseline = await readBaseline(fs, homeDir);
+  const payload = { ...state, baseline: { ...baseline, at: 0 } };
+  await fs.writeFile(homePath(homeDir, FILE), `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 /** 一个事件落在她身上：先演化到此刻，再叠加这件事。 */
