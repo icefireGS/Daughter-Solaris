@@ -52,7 +52,6 @@ import { nodeFileSystem, type FileSystemPort } from "@daughter/state";
 import {
   decideToSpeak,
   isQuietHour,
-  isSulking,
   mostUrgent,
   proactiveSituation,
   quietSituation,
@@ -92,7 +91,6 @@ import {
   pendingDiaryDay,
   pendingDreamDay,
   readBindings,
-  readMood,
   readPrinciples,
   readWarmth,
   refreshLock,
@@ -1288,7 +1286,7 @@ ${body}`;
       warmth,
       lastSpokeAt,
       now: new Date(),
-      sulking: isSulking(await readMood(fs, homeDir)),
+      sulking: nowMood.irritation >= 0.4 || nowMood.valence <= -0.3,
     });
     if (!decision.speak) return;
 

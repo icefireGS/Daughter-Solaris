@@ -325,7 +325,7 @@ export async function converse(
     search: async (query, seen) => {
       const hits = await hybridRecall(query, pool, 6, {
         now,
-        currentValence: state.mood.valence,
+        currentValence: emotion.valence,
         // 记忆是通用的：跟谁说话都能想起跟别人说过的话
         person: undefined,
         ...(options.embedding === undefined ? {} : { embedding: options.embedding }),
