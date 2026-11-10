@@ -251,10 +251,23 @@ export async function startRuntime(
 
   await openEyes(fs, { homeDir, timezone });
 
-  // 刚醒：世界重启过一次，她不知道刚才怎么了
-  await feelEventScaled(fs, homeDir, "failed", 0.4, new Date()).catch(() => undefined);
-  // 睡了一觉：焦虑、烦躁降，精力回一点
-  await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
+  // 刚醒：世界重启过一次，她不知道刚才怎么了（很轻）
+  await feelEventScaled(fs, homeDir, "failed", 0.15, new Date()).catch(() => undefined);
+
+  // 只有真的隔了很久（>4 小时）才算睡了一觉。
+  // 否则每重启一次就白送一觉，精力会顶到天花板。
+  try {
+    const raw = JSON.parse(await fs.readFile(`${homeDir}/state.json`)) as {
+      runtime?: { last_wake?: string };
+    };
+    const lastWake = Date.parse(raw.runtime?.last_wake ?? "");
+    if (!Number.isFinite(lastWake) || Date.now() - lastWake > 4 * 3_600_000) {
+      await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
+    }
+  } catch {
+    // 读不到就别送
+  }
+
 
   let lastObservation: Observation | null = null;
   // 她"看见"他的最后一次（观察器给的）。用来判断他是不是很久没出现。
@@ -413,9 +426,12 @@ export async function startRuntime(
         : "",
     ].filter((line) => line !== "");
 
-    // 网页窗里他也是"在跟她说话"：降焦虑，并留给事件的评估钩子
-    void noteTalked();
-    void appraiseAndFeel(text);
+    // 网页窗里他也是"在跟她说话"：降焦虑，并留给事件的评估钩子。
+    // **测试消息不算**——不然我测一句，她的情绪就被改一次。
+    if (options.persist !== false) {
+      void noteTalked();
+      void appraiseAndFeel(text);
+    }
 
     const answer = await mouth.enqueue({
       label: thread,
