@@ -684,6 +684,28 @@ export async function startRuntime(
         }),
     });
 
+    // 按话题给提示：她不知道这些能力存在时，永远不会用
+    if (/想要|想要什么|希望/.test(text)) {
+      memoryFacts.push("（想要什么，可以调用 want 工具记下来。）");
+    }
+    if (/认你|是我爸|是我妈|当我/.test(text)) {
+      memoryFacts.push("（认定关系可以调用 set_relation 工具。）");
+    }
+    if (/表情|贴图|发.*图/.test(text)) {
+      const list = await listStickers(fs, homeDir);
+      if (list.length > 0) memoryFacts.push(`（我的表情：${list.join("、")}。想发哪个，调用 send_sticker。）`);
+    }
+
+    // ② 网页窗也要记工具调用（不然分不清"不想调"还是"不知道调"）
+    if (answer !== undefined) {
+      log("senses.ndjson", {
+        event: "tools-turn-web",
+        offered: STICKER_TOOLS.map((t) => t.name),
+        called: answer.toolCalls?.map((c) => c.name) ?? [],
+        raw: JSON.stringify(answer.reply ?? "").slice(0, 80),
+      });
+    }
+
     // 网页窗里也要执行工具（先支持回忆类）
     const webAnswers: string[] = [];
     if (answer !== undefined && answer.toolCalls !== undefined) {
