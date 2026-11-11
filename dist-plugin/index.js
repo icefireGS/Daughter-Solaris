@@ -6155,16 +6155,7 @@ function lastUserText(messages) {
 
 // packages/adapter/src/plugin.ts
 var name = "solaris-mind";
-var inject = [
-  "systemPrompt",
-  "tools",
-  "llm",
-  "agentDefaultModel",
-  "attachments",
-  // 心跳要用：活着的 agent + 会话持久化
-  "agents",
-  "sessions"
-];
+var inject = ["systemPrompt", "tools", "agents", "sessions"];
 function resolveHomeDir(config) {
   const fromConfig = config.homeDir?.trim();
   if (fromConfig !== void 0 && fromConfig !== "") {
@@ -7149,6 +7140,9 @@ async function loadImages(sources) {
   }
   return out;
 }
+
+// packages/adapter/src/index.ts
+var index_default = { name, apply: apply2, inject };
 export {
   HostLlmPort,
   MIND_SERVICE,
@@ -7156,6 +7150,7 @@ export {
   createMind,
   createPluginNotice,
   deepFreeze,
+  index_default as default,
   defaultPrompt,
   inject,
   lastUserText,

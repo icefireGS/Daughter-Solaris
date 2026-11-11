@@ -56,3 +56,7 @@ export {
 } from "./llm-port.js";
 
 export { startHeartbeat, defaultPrompt, type HeartbeatHost, type HeartbeatHandle, type HeartbeatOptions } from "./heartbeat.js";
+
+import * as pluginModule from "./plugin.js";
+
+export default { name: pluginModule.name, apply: pluginModule.apply, inject: pluginModule.inject };
