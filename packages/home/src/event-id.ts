@@ -36,7 +36,7 @@ async function appendOnce<T>(
   build: (id: string, ts: string) => T,
   attempts = 5,
 ): Promise<string> {
-  const parts = zonedParts(context.now, context.timezone);
+  let at = context.now;
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -45,10 +45,11 @@ async function appendOnce<T>(
     const ids = new Set((await log.readAll()).map((event) => event.id));
 
     let seq = 0;
+    const parts = zonedParts(at, context.timezone);
     while (ids.has(formatEventId(parts, seq))) seq += 1;
 
     const id = formatEventId(parts, seq);
-    const ts = isoZoned(context.now, context.timezone);
+    const ts = isoZoned(at, context.timezone);
 
     try {
       await log.append(build(id, ts) as Parameters<EventLog["append"]>[0]);
@@ -56,8 +57,13 @@ async function appendOnce<T>(
     } catch (error) {
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
-      // 只重试"撞 id / 顺序 / 链"这几种，别的错（磁盘坏了）不该重试
-      if (!/重复|递增|链/.test(message) || attempt === attempts - 1) throw error;
+      // 时钟往回跳：磁盘上有更晚的记录，往前挪一秒再来
+      if (/递增/.test(message)) {
+        at = new Date(at.getTime() + 1000);
+        continue;
+      }
+      // 只重试"撞 id / 链"这几种，别的错（磁盘坏了）不该重试
+      if (!/重复|链/.test(message) || attempt === attempts - 1) throw error;
     }
   }
 
