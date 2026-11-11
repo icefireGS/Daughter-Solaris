@@ -471,6 +471,8 @@ export async function startRuntime(
         event: "tools-turn",
         offered: toolsForThisTurn.map((tool) => tool.name),
         called: answer?.toolCalls?.map((call) => call.name) ?? [],
+        raw: JSON.stringify(answer?.reply ?? null).slice(0, 120),
+        silent: answer?.silent ?? null,
       });
     }
 
