@@ -349,8 +349,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       groupBuf.delete(groupId);
       const target = herAgent();
       if (target === undefined) {
-        // 她不在场：丢掉，群消息不排队（不然她回来会被淹）
-        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-drop", groupId, lines: buf.lines.length });
+        // 她不在场：留着尾巴等她出现（只留最近 5 条，不淹）
+        buf.lines = buf.lines.slice(-5);
+        buf.images = buf.images.slice(-1);
+        buf.firstAt = now;
+        groupBuf.set(groupId, buf);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "group-waiting",
+          groupId,
+          lines: buf.lines.length,
+        });
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
