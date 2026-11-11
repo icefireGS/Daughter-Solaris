@@ -35,6 +35,8 @@ export interface HeartbeatOptions {
   facts?: () => string | Promise<string>;
   /** 心跳提示语。 */
   prompt?: (facts: string) => string;
+  /** 诊断：每次 wake 判定后回调（成功/跳过原因）。 */
+  onWake?: (ok: boolean, reason: string) => void;
   /** 只叫醒这个 agent（按标题挑她的专属会话）。不给就用第一个。 */
   isTarget?: (agent: AgentLike) => boolean | Promise<boolean>;
 }
@@ -92,7 +94,10 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
     }
 
     const worth = options.shouldWake === undefined ? false : await options.shouldWake();
-    if (!worth) return false;
+    if (!worth) {
+      options.onWake?.(false, "below-threshold");
+      return false;
+    }
 
     let agent: AgentLike | undefined;
     if (options.isTarget === undefined) {
@@ -105,7 +110,10 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
         }
       }
     }
-    if (agent === undefined) return false;
+    if (agent === undefined) {
+      options.onWake?.(false, "no-target");
+      return false;
+    }
 
     running = true;
     try {
@@ -113,6 +121,7 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
       agent.followup(host.makeUserMessage(prompt(facts)));
       await host.sessions.flush(agent.session).catch(() => false);
       lastWake = Date.now();
+      options.onWake?.(true, "sent");
       return true;
     } catch (error) {
       host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);

@@ -5560,7 +5560,10 @@ function startHeartbeat(host, options = {}) {
       return false;
     }
     const worth = options.shouldWake === void 0 ? false : await options.shouldWake();
-    if (!worth) return false;
+    if (!worth) {
+      options.onWake?.(false, "below-threshold");
+      return false;
+    }
     let agent;
     if (options.isTarget === void 0) {
       agent = host.agents.roots()[0];
@@ -5572,13 +5575,17 @@ function startHeartbeat(host, options = {}) {
         }
       }
     }
-    if (agent === void 0) return false;
+    if (agent === void 0) {
+      options.onWake?.(false, "no-target");
+      return false;
+    }
     running = true;
     try {
       const facts = options.facts === void 0 ? "" : await options.facts() ?? "";
       agent.followup(host.makeUserMessage(prompt(facts)));
       await host.sessions.flush(agent.session).catch(() => false);
       lastWake = Date.now();
+      options.onWake?.(true, "sent");
       return true;
     } catch (error) {
       host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
@@ -6202,6 +6209,15 @@ function apply2(ctx, config = {}) {
           })
         },
         {
+          onWake: (ok, reason) => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "heartbeat-wake",
+              ok,
+              reason,
+              roots: hostsAgents.roots().map((a) => String(a.session?.id ?? "?"))
+            });
+          },
           // 短 tick：只推进状态，不思考（不花模型钱）
           onTick: async () => {
             await tickEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
@@ -6209,8 +6225,9 @@ function apply2(ctx, config = {}) {
           // 情绪到阈值才叫醒——平静时想也没用
           // 只叫醒她那一条会话（标题匹配），别插进别人的对话
           isTarget: (agent) => {
-            const id = agent.session?.id;
-            if (config.sessionId !== void 0) return id === config.sessionId;
+            const raw = agent.session?.id ?? "";
+            const id = raw.replace(/^session-/, "");
+            if (config.sessionId !== void 0) return id === config.sessionId.replace(/^session-/, "");
             if (sessionTitle === void 0) return true;
             const titles = ctx.sessionTitles;
             if (titles === void 0) return false;
@@ -6244,6 +6261,7 @@ function apply2(ctx, config = {}) {
         forceWake: config.forceWake === true
       });
       ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
+      if (config.forceWake === true) void beating.wake();
     }
     const mind2 = registerMind(ctx, { homeDir });
     applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });

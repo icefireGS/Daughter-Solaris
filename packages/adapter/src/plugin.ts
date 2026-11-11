@@ -244,6 +244,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }),
       },
       {
+        onWake: (ok: boolean, reason: string) => {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "heartbeat-wake",
+            ok,
+            reason,
+            roots: hostsAgents.roots().map((a) => String((a.session as { id?: string } | undefined)?.id ?? "?")),
+          });
+        },
         // 短 tick：只推进状态，不思考（不花模型钱）
         onTick: async () => {
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
@@ -251,8 +260,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
         isTarget: (agent: { session: unknown }) => {
-          const id = (agent.session as { id?: string } | undefined)?.id;
-          if (config.sessionId !== undefined) return id === config.sessionId;
+          const raw = (agent.session as { id?: string } | undefined)?.id ?? "";
+          const id = raw.replace(/^session-/, "");
+          if (config.sessionId !== undefined) return id === config.sessionId.replace(/^session-/, "");
           if (sessionTitle === undefined) return true;
           const titles = ctx.sessionTitles;
           if (titles === undefined) return false;
@@ -286,6 +296,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       forceWake: config.forceWake === true,
     });
     ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
+    if (config.forceWake === true) void beating.wake();
   }
 
   const mind = registerMind(ctx, { homeDir });
