@@ -263,6 +263,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }
 
   const stops: Array<() => void> = [];
+  /** 代际：只有最新一代实例能干活，旧的发现自己是旧的就自我停掉。 */
+  const registry = globalThis as unknown as { __solarisGen?: number };
+  const myGen = (registry.__solarisGen = (registry.__solarisGen ?? 0) + 1);
+  const stillCurrent = (): boolean => registry.__solarisGen === myGen;
+
   /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
   let onAgentReady: ((agent: { session: unknown; followup(message: unknown): void }) => void) | undefined;
   const sessionTitle = config.sessionTitle;
@@ -873,6 +878,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
+        if (!stillCurrent()) return false;
         lastImageUrl = message.imageSources[0] ?? null;
 
         const groups = qqConfig.groups ?? [];
@@ -1152,6 +1158,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
         // 短 tick：只推进状态，不思考（不花模型钱）
         onTick: async () => {
+          if (!stillCurrent()) {
+            beating.stop();
+            return;
+          }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await maybeReload();
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
