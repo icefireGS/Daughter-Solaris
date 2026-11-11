@@ -435,7 +435,7 @@ export async function startRuntime(
 
     // 问起过去的事时，提醒她账本是可以翻的
     if (/记得|记不记得|以前|上次|昨天|之前/.test(String(message?.text ?? ""))) {
-      parts.push("（过去的事我记不全。要翻账本可以用 recall 工具。）");
+      parts.push("（过去的事我记不全。想仔细回想可以用 recall 工具。）");
     }
 
     // 只在谈到表情/图片时给她清单——平时不塞，省上下文也不干扰
@@ -991,8 +991,8 @@ ${body}`;
       target.date ?? (target.recentDays === null ? wanted.query : `最近 ${target.recentDays} 天`);
     const fact =
       lines.length === 0
-        ? `我翻了账本：${label} 没有记录。`
-        : `我翻了账本（${label}）：\n${lines.join("\n")}`;
+        ? `我想了想以前的事：${label} 没有记录。`
+        : `我想了想以前的事（${label}）：\n${lines.join("\n")}`;
 
     const answered = await mouth.enqueue({
       label: thread === "" ? "recall" : thread,
@@ -1001,7 +1001,7 @@ ${body}`;
           homeDir,
           llm: config.llm,
           input: {
-            text: `（这不是爸说的，是我自己去翻的账本。）\n${fact}`,
+            text: `（这不是爸说的，是我自己在回想。）\n${fact}`,
             thread,
             person: FATHER,
             source: "father",
