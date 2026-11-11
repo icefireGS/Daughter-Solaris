@@ -429,10 +429,13 @@ export async function startRuntime(
       });
     }
 
-    // 她手上有哪些表情——不告诉，她就会发一个不存在的名字
-    const stickerNames = await listStickers(fs, homeDir);
-    if (stickerNames.length > 0) {
-      parts.push(`（我的表情：${stickerNames.join("、")}）`);
+    // 只在谈到表情/图片时给她清单——平时不塞，省上下文也不干扰
+    const asksSticker = /表情|贴图|发.*图|图.*看看/.test(String(message?.text ?? ""));
+    if (asksSticker) {
+      const stickerNames = await listStickers(fs, homeDir);
+      if (stickerNames.length > 0) {
+        parts.push(`（我的表情：${stickerNames.join("、")}。想发哪个，调用 send_sticker。）`);
+      }
     }
 
     // 有图才给存图的工具（渐进披露：用得到的时候才出现）
