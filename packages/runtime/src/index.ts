@@ -258,6 +258,7 @@ export async function startRuntime(
   const mouth = new MouthQueue({
     maxPending: 8,
     onError: (error: unknown) => log("life-errors.ndjson", { message: `说话失败：${String(error).slice(0, 300)}` }),
+    onDrop: (reason: string) => log("senses.ndjson", { event: "queue-drop", reason }),
   });
   const stickers = await listStickers(fs, homeDir);
   const bindings = await readBindings(fs, homeDir);
@@ -1372,6 +1373,7 @@ ${body}`;
       // 群里的每条话她都听得见；回不回是她自己的事。
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
       const answer = await answerOf(message, null);
+      if (answer.reply === null) log("senses.ndjson", { event: "quiet", thread: threadOf(message) });
       let reply = answer.reply;
       if (reply === null) return null;
 
