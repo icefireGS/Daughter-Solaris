@@ -235,8 +235,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number }> = [];
 
+  // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
+  const agentsService = ctx.agents;
+
   const herAgent = (): { session: unknown; followup(message: unknown): void } | undefined => {
-    const agents = ctx.agents;
+    const agents = agentsService;
     if (agents === undefined) return undefined;
     return agents.roots().find((agent) => {
       const id = String((agent.session as { id?: string } | undefined)?.id ?? "");

@@ -6600,8 +6600,9 @@ function apply2(ctx, config = {}) {
   });
   let bridge = null;
   const pendingQq = [];
+  const agentsService = ctx.agents;
   const herAgent = () => {
-    const agents = ctx.agents;
+    const agents = agentsService;
     if (agents === void 0) return void 0;
     return agents.roots().find((agent) => {
       const id = String(agent.session?.id ?? "");
