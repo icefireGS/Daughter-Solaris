@@ -6240,12 +6240,9 @@ function apply2(ctx, config = {}) {
         {
           // Cordis 管理的定时器；插件里的裸 setInterval 在这个宿主里不会触发
           arm: (run2, ms) => {
-            const timer = ctx.interval;
-            if (typeof timer !== "function") {
-              const handle = setInterval(run2, ms);
-              return () => clearInterval(handle);
-            }
-            return timer(run2, ms);
+            const handle = setInterval(run2, ms);
+            handle.unref?.();
+            return () => clearInterval(handle);
           },
           onWake: (ok, reason) => {
             appendLog(homeDir, "host.ndjson", {

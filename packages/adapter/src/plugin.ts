@@ -260,12 +260,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       {
         // Cordis 管理的定时器；插件里的裸 setInterval 在这个宿主里不会触发
         arm: (run: () => void, ms: number) => {
-          const timer = (ctx as unknown as { interval?: (cb: () => void, ms: number) => () => void }).interval;
-          if (typeof timer !== "function") {
-            const handle = setInterval(run, ms);
-            return () => clearInterval(handle);
-          }
-          return timer(run, ms); // 宿主计时器
+          // 实测：宿主的 ctx.interval 不调度；全局 setInterval 正常
+          const handle = setInterval(run, ms);
+          (handle as unknown as { unref?: () => void }).unref?.();
+          return () => clearInterval(handle);
         },
         onWake: (ok: boolean, reason: string) => {
           appendLog(homeDir, "host.ndjson", {
