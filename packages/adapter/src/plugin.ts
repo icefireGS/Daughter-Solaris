@@ -70,6 +70,7 @@ import {
   stickerPath,
   tickLife,
   ensurePerson,
+  appendEventSafe,
   tickEmotion,
   readEmotion,
   touchTalk,
@@ -396,6 +397,72 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
       })
       .catch(() => undefined);
+  };
+
+  /** 她会话里已经记到第几个事件了（避免重复写）。 */
+  let recordedSeq: number | undefined;
+
+  /** 把她会话里新发生的对话补进账本——DSH 里的记忆全靠这一步。 */
+  const recordSessionTurns = async (): Promise<void> => {
+    const agent = herAgent();
+    if (agent === undefined) return;
+    const session = agent.session as {
+      seq?: number;
+      snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown }>;
+    };
+    const seq = typeof session.seq === "number" ? session.seq : undefined;
+    if (seq === undefined || typeof session.snapshotEvents !== "function") return;
+    if (recordedSeq === undefined) {
+      // 第一次只从最近一点开始记，不补历史（历史 truths 早就在账本里）
+      recordedSeq = Math.max(0, seq - 20);
+      return;
+    }
+    if (seq <= recordedSeq) return;
+    const events = session.snapshotEvents(recordedSeq, seq);
+    const ledger = joinPath(homeDir, "memory", "events.ndjson");
+    const now = new Date();
+
+    const textOf = (payload: unknown): string => {
+      const data = payload as { message?: { content?: unknown } } | undefined;
+      const content = data?.message?.content;
+      if (!Array.isArray(content)) return "";
+      const parts: string[] = [];
+      for (const part of content) {
+        const item = part as { type?: string; text?: string };
+        if (item.type === "text" && typeof item.text === "string" && item.text.trim() !== "") {
+          parts.push(item.text.trim());
+        }
+        if (item.type === "image") parts.push("[图片]");
+      }
+      return parts.join("\n").trim();
+    };
+
+    for (const event of events) {
+      const type = event.type ?? "";
+      if (type !== "user/message" && type !== "assistant/message") continue;
+      const text = textOf(event.data);
+      if (text === "") continue;
+      const role = type === "assistant/message" ? "assistant" : "user";
+      await appendEventSafe(
+        nodeFileSystem,
+        ledger,
+        { now, timezone: "Asia/Shanghai" },
+        (id: string, ts: string) => ({
+          v: 1,
+          id,
+          ts,
+          type: "turn",
+          data: { role, text, source: "dsh" },
+        }),
+      ).catch(() => undefined);
+    }
+    recordedSeq = seq;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "turns-recorded",
+      count: events.length,
+      seq,
+    });
   };
 
   /** 一条消息的发件人怎么写她才能认出来。 */
