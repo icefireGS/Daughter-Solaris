@@ -70,6 +70,13 @@ import {
   stickerPath,
   tickLife,
   ensurePerson,
+  indexNewEvents,
+  readRumination,
+  writeRumination,
+  advanceRumination,
+  applyRuminationEffects,
+  saveEmotion,
+  syncEntitiesToGraph,
   appendEventSafe,
   tickEmotion,
   readEmotion,
@@ -401,6 +408,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 她会话里已经记到第几个事件了（避免重复写）。 */
   let recordedSeq: number | undefined;
+  /** 上次同步图谱的时间（图不大，几分钟一次就够）。 */
+  let lastGraphAt = 0;
+  /** 上次观察桌面的时间。 */
+  let lastObserveAt = 0;
+  /** 上一条观察（用来去重）。 */
+  let lastObservation: unknown = null;
+  /** 上次建索引的时间。 */
+  let lastIndexAt = 0;
 
   /** 把她会话里新发生的对话补进账本——DSH 里的记忆全靠这一步。 */
   const recordSessionTurns = async (): Promise<void> => {
@@ -855,8 +870,92 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
           flushGroups();
+          // 观察：他在用什么程序（每 5 分钟）
+          if (Date.now() - lastObserveAt > 5 * 60_000) {
+            lastObserveAt = Date.now();
+            try {
+              const record = await observeOnce(nodeFileSystem, {
+                homeDir,
+                now: new Date(),
+                timezone: "Asia/Shanghai",
+                config: { apps: [], tier: "activity", titles: false } as never,
+                previous: lastObservation as never,
+              });
+              lastObservation = record.observation;
+              if (record.recorded) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "observed",
+                  note: record.line ?? "",
+                });
+              }
+            } catch {
+              // 观察失败不影响她
+            }
+          }
+
+          // 索引：把新事件推到向量库（每 5 分钟）
+          if (Date.now() - lastIndexAt > 5 * 60_000) {
+            lastIndexAt = Date.now();
+            try {
+              const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
+              const cfg = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+                embedding?: unknown;
+                qdrant?: unknown;
+              };
+              const result = await indexNewEvents(
+                nodeFileSystem,
+                homeDir,
+                cfg.embedding as never,
+                cfg.qdrant as never,
+              );
+              if (result.pushed > 0) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "memory-indexed",
+                  pushed: result.pushed,
+                  total: result.total,
+                });
+              }
+            } catch {
+              // 索引失败不影响她
+            }
+          }
+
+          // 反刍：还在心里打转的事，继续影响情绪
+          try {
+            const ruminate = await readRumination(nodeFileSystem, homeDir);
+            const { state: nextRumination, effects } = advanceRumination(ruminate, Date.now());
+            if (effects.length > 0) {
+              const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+              const next = applyRuminationEffects(current, effects, Date.now());
+              await saveEmotion(nodeFileSystem, homeDir, next);
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "rumination-effects",
+                effects: effects.map((item) => item.event),
+              });
+            }
+            await writeRumination(nodeFileSystem, homeDir, nextRumination);
+          } catch {
+            // 反刍失败不影响别的
+          }
+
           // 把她新说的话补进账本（DSH 里的记忆靠这一步）
           await recordSessionTurns().catch(() => undefined);
+          // 每 5 分钟同步一次图谱：实体/关系变了就重写 nodes/edges
+          if (Date.now() - lastGraphAt > 5 * 60_000) {
+            lastGraphAt = Date.now();
+            await syncEntitiesToGraph(nodeFileSystem, homeDir)
+              .then((count) =>
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "graph-synced",
+                  triples: count,
+                }),
+              )
+              .catch(() => undefined);
+          }
         },
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
