@@ -6680,15 +6680,13 @@ var FATHER = { name: "\u7238", relation: "father" };
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var singletons = globalThis;
 function apply2(ctx, config = {}) {
-  if (config.mode === void 0 && config.sessionId === void 0 && config.qq === void 0) {
-    return {};
-  }
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
   appendLog(homeDir, "host.ndjson", {
     ts: (/* @__PURE__ */ new Date()).toISOString(),
     event: "plugin-apply",
+    configKeys: Object.keys(config),
     mode: config.mode ?? "runtime",
     hasAgents: ctx.agents !== void 0,
     hasSessions: ctx.sessions !== void 0,
