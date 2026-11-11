@@ -31,7 +31,8 @@
     "train:style": "node scripts/train-style.mjs",
     "graph:build": "cd packages/home && tsx scripts/graph-build.ts",
     "graph:extract": "cd packages/home && tsx scripts/graph-extract.ts",
-    "train:darwin": "node scripts/darwin-loop.mjs"
+    "train:darwin": "node scripts/darwin-loop.mjs",
+    "build:plugin": "esbuild packages/adapter/src/index.ts --bundle --format=esm --platform=node --target=node20 --external:@deepseek-ai/* --outfile=dist-plugin/index.js --log-level=warning"
   },
   "license": "Apache-2.0",
   "devDependencies": {
