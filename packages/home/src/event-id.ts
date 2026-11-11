@@ -42,7 +42,15 @@ async function appendOnce<T>(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     // 关键：每次重开，链尾不会过期
     const log = await EventLog.open(fs, path);
-    const ids = new Set((await log.readAll()).map((event) => event.id));
+    const events = await log.readAll();
+    const ids = new Set(events.map((event) => event.id));
+
+    // 时钟往回跳时，新时间可能比磁盘上的还早：直接对齐到最后一条之后
+    const lastTs = events.reduce((max, event) => {
+      const at = Date.parse(String((event as { ts?: string }).ts ?? ""));
+      return Number.isFinite(at) && at > max ? at : max;
+    }, 0);
+    if (lastTs > 0 && at.getTime() <= lastTs) at = new Date(lastTs + 1000);
 
     let seq = 0;
     const parts = zonedParts(at, context.timezone);
