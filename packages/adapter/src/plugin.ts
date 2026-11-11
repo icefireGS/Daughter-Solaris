@@ -469,13 +469,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const recordSessionTurnsInner = async (): Promise<void> => {
     const agent = herAgent();
-    if (agent === undefined) return;
+    if (agent === undefined) {
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "record-skipped", why: "no-agent" });
+      return;
+    }
     const session = agent.session as {
       seq?: number;
       snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown }>;
     };
     const seq = typeof session.seq === "number" ? session.seq : undefined;
-    if (seq === undefined || typeof session.snapshotEvents !== "function") return;
+    if (seq === undefined || typeof session.snapshotEvents !== "function") {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "record-skipped",
+        why: "no-seq-or-snapshot",
+        seq: seq ?? null,
+        snapshot: typeof session.snapshotEvents,
+      });
+      return;
+    }
     if (recordedSeq === undefined) {
       // 游标落盘过就接着上次；否则只从最近 20 条开始（旧历史早在账本里）
       try {
