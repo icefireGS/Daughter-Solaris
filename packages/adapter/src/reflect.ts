@@ -75,7 +75,7 @@ export function readSnapshot(homeDir: string): ReflectSnapshot {
 export function applyReflect(
   ctx: unknown,
   options: { homeDir: string; log?: boolean; refreshMs?: number },
-): { homeDir: string; snapshot: () => ReflectSnapshot } {
+): { homeDir: string; snapshot: () => ReflectSnapshot; dispose: () => void } {
   let cached = readSnapshot(options.homeDir);
   const refresh = (): void => {
     try {
@@ -90,17 +90,26 @@ export function applyReflect(
     effect?: (fn: () => () => void, name?: string) => void;
   };
 
+  let sectionDispose: (() => void) | undefined;
   if (typeof host.systemPrompt?.section === "function") {
-    host.systemPrompt.section({
+    const disposer = host.systemPrompt.section({
       name: "solaris:reflect",
       order: 900,
       text: () => cached.text,
     });
+    if (typeof disposer === "function") sectionDispose = disposer as () => void;
   }
 
   const timer = setInterval(refresh, options.refreshMs ?? 30_000);
   timer.unref?.();
   host.effect?.(() => () => clearInterval(timer), "solaris-reflect.timer()");
 
-  return { homeDir: options.homeDir, snapshot: () => cached };
+  return {
+    homeDir: options.homeDir,
+    snapshot: () => cached,
+    dispose: () => {
+      sectionDispose?.();
+      clearInterval(timer);
+    },
+  };
 }

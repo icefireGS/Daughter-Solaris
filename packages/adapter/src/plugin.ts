@@ -546,6 +546,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const reloadFilePath = joinPath(homeDir, "reload.request");
   // 启动时就吃下现有 reload.request 的时间戳：只有之后新写的才算新请求
   let lastReloadSeen = 0;
+  /** 上次重载失败的时间（失败后冷却 5 分钟，别每个 tick 都试）。 */
+  let lastReloadAttemptAt = 0;
   void stat(reloadFilePath)
     .then((info) => {
       lastReloadSeen = info.mtimeMs;
@@ -556,7 +558,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     try {
       const info = await stat(reloadFilePath);
       if (info.mtimeMs <= lastReloadSeen) return;
+      if (Date.now() - lastReloadAttemptAt < 5 * 60_000) return;
       lastReloadSeen = info.mtimeMs;
+      lastReloadAttemptAt = Date.now();
       const state = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
       if (state === undefined) return;
 
@@ -1269,7 +1273,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } as unknown as HostContextLike;
 
   const mind = registerMind(recordingCtx, { homeDir });
-    applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    const reflectHandle = applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    if (typeof reflectHandle.dispose === "function") stops.push(reflectHandle.dispose);
     return mind;
   }
 
