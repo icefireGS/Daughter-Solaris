@@ -576,8 +576,11 @@ export async function startRuntime(
     }
 
     // 工具结果要变成她的话
-    if (toolAnswers.length > 0) reply = toolAnswers.join("\n");
-    if (reply.trim() === "" && toolAnswers.length === 0 && (answer === undefined || answer.silent)) return { reply: null };
+    if (toolAnswers.length > 0 && answer !== undefined) {
+      answer.reply = toolAnswers.join("\n");
+      (answer as { silent: boolean }).silent = false;
+    }
+    if (answer === undefined || answer.silent) return { reply: null };
     const used = await finishWithUse(answer.reply, thread);
     if (used.reply === null) return { reply: null };
     const recalled = await finishWithRecall(used.reply, thread);
