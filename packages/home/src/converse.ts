@@ -386,6 +386,7 @@ export async function converse(
         kind: "recall-trace",
         query: options.input.text.slice(0, 40),
         hits: layered.items.length,
+        titles: layered.items.slice(0, 5).map((item) => item.text.replace(/s+/g, " ").slice(0, 30)),
         pool: pool.length,
       },
     }),
