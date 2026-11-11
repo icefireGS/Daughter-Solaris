@@ -341,9 +341,13 @@ export async function converse(
   }));
 
   // 候选池：对话、她看过的、日记、迁移进来的旧事
+  /** 检索的是话，不是动作：把标签剥掉再用。 */
+  const cleanForRecall = (text: string): string =>
+    text.replace(/<[^<>]+>[\s\S]*?<\/[^<>]+>/g, "").replace(/<[^<>]+>/g, "").trim();
+
   const pool = [
     // 候选是**所有**说过的话：跟谁说话都能想起跟别人说过什么
-    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))),
+    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))).map((c) => ({ ...c, text: cleanForRecall(c.text) })).filter((c) => c.text !== ""),
     ...spaceCandidates,
     ...diaryCandidates,
     ...importCandidates,

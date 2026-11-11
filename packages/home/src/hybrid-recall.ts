@@ -11,6 +11,8 @@ import { recall, type PersonaMemory, type RecallCandidate } from "@daughter/core
  * 没有向量配置就退回纯 BM25——不报错、不挡路。
  */
 const LEXICAL_WEIGHT = 0.5;
+/** 融合分低于这个值就不算"想起来"，宁缺毋滥。 */
+const MIN_FUSED = 0.3;
 const VECTOR_WEIGHT = 0.5;
 
 export async function hybridRecall(
@@ -103,6 +105,7 @@ export async function hybridRecall(
   }
 
   return [...fused.entries()]
+    .filter(([, score]) => score >= MIN_FUSED)
     .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
     .flatMap(([id]) => {
