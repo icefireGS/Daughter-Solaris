@@ -226,6 +226,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // DSH 是窗口，不是她的身体。
   // reflect（默认）：只把她的近况读进来，**不跑循环、不连 QQ、不写她的家**。
+  appendLog(homeDir, "host.ndjson", {
+    ts: new Date().toISOString(),
+    event: "plugin-apply",
+    mode: config.mode ?? "runtime",
+    hasAgents: ctx.agents !== undefined,
+    hasSessions: ctx.sessions !== undefined,
+    hasPrompt: typeof ctx.systemPrompt?.section === "function",
+    hasTools: ctx.tools !== undefined,
+  });
+
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
