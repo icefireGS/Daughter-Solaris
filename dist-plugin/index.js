@@ -6615,7 +6615,8 @@ function apply2(ctx, config = {}) {
           id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           role: "user",
           content: [{ type: "text", text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09` }],
-          source: { kind: "qq" }
+          // 用宿主认的 kind；来源写在正文里
+          source: { kind: "user" }
         });
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),

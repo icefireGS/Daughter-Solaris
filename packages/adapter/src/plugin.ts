@@ -249,7 +249,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           role: "user",
           content: [{ type: "text", text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）` }],
-          source: { kind: "qq" },
+          // 用宿主认的 kind；来源写在正文里
+          source: { kind: "user" },
         });
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
