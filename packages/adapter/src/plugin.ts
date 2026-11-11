@@ -110,7 +110,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "agents", "sessions", "timer"];
+export const inject = ["systemPrompt", "tools", "agents", "sessions", "timer", "schedule"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -324,6 +324,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });
     }
     if (config.forceWake === true) void beating.wake();
+
+    // 宿主调度器登记周期任务：插件里的定时器不走，宿主的走
+    const scheduler = (ctx as unknown as {
+      schedule?: {
+        list(request: unknown): Promise<{ items: Array<{ id: string; title: string }> }>;
+        create(request: unknown, actorSessionId?: string, signal?: unknown): Promise<unknown>;
+      };
+    }).schedule;
+    if (scheduler !== undefined && config.sessionId !== undefined) {
+      void (async () => {
+        try {
+          const existing = await scheduler.list({ active: true });
+          const title = "索拉里斯 · 心跳";
+          if (existing.items.some((item) => item.title === title)) return;
+          await scheduler.create(
+            {
+              title,
+              prompt:
+                "（没有人跟你说话。看看现在几点、自己什么状态。想翻翻以前的事就翻，想找他说话就说，不想说就待着。）",
+              timing: { kind: "every", every_seconds: 900 },
+              target: { kind: "session", sessionId: config.sessionId },
+            },
+            config.sessionId,
+          );
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "heartbeat-scheduled",
+            everySeconds: 900,
+          });
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "heartbeat-schedule-failed",
+            error: String(error).slice(0, 160),
+          });
+        }
+      })();
+    }
   }
 
   const mind = registerMind(ctx, { homeDir });
