@@ -2254,6 +2254,7 @@ ${hostLine}`;
           return personaCache ?? "";
         },
       });
+      if (typeof sectionDisposer === "function") stops.push(sectionDisposer as () => void);
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: new Date().toISOString(),
