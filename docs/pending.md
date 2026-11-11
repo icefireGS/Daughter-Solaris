@@ -148,3 +148,42 @@ DSH 的 agent loop 是：
 3. 清掉英文标签（`<use>`、`<look>` 等原样过滤）。
 4. 舞台动作再禁一次（style 铁律可能被新语料盖掉了）。
 5. send_sticker 名字校验：对不上时把清单再递一次，而不是静默失败。
+
+---
+
+## 2026-11-12 待修：存图疑似假成功
+
+### 现象
+
+她试过 3 次 `save_sticker`，参数分别是
+`没看清.jpg` / `刚发的.jpg` / `再看.jpg`（当时她还看不见图）。
+
+**表情库里没有这三个文件。** 但工具返回的是「存好了：<路径>」。
+
+→ 怀疑：写入失败却回了成功；或写到了别处。
+（当时的图片链路还没修好，也可能是 `lastImageUrl` 为空时走进了异常分支。）
+
+### 已做
+
+`save_sticker` 现在会写三件事到 `log/host.ndjson`：
+
+```
+save-sticker-attempt   { name, hasUrl }
+save-sticker-ok        { name, file, bytes }
+save-sticker-failed    { name, error }
+```
+
+### 明天验证步骤
+
+```
+1. 群里发一张图，确认 group-delivered 带图
+2. 对她说「把刚才那张存下来」
+3. 查 host.ndjson：save-sticker-ok？file 路径存在？大小 > 0？
+4. 若 ok 但文件不存在 → 写入路径/权限问题，修 saveSticker
+5. 若 hasUrl:false → 群图没有更新 lastImageUrl，修入站赋值
+```
+
+### 顺带待办（未做）
+
+- 群聊图片她能否看见：已确认能看见，不用再测
+- 工具注册日志现在带 names，可随时核对她有哪些工具
