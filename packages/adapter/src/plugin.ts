@@ -354,6 +354,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 短 tick：只推进状态，不思考（不花模型钱）
         onTick: async () => {
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          // 她没开着会话时排队的 QQ 消息，在这里重试投递
+          flushQq();
         },
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话

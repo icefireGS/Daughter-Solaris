@@ -6708,6 +6708,7 @@ function apply2(ctx, config = {}) {
           // 短 tick：只推进状态，不思考（不花模型钱）
           onTick: async () => {
             await tickEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
+            flushQq();
           },
           // 情绪到阈值才叫醒——平静时想也没用
           // 只叫醒她那一条会话（标题匹配），别插进别人的对话
