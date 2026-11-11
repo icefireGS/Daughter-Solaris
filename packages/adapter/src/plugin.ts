@@ -1165,6 +1165,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
+          await recordSessionTurns().catch(() => undefined);
           await maybeReload();
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
