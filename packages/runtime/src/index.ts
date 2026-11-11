@@ -476,10 +476,15 @@ export async function startRuntime(
 
     // 兜底：她把发表情也写成标签
     if (answer !== undefined && answer.reply.includes("<send_sticker")) {
-      const sendMatch = /<send_stickers+name="([^"]+)"/.exec(answer.reply);
+      const sendMatch = /<send_sticker\s+name="([^"]+)"/.exec(answer.reply);
       if (sendMatch !== null && message !== null) {
         await sendSticker(message.userId, String(sendMatch[1]).slice(0, 16));
       }
+      answer.reply = answer.reply
+        .replace(/<send_sticker[\s\S]*?<\/send_sticker>/g, "")
+        .replace(/<send_sticker[^>]*\/?>/g, "")
+        .replace(/<\/send_sticker>/g, "")
+        .trim();
     }
 
     // 兜底：她把工具写成标签（<save_sticker name="x">）也执行
@@ -1292,6 +1297,9 @@ ${body}`;
           .replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "")
           .replace(/<save_sticker[^>]*\/?>/g, "")
           .replace(/<\/save_sticker>/g, "")
+          .replace(/<send_sticker[\s\S]*?<\/send_sticker>/g, "")
+          .replace(/<send_sticker[^>]*\/?>/g, "")
+          .replace(/<\/send_sticker>/g, "")
           .trim();
         if (reply === "") return null;
       }
