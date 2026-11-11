@@ -432,6 +432,11 @@ export async function startRuntime(
       });
     }
 
+    // 问起过去的事时，提醒她账本是可以翻的
+    if (/记得|记不记得|以前|上次|昨天|之前/.test(String(message?.text ?? ""))) {
+      parts.push("（过去的事我记不全。要翻账本可以用 recall 工具。）");
+    }
+
     // 只在谈到表情/图片时给她清单——平时不塞，省上下文也不干扰
     const asksSticker = /表情|贴图|发.*图|图.*看看/.test(String(message?.text ?? ""));
     if (asksSticker) {
