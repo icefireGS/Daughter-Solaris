@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
@@ -233,11 +233,22 @@ const sleep = (ms: number): Promise<void> =>
 /** 双装配保护：进程级标记（两份模块副本也共享 globalThis）。 */
 const singletons = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
 
+/** 这个文件自己的地址：热重载时用它重新 import 一份。 */
+const SELF_URL: string = import.meta.url;
+
+interface ReloadState {
+  stops: Array<() => void>;
+  config: MindPluginConfig;
+  ctx: HostContextLike;
+  reloadedAt?: number;
+}
+
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
   // 日志实测：宿主会额外装配一份**空配置**实例。
   // 它不该起心跳、不该连 QQ、不该碰任何会话。
   if (Object.keys(config).length === 0) return {} as Mind;
   const homeDir = resolveHomeDir(config);
+  const stops: Array<() => void> = [];
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
 
@@ -503,6 +514,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  // 热重载：部署后写 reload.request，插件自己卸旧装新
+  (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload = {
+    stops,
+    config,
+    ctx,
+  };
+
+  const reloadFilePath = joinPath(homeDir, "reload.request");
+  let lastReloadSeen = 0;
+
+  const maybeReload = async (): Promise<void> => {
+    try {
+      const info = await stat(reloadFilePath);
+      if (info.mtimeMs <= lastReloadSeen) return;
+      lastReloadSeen = info.mtimeMs;
+      const state = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
+      if (state === undefined) return;
+      for (const stop of state.stops) {
+        try {
+          stop();
+        } catch {
+          // 停不掉的就算了
+        }
+      }
+      state.stops = [];
+      const flags = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
+      flags.__solarisHeartbeat = false;
+      flags.__solarisQq = false;
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "plugin-reloading",
+      });
+      const fresh = (await import(`${SELF_URL}?v=${Date.now()}`)) as {
+        apply?: (c: HostContextLike, cfg: MindPluginConfig) => unknown;
+      };
+      if (typeof fresh.apply === "function") {
+        fresh.apply(ctx, config);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "plugin-reloaded",
+        });
+      }
+    } catch {
+      // 重载失败就继续用旧的
+    }
+  };
+
   /** 一条消息的发件人怎么写她才能认出来。 */
   const senderLabel = (userId: string, who: string): string =>
     qqConfig?.fatherId !== undefined && userId === qqConfig.fatherId
@@ -713,6 +771,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
     });
+    stops.push(() => bridge?.stop());
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
 
     // 启动就把她拉回来。宿主可能还没注册 agent 工厂（装配顺序），
@@ -819,7 +878,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）
   if (ctx.tools !== undefined) {
     const bridgeRef = bridge;
-    void registerHerTools(ctx.tools, homeDir, {
+    const toolRegistry = {
+      register: (definition: unknown): unknown => {
+        const disposer = ctx.tools!.register(definition);
+        if (typeof disposer === "function") stops.push(disposer as () => void);
+        return disposer;
+      },
+    };
+    void registerHerTools(toolRegistry, homeDir, {
       ...(bridgeRef === null ? {} : { sendQq: (text: string) => bridgeRef.reply(text) }),
       listStickers: async () => {
         try {
@@ -890,6 +956,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 短 tick：只推进状态，不思考（不花模型钱）
         onTick: async () => {
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await maybeReload();
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
           flushGroups();
