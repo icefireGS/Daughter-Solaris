@@ -706,6 +706,37 @@ export async function startRuntime(
         } else if (call.name === "want") {
           const what = String(args.what ?? "").slice(0, 40);
           if (what !== "") await addWant(fs, homeDir, { what, since: new Date().toISOString() }).catch(() => undefined);
+        } else if (call.name === "look") {
+          const what = String(args.what ?? "").slice(0, 40);
+          if (what !== "") {
+            const lookedWeb = await finishWithLooks(`<看>${what}</看>`, thread, FATHER);
+            if (lookedWeb.reply !== null && lookedWeb.reply !== "") webAnswers.push(lookedWeb.reply);
+          }
+        } else if (call.name === "set_call" && fatherQq !== undefined) {
+          const nick = String(args.name ?? "").slice(0, 16);
+          if (nick !== "") {
+            const people = await readEntities(fs, homeDir);
+            const target = findByQq(people, fatherQq);
+            if (target !== undefined) {
+              await setPreferredName(fs, homeDir, target.id, nick).catch(() => null);
+              log("senses.ndjson", { event: "call-changed", to: nick, via: "web" });
+            }
+          }
+        } else if (call.name === "set_relation" && fatherQq !== undefined) {
+          const rel = String(args.rel ?? "").slice(0, 8);
+          if (rel !== "") {
+            const people = await readEntities(fs, homeDir);
+            const target = findByQq(people, fatherQq);
+            if (target !== undefined) {
+              await addRelation(fs, homeDir, target.id, { rel: `是${rel}于`, to: "entity:self" }).catch(
+                () => undefined,
+              );
+              log("senses.ndjson", { event: "relation-set", rel: `是${rel}于`, via: "web" });
+            }
+          }
+        } else if (call.name === "send_sticker" && fatherQq !== undefined) {
+          const name = String(args.name ?? "").slice(0, 16);
+          if (name !== "") await sendSticker(fatherQq, name);
         }
       }
     }
