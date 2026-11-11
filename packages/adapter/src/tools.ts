@@ -19,6 +19,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
+  resolveByName,
   addRelation,
   addWant,
   readEntities,
@@ -452,6 +453,37 @@ export async function registerHerTools(
       }),
     );
   }
+
+  // 记忆里这个人是谁：她自己查，不是我们推给她
+  host.register(
+    defineTool({
+      name: "whois",
+      description: "在记忆里查一个人：他是谁、怎么称呼、以前叫什么、跟他是什么关系。",
+      parameters: {
+        who: { type: "string", required: true, description: "名字、昵称或 QQ 号" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const who = String(args.who ?? "").trim();
+        if (who === "") return { text: "没有说是谁。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target =
+          resolveByName(entities, who) ??
+          entities.find((item) => item.identity?.qq === who) ??
+          undefined;
+        if (target === undefined) return { text: `记忆里没有「${who}」。` };
+        const lines = [
+          `我认识：${target.preferred ?? target.names[0] ?? who}${target.identity?.qq === undefined ? "" : `（QQ ${target.identity.qq}）`}`,
+        ];
+        if (target.names.length > 1) lines.push(`叫过的名字：${target.names.join("、")}`);
+        if (target.relations.length > 0) {
+          lines.push(`关系：${target.relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
+        }
+        if (target.lastSeen !== undefined) lines.push(`上次说话：${target.lastSeen.slice(0, 16).replace("T", " ")}`);
+        return { text: lines.join("\n") };
+      },
+    }),
+  );
 
   const fatherOf = (entities: Entity[]): Entity | undefined =>
     entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??
