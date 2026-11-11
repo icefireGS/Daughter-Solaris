@@ -413,7 +413,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 上次观察桌面的时间。 */
   let lastObserveAt = 0;
   /** 上一条观察（用来去重）。 */
-  let lastObservation: unknown = null;
+  let lastSeenObservation: unknown = null;
   /** 上次建索引的时间。 */
   let lastIndexAt = 0;
 
@@ -879,9 +879,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 now: new Date(),
                 timezone: "Asia/Shanghai",
                 config: { apps: [], tier: "activity", titles: false } as never,
-                previous: lastObservation as never,
+                previous: lastSeenObservation as never,
               });
-              lastObservation = record.observation;
+              lastSeenObservation = record.observation;
               if (record.recorded) {
                 appendLog(homeDir, "host.ndjson", {
                   ts: new Date().toISOString(),
