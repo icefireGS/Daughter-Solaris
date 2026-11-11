@@ -263,6 +263,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }
 
   const stops: Array<() => void> = [];
+  /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
+  let onAgentReady: ((agent: { session: unknown; followup(message: unknown): void }) => void) | undefined;
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
 
@@ -322,6 +324,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         event: "session-resumed",
         sessionId: config.sessionId,
       });
+      if (handle.agent !== undefined) onAgentReady?.(handle.agent);
       return handle.agent;
     } catch (error) {
       appendLog(homeDir, "host.ndjson", {
@@ -337,12 +340,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const agents = agentsService;
     // 没配 sessionId 就不猜：宁可不投，也不投错会话
     if (agents === undefined || config.sessionId === undefined) return undefined;
-    return agents.roots().find((agent) => {
+    const found = agents.roots().find((agent) => {
       const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
       return config.sessionId === undefined
         ? true
         : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     });
+    if (found !== undefined) onAgentReady?.(found);
+    return found;
   };
 
   const flushQq = async (): Promise<void> => {
@@ -1047,12 +1052,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   }
 
-  // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）
-  if (ctx.tools !== undefined) {
+  // 她的工具面：只注册到「她自己」那个 agent 的工具面上。
+  // 全局注册会让所有会话都看得见她的工具（含别人的会话），这是不允许的。
+  const toolsRegistered = new WeakSet<object>();
+  const registerToolsForAgent = (agent: { session: unknown; followup(message: unknown): void }): void => {
+    if (toolsRegistered.has(agent)) return;
+    const scoped = (agent as unknown as {
+      ctx?: { tools?: { register?: (definition: unknown) => unknown } };
+    }).ctx;
+    // 优先挂在她自己的工具面上；没有就退回全局（并记下用了哪种）
+    const scopedRegister = scoped?.tools?.register;
+    const globalRegister = ctx.tools?.register;
+    const register = scopedRegister ?? globalRegister;
+    if (typeof register !== "function") return;
+    toolsRegistered.add(agent);
+    const scope = scopedRegister === undefined ? "global-fallback" : "her-agent";
     const bridgeRef = bridge;
     const toolRegistry = {
       register: (definition: unknown): unknown => {
-        const disposer = ctx.tools!.register(definition);
+        const disposer = register.call(scopedRegister === undefined ? ctx.tools : scoped?.tools, definition);
         if (typeof disposer === "function") stops.push(disposer as () => void);
         return disposer;
       },
@@ -1061,7 +1079,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null ? {} : { sendQq: (text: string) => bridgeRef.reply(text) }),
       listStickers: async () => {
         try {
-          return (await readdir(joinPath(homeDir, "stickers"))).filter((name) => /.(gif|png|jpe?g|webp)$/i.test(name));
+          return (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
+            /.(gif|png|jpe?g|webp)$/i.test(name),
+          );
         } catch {
           return [];
         }
@@ -1079,7 +1099,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "tools-registered",
-          names: ["recall", "remember", "want", "look", "set_call", "set_relation"],
+          scope,
         });
       })
       .catch((error: unknown) => {
@@ -1089,6 +1109,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           error: String(error).slice(0, 160),
         });
       });
+  };
+  onAgentReady = registerToolsForAgent;
+  {
+    const live = herAgent();
+    if (live !== undefined) registerToolsForAgent(live);
   }
 
   if (config.mode === "reflect") {
