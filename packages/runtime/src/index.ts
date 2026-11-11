@@ -684,6 +684,19 @@ export async function startRuntime(
         }),
     });
 
+    // 她把工具写成标签时也执行（<send_sticker name="猫"/>）
+    if (answer !== undefined && answer.reply.includes("<send_sticker") && fatherQq !== undefined) {
+      const hit = /<send_sticker[^>]*name="([^"]+)"/.exec(answer.reply);
+      if (hit !== null && hit[1] !== undefined) {
+        await sendSticker(fatherQq, String(hit[1]).slice(0, 16));
+        answer.reply = answer.reply
+          .replace(/<send_sticker[\s\S]*?<\/send_sticker>/g, "")
+          .replace(/<send_sticker[^>]*\/?>/g, "")
+          .replace(/<\/send_sticker>/g, "")
+          .trim();
+      }
+    }
+
     // 按话题给提示：她不知道这些能力存在时，永远不会用
     if (/想要|想要什么|希望/.test(text)) {
       memoryFacts.push("（想要什么，可以调用 want 工具记下来。）");
