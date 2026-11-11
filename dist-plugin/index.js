@@ -6291,7 +6291,7 @@ function apply2(ctx, config = {}) {
       const beatFile = joinPath(homeDir, "beat.json");
       let lastBeat = 0;
       try {
-        const watcher = watch(homeDir, (_event, name2) => {
+        watch(homeDir, (_event, name2) => {
           if (name2 !== "beat.json") return;
           void (async () => {
             const stamp = Date.now();

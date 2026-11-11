@@ -310,7 +310,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const beatFile = joinPath(homeDir, "beat.json");
     let lastBeat = 0;
     try {
-      const watcher = watch(homeDir, (_event, name) => {
+      watch(homeDir, (_event, name) => {
         if (name !== "beat.json") return;
         void (async () => {
           const stamp = Date.now();
