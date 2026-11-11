@@ -712,7 +712,12 @@ export async function startRuntime(
 
     if (webAnswers.length > 0) return { reply: webAnswers.join("\n") };
     if (answer === undefined || answer.silent) return { reply: null };
-    const recalled = await finishWithRecall(answer.reply, thread);
+
+    // 网页窗也要处理 <用> 技能标记（以前只走了回忆）
+    const usedWeb = await finishWithUse(answer.reply, thread);
+    if (usedWeb.reply === null) return { reply: null };
+
+    const recalled = await finishWithRecall(usedWeb.reply, thread);
     if (recalled.reply === null) return { reply: null };
     const looked = await finishWithLooks(recalled.reply, thread, FATHER);
     if (looked.reply === null) return { reply: null };
