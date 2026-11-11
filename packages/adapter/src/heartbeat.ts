@@ -1,18 +1,11 @@
 /**
- * 心跳：没人跟她说话时，也让她自己想一想。
+ * 心跳：分两层，省 token。
  *
- * 以前这件事在 standalone 的 runtime 里做，但那里**只更新数值、不进入思考**。
- * 接进 DSH 之后，心跳变成真的"发起一轮"：
+ *   快 tick（默认 1 分钟）  只更新状态——情绪衰减、饥饿、时间。**不思考**。
+ *   慢 wake（阈值触发）     状态到了某个地步，才叫醒她真的想一轮。
  *
- *   定时器 → 把一条"此刻的事实"塞进她的会话 → agent loop think
- *
- * 她可以借此：翻记忆、看东西、主动找爸说话——或者什么都不做。
- * 我们只提供状态事实，不替她决定。
- *
- * 依赖宿主的三样东西（都由 DSH 提供，形状见 HeartbeatHost）：
- *   agents.roots()            拿到她的 agent
- *   sessions.flush(session)   持久化确认
- *   createUserMessage(text)   构造一条用户消息（带 source 标记）
+ * 平静的时候没有要思考的事，醒来就是浪费。所以她睡着的时候，
+ * 心跳只是在"过日子"，不是"在想事情"。
  */
 
 export interface AgentLike {
@@ -22,33 +15,38 @@ export interface AgentLike {
 }
 
 export interface HeartbeatHost {
-  agents?: {
-    roots(): AgentLike[];
-  };
-  sessions?: {
-    flush(session: unknown): Promise<boolean>;
-  };
+  agents?: { roots(): AgentLike[] };
+  sessions?: { flush(session: unknown): Promise<boolean> };
   /** 由宿主注入：构造一条 source.kind 为 "schedule" 的用户消息。 */
   makeUserMessage?: (text: string) => unknown;
   logger?: { warn(message: string): void };
-  /** 每轮心跳时取一次"此刻的事实"（情绪、时间、他在做什么）。 */
-  facts?: () => string | Promise<string>;
 }
 
 export interface HeartbeatOptions {
-  /** 间隔，默认 15 分钟。太密烧钱。 */
-  intervalMs?: number;
-  /** 心跳提示语。不给就用默认。 */
+  /** 状态 tick 间隔，默认 60 秒。**不调模型**。 */
+  tickMs?: number;
+  /** 两次"叫醒"之间至少隔多久，默认 15 分钟。 */
+  wakeCooldownMs?: number;
+  /** tick 时做事：推进情绪、身体、时间。不要调模型。 */
+  onTick?: () => void | Promise<void>;
+  /** 值不值得叫醒她。返回 true 才进入思考。 */
+  shouldWake?: () => boolean | Promise<boolean>;
+  /** 叫醒时的状态事实。 */
+  facts?: () => string | Promise<string>;
+  /** 心跳提示语。 */
   prompt?: (facts: string) => string;
 }
 
 export interface HeartbeatHandle {
   stop(): void;
-  /** 手动触发一次（测试用）。 */
+  /** 只走状态 tick（测试用）。 */
   tick(): Promise<void>;
+  /** 走一次"要不要叫醒"的判断（测试用）。 */
+  wake(): Promise<boolean>;
 }
 
-const DEFAULT_INTERVAL = 15 * 60_000;
+const DEFAULT_TICK = 60_000;
+const DEFAULT_COOLDOWN = 15 * 60_000;
 
 export function defaultPrompt(facts: string): string {
   return [
@@ -62,48 +60,70 @@ export function defaultPrompt(facts: string): string {
     .join("\n");
 }
 
-/**
- * 起一个心跳。宿主缺 agents/sessions/makeUserMessage 就静默不跑——
- * 宁可不跳，也不要半死不活地报错。
- */
+function intervalFromEnv(name: string, fallback: number): number {
+  const fromEnv = Number(process.env[name] ?? "");
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : fallback;
+}
+
 export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = {}): HeartbeatHandle {
-  // 测试时用 SOLARIS_HEARTBEAT_MS 缩短间隔，不然要等 15 分钟
-  const fromEnv = Number(process.env.SOLARIS_HEARTBEAT_MS ?? "");
-  const interval = options.intervalMs ?? (Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DEFAULT_INTERVAL);
+  const tickMs = options.tickMs ?? intervalFromEnv("SOLARIS_HEARTBEAT_MS", DEFAULT_TICK);
+  const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
   const prompt = options.prompt ?? defaultPrompt;
-  let timer: ReturnType<typeof setInterval> | null = null;
+
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let lastWake = 0;
   let running = false;
 
-  const runOnce = async (): Promise<void> => {
-    if (running) return;
-    if (host.agents === undefined || host.sessions === undefined || host.makeUserMessage === undefined) return;
+  const tick = async (): Promise<void> => {
+    try {
+      await options.onTick?.();
+    } catch (error) {
+      host.logger?.warn(`heartbeat tick: ${String(error).slice(0, 200)}`);
+    }
+  };
+
+  const wake = async (): Promise<boolean> => {
+    if (running) return false;
+    if (Date.now() - lastWake < cooldown) return false;
+    if (host.agents === undefined || host.sessions === undefined || host.makeUserMessage === undefined) {
+      return false;
+    }
+
+    const worth = options.shouldWake === undefined ? false : await options.shouldWake();
+    if (!worth) return false;
 
     const agent = host.agents.roots()[0];
-    if (agent === undefined) return;
+    if (agent === undefined) return false;
 
     running = true;
     try {
-      const facts = host.facts === undefined ? "" : ((await host.facts()) ?? "");
-      const message = host.makeUserMessage(prompt(facts));
-      agent.followup(message);
+      const facts = options.facts === undefined ? "" : ((await options.facts()) ?? "");
+      agent.followup(host.makeUserMessage(prompt(facts)));
       await host.sessions.flush(agent.session).catch(() => false);
+      lastWake = Date.now();
+      return true;
     } catch (error) {
-      host.logger?.warn(`heartbeat: ${String(error).slice(0, 200)}`);
+      host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
+      return false;
     } finally {
       running = false;
     }
   };
 
-  timer = setInterval(() => {
-    void runOnce();
-  }, interval);
-  (timer as unknown as { unref?: () => void }).unref?.();
+  tickTimer = setInterval(() => {
+    void (async () => {
+      await tick();
+      void wake();
+    })();
+  }, tickMs);
+  (tickTimer as unknown as { unref?: () => void }).unref?.();
 
   return {
     stop: () => {
-      if (timer !== null) clearInterval(timer);
-      timer = null;
+      if (tickTimer !== null) clearInterval(tickTimer);
+      tickTimer = null;
     },
-    tick: runOnce,
+    tick,
+    wake,
   };
 }

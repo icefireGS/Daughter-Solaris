@@ -1,46 +1,73 @@
 import { describe, expect, it } from "vitest";
 import { startHeartbeat, defaultPrompt } from "../src/heartbeat.js";
 
-describe("心跳", () => {
-  it("有宿主支持时，把消息排进 agent 并 flush", async () => {
-    const sent: unknown[] = [];
-    let flushed = 0;
-
-    const handle = startHeartbeat({
-      agents: {
-        roots: () => [
-          {
-            session: { id: "s1" },
-            followup: (message: unknown) => {
-              sent.push(message);
-            },
-          },
-        ],
-      },
-      sessions: {
-        flush: async () => {
-          flushed += 1;
-          return true;
+const fakeHost = (sent: unknown[], flushed: { n: number }) => ({
+  agents: {
+    roots: () => [
+      {
+        session: { id: "s1" },
+        followup: (message: unknown) => {
+          sent.push(message);
         },
       },
-      makeUserMessage: (text: string) => ({ id: "m1", role: "user", content: [{ type: "text", text }] }),
-      facts: () => "现在 16:00，他在用编辑器。",
+    ],
+  },
+  sessions: {
+    flush: async () => {
+      flushed.n += 1;
+      return true;
+    },
+  },
+  makeUserMessage: (text: string) => ({ id: "m1", role: "user", content: [{ type: "text", text }] }),
+});
+
+describe("心跳", () => {
+  it("tick 只更新状态，不叫醒", async () => {
+    const sent: unknown[] = [];
+    const flushed = { n: 0 };
+    let ticks = 0;
+
+    const handle = startHeartbeat(fakeHost(sent, flushed), {
+      onTick: () => {
+        ticks += 1;
+      },
+      shouldWake: () => true,
     });
 
     await handle.tick();
     handle.stop();
 
-    expect(sent).toHaveLength(1);
-    expect(flushed).toBe(1);
-    const message = sent[0] as { content: Array<{ text: string }> };
-    expect(message.content[0]?.text).toContain("他在用编辑器");
+    expect(ticks).toBe(1);
+    expect(sent).toHaveLength(0);
   });
 
-  it("宿主不支持时静默不跳", async () => {
-    const handle = startHeartbeat({});
-    await handle.tick();
+  it("阈值到了才叫醒，叫醒后冷却", async () => {
+    const sent: unknown[] = [];
+    const flushed = { n: 0 };
+
+    const handle = startHeartbeat(fakeHost(sent, flushed), {
+      shouldWake: () => true,
+      facts: () => "孤独 0.7",
+    });
+
+    expect(await handle.wake()).toBe(true);
+    const message = sent[0] as { content: Array<{ text: string }> };
+    expect(message.content[0]?.text).toContain("孤独 0.7");
+
+    // 冷却期内不会再叫醒
+    expect(await handle.wake()).toBe(false);
+    expect(sent).toHaveLength(1);
     handle.stop();
-    expect(true).toBe(true);
+  });
+
+  it("没到阈值就不叫醒", async () => {
+    const sent: unknown[] = [];
+    const flushed = { n: 0 };
+    const handle = startHeartbeat(fakeHost(sent, flushed), { shouldWake: () => false });
+
+    expect(await handle.wake()).toBe(false);
+    expect(sent).toHaveLength(0);
+    handle.stop();
   });
 
   it("提示语允许她什么都不做", () => {

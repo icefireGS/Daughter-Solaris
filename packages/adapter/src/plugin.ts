@@ -6,6 +6,7 @@ import {
   decideToolCall,
   matchWake,
   renderPersona,
+  wakeThreshold,
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
@@ -67,6 +68,8 @@ import {
   settleMood,
   stickerPath,
   tickLife,
+  tickEmotion,
+  readEmotion,
   touchTalk,
   whoIs,
   writeDiary,
@@ -212,18 +215,42 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const hostsAgents = ctx.agents;
   const hostsSessions = ctx.sessions;
   if (hostsAgents !== undefined && hostsSessions !== undefined) {
-    const beating = startHeartbeat({
-      agents: hostsAgents,
-      sessions: hostsSessions,
-      // 消息形状照 DSH 的 UserMessage 构造（id + role + content + source）
-      makeUserMessage: (text: string) => ({
-        id: `heartbeat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        role: "user",
-        content: [{ type: "text", text }],
-        source: { kind: "schedule" },
-      }),
-      logger: { warn: (message: string) => console.warn(message) },
-    });
+    const beating = startHeartbeat(
+      {
+        agents: hostsAgents,
+        sessions: hostsSessions,
+        makeUserMessage: (text: string) => ({
+          id: `heartbeat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          role: "user",
+          content: [{ type: "text", text }],
+          source: { kind: "schedule" },
+        }),
+      },
+      {
+        // 短 tick：只推进状态，不思考（不花模型钱）
+        onTick: async () => {
+          await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+        },
+        // 情绪到阈值才叫醒——平静时想也没用
+        shouldWake: async () => {
+          const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+          return now === null ? false : wakeThreshold(now).wake;
+        },
+        facts: async () => {
+          const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+          if (now === null) return "";
+          const at = new Intl.DateTimeFormat("zh-CN", {
+            timeZone: "Asia/Shanghai",
+            hour: "2-digit",
+            minute: "2-digit",
+          }).format(new Date());
+          return [
+            `现在 ${at}。`,
+            `愉悦 ${now.valence.toFixed(2)}、焦虑 ${now.anxiety.toFixed(2)}、孤独 ${now.loneliness.toFixed(2)}、安心 ${now.security.toFixed(2)}。`,
+          ].join("\n");
+        },
+      },
+    );
     ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
   }
 
