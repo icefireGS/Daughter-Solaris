@@ -6599,24 +6599,50 @@ function apply2(ctx, config = {}) {
     hasTools: ctx.tools !== void 0
   });
   let bridge = null;
+  const pendingQq = [];
+  const herAgent = () => {
+    const agents = ctx.agents;
+    if (agents === void 0) return void 0;
+    return agents.roots().find((agent) => {
+      const id = String(agent.session?.id ?? "");
+      return config.sessionId === void 0 ? true : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+    });
+  };
+  const flushQq = () => {
+    if (bridge === null || pendingQq.length === 0) return;
+    const target = herAgent();
+    if (target === void 0) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "qq-waiting",
+        queued: pendingQq.length
+      });
+      return;
+    }
+    for (const item of pendingQq.splice(0, pendingQq.length)) {
+      target.followup({
+        id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [{ type: "text", text: item.text }],
+        source: { kind: "user" }
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "qq-delivered",
+        chars: item.text.length
+      });
+    }
+  };
   const qqConfig = config.qq;
   if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== void 0) {
-    const agents = ctx.agents;
     bridge = startQqBridge({
       url: qqConfig.url,
       ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
+      ...qqConfig.selfId === void 0 ? {} : { selfId: qqConfig.selfId },
       onInbound: (message) => {
-        const target = agents.roots().find((agent) => {
-          const id = String(agent.session?.id ?? "");
-          return config.sessionId === void 0 ? true : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
-        });
-        if (target === void 0) return false;
-        target.followup({
-          id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          role: "user",
-          content: [{ type: "text", text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09` }],
-          // 用宿主认的 kind；来源写在正文里
-          source: { kind: "user" }
+        pendingQq.push({
+          text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09`,
+          at: Date.now()
         });
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -6624,6 +6650,7 @@ function apply2(ctx, config = {}) {
           from: message.nickname ?? message.userId,
           chars: message.text.length
         });
+        flushQq();
         return true;
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), ...entry })

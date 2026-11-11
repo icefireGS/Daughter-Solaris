@@ -153,6 +153,7 @@ export interface MindPluginConfig {
     enabled?: boolean;
     url?: string;
     token?: string;
+    selfId?: string;
     /** 允许她发言的群号。白名单外只回父亲点名的。 */
     groups?: string[];
     /** 群里的发言节流。 */
@@ -231,26 +232,56 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // QQ 通道：来信注入她的会话，回复走 qq_reply 工具
   let bridge: QqBridge | null = null;
+  /** 她没开着会话时，消息先在这里等。 */
+  const pendingQq: Array<{ text: string; at: number }> = [];
+
+  const herAgent = (): { session: unknown; followup(message: unknown): void } | undefined => {
+    const agents = ctx.agents;
+    if (agents === undefined) return undefined;
+    return agents.roots().find((agent) => {
+      const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
+      return config.sessionId === undefined
+        ? true
+        : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+    });
+  };
+
+  const flushQq = (): void => {
+    if (bridge === null || pendingQq.length === 0) return;
+    const target = herAgent();
+    if (target === undefined) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-waiting",
+        queued: pendingQq.length,
+      });
+      return;
+    }
+    for (const item of pendingQq.splice(0, pendingQq.length)) {
+      target.followup({
+        id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [{ type: "text", text: item.text }],
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-delivered",
+        chars: item.text.length,
+      });
+    }
+  };
+
   const qqConfig = config.qq;
   if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== undefined) {
-    const agents = ctx.agents;
     bridge = startQqBridge({
       url: qqConfig.url,
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
+      ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
-        const target = agents.roots().find((agent) => {
-          const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
-          return config.sessionId === undefined
-            ? true
-            : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
-        });
-        if (target === undefined) return false;
-        target.followup({
-          id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          role: "user",
-          content: [{ type: "text", text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）` }],
-          // 用宿主认的 kind；来源写在正文里
-          source: { kind: "user" },
+        pendingQq.push({
+          text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）`,
+          at: Date.now(),
         });
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
@@ -258,6 +289,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           from: message.nickname ?? message.userId,
           chars: message.text.length,
         });
+        flushQq();
         return true;
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
