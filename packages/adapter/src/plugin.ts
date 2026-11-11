@@ -485,7 +485,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return parts.join("\n").trim();
     };
 
-    for (const event of events) {
+    for (const [offset, event] of events.entries()) {
+      const eventSeq = cursor + offset;
       const type = event.type ?? "";
       if (type !== "user/message" && type !== "assistant/message") continue;
       const text = textOf(event.data);
@@ -500,7 +501,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           id,
           ts,
           type: "turn",
-          data: { role, text, source: "dsh" },
+          data: { role, text, source: "dsh", seq: eventSeq },
         }),
       ).catch(() => undefined);
 
@@ -721,6 +722,42 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (turnsSinceIndex >= 5) {
         turnsSinceIndex = 0;
         void indexNow();
+      }
+    });
+
+    const runsFile = joinPath(homeDir, "memory", ".dsh-shadowed.json");
+    const rememberShadowed = async (ranges: Array<[number, number]>): Promise<void> => {
+      try {
+        let runs: Array<[number, number]> = [];
+        try {
+          runs = JSON.parse(await readFile(runsFile, "utf8")) as Array<[number, number]>;
+        } catch {
+          runs = [];
+        }
+        const merged = [...runs, ...ranges].sort((a, b) => a[0] - b[0]);
+        await writeFile(runsFile, JSON.stringify(merged.slice(-200)), "utf8");
+      } catch {
+        // 记不住就退回时间判据
+      }
+    };
+    ctx.on("compaction/prune", (payload: unknown) => {
+      const data = payload as {
+        data?: { shadowedRange?: { start?: number; end?: number } };
+        shadowedRange?: { start?: number; end?: number };
+      };
+      const range = data.shadowedRange ?? data.data?.shadowedRange;
+      if (range?.start !== undefined && range.end !== undefined) {
+        void rememberShadowed([[Number(range.start), Number(range.end)]]);
+      }
+    });
+    ctx.on("compaction/summary", (payload: unknown) => {
+      const data = payload as {
+        data?: { shadowedRange?: { start?: number; end?: number } };
+        shadowedRange?: { start?: number; end?: number };
+      };
+      const range = data.shadowedRange ?? data.data?.shadowedRange;
+      if (range?.start !== undefined && range.end !== undefined) {
+        void rememberShadowed([[Number(range.start), Number(range.end)]]);
       }
     });
 

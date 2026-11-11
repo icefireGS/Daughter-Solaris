@@ -40,6 +40,7 @@ interface Letter {
   text: string;
   kind?: string;
   source?: string;
+  seq?: number;
 }
 
 /** 账本 → 可念的条目。和 runtime 里的读法保持一致。 */
@@ -87,6 +88,9 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
             text: `${who}：${cleaned}`,
             ...(typeof (event.data as { source?: string }).source === "string"
               ? { source: (event.data as { source: string }).source }
+              : {}),
+            ...(typeof (event.data as { seq?: number }).seq === "number"
+              ? { seq: (event.data as { seq: number }).seq }
               : {}),
           });
         }
@@ -284,6 +288,14 @@ export async function registerHerTools(
           parts.push(lines.join("\n"));
         }
 
+        let shadowedRuns: Array<[number, number]> = [];
+        try {
+          shadowedRuns = JSON.parse(
+            await readFile(join(homeDir, "memory", ".dsh-shadowed.json"), "utf8"),
+          ) as Array<[number, number]>;
+        } catch {
+          shadowedRuns = [];
+        }
         let compactedAt = "";
         try {
           compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
@@ -293,6 +305,11 @@ export async function registerHerTools(
         // 还在上下文里的对话不用翻：只留压缩点之前（或非 DSH 来源）的事件
         const visible = (letter: Letter): boolean => {
           if (letter.source !== "dsh") return true;
+          // 有 seq 就精确判定：只有被压缩删掉的才允许翻出来
+          if (typeof letter.seq === "number") {
+            return shadowedRuns.some((run) => letter.seq! >= run[0] && letter.seq! <= run[1]);
+          }
+          // 老条目没有 seq：退回时间判据
           return compactedAt !== "" && letter.ts <= compactedAt;
         };
         const letters = (await readLedger(homeDir)).filter(visible);
