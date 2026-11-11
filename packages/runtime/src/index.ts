@@ -828,6 +828,7 @@ ${body}`;
     thread: string,
   ): Promise<{ reply: string | null }> => {
     const wanted = extractRecall(reply);
+    log("senses.ndjson", { event: "recall-parse", query: wanted.query });
     if (wanted.query === null) {
       return { reply: wanted.reply === "" ? null : wanted.reply };
     }
