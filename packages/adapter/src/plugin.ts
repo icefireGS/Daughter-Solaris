@@ -1088,11 +1088,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     toolsRegistered.add(agent);
     const scope = scopedRegister === undefined ? "global-fallback" : "her-agent";
     const bridgeRef = bridge;
+    const registered: string[] = [];
     const toolRegistry = {
       register: (definition: unknown): unknown => {
-        const disposer = register.call(scopedRegister === undefined ? ctx.tools : scoped?.tools, definition);
-        if (typeof disposer === "function") stops.push(disposer as () => void);
-        return disposer;
+        const name = String((definition as { name?: string }).name ?? "?");
+        try {
+          const disposer = register.call(scopedRegister === undefined ? ctx.tools : scoped?.tools, definition);
+          if (typeof disposer === "function") stops.push(disposer as () => void);
+          registered.push(name);
+          return disposer;
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "tool-register-one-failed",
+            name,
+            error: String(error).slice(0, 120),
+          });
+          return undefined;
+        }
       },
     };
     void registerHerTools(toolRegistry, homeDir, {
@@ -1120,6 +1133,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ts: new Date().toISOString(),
           event: "tools-registered",
           scope,
+          names: registered,
         });
       })
       .catch((error: unknown) => {
