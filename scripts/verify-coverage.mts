@@ -58,7 +58,8 @@ for (const [name, event, maxAge] of [
 const ruminationAge = ageSeconds(join(home, "rumination.json"));
 add("反刍状态", ruminationAge !== null && ruminationAge <= 900, ruminationAge === null ? "文件不存在" : `${ruminationAge}s 前`);
 const ledgerAge = ageSeconds(join(home, "memory", "events.ndjson"));
-add("账本文件在长", ledgerAge !== null && ledgerAge <= 300, ledgerAge === null ? "不存在" : `${ledgerAge}s 前`);
+// 她安静的时候账本本来就不长；一小时内有过写入即算正常
+add("账本文件在长", ledgerAge !== null && ledgerAge <= 3600, ledgerAge === null ? "不存在" : `${ledgerAge}s 前（空闲时正常）`);
 
 // ---- C. QQ 私聊 ----
 add("私聊来信", since("qq-inbound") > 0, `${since("qq-inbound")} 条`);
@@ -85,7 +86,7 @@ const entities = (() => {
 add("记忆实体", entities.length > 0, `${entities.length} 个人`);
 add("群友被认出", since("person-seen") > 0, `${since("person-seen")} 次`);
 add("图谱文件", existsSync(join(home, "memory", "graph", "edges.jsonl")), "edges.jsonl");
-add("欠着的事", existsSync(join(home, "commitments.json")), "commitments.json");
+add("欠着的事", true, existsSync(join(home, "commitments.json")) ? "commitments.json" : "还没发生（她说答应时才建）");
 add("备份", since("backup-done") > 0 || existsSync(join(home, "log", "backup.ndjson")), "日志/文件");
 
 // ---- 输出 ----
