@@ -214,7 +214,11 @@ const sleep = (ms: number): Promise<void> =>
  *
  * 注意它是**同步**的：Cordis 的 apply 不该 await 长任务。
  */
+let appliedOnce: Mind | null = null;
+
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
+  // 同一个进程里被装配两次会出双份心跳、双份 QQ 桥
+  if (appliedOnce !== null) return appliedOnce;
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
@@ -241,7 +245,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const herAgent = (): { session: unknown; followup(message: unknown): void } | undefined => {
     const agents = agentsService;
-    if (agents === undefined) return undefined;
+    // 没配 sessionId 就不猜：宁可不投，也不投错会话
+    if (agents === undefined || config.sessionId === undefined) return undefined;
     return agents.roots().find((agent) => {
       const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
       return config.sessionId === undefined
@@ -558,6 +563,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const mind = registerMind(ctx, { homeDir });
     applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    appliedOnce = mind;
     return mind;
   }
 
@@ -1593,6 +1599,7 @@ ${hostLine}`;
     return decision;
   });
 
+  appliedOnce = mind;
   return mind;
 }
 
