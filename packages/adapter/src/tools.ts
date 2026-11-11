@@ -208,8 +208,8 @@ export async function registerHerTools(
   const textOut = {
     schema: {
       type: "object",
-      additionalProperties: false,
-      properties: { text: { type: "string", required: true } },
+      properties: { text: { type: "string" } },
+      required: ["text"],
     },
     render: (_args: unknown, value: unknown) => [
       { type: "text", text: String((value as { text?: string }).text ?? "") },

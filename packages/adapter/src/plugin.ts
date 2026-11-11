@@ -524,7 +524,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
 
     // 重启后自动把她的会话拉起来（不用人手动点开）
-    if (config.sessionId !== undefined) {
+    try {
+      if (config.sessionId !== undefined) {
       const bag = ctx as unknown as {
         get?: (name: string) => unknown;
         sessionController?: unknown;
@@ -564,6 +565,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             });
           });
       }
+    }
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "session-resume-threw",
+        error: String(error).slice(0, 160),
+      });
     }
   }
 
