@@ -19,6 +19,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
+  hybridRecall,
   resolveByName,
   addRelation,
   addWant,
@@ -99,6 +100,34 @@ function stripLegacyTags(text: string): string {
     .replace(/<[^<>\n]{1,40}\/?>/g, " ")
     .replace(/[ \t]+/g, " ")
     .trim();
+}
+
+/** 语义检索：BM25 + 向量融合（有 embedding 配置才算，没有就跳过）。 */
+async function semanticRecall(
+  query: string,
+  letters: Letter[],
+  homeDir: string,
+): Promise<Array<{ id: string; when: string; text: string }>> {
+  let embedding: unknown;
+  try {
+    const raw = JSON.parse(await readFile(join(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^﻿/, "")));
+    embedding = raw.embedding;
+  } catch {
+    return [];
+  }
+  if (embedding === undefined) return [];
+
+  const candidates = letters.map((letter) => ({
+    id: letter.id,
+    when: letter.ts,
+    text: letter.text,
+  }));
+
+  return hybridRecall(query, candidates, 8, {
+    embedding: embedding as never,
+    now: new Date(),
+    cachePath: join(homeDir, "memory", "embedding-cache.json"),
+  });
 }
 
 /** 很朴素的相关度：字面命中越多越靠前，最近的话优先一点。 */
@@ -249,6 +278,14 @@ export async function registerHerTools(
 
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: parts.length === 0 ? "账本里什么都没有。" : parts.join("\n") };
+        // 先试语义 + 字面融合；没配 embedding 或没结果再用字面
+        const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
+        if (semantic.length > 0) {
+          const lines = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
+          parts.push(["翻到了这些：", ...lines].join("\n"));
+          return { text: parts.join("\n\n") };
+        }
+
         const candidates = pickRelevant(letters, query);
         // 两边都必须露脸：各自先取 4 条，不够的再由另一方补
         const ordered: Letter[] = [];
