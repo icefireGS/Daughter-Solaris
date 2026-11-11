@@ -214,6 +214,43 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
     }),
   );
 
+  // 调试后门：随时能看她的状态，不用去翻文件
+  host.register(
+    defineTool({
+      name: "solaris_peek",
+      description:
+        "调试用：看一眼她的当前状态（情绪、会话、最近的心跳）。只读，不改任何东西。",
+      parameters: {},
+      output: textOut,
+      execute: async () => {
+        const parts: string[] = [];
+        try {
+          const emotion = JSON.parse(await readFile(join(homeDir, "emotion.json"), "utf8")) as {
+            state?: Record<string, number>;
+            baseline?: Record<string, number>;
+          };
+          const state = emotion.state ?? {};
+          parts.push(
+            `情绪 愉悦${state.valence} 能量${state.energy} 焦虑${state.anxiety} 烦躁${state.irritation} 孤独${state.loneliness} 安心${state.security}`,
+          );
+        } catch {
+          parts.push("情绪读不到");
+        }
+        try {
+          const state = JSON.parse(await readFile(join(homeDir, "state.json"), "utf8")) as {
+            mood?: string;
+            doing?: string;
+          };
+          parts.push(`心情 ${state.mood ?? "?"}｜手头 ${state.doing ?? "?"}`);
+        } catch {
+          parts.push("状态读不到");
+        }
+        return { text: parts.join("
+") };
+      },
+    }),
+  );
+
   const fatherOf = (entities: Entity[]): Entity | undefined =>
     entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??
     entities.find((entity) => entity.id !== "entity:self");
