@@ -66,6 +66,10 @@ import {
   readPrinciples,
   recordNap,
   runBackup,
+  readCommitments,
+  addCommitment,
+  markDone,
+  markReported,
   settleMood,
   stickerPath,
   tickLife,
@@ -470,6 +474,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           data: { role, text, source: "dsh" },
         }),
       ).catch(() => undefined);
+
+      // 欠着的事：从她的话里认承诺和交差
+      try {
+        if (role === "assistant") {
+          for (const report of text.matchAll(/<交差>([\s\S]*?)<\/交差>/g)) {
+            const what = (report[1] ?? "").trim().slice(0, 40);
+            if (what !== "") await markReported(nodeFileSystem, homeDir, what);
+          }
+          const promise = /(我答应|我这就去|我马上|回头给你|等会儿给你)/.test(text);
+          if (promise && text.length <= 120) {
+            await addCommitment(nodeFileSystem, homeDir, text.replace(/<[^>]*>/g, "").trim(), "爸", now);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "commitment-added",
+              what: text.slice(0, 40),
+            });
+          }
+        }
+      } catch {
+        // 承诺处理失败不影响账本
+      }
     }
     recordedSeq = seq;
     appendLog(homeDir, "host.ndjson", {
