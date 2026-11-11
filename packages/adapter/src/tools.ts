@@ -144,6 +144,14 @@ async function loadDefineTool(): Promise<DefineTool> {
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
   sendQq?: (text: string) => boolean;
+  /** 表情库里的名字。 */
+  listStickers?: () => Promise<string[]>;
+  /** 发一张表情（base64）。 */
+  sendSticker?: (base64: string) => boolean;
+  /** 存一张图进表情库。 */
+  saveSticker?: (name: string, base64: string) => Promise<string>;
+  /** 最近收到的图片地址。 */
+  lastImageUrl?: () => string | null;
 }
 
 export async function registerHerTools(
@@ -318,6 +326,83 @@ export async function registerHerTools(
           if (text === "") return { text: "没有要发的话。" };
           const ok = sendQq(text);
           return { text: ok ? "发出去了。" : "没发出去（QQ 没连着或没人可发）。" };
+        },
+      }),
+    );
+  }
+
+  // 表情：她库里有图，才发得出去
+  if (extras.listStickers !== undefined && extras.sendSticker !== undefined) {
+    const listStickers = extras.listStickers;
+    const sendSticker = extras.sendSticker;
+
+    host.register(
+      defineTool({
+        name: "list_stickers",
+        description: "看看自己的表情库都有什么。",
+        parameters: {},
+        output: textOut,
+        execute: async () => {
+          const names = await listStickers();
+          return { text: names.length === 0 ? "表情库是空的。" : `表情库：${names.join("、")}` };
+        },
+      }),
+    );
+
+    if (extras.saveSticker !== undefined && extras.lastImageUrl !== undefined) {
+      const saveSticker = extras.saveSticker;
+      const lastImageUrl = extras.lastImageUrl;
+      host.register(
+        defineTool({
+          name: "save_sticker",
+          description: "把刚收到的那张图存进自己的表情库。",
+          parameters: {
+            name: { type: "string", required: true, description: "给这张图起个名字（带扩展名，比如 小猫.jpg）" },
+          },
+          output: textOut,
+          execute: async (args: Record<string, unknown>) => {
+            const name = String(args.name ?? "").trim();
+            if (name === "") return { text: "没有起名字。" };
+            const url = lastImageUrl();
+            if (url === null) return { text: "最近没有收到图。" };
+            try {
+              const response = await fetch(url);
+              if (!response.ok) return { text: `图没下载下来（${response.status}）。` };
+              const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
+              const file = await saveSticker(name, base64);
+              return { text: `存好了：${file}` };
+            } catch (error) {
+              return { text: `存图失败：${String(error).slice(0, 60)}` };
+            }
+          },
+        }),
+      );
+    }
+
+    host.register(
+      defineTool({
+        name: "send_sticker",
+        description: "发一张表情。名字要跟库里的对得上（先用 list_stickers 看一眼）。",
+        parameters: {
+          name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const name = String(args.name ?? "").trim();
+          if (name === "") return { text: "没有说要发哪个。" };
+          const names = await listStickers();
+          const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
+          if (hit === undefined) {
+            return { text: `库里没有「${name}」。现有：${names.join("、") || "（空）"}` };
+          }
+          const file = join(homeDir, "stickers", hit);
+          try {
+            const bytes = await readFile(file);
+            const ok = sendSticker(bytes.toString("base64"));
+            return { text: ok ? `发了「${hit}」` : "没发出去（QQ 没连着或不知道发给谁）。" };
+          } catch (error) {
+            return { text: `读不到那张图：${String(error).slice(0, 60)}` };
+          }
         },
       }),
     );

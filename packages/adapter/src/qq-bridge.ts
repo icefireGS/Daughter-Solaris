@@ -22,6 +22,8 @@ export interface QqBridgeOptions {
 export interface QqBridge {
   /** 发回最近跟她说话的地方（私聊或群）。groupId 指定时发群。 */
   reply(text: string, groupId?: string): boolean;
+  /** 发一张图（base64）。 */
+  replyImage(base64: string): boolean;
   connected(): boolean;
   /** 最近跟她说话的人。 */
   lastUser(): string | null;
@@ -67,6 +69,18 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
         return true;
       }
       return client.sendPrivate(where.id, text);
+    },
+    replyImage: (base64) => {
+      if (target === null) return false;
+      if (target.kind === "group") {
+        void client
+          .call("send_group_msg", { group_id: Number(target.id), message: base64 })
+          .catch((error: unknown) =>
+            options.onLog?.({ event: "qq-group-image-failed", error: String(error).slice(0, 120) }),
+          );
+        return true;
+      }
+      return client.sendImage(target.id, base64);
     },
     connected: () => client.connected(),
     lastUser: () => lastUser,

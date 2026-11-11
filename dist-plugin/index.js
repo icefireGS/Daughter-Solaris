@@ -46,7 +46,8 @@ function registerMind(ctx, options) {
 }
 
 // packages/adapter/src/plugin.ts
-import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3 } from "node:fs/promises";
+import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3, readdir as readdir2, writeFile as writeFile2 } from "node:fs/promises";
+import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
 // packages/core/src/wake.ts
@@ -5839,6 +5840,78 @@ async function registerHerTools(host, homeDir, extras = {}) {
       })
     );
   }
+  if (extras.listStickers !== void 0 && extras.sendSticker !== void 0) {
+    const listStickers2 = extras.listStickers;
+    const sendSticker = extras.sendSticker;
+    host.register(
+      defineTool({
+        name: "list_stickers",
+        description: "\u770B\u770B\u81EA\u5DF1\u7684\u8868\u60C5\u5E93\u90FD\u6709\u4EC0\u4E48\u3002",
+        parameters: {},
+        output: textOut,
+        execute: async () => {
+          const names = await listStickers2();
+          return { text: names.length === 0 ? "\u8868\u60C5\u5E93\u662F\u7A7A\u7684\u3002" : `\u8868\u60C5\u5E93\uFF1A${names.join("\u3001")}` };
+        }
+      })
+    );
+    if (extras.saveSticker !== void 0 && extras.lastImageUrl !== void 0) {
+      const saveSticker = extras.saveSticker;
+      const lastImageUrl = extras.lastImageUrl;
+      host.register(
+        defineTool({
+          name: "save_sticker",
+          description: "\u628A\u521A\u6536\u5230\u7684\u90A3\u5F20\u56FE\u5B58\u8FDB\u81EA\u5DF1\u7684\u8868\u60C5\u5E93\u3002",
+          parameters: {
+            name: { type: "string", required: true, description: "\u7ED9\u8FD9\u5F20\u56FE\u8D77\u4E2A\u540D\u5B57\uFF08\u5E26\u6269\u5C55\u540D\uFF0C\u6BD4\u5982 \u5C0F\u732B.jpg\uFF09" }
+          },
+          output: textOut,
+          execute: async (args) => {
+            const name2 = String(args.name ?? "").trim();
+            if (name2 === "") return { text: "\u6CA1\u6709\u8D77\u540D\u5B57\u3002" };
+            const url = lastImageUrl();
+            if (url === null) return { text: "\u6700\u8FD1\u6CA1\u6709\u6536\u5230\u56FE\u3002" };
+            try {
+              const response = await fetch(url);
+              if (!response.ok) return { text: `\u56FE\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF08${response.status}\uFF09\u3002` };
+              const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
+              const file = await saveSticker(name2, base64);
+              return { text: `\u5B58\u597D\u4E86\uFF1A${file}` };
+            } catch (error) {
+              return { text: `\u5B58\u56FE\u5931\u8D25\uFF1A${String(error).slice(0, 60)}` };
+            }
+          }
+        })
+      );
+    }
+    host.register(
+      defineTool({
+        name: "send_sticker",
+        description: "\u53D1\u4E00\u5F20\u8868\u60C5\u3002\u540D\u5B57\u8981\u8DDF\u5E93\u91CC\u7684\u5BF9\u5F97\u4E0A\uFF08\u5148\u7528 list_stickers \u770B\u4E00\u773C\uFF09\u3002",
+        parameters: {
+          name: { type: "string", required: true, description: "\u8868\u60C5\u540D\u5B57\uFF0C\u6BD4\u5982 \u5C0F\u732B\u6D17\u8138" }
+        },
+        output: textOut,
+        execute: async (args) => {
+          const name2 = String(args.name ?? "").trim();
+          if (name2 === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u53D1\u54EA\u4E2A\u3002" };
+          const names = await listStickers2();
+          const hit = names.find((item) => item === name2) ?? names.find((item) => item.includes(name2));
+          if (hit === void 0) {
+            return { text: `\u5E93\u91CC\u6CA1\u6709\u300C${name2}\u300D\u3002\u73B0\u6709\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}` };
+          }
+          const file = join2(homeDir, "stickers", hit);
+          try {
+            const bytes = await readFile2(file);
+            const ok = sendSticker(bytes.toString("base64"));
+            return { text: ok ? `\u53D1\u4E86\u300C${hit}\u300D` : "\u6CA1\u53D1\u51FA\u53BB\uFF08QQ \u6CA1\u8FDE\u7740\u6216\u4E0D\u77E5\u9053\u53D1\u7ED9\u8C01\uFF09\u3002" };
+          } catch (error) {
+            return { text: `\u8BFB\u4E0D\u5230\u90A3\u5F20\u56FE\uFF1A${String(error).slice(0, 60)}` };
+          }
+        }
+      })
+    );
+  }
   const fatherOf = (entities) => entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ?? entities.find((entity) => entity.id !== "entity:self");
   host.register(
     defineTool({
@@ -6264,6 +6337,16 @@ function startQqBridge(options) {
       }
       return client.sendPrivate(where.id, text);
     },
+    replyImage: (base64) => {
+      if (target === null) return false;
+      if (target.kind === "group") {
+        void client.call("send_group_msg", { group_id: Number(target.id), message: base64 }).catch(
+          (error) => options.onLog?.({ event: "qq-group-image-failed", error: String(error).slice(0, 120) })
+        );
+        return true;
+      }
+      return client.sendImage(target.id, base64);
+    },
     connected: () => client.connected(),
     lastUser: () => lastUser,
     lastTarget: () => target,
@@ -6644,6 +6727,7 @@ function apply2(ctx, config = {}) {
       });
     }
   };
+  let lastImageUrl = null;
   const groupBuf = /* @__PURE__ */ new Map();
   const GROUP_FLUSH_COUNT = 6;
   const GROUP_FLUSH_MS = 9e4;
@@ -6704,8 +6788,24 @@ function apply2(ctx, config = {}) {
     appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "qq-bridge-start" });
   }
   if (ctx.tools !== void 0) {
+    const bridgeRef = bridge;
     void registerHerTools(ctx.tools, homeDir, {
-      ...bridge === null ? {} : { sendQq: (text) => bridge.reply(text) }
+      ...bridgeRef === null ? {} : { sendQq: (text) => bridgeRef.reply(text) },
+      listStickers: async () => {
+        try {
+          return (await readdir2(joinPath(homeDir, "stickers"))).filter((name2) => /.(gif|png|jpe?g|webp)$/i.test(name2));
+        } catch {
+          return [];
+        }
+      },
+      sendSticker: (base64) => bridgeRef === null ? false : bridgeRef.replyImage(base64),
+      lastImageUrl: () => lastImageUrl,
+      saveSticker: async (name2, base64) => {
+        await mkdir2(joinPath(homeDir, "stickers"), { recursive: true });
+        const file = joinPath(homeDir, "stickers", name2);
+        await writeFile2(file, Buffer.from(base64, "base64"));
+        return file;
+      }
     }).then(() => {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),

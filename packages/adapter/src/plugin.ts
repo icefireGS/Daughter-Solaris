@@ -1,4 +1,5 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
   classifyWake,
@@ -275,6 +276,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 最近一条来信里的图片（她可以存进表情库）。 */
+  let lastImageUrl: string | null = null;
+
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<string, { lines: string[]; firstAt: number }>();
   const GROUP_FLUSH_COUNT = 6;
@@ -340,8 +344,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）
   if (ctx.tools !== undefined) {
+    const bridgeRef = bridge;
     void registerHerTools(ctx.tools, homeDir, {
-      ...(bridge === null ? {} : { sendQq: (text: string) => bridge!.reply(text) }),
+      ...(bridgeRef === null ? {} : { sendQq: (text: string) => bridgeRef.reply(text) }),
+      listStickers: async () => {
+        try {
+          return (await readdir(joinPath(homeDir, "stickers"))).filter((name) => /.(gif|png|jpe?g|webp)$/i.test(name));
+        } catch {
+          return [];
+        }
+      },
+      sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
+      lastImageUrl: () => lastImageUrl,
+      saveSticker: async (name: string, base64: string) => {
+        await mkdir(joinPath(homeDir, "stickers"), { recursive: true });
+        const file = joinPath(homeDir, "stickers", name);
+        await writeFile(file, Buffer.from(base64, "base64"));
+        return file;
+      },
     })
       .then(() => {
         appendLog(homeDir, "host.ndjson", {
