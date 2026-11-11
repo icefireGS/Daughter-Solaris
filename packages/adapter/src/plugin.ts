@@ -113,6 +113,8 @@ export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel", "att
 export type WakeMode = "observe" | "persona";
 
 export interface MindPluginConfig {
+  /** 验证用：true 时不管阈值都叫醒一次（观察完记得关）。 */
+  forceWake?: boolean;
   /** 她的专属会话标题（心跳只投这条会话）。 */
   sessionTitle?: string;
   /** 她的家。默认 `$DAUGHTER_HOME` 或 `~/daughter`。 */
@@ -244,6 +246,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return typeof title === "string" && title.trim() === sessionTitle.trim();
         },
         shouldWake: async () => {
+          if (config.forceWake === true) return true;
           const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
           return now === null ? false : wakeThreshold(now).wake;
         },
