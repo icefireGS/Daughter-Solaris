@@ -57,6 +57,19 @@ export function createHttpLlm(options: HttpLlmOptions): {
           body: JSON.stringify({
             model: options.model,
             messages: request.messages.map(toWire),
+            ...(request.tools === undefined || request.tools.length === 0
+              ? {}
+              : {
+                  tools: request.tools.map((tool) => ({
+                    type: "function",
+                    function: {
+                      name: tool.name,
+                      description: tool.description,
+                      parameters: tool.parameters,
+                    },
+                  })),
+                  tool_choice: "auto",
+                }),
             ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
             ...(options.reasoningEffort === undefined
               ? {}

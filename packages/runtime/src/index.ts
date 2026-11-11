@@ -465,6 +465,15 @@ export async function startRuntime(
         }),
     });
 
+    // 工具到底有没有发出去、她有没有用——留痕，不然只能猜
+    if (toolsForThisTurn !== undefined) {
+      log("senses.ndjson", {
+        event: "tools-turn",
+        offered: toolsForThisTurn.map((tool) => tool.name),
+        called: answer?.toolCalls?.map((call) => call.name) ?? [],
+      });
+    }
+
     // 她调了工具：真的去做，然后把结果当事实回给她
     if (answer !== undefined && answer.toolCalls !== undefined) {
       for (const call of answer.toolCalls) {
