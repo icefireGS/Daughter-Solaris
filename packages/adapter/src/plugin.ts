@@ -2332,6 +2332,8 @@ ${hostLine}`;
       if (hers.has(sessionId)) {
         napping = false;
         markTalking();
+        // 会话事件在插件上下文里收不到 turn/end，用 pre-step 补记上一轮
+        void recordSessionTurns().catch(() => undefined);
       }
 
       if (/solaris/i.test(text)) {
