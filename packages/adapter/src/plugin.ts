@@ -249,6 +249,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
   const agentsService = ctx.agents;
 
+  /** 她不在内存里就 resume 回来（dsh-qqbot 的做法：只需 resumeSessionId）。 */
+  const resumeHer = async (): Promise<
+    { session: unknown; followup(message: unknown): void } | undefined
+  > => {
+    const live = herAgent();
+    if (live !== undefined) return live;
+    if (config.sessionId === undefined || agentsService === undefined) return undefined;
+    try {
+      const resumable = agentsService as unknown as {
+        resume?: (options: { resumeSessionId: string }) => Promise<{
+          agent?: { session: unknown; followup(message: unknown): void };
+        }>;
+      };
+      if (typeof resumable.resume !== "function") return undefined;
+      const handle = await resumable.resume({ resumeSessionId: config.sessionId });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "session-resumed",
+        sessionId: config.sessionId,
+      });
+      return handle.agent;
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "session-resume-failed",
+        error: String(error).slice(0, 160),
+      });
+      return undefined;
+    }
+  };
+
   const herAgent = (): { session: unknown; followup(message: unknown): void } | undefined => {
     const agents = agentsService;
     // 没配 sessionId 就不猜：宁可不投，也不投错会话
@@ -261,9 +292,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
-  const flushQq = (): void => {
+  const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
-    const target = herAgent();
+    const target = await resumeHer();
     if (target === undefined) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
@@ -354,7 +385,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       groupBuf.delete(groupId);
-      const target = herAgent();
+      const target = await resumeHer();
       if (target === undefined) {
         // 她不在场：留着尾巴等她出现（只留最近 5 条，不淹）
         buf.lines = buf.lines.slice(-5);
@@ -442,7 +473,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               })();
             } else {
               pendingQq.push({ text: mentionedText, at: Date.now() });
-              flushQq();
+              void flushQq();
             }
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
@@ -501,7 +532,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 error: String(error).slice(0, 120),
               });
               pendingQq.push({ text: incoming, at: Date.now() });
-              flushQq();
+              void flushQq();
             }
           })();
           appendLog(homeDir, "host.ndjson", {
@@ -523,12 +554,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           from: message.nickname ?? message.userId,
           chars: message.text.length,
         });
-        flushQq();
+        void flushQq();
         return true;
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
     });
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
+
+    // 启动就把她拉回来（宿主的 agents.resume 只要 sessionId）
+    void resumeHer();
 
     // 重启后自动把她的会话拉起来（不用人手动点开）
     try {
@@ -692,7 +726,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onTick: async () => {
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
-          flushQq();
+          void flushQq();
           flushGroups();
         },
         // 情绪到阈值才叫醒——平静时想也没用
