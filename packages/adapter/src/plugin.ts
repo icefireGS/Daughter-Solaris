@@ -73,6 +73,7 @@ import {
 } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
+import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
   MouthQueue,
@@ -207,7 +208,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // DSH 是窗口，不是她的身体。
   // reflect（默认）：只把她的近况读进来，**不跑循环、不连 QQ、不写她的家**。
   if (config.mode === "reflect") {
-    const mind = registerMind(ctx, { homeDir });
+    // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
+  const hostsAgents = ctx.agents;
+  const hostsSessions = ctx.sessions;
+  if (hostsAgents !== undefined && hostsSessions !== undefined) {
+    const beating = startHeartbeat({
+      agents: hostsAgents,
+      sessions: hostsSessions,
+      // 消息形状照 DSH 的 UserMessage 构造（id + role + content + source）
+      makeUserMessage: (text: string) => ({
+        id: `heartbeat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "schedule" },
+      }),
+      logger: { warn: (message: string) => console.warn(message) },
+    });
+    ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
+  }
+
+  const mind = registerMind(ctx, { homeDir });
     applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
     return mind;
   }

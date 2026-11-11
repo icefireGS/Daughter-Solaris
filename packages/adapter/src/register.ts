@@ -27,6 +27,14 @@ export interface HostContextLike {
   tools?: {
     register(definition: unknown): unknown;
   };
+  /** 活着的 agent（心跳要用）。 */
+  agents?: {
+    roots(): Array<{ session: unknown; followup(message: unknown): void }>;
+  };
+  /** 会话持久化（心跳投递后确认）。 */
+  sessions?: {
+    flush(session: unknown): Promise<boolean>;
+  };
 }
 
 /** 装配上下文里能拿到的身份（见 `dsh-agent` 的 `assembleContextFor`）。 */

@@ -54,3 +54,5 @@ export {
   type HostLlmOptions,
   type ModelSelection,
 } from "./llm-port.js";
+
+export { startHeartbeat, defaultPrompt, type HeartbeatHost, type HeartbeatHandle, type HeartbeatOptions } from "./heartbeat.js";
