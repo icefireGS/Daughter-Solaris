@@ -253,7 +253,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             const handle = setInterval(run, ms);
             return () => clearInterval(handle);
           }
-          return timer(run, ms);
+          return timer(run, ms); // 宿主计时器
         },
         onWake: (ok: boolean, reason: string) => {
           appendLog(homeDir, "host.ndjson", {
@@ -306,7 +306,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(config.sessionId === undefined ? {} : { sessionId: config.sessionId }),
       forceWake: config.forceWake === true,
     });
-    ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
     // 心跳信号来自她的身体（独立进程写 beat.json）；插件侧不需要时钟
     const beatFile = joinPath(homeDir, "beat.json");
     let lastBeat = 0;
@@ -320,7 +319,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           void beating.wake();
         })();
       });
-      ctx.effect?.(() => () => watcher.close(), "solaris-life.beat-watch()");
       appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "beat-watch", file: beatFile });
     } catch (error) {
       appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });

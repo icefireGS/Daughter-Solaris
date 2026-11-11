@@ -6288,7 +6288,6 @@ function apply2(ctx, config = {}) {
         ...config.sessionId === void 0 ? {} : { sessionId: config.sessionId },
         forceWake: config.forceWake === true
       });
-      ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
       const beatFile = joinPath(homeDir, "beat.json");
       let lastBeat = 0;
       try {
@@ -6301,7 +6300,6 @@ function apply2(ctx, config = {}) {
             void beating.wake();
           })();
         });
-        ctx.effect?.(() => () => watcher.close(), "solaris-life.beat-watch()");
         appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "beat-watch", file: beatFile });
       } catch (error) {
         appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });
