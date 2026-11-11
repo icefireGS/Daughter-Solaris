@@ -6212,6 +6212,16 @@ function apply2(ctx, config = {}) {
     hasPrompt: typeof ctx.systemPrompt?.section === "function",
     hasTools: ctx.tools !== void 0
   });
+  const probe = (event, extra) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event, ...extra });
+  probe("probe-env", {
+    pid: process.pid,
+    processType: process.type ?? null,
+    versions: process.version,
+    hasWindow: typeof globalThis.window !== "undefined"
+  });
+  setTimeout(() => probe("probe-timeout", { ok: true }), 3e3);
+  const probeInterval = setInterval(() => probe("probe-interval", { ok: true }), 5e3);
+  probeInterval.unref?.();
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
