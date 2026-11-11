@@ -39,7 +39,7 @@ const add = (name: string, ok: boolean, detail: string): void => {
 
 // ---- A. 装配 ----
 add("插件装配", since("plugin-apply") > 0, `${since("plugin-apply")} 次`);
-add("工具注册", since("tools-registered") > 0, JSON.stringify(lastOf("tools-registered")?.names ?? []));
+add("工具注册", since("tools-registered") > 0, String(lastOf("tools-registered")?.scope ?? "?"));
 add("心跳启动", since("heartbeat-start") > 0, "ok");
 add("QQ 桥", since("connected") > 0, "connected");
 add("她自动回来", since("session-resumed") > 0 || since("session-resume-via-schedule") > 0, "session-resumed");
