@@ -1,4 +1,6 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { watch } from "node:fs";
+import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
   classifyWake,
@@ -305,6 +307,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       forceWake: config.forceWake === true,
     });
     ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
+    // 心跳信号来自她的身体（独立进程写 beat.json）；插件侧不需要时钟
+    const beatFile = joinPath(homeDir, "beat.json");
+    let lastBeat = 0;
+    try {
+      const watcher = watch(homeDir, (_event, name) => {
+        if (name !== "beat.json") return;
+        void (async () => {
+          const stamp = Date.now();
+          if (stamp - lastBeat < 5_000) return;
+          lastBeat = stamp;
+          void beating.wake();
+        })();
+      });
+      ctx.effect?.(() => () => watcher.close(), "solaris-life.beat-watch()");
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "beat-watch", file: beatFile });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });
+    }
     if (config.forceWake === true) void beating.wake();
   }
 

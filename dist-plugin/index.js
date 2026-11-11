@@ -47,6 +47,8 @@ function registerMind(ctx, options) {
 
 // packages/adapter/src/plugin.ts
 import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile2 } from "node:fs/promises";
+import { watch } from "node:fs";
+import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
 // packages/core/src/wake.ts
@@ -6287,6 +6289,23 @@ function apply2(ctx, config = {}) {
         forceWake: config.forceWake === true
       });
       ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
+      const beatFile = joinPath(homeDir, "beat.json");
+      let lastBeat = 0;
+      try {
+        const watcher = watch(homeDir, (_event, name2) => {
+          if (name2 !== "beat.json") return;
+          void (async () => {
+            const stamp = Date.now();
+            if (stamp - lastBeat < 5e3) return;
+            lastBeat = stamp;
+            void beating.wake();
+          })();
+        });
+        ctx.effect?.(() => () => watcher.close(), "solaris-life.beat-watch()");
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "beat-watch", file: beatFile });
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });
+      }
       if (config.forceWake === true) void beating.wake();
     }
     const mind2 = registerMind(ctx, { homeDir });
