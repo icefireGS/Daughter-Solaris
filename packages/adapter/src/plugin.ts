@@ -113,6 +113,8 @@ export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel", "att
 export type WakeMode = "observe" | "persona";
 
 export interface MindPluginConfig {
+  /** 她的会话 ID（唯一权威：只有这个会话会被认作她）。 */
+  sessionId?: string;
   /** 验证用：true 时不管阈值都叫醒一次（观察完记得关）。 */
   forceWake?: boolean;
   /** 她的专属会话标题（心跳只投这条会话）。 */
@@ -239,6 +241,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
         isTarget: (agent: { session: unknown }) => {
+          const id = (agent.session as { id?: string } | undefined)?.id;
+          if (config.sessionId !== undefined) return id === config.sessionId;
           if (sessionTitle === undefined) return true;
           const titles = ctx.sessionTitles;
           if (titles === undefined) return false;
@@ -1197,6 +1201,8 @@ ${hostLine}`;
   ): void => {
     const agentId = agentIdOf(agent);
     if (agentId === undefined || hers.has(agentId)) return;
+    // 配了 sessionId 就只认那一个——别人会话里提到"索拉里斯"不算
+    if (config.sessionId !== undefined && agentId !== config.sessionId) return;
 
     const summon = decideSummon({ channel: "local" }, new Date());
     if (!summon.allowed) return;
