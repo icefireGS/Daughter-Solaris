@@ -400,7 +400,7 @@ export async function registerHerTools(
       host.register(
         defineTool({
           name: "save_sticker",
-          description: "把刚收到的那张图存进自己的表情库。",
+          description: "把刚收到的那张图存进表情库。留不留由你定——有意思的、以后用得上的才值得占地方。",
           parameters: {
             name: { type: "string", required: true, description: "给这张图起个名字（带扩展名，比如 小猫.jpg）" },
           },
