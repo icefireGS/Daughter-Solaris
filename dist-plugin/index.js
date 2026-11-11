@@ -5657,7 +5657,7 @@ async function readLedger(homeDir) {
 function stripLegacyTags(text) {
   return text.replace(/<([^<>\n]{1,20})>[\s\S]*?<\/\1>/g, " ").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
 }
-function pickRelevant(letters, query, limit) {
+function pickRelevant(letters, query) {
   const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
   const scored = letters.map((letter) => {
     let score = 0;
@@ -5709,7 +5709,7 @@ async function registerHerTools(host, homeDir) {
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
-        const candidates = pickRelevant(letters, query, 0);
+        const candidates = pickRelevant(letters, query);
         const ordered = [];
         for (const side of ["\u4ED6\u8BF4", "\u6211\u8BF4"]) {
           for (const letter of candidates.filter((item) => item.text.startsWith(side)).slice(0, 4)) {

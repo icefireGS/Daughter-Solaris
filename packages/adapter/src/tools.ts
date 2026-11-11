@@ -100,7 +100,7 @@ function stripLegacyTags(text: string): string {
 }
 
 /** 很朴素的相关度：字面命中越多越靠前，最近的话优先一点。 */
-function pickRelevant(letters: Letter[], query: string, limit: number): Letter[] {
+function pickRelevant(letters: Letter[], query: string): Letter[] {
   const words = query
     .split(/[\s，。？、,.?!：:；;]+/)
     .map((word) => word.trim())
@@ -167,7 +167,7 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         if (query === "") return { text: "没有说要找什么。" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "账本里什么都没有。" };
-        const candidates = pickRelevant(letters, query, 0);
+        const candidates = pickRelevant(letters, query);
         // 两边都必须露脸：各自先取 4 条，不够的再由另一方补
         const ordered: Letter[] = [];
         for (const side of ["他说", "我说"]) {
