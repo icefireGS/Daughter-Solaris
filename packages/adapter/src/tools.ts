@@ -476,8 +476,9 @@ export async function registerHerTools(
           `我认识：${target.preferred ?? target.names[0] ?? who}${target.identity?.qq === undefined ? "" : `（QQ ${target.identity.qq}）`}`,
         ];
         if (target.names.length > 1) lines.push(`叫过的名字：${target.names.join("、")}`);
-        if (target.relations.length > 0) {
-          lines.push(`关系：${target.relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
+        const relations = target.relations ?? [];
+        if (relations.length > 0) {
+          lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
         }
         if (target.lastSeen !== undefined) lines.push(`上次说话：${target.lastSeen.slice(0, 16).replace("T", " ")}`);
         return { text: lines.join("\n") };
