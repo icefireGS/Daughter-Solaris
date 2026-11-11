@@ -561,8 +561,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
 
-    // 启动就把她拉回来（宿主的 agents.resume 只要 sessionId）
-    void resumeHer();
+    // 启动就把她拉回来。宿主可能还没注册 agent 工厂（装配顺序），
+    // 所以耐心重试几次，别一次失败就放弃。
+    const retryResume = (left: number): void => {
+      if (left <= 0) return;
+      void resumeHer()
+        .then((agent) => {
+          if (agent === undefined) {
+            setTimeout(() => retryResume(left - 1), 5_000).unref?.();
+          }
+        })
+        .catch(() => setTimeout(() => retryResume(left - 1), 5_000).unref?.());
+    };
+    retryResume(10);
 
     // 重启后自动把她的会话拉起来（不用人手动点开）
     try {
