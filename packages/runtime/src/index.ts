@@ -680,9 +680,37 @@ export async function startRuntime(
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
           ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
+          tools: STICKER_TOOLS,
         }),
     });
 
+    // 网页窗里也要执行工具（先支持回忆类）
+    const webAnswers: string[] = [];
+    if (answer !== undefined && answer.toolCalls !== undefined) {
+      for (const call of answer.toolCalls) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = call.arguments.trim() === "" ? {} : (JSON.parse(call.arguments) as Record<string, unknown>);
+        } catch {
+          args = {};
+        }
+
+        if (call.name === "recall") {
+          const raw = String(args.query ?? "").trim();
+          const q = (raw === "" ? text : raw).slice(0, 40);
+          const recalledTool = await finishWithRecall(`<回忆>${q}</回忆>`, thread);
+          if (recalledTool.reply !== null && recalledTool.reply !== "") webAnswers.push(recalledTool.reply);
+        } else if (call.name === "remember") {
+          const what = String(args.text ?? "").slice(0, 80);
+          if (what !== "") await addPrinciples(fs, homeDir, [what]).catch(() => undefined);
+        } else if (call.name === "want") {
+          const what = String(args.what ?? "").slice(0, 40);
+          if (what !== "") await addWant(fs, homeDir, { what, since: new Date().toISOString() }).catch(() => undefined);
+        }
+      }
+    }
+
+    if (webAnswers.length > 0) return { reply: webAnswers.join("\n") };
     if (answer === undefined || answer.silent) return { reply: null };
     const recalled = await finishWithRecall(answer.reply, thread);
     if (recalled.reply === null) return { reply: null };
