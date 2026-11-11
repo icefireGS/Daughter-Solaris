@@ -22,7 +22,25 @@ export interface ChatMessage {
   images?: readonly ChatImage[];
 }
 
+/** 工具定义（function calling）。名字必须纯 ASCII。 */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  /** JSON Schema */
+  parameters: Record<string, unknown>;
+}
+
+/** 模型决定调用某个工具。 */
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** JSON 字符串（模型原样给的）。 */
+  arguments: string;
+}
+
 export interface ChatRequest {
+  /** 这一轮给了哪些工具。 */
+  tools?: readonly ToolSpec[];
   messages: readonly ChatMessage[];
   model?: string;
   maxTokens?: number;
@@ -38,6 +56,8 @@ export interface ChatUsage {
 export type FinishReason = "stop" | "length" | "error";
 
 export interface ChatResult {
+  /** 模型选择的工具调用（没有就是空）。 */
+  toolCalls?: readonly ToolCall[];
   text: string;
   model: string;
   finishReason: FinishReason;
