@@ -529,6 +529,31 @@ export async function converse(
     ...(options.tools === undefined ? {} : { tools: options.tools }),
   });
 
+  // 她可能只调工具、一个字都不说——这时候没有正文可处理，直接带 toolCalls 返回
+  if (result.text.trim() === "" && result.toolCalls !== undefined) {
+    await appendTurn(fs, log, now, timezone, {
+      role: "assistant",
+      text: "",
+      source: "self",
+      thread: options.input.thread,
+      turnId: userEventId,
+      model: result.model,
+      tokensIn: result.usage?.inputTokens,
+      tokensOut: result.usage?.outputTokens,
+    });
+
+    return {
+      reply: "",
+      silent: true,
+      turnId: userEventId,
+      events: [userEventId],
+      tokensIn: result.usage?.inputTokens ?? 0,
+      tokensOut: result.usage?.outputTokens ?? 0,
+      lessons: [],
+      toolCalls: result.toolCalls,
+    };
+  }
+
   // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
   const extracted = extractTeaching(result.text, options.principles ?? []);
   // 她可以自己说「<心里>委屈</心里>」——那是她自己承认的，不是别人判的
