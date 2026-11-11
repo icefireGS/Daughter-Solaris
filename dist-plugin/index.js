@@ -5671,8 +5671,8 @@ function pickRelevant(letters, query, limit) {
     if (b.score !== a.score) return b.score - a.score;
     return a.letter.ts < b.letter.ts ? 1 : -1;
   });
-  if (relevant.length > 0) return relevant.slice(0, limit).map((row) => row.letter);
-  return [...letters].sort((a, b) => a.ts < b.ts ? 1 : -1).slice(0, limit);
+  if (relevant.length > 0) return relevant.map((row) => row.letter);
+  return [...letters].sort((a, b) => a.ts < b.ts ? 1 : -1).slice(0, 20);
 }
 function stamp(ts) {
   if (ts.length < 16) return ts;
@@ -5709,11 +5709,12 @@ async function registerHerTools(host, homeDir) {
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
-        const candidates = pickRelevant(letters, query, 16);
+        const candidates = pickRelevant(letters, query, 0);
         const ordered = [];
         for (const side of ["\u4ED6\u8BF4", "\u6211\u8BF4"]) {
-          const mine = candidates.filter((letter) => letter.text.startsWith(side)).slice(0, 3);
-          for (const letter of mine) if (!ordered.includes(letter)) ordered.push(letter);
+          for (const letter of candidates.filter((item) => item.text.startsWith(side)).slice(0, 4)) {
+            ordered.push(letter);
+          }
         }
         for (const letter of candidates) {
           if (ordered.length >= 8) break;

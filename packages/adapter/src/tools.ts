@@ -120,9 +120,9 @@ function pickRelevant(letters: Letter[], query: string, limit: number): Letter[]
     return a.letter.ts < b.letter.ts ? 1 : -1;
   });
 
-  if (relevant.length > 0) return relevant.slice(0, limit).map((row) => row.letter);
+  if (relevant.length > 0) return relevant.map((row) => row.letter);
   // 一个字都没命中：给她最近说过的话，让她自己判断有没有关系
-  return [...letters].sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, limit);
+  return [...letters].sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, 20);
 }
 
 function stamp(ts: string): string {
@@ -167,12 +167,13 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         if (query === "") return { text: "没有说要找什么。" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "账本里什么都没有。" };
-        const candidates = pickRelevant(letters, query, 16);
-        // 他说/我说都该出现：先各拿 3 条，再按相关度补满 8 条
+        const candidates = pickRelevant(letters, query, 0);
+        // 两边都必须露脸：各自先取 4 条，不够的再由另一方补
         const ordered: Letter[] = [];
         for (const side of ["他说", "我说"]) {
-          const mine = candidates.filter((letter) => letter.text.startsWith(side)).slice(0, 3);
-          for (const letter of mine) if (!ordered.includes(letter)) ordered.push(letter);
+          for (const letter of candidates.filter((item) => item.text.startsWith(side)).slice(0, 4)) {
+            ordered.push(letter);
+          }
         }
         for (const letter of candidates) {
           if (ordered.length >= 8) break;
