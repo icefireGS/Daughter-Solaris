@@ -554,13 +554,17 @@ export async function startRuntime(
     try {
       const dir = `${homeDir}/stickers`;
       const entries = (await fs.list(dir)).map((entry) => entry.name);
-      const file = entries.find((entry) => entry.replace(/.[^.]+$/, "") === name);
-      if (file === undefined) return;
-      const bytes = await fs.readFile(`${dir}/${file}`);
-      qqHandle?.sendImage(userId, Buffer.from(bytes).toString("base64"));
-      log("senses.ndjson", { event: "sticker-sent", name });
-    } catch {
-      // 发不出去就算了
+      const file = entries.find((entry) => entry.replace(/\.[^.]+$/, "") === name);
+      if (file === undefined) {
+        log("senses.ndjson", { event: "sticker-missing", name, has: entries.slice(0, 5) });
+        return;
+      }
+      // 图是二进制，不能用 readFile（文本）
+      const bytes = await fs.readBytes(`${dir}/${file}`);
+      const sent = qqHandle?.sendImage(userId, Buffer.from(bytes).toString("base64")) ?? false;
+      log("senses.ndjson", { event: sent ? "sticker-sent" : "sticker-send-failed", name, file });
+    } catch (error) {
+      log("senses.ndjson", { event: "sticker-error", name, message: String(error).slice(0, 200) });
     }
   };
 
