@@ -5543,7 +5543,6 @@ function startHeartbeat(host, options = {}) {
   const tickMs = options.tickMs ?? intervalFromEnv("SOLARIS_HEARTBEAT_MS", DEFAULT_TICK);
   const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
   const prompt = options.prompt ?? defaultPrompt;
-  let tickTimer = null;
   let lastWake = 0;
   let running = false;
   const tick2 = async () => {
@@ -5600,7 +5599,7 @@ function startHeartbeat(host, options = {}) {
     }
   };
   options.onWake?.(false, `timer-armed:${tickMs}`);
-  tickTimer = setInterval(() => {
+  const runner = () => {
     void (async () => {
       try {
         await tick2();
@@ -5614,12 +5613,15 @@ function startHeartbeat(host, options = {}) {
         options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
       }
     })();
-  }, tickMs);
-  tickTimer.unref?.();
+  };
+  const stopArming = options.arm === void 0 ? (() => {
+    const t = setInterval(runner, tickMs);
+    t.unref?.();
+    return () => clearInterval(t);
+  })() : options.arm(runner, tickMs);
   return {
     stop: () => {
-      if (tickTimer !== null) clearInterval(tickTimer);
-      tickTimer = null;
+      stopArming();
     },
     tick: tick2,
     wake
@@ -6177,7 +6179,7 @@ function lastUserText(messages) {
 
 // packages/adapter/src/plugin.ts
 var name = "solaris-mind";
-var inject = ["systemPrompt", "tools", "agents", "sessions"];
+var inject = ["systemPrompt", "tools", "agents", "sessions", "timer"];
 function resolveHomeDir(config) {
   const fromConfig = config.homeDir?.trim();
   if (fromConfig !== void 0 && fromConfig !== "") {
@@ -6224,6 +6226,15 @@ function apply2(ctx, config = {}) {
           })
         },
         {
+          // Cordis 管理的定时器；插件里的裸 setInterval 在这个宿主里不会触发
+          arm: (run2, ms) => {
+            const timer = ctx.interval;
+            if (typeof timer !== "function") {
+              const handle = setInterval(run2, ms);
+              return () => clearInterval(handle);
+            }
+            return timer(run2, ms);
+          },
           onWake: (ok, reason) => {
             appendLog(homeDir, "host.ndjson", {
               ts: (/* @__PURE__ */ new Date()).toISOString(),

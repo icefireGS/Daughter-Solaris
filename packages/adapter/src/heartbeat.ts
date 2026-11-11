@@ -35,6 +35,8 @@ export interface HeartbeatOptions {
   facts?: () => string | Promise<string>;
   /** 心跳提示语。 */
   prompt?: (facts: string) => string;
+  /** 用宿主的定时器（Cordis 的 ctx.interval）而不是全局 setInterval。 */
+  arm?: (run: () => void, ms: number) => () => void;
   /** 诊断：每次 wake 判定后回调（成功/跳过原因）。 */
   onWake?: (ok: boolean, reason: string) => void;
   /** 只叫醒这个 agent（按标题挑她的专属会话）。不给就用第一个。 */
@@ -74,7 +76,6 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
   const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
   const prompt = options.prompt ?? defaultPrompt;
 
-  let tickTimer: ReturnType<typeof setInterval> | null = null;
   let lastWake = 0;
   let running = false;
 
@@ -138,7 +139,7 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
 
   options.onWake?.(false, `timer-armed:${tickMs}`);
 
-  tickTimer = setInterval(() => {
+  const runner = (): void => {
     void (async () => {
       try {
         await tick();
@@ -152,13 +153,18 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
         options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
       }
     })();
-  }, tickMs);
-  (tickTimer as unknown as { unref?: () => void }).unref?.();
+  };
+  const stopArming = options.arm === undefined
+    ? (() => {
+        const t = setInterval(runner, tickMs);
+        (t as unknown as { unref?: () => void }).unref?.();
+        return () => clearInterval(t);
+      })()
+    : options.arm(runner, tickMs);
 
   return {
     stop: () => {
-      if (tickTimer !== null) clearInterval(tickTimer);
-      tickTimer = null;
+      stopArming();
     },
     tick,
     wake,

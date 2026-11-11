@@ -108,7 +108,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "agents", "sessions"];
+export const inject = ["systemPrompt", "tools", "agents", "sessions", "timer"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -244,6 +244,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }),
       },
       {
+        // Cordis 管理的定时器；插件里的裸 setInterval 在这个宿主里不会触发
+        arm: (run: () => void, ms: number) => {
+          const timer = (ctx as unknown as { interval?: (cb: () => void, ms: number) => () => void }).interval;
+          if (typeof timer !== "function") {
+            const handle = setInterval(run, ms);
+            return () => clearInterval(handle);
+          }
+          return timer(run, ms);
+        },
         onWake: (ok: boolean, reason: string) => {
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
