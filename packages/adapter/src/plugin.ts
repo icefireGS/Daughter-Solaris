@@ -427,8 +427,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastObserveAt = 0;
   /** 上一条观察（用来去重）。 */
   let lastSeenObservation: unknown = null;
-  /** 上次建索引的时间。 */
-  let lastIndexAt = 0;
   /** 上次备份的日期（YYYY-MM-DD）。 */
   let lastBackupDay = "";
 
@@ -1028,58 +1026,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 event: "observe-failed",
                 error: String(error).slice(0, 160),
               });
-            }
-          }
-
-          // 索引：把新事件推到向量库（每 5 分钟）
-          if (Date.now() - lastIndexAt > 5 * 60_000) {
-            lastIndexAt = Date.now();
-            try {
-              const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
-              const cfg = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
-                embedding?: unknown;
-                qdrant?: unknown;
-              };
-              const result = await indexNewEvents(
-                nodeFileSystem,
-                homeDir,
-                cfg.embedding as never,
-                cfg.qdrant as never,
-              );
-              if (result.pushed > 0) {
-                appendLog(homeDir, "host.ndjson", {
-                  ts: new Date().toISOString(),
-                  event: "memory-indexed",
-                  pushed: result.pushed,
-                  total: result.total,
-                });
-              }
-            } catch {
-              // 索引失败不影响她
-            }
-          }
-
-          // 备份：每天 03:00 之后跑一次（含她的对话文件）
-          {
-            const nowDate = new Date();
-            const day = nowDate.toISOString().slice(0, 10);
-            if (nowDate.getHours() >= 3 && lastBackupDay !== day) {
-              lastBackupDay = day;
-              void runBackup(nodeFileSystem, { homeDir, now: nowDate })
-                .then(async () => {
-                  await copyConversation();
-                  appendLog(homeDir, "host.ndjson", {
-                    ts: new Date().toISOString(),
-                    event: "backup-done",
-                  });
-                })
-                .catch((error: unknown) => {
-                  appendLog(homeDir, "host.ndjson", {
-                    ts: new Date().toISOString(),
-                    event: "backup-failed",
-                    error: String(error).slice(0, 160),
-                  });
-                });
             }
           }
 
