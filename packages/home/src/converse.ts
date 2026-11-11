@@ -124,6 +124,8 @@ export interface ConverseOptions {
   persist?: boolean;
   /** 人设总量上限（字符）。默认 6000，超了先砍记忆与风格，核不砍。 */
   maxPersonaChars?: number;
+  /** 这一轮给她哪些工具（function calling）。 */
+  tools?: ReadonlyArray<{ name: string; description: string; parameters: Record<string, unknown> }>;
   /** 她的表情库（名字列表）。不传就是不能发表情。 */
   stickers?: readonly string[];
   /** 带几轮上下文。默认 20（够长的一段对话）。 */
@@ -159,6 +161,7 @@ export interface ConverseResult {
   lessons: string[];
   /** 她想发的表情（文件不存在时为空）。 */
   sticker?: string;
+  toolCalls?: ReadonlyArray<{ id: string; name: string; arguments: string }>;
   turnId: string;
   events: string[];
   tokensIn: number;
@@ -523,6 +526,7 @@ export async function converse(
       energy: emotion.energy,
     }),
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
   });
 
   // 她可能在回复里写了 <记下>……</记下>。那不是要说的话，是她学到的东西。
@@ -774,6 +778,7 @@ export async function converse(
     tokensOut,
     lessons: learned.added,
     ...(stickered.sticker === undefined ? {} : { sticker: stickered.sticker }),
+    ...(result.toolCalls === undefined ? {} : { toolCalls: result.toolCalls }),
   };
 }
 

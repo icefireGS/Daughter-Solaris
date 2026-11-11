@@ -426,6 +426,9 @@ export async function startRuntime(
       });
     }
 
+    // 有图才给存图的工具（渐进披露：用得到的时候才出现）
+    const toolsForThisTurn = pictures.length === 0 ? undefined : STICKER_TOOLS;
+
     // 图打开时，顺便告诉她这张图能做什么（不是命令，是选项）
     if (pictures.length > 0) {
       parts.push("（这张图我看见了。喜欢的话，写 <偷>名字</偷> 留着。）");
@@ -455,11 +458,36 @@ export async function startRuntime(
           ...(parts.length === 0 ? {} : { situation: parts.join("\n") }),
           ...(memoryFacts.length === 0 ? {} : { memory: memoryFacts }),
           ...(stickers.length === 0 ? {} : { stickers }),
+          ...(toolsForThisTurn === undefined ? {} : { tools: toolsForThisTurn }),
           ...(config.budget === undefined ? {} : { budget: config.budget }),
           ...(config.embedding === undefined ? {} : { embedding: config.embedding }),
           ...(config.qdrant === undefined ? {} : { qdrant: config.qdrant }),
         }),
     });
+
+    // 她调了工具：真的去做，然后把结果当事实回给她
+    if (answer !== undefined && answer.toolCalls !== undefined) {
+      for (const call of answer.toolCalls) {
+        let args: { name?: string } = {};
+        try {
+          args = JSON.parse(call.arguments) as { name?: string };
+        } catch {
+          continue;
+        }
+
+        const name = String(args.name ?? "").slice(0, 16);
+        if (name === "") continue;
+
+        if (call.name === "save_sticker" && lastPictures[0] !== undefined) {
+          const picture = lastPictures[0];
+          const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
+          await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
+          log("senses.ndjson", { event: "sticker-saved", name });
+        } else if (call.name === "send_sticker") {
+          if (message !== null) await sendSticker(message.userId, name);
+        }
+      }
+    }
 
     if (answer === undefined || answer.silent) return { reply: null };
     const used = await finishWithUse(answer.reply, thread);
@@ -1419,6 +1447,28 @@ ${body}`;
       return 0;
     }
   };
+
+  /** 跟图和表情有关的工具。名字必须纯 ASCII。 */
+  const STICKER_TOOLS = [
+    {
+      name: "save_sticker",
+      description: "把刚看到的图存进自己的表情库，以后可以发",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string", description: "给这张图起的名字" } },
+        required: ["name"],
+      },
+    },
+    {
+      name: "send_sticker",
+      description: "把自己的表情发出去",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string", description: "表情的名字" } },
+        required: ["name"],
+      },
+    },
+  ] as const;
 
   const speak = async (): Promise<void> => {
     if (qqHandle === null || !qqHandle.connected() || fatherQq === undefined) return;
