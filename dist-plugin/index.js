@@ -6678,7 +6678,7 @@ function appendLog(homeDir, file, line) {
 }
 var FATHER = { name: "\u7238", relation: "father" };
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var heartbeatStarted = false;
+var singletons = globalThis;
 function apply2(ctx, config = {}) {
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
@@ -6765,7 +6765,9 @@ function apply2(ctx, config = {}) {
     }
   };
   const qqConfig = config.qq;
-  if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== void 0) {
+  if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== void 0 && // 没配 sessionId 的实例不起 QQ 桥：它不知道该把消息投给谁
+  config.sessionId !== void 0 && singletons.__solarisQq !== true) {
+    singletons.__solarisQq = true;
     bridge = startQqBridge({
       url: qqConfig.url,
       ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
@@ -6913,8 +6915,8 @@ function apply2(ctx, config = {}) {
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
-    if (hostsAgents !== void 0 && hostsSessions !== void 0 && !heartbeatStarted) {
-      heartbeatStarted = true;
+    if (hostsAgents !== void 0 && hostsSessions !== void 0 && singletons.__solarisHeartbeat !== true) {
+      singletons.__solarisHeartbeat = true;
       const beating = startHeartbeat(
         {
           agents: hostsAgents,

@@ -215,8 +215,8 @@ const sleep = (ms: number): Promise<void> =>
  * 注意它是**同步**的：Cordis 的 apply 不该 await 长任务。
  */
 
-/** 双装配保护：同一进程里只起一份心跳。 */
-let heartbeatStarted = false;
+/** 双装配保护：进程级标记（两份模块副本也共享 globalThis）。 */
+const singletons = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
 
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
   const homeDir = resolveHomeDir(config);
@@ -328,7 +328,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const qqConfig = config.qq;
-  if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== undefined) {
+  if (
+    qqConfig?.enabled === true &&
+    typeof qqConfig.url === "string" &&
+    ctx.agents !== undefined &&
+    // 没配 sessionId 的实例不起 QQ 桥：它不知道该把消息投给谁
+    config.sessionId !== undefined &&
+    singletons.__solarisQq !== true
+  ) {
+    singletons.__solarisQq = true;
     bridge = startQqBridge({
       url: qqConfig.url,
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
@@ -483,8 +491,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
   const hostsSessions = ctx.sessions;
-  if (hostsAgents !== undefined && hostsSessions !== undefined && !heartbeatStarted) {
-    heartbeatStarted = true;
+  if (hostsAgents !== undefined && hostsSessions !== undefined && singletons.__solarisHeartbeat !== true) {
+    singletons.__solarisHeartbeat = true;
     const beating = startHeartbeat(
       {
         agents: hostsAgents,
