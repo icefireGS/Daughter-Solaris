@@ -635,6 +635,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 上下文要压缩之前，先把这段时间的对话入账+建索引——
   // 压缩会剪掉原始消息，等定时器就晚了
   if (typeof ctx.on === "function") {
+    let turnsSinceIndex = 0;
+    ctx.on("turn/end", () => {
+      void recordSessionTurns().catch(() => undefined);
+      turnsSinceIndex += 1;
+      if (turnsSinceIndex >= 5) {
+        turnsSinceIndex = 0;
+        void indexNow();
+      }
+    });
+
     ctx.on("compaction/start", () => {
       void recordSessionTurns()
         .catch(() => undefined)
@@ -1092,8 +1102,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             // 反刍失败不影响别的
           }
 
-          // 把她新说的话补进账本（DSH 里的记忆靠这一步）
-          await recordSessionTurns().catch(() => undefined);
           // 每 5 分钟同步一次图谱：实体/关系变了就重写 nodes/edges
           if (Date.now() - lastGraphAt > 5 * 60_000) {
             lastGraphAt = Date.now();
