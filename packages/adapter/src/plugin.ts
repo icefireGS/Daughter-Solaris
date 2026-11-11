@@ -544,7 +544,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const reloadFilePath = joinPath(homeDir, "reload.request");
+  // 启动时就吃下现有 reload.request 的时间戳：只有之后新写的才算新请求
   let lastReloadSeen = 0;
+  void stat(reloadFilePath)
+    .then((info) => {
+      lastReloadSeen = info.mtimeMs;
+    })
+    .catch(() => undefined);
 
   const maybeReload = async (): Promise<void> => {
     try {
@@ -2238,7 +2244,7 @@ ${hostLine}`;
   const prompt = ctx.systemPrompt;
   if (mode === "persona" && typeof prompt?.section === "function") {
     try {
-      prompt.section({
+      const sectionDisposer = prompt.section({
         name: "solaris:persona",
         order: 1,
         text: (context) => {
