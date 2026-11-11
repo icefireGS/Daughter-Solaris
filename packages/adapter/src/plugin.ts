@@ -155,6 +155,8 @@ export interface MindPluginConfig {
     url?: string;
     token?: string;
     selfId?: string;
+    /** 爸的 QQ 号。她据此在群里/私聊里认出他。 */
+    fatherId?: string;
     /** 允许她参与的群号。空 = 群聊关闭。 */
     groups?: string[];
     /** 显式放开所有群（默认 false，必须写 groups 白名单）。 */
@@ -372,6 +374,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 最近一条来信里的图片（她可以存进表情库）。 */
   let lastImageUrl: string | null = null;
 
+  /** 一条消息的发件人怎么写她才能认出来。 */
+  const senderLabel = (userId: string, who: string): string =>
+    qqConfig?.fatherId !== undefined && userId === qqConfig.fatherId
+      ? "爸"
+      : `${who}（QQ ${userId}）`;
+
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<string, { lines: string[]; images: string[]; firstAt: number }>();
   /** 每个群上次投给她是什么时候（冷却用）。 */
@@ -469,7 +477,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const calledMe = message.mentionedSelf || /索拉里斯|小索拉|solaris/i.test(message.text);
           if (calledMe) {
             bridge?.setTarget({ kind: "group", id: groupId });
-            const mentionedText = `（群里 ${who} 叫了我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
+            const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
             const mentionPic = message.imageSources[0];
             const mentionTarget = herAgent();
             if (mentionPic !== undefined && mentionTarget !== undefined) {
@@ -500,7 +508,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return true;
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
-          buf.lines.push(`${who}：${message.text}`);
+          buf.lines.push(`${senderLabel(message.userId, who)}：${message.text}`);
           const pic = message.imageSources[0];
           if (pic !== undefined && buf.images.length < 2) buf.images.push(pic);
           if (buf.lines.length > 12) buf.lines.shift();
@@ -515,7 +523,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
-        const incoming = `（QQ 上${message.nickname ?? "他"}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
+        const incoming = `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
         const imageUrl = message.imageSources[0];
         const where = herAgent();
         if (imageUrl !== undefined && where !== undefined && attachmentsService !== undefined) {
