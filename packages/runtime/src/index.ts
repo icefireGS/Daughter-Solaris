@@ -533,9 +533,10 @@ export async function startRuntime(
       for (const call of answer.toolCalls) {
         let args: Record<string, unknown> = {};
         try {
-          args = JSON.parse(call.arguments) as Record<string, unknown>;
+          args = call.arguments.trim() === "" ? {} : (JSON.parse(call.arguments) as Record<string, unknown>);
         } catch {
-          continue;
+          // 参数不是合法 JSON：当成没给参数，继续走（别再整条跳过）
+          args = {};
         }
 
         const name = String(args.name ?? "").slice(0, 16);
