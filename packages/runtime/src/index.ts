@@ -412,11 +412,24 @@ export async function startRuntime(
     }
 
     // 有图就让她自己看
-    const pictures =
-      message === null || message.imageSources.length === 0
-        ? []
-        : await loadImages(message.imageSources);
+    const sources = message === null ? [] : message.imageSources;
+    const pictures = sources.length === 0 ? [] : await loadImages(sources);
     if (pictures.length > 0) lastPictures = pictures;
+
+    // 图的加载结果要留痕：以前静默失败，她只能看到"[图片]"却不知道为什么
+    if (sources.length > 0) {
+      log("senses.ndjson", {
+        event: "image-load",
+        sources: sources.length,
+        loaded: pictures.length,
+        ...(pictures.length === 0 ? { failed: sources.slice(0, 2) } : {}),
+      });
+    }
+
+    // 图没打开就说实话——不让她对着占位符猜
+    if (sources.length > 0 && pictures.length === 0) {
+      parts.push("（他发了图，但这张我没打开。）");
+    }
 
     const answer = await mouth.enqueue({
       label: thread,
