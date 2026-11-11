@@ -20,6 +20,13 @@ export interface HostContextLike {
   systemPrompt?: {
     section(definition: PromptSectionDefinition): unknown;
   };
+  /**
+   * 工具注册表（DSH 的 `ctx.tools.register`）。
+   * 定义用 `defineTool({ name, description, parameters, output, execute })`。
+   */
+  tools?: {
+    register(definition: unknown): unknown;
+  };
 }
 
 /** 装配上下文里能拿到的身份（见 `dsh-agent` 的 `assembleContextFor`）。 */
