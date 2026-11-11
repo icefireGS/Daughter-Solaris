@@ -1029,6 +1029,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             }
           }
 
+          // 备份：每天 03:00 之后跑一次（含她的对话文件）
+          {
+            const nowDate = new Date();
+            const day = nowDate.toISOString().slice(0, 10);
+            if (nowDate.getHours() >= 3 && lastBackupDay !== day) {
+              lastBackupDay = day;
+              void runBackup(nodeFileSystem, { homeDir, now: nowDate })
+                .then(async () => {
+                  await copyConversation();
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "backup-done",
+                  });
+                })
+                .catch((error: unknown) => {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "backup-failed",
+                    error: String(error).slice(0, 160),
+                  });
+                });
+            }
+          }
+
           // 反刍：还在心里打转的事，继续影响情绪
           try {
             const ruminate = await readRumination(nodeFileSystem, homeDir);
