@@ -93,7 +93,8 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
 /** 旧架构留下的标签（<看>、<用>、<回忆>…）不是她说的话，念出来之前剥掉。 */
 function stripLegacyTags(text: string): string {
   return text
-    .replace(/<([^<>\n]{1,20})>[\s\S]*?<\/\1>/g, " ")
+    // 标签里的内容是她在说的事：保留内容，只去壳
+    .replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2")
     .replace(/<[^<>\n]{1,40}\/?>/g, " ")
     .replace(/[ \t]+/g, " ")
     .trim();

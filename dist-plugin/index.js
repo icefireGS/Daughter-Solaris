@@ -5655,7 +5655,7 @@ async function readLedger(homeDir) {
   return out;
 }
 function stripLegacyTags(text) {
-  return text.replace(/<([^<>\n]{1,20})>[\s\S]*?<\/\1>/g, " ").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
+  return text.replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
 }
 function pickRelevant(letters, query) {
   const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
