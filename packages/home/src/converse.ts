@@ -347,7 +347,7 @@ export async function converse(
 
   const pool = [
     // 候选是**所有**说过的话：跟谁说话都能想起跟别人说过什么
-    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))).map((c) => ({ ...c, text: cleanForRecall(c.text) })).filter((c) => c.text !== ""),
+    ...toCandidates(allTurns.slice(0, Math.max(0, allTurns.length - limit))).map((c) => ({ ...c, text: cleanForRecall(c.text) })).filter((c) => c.text !== "" && c.text.trim() !== options.input.text.trim()),
     ...spaceCandidates,
     ...diaryCandidates,
     ...importCandidates,

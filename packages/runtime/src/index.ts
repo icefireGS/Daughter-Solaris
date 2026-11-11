@@ -576,7 +576,8 @@ export async function startRuntime(
             }
           }
         } else if (call.name === "recall") {
-          const q = String(args.query ?? "").slice(0, 40);
+          const rawQuery = String(args.query ?? "").trim();
+          const q = (rawQuery === "" ? String(message?.text ?? "") : rawQuery).slice(0, 40);
           log("senses.ndjson", { event: "recall-call", q });
           if (q !== "") {
             const recalled = await finishWithRecall(`<回忆>${q}</回忆>`, thread);
