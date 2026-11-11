@@ -1,4 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
@@ -571,11 +572,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastReloadSeen = 0;
   /** 上次重载失败的时间（失败后冷却 5 分钟，别每个 tick 都试）。 */
   let lastReloadAttemptAt = 0;
-  void stat(reloadFilePath)
-    .then((info) => {
-      lastReloadSeen = info.mtimeMs;
-    })
-    .catch(() => undefined);
+  // 同步读：异步 stat 有竞态，新一代实例会把旧请求当成新请求，形成无限自载
+  try {
+    lastReloadSeen = statSync(reloadFilePath).mtimeMs;
+  } catch {
+    lastReloadSeen = 0;
+  }
 
   const maybeReload = async (): Promise<void> => {
     try {
