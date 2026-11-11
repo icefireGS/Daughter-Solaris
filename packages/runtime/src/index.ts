@@ -431,7 +431,7 @@ export async function startRuntime(
 
     // 图打开时，顺便告诉她这张图能做什么（不是命令，是选项）
     if (pictures.length > 0) {
-      parts.push("（这张图我看见了。）");
+      parts.push("（这张图我看见了。想留就调用 save_sticker 工具，别把它写成文字。）");
     }
 
     // 图没打开就说实话——不让她对着占位符猜
@@ -472,6 +472,19 @@ export async function startRuntime(
         offered: toolsForThisTurn.map((tool) => tool.name),
         called: answer?.toolCalls?.map((call) => call.name) ?? [],
       });
+    }
+
+    // 兜底：她把工具写成标签（<save_sticker name="x">）也执行
+    if (answer !== undefined && answer.reply !== "" && answer.reply.includes("<save_sticker")) {
+      const matched = /<save_sticker\s+name="([^"]+)"/.exec(answer.reply);
+      if (matched !== null && lastPictures[0] !== undefined) {
+        const name = String(matched[1]).slice(0, 16);
+        const picture = lastPictures[0];
+        const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
+        await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
+        log("senses.ndjson", { event: "sticker-saved", name, via: "text-tag" });
+        answer.reply = answer.reply.replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "").trim();
+      }
     }
 
     // 她调了工具：真的去做，然后把结果当事实回给她
