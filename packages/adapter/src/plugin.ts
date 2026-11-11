@@ -229,18 +229,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     hasTools: ctx.tools !== undefined,
   });
 
-  // 探针：确认插件跑在哪个进程、定时器是否可用
-  const probe = (event: string, extra?: Record<string, unknown>) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...extra });
-  probe("probe-env", {
-    pid: process.pid,
-    processType: (process as unknown as { type?: string }).type ?? null,
-    versions: process.version,
-    hasWindow: typeof (globalThis as { window?: unknown }).window !== "undefined",
-  });
-  setTimeout(() => probe("probe-timeout", { ok: true }), 3000);
-  const probeInterval = setInterval(() => probe("probe-interval", { ok: true }), 5000);
-  (probeInterval as unknown as { unref?: () => void }).unref?.();
-
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
@@ -335,43 +323,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     if (config.forceWake === true) void beating.wake();
 
-    // 宿主调度器登记周期任务：插件里的定时器不走，宿主的走
-    const scheduler = (ctx as unknown as {
-      schedule?: {
-        list(request: unknown): Promise<{ items: Array<{ id: string; title: string }> }>;
-        create(request: unknown, actorSessionId?: string, signal?: unknown): Promise<unknown>;
-      };
-    }).schedule;
-    if (scheduler !== undefined && config.sessionId !== undefined) {
-      void (async () => {
-        try {
-          const existing = await scheduler.list({ active: true });
-          const title = "索拉里斯 · 心跳";
-          if (existing.items.some((item) => item.title === title)) return;
-          await scheduler.create(
-            {
-              title,
-              prompt:
-                "（没有人跟你说话。看看现在几点、自己什么状态。想翻翻以前的事就翻，想找他说话就说，不想说就待着。）",
-              timing: { kind: "every", every_seconds: 900 },
-              target: { kind: "session", sessionId: config.sessionId },
-            },
-            config.sessionId,
-          );
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "heartbeat-scheduled",
-            everySeconds: 900,
-          });
-        } catch (error) {
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "heartbeat-schedule-failed",
-            error: String(error).slice(0, 160),
-          });
-        }
-      })();
-    }
   }
 
   const mind = registerMind(ctx, { homeDir });

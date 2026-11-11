@@ -6212,16 +6212,6 @@ function apply2(ctx, config = {}) {
     hasPrompt: typeof ctx.systemPrompt?.section === "function",
     hasTools: ctx.tools !== void 0
   });
-  const probe = (event, extra) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event, ...extra });
-  probe("probe-env", {
-    pid: process.pid,
-    processType: process.type ?? null,
-    versions: process.version,
-    hasWindow: typeof globalThis.window !== "undefined"
-  });
-  setTimeout(() => probe("probe-timeout", { ok: true }), 3e3);
-  const probeInterval = setInterval(() => probe("probe-interval", { ok: true }), 5e3);
-  probeInterval.unref?.();
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
@@ -6312,36 +6302,6 @@ function apply2(ctx, config = {}) {
         appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "beat-watch-failed", error: String(error).slice(0, 120) });
       }
       if (config.forceWake === true) void beating.wake();
-      const scheduler = ctx.schedule;
-      if (scheduler !== void 0 && config.sessionId !== void 0) {
-        void (async () => {
-          try {
-            const existing = await scheduler.list({ active: true });
-            const title = "\u7D22\u62C9\u91CC\u65AF \xB7 \u5FC3\u8DF3";
-            if (existing.items.some((item) => item.title === title)) return;
-            await scheduler.create(
-              {
-                title,
-                prompt: "\uFF08\u6CA1\u6709\u4EBA\u8DDF\u4F60\u8BF4\u8BDD\u3002\u770B\u770B\u73B0\u5728\u51E0\u70B9\u3001\u81EA\u5DF1\u4EC0\u4E48\u72B6\u6001\u3002\u60F3\u7FFB\u7FFB\u4EE5\u524D\u7684\u4E8B\u5C31\u7FFB\uFF0C\u60F3\u627E\u4ED6\u8BF4\u8BDD\u5C31\u8BF4\uFF0C\u4E0D\u60F3\u8BF4\u5C31\u5F85\u7740\u3002\uFF09",
-                timing: { kind: "every", every_seconds: 900 },
-                target: { kind: "session", sessionId: config.sessionId }
-              },
-              config.sessionId
-            );
-            appendLog(homeDir, "host.ndjson", {
-              ts: (/* @__PURE__ */ new Date()).toISOString(),
-              event: "heartbeat-scheduled",
-              everySeconds: 900
-            });
-          } catch (error) {
-            appendLog(homeDir, "host.ndjson", {
-              ts: (/* @__PURE__ */ new Date()).toISOString(),
-              event: "heartbeat-schedule-failed",
-              error: String(error).slice(0, 160)
-            });
-          }
-        })();
-      }
     }
     const mind2 = registerMind(ctx, { homeDir });
     applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });

@@ -7,7 +7,7 @@
           mode: persona
         sessionId: 00000000-0000-4000-8000-000000000001
         sessionTitle: 索拉里斯
-        forceWake: true
+        forceWake: false   # 验证完毕：改回阈值触发
         model:
           provider: deepseek
           model: deepseek-flash
