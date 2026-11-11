@@ -429,6 +429,12 @@ export async function startRuntime(
       });
     }
 
+    // 她手上有哪些表情——不告诉，她就会发一个不存在的名字
+    const stickerNames = await listStickers(fs, homeDir);
+    if (stickerNames.length > 0) {
+      parts.push(`（我的表情：${stickerNames.join("、")}）`);
+    }
+
     // 有图才给存图的工具（渐进披露：用得到的时候才出现）
     const toolsForThisTurn = STICKER_TOOLS;
 
@@ -1522,7 +1528,7 @@ ${body}`;
     },
     {
       name: "send_sticker",
-      description: "把自己的表情发出去",
+      description: "把自己的表情发出去（名字见上下文里的「我的表情」）",
       parameters: {
         type: "object",
         properties: { name: { type: "string", description: "表情的名字" } },
