@@ -483,7 +483,11 @@ export async function startRuntime(
         const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
         await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
         log("senses.ndjson", { event: "sticker-saved", name, via: "text-tag" });
-        answer.reply = answer.reply.replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "").trim();
+        answer.reply = answer.reply
+          .replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "")
+          .replace(/<save_sticker[^>]*\/?>/g, "")
+          .replace(/<\/save_sticker>/g, "")
+          .trim();
       }
     }
 
