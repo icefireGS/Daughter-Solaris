@@ -1121,6 +1121,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
       lastImageUrl: () => lastImageUrl,
+      logTool: (event: string, detail: Record<string, unknown>) =>
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
         await mkdir(joinPath(homeDir, "stickers"), { recursive: true });
         const file = joinPath(homeDir, "stickers", name);

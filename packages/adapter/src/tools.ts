@@ -239,6 +239,8 @@ export interface ToolExtras {
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
   lastImageUrl?: () => string | null;
+  /** 记一笔工具执行结果（调试用）。 */
+  logTool?: (event: string, detail: Record<string, unknown>) => void;
 }
 
 export async function registerHerTools(
@@ -502,14 +504,17 @@ export async function registerHerTools(
             const name = String(args.name ?? "").trim();
             if (name === "") return { text: "没有起名字。" };
             const url = lastImageUrl();
+            extras.logTool?.("save-sticker-attempt", { name, hasUrl: url !== null });
             if (url === null) return { text: "最近没有收到图。" };
             try {
               const response = await fetch(url);
               if (!response.ok) return { text: `图没下载下来（${response.status}）。` };
               const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
               const file = await saveSticker(name, base64);
+              extras.logTool?.("save-sticker-ok", { name, file, bytes: base64.length });
               return { text: `存好了：${file}` };
             } catch (error) {
+              extras.logTool?.("save-sticker-failed", { name, error: String(error).slice(0, 120) });
               return { text: `存图失败：${String(error).slice(0, 60)}` };
             }
           },
