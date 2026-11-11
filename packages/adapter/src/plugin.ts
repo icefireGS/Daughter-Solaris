@@ -69,6 +69,7 @@ import {
   settleMood,
   stickerPath,
   tickLife,
+  ensurePerson,
   tickEmotion,
   readEmotion,
   touchTalk,
@@ -374,6 +375,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 最近一条来信里的图片（她可以存进表情库）。 */
   let lastImageUrl: string | null = null;
 
+  /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
+  const rememberSender = (userId: string, nickname: string | null): void => {
+    if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
+    void ensurePerson(
+      nodeFileSystem,
+      homeDir,
+      {
+        qq: userId,
+        ...(nickname === null ? {} : { nickname }),
+      },
+      new Date(),
+    )
+      .then((person) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "person-seen",
+          qq: userId,
+          name: person.preferred ?? person.names?.[0] ?? nickname ?? "",
+        });
+      })
+      .catch(() => undefined);
+  };
+
   /** 一条消息的发件人怎么写她才能认出来。 */
   const senderLabel = (userId: string, who: string): string =>
     qqConfig?.fatherId !== undefined && userId === qqConfig.fatherId
@@ -473,6 +497,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return true;
           }
           const who = message.card ?? message.nickname ?? message.userId;
+          rememberSender(message.userId, who);
           // 群里叫她的名字，等同于直接 @她
           const calledMe = message.mentionedSelf || /索拉里斯|小索拉|solaris/i.test(message.text);
           if (calledMe) {
