@@ -537,10 +537,58 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         | { resume?: (sessionId: string) => Promise<unknown> }
         | undefined;
       if (controller?.resume === undefined) {
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "session-resume-unavailable",
-        });
+        // 兜底：借调度器把会话拉起来（宿主调度器投递时会 activate 会话）
+        const scheduler = pickService("schedule") as
+          | {
+              create(request: unknown, actorSessionId?: string): Promise<unknown>;
+              list(request?: unknown): Promise<{ items: Array<{ id: string; title: string }> }>;
+              edit(request: unknown, actorSessionId?: string): Promise<unknown>;
+            }
+          | undefined;
+        if (scheduler === undefined) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "session-resume-unavailable",
+          });
+        } else {
+          const title = "启动唤醒";
+          void scheduler
+            .create(
+              {
+                title,
+                prompt: "（你刚醒来。看看现在什么状态，想自己的事。）",
+                timing: { kind: "after", after_seconds: 3 },
+                target: { kind: "session", sessionId: config.sessionId },
+              },
+              config.sessionId,
+            )
+            .then(async () => {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "session-resume-via-schedule",
+              });
+              // 20 秒后清掉这条一次性任务，别越堆越多
+              setTimeout(() => {
+                void (async () => {
+                  try {
+                    const listed = await scheduler.list({ active: false });
+                    for (const item of listed.items) {
+                      if (item.title === title) await scheduler.edit({ id: item.id, action: "delete" }, config.sessionId);
+                    }
+                  } catch {
+                    // 清理失败不影响她活着
+                  }
+                })();
+              }, 20_000).unref?.();
+            })
+            .catch((error: unknown) => {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "session-resume-schedule-failed",
+                error: String(error).slice(0, 160),
+              });
+            });
+        }
       } else {
         void controller
           .resume(config.sessionId)
