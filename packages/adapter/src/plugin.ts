@@ -155,8 +155,10 @@ export interface MindPluginConfig {
     url?: string;
     token?: string;
     selfId?: string;
-    /** 允许她发言的群号。白名单外只回父亲点名的。 */
+    /** 允许她参与的群号。空 = 群聊关闭。 */
     groups?: string[];
+    /** 显式放开所有群（默认 false，必须写 groups 白名单）。 */
+    allowAllGroups?: boolean;
     /** 群里的发言节流。 */
     groupRate?: { maxPerHour?: number; minIntervalSec?: number };
   };
@@ -295,14 +297,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<string, { lines: string[]; firstAt: number }>();
+  /** 每个群上次投给她是什么时候（冷却用）。 */
+  const groupLastDelivered = new Map<string, number>();
   const GROUP_FLUSH_COUNT = 6;
   const GROUP_FLUSH_MS = 90_000;
+  /** 同一个群两次投递之间至少隔这么久。 */
+  const GROUP_COOLDOWN_MS = 120_000;
 
   const flushGroups = (force = false): void => {
     const now = Date.now();
     for (const [groupId, buf] of groupBuf) {
-      const due = force || buf.lines.length >= GROUP_FLUSH_COUNT || now - buf.firstAt >= GROUP_FLUSH_MS;
-      if (!due || buf.lines.length === 0) continue;
+      const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
+      const aged = now - buf.firstAt >= GROUP_FLUSH_MS;
+      if (!force && !enough && !aged) continue;
+      if (buf.lines.length === 0) continue;
+      // 同一个群别追着说：冷却期内不投
+      const lastAt = groupLastDelivered.get(groupId) ?? 0;
+      if (!force && now - lastAt < GROUP_COOLDOWN_MS) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "group-cooling",
+          groupId,
+          waitMs: GROUP_COOLDOWN_MS - (now - lastAt),
+        });
+        continue;
+      }
       groupBuf.delete(groupId);
       const target = herAgent();
       if (target === undefined) {
@@ -327,6 +346,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ],
         source: { kind: "user" },
       });
+      groupLastDelivered.set(groupId, now);
       appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
     }
   };
@@ -349,14 +369,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         lastImageUrl = message.imageSources[0] ?? null;
 
         const groups = qqConfig.groups ?? [];
+        const groupOpen = qqConfig.allowAllGroups === true;
         if (message.kind === "group") {
           const groupId = message.groupId ?? "";
-          if (groups.length > 0 && !groups.includes(groupId)) {
+          if (!groupOpen && (groups.length === 0 || !groups.includes(groupId))) {
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
               event: "group-ignored",
               groupId,
-              why: "不在白名单",
+              why: groups.length === 0 ? "群聊关闭（白名单为空）" : "不在白名单",
             });
             return true;
           }

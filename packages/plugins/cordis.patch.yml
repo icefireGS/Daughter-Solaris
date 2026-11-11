@@ -11,6 +11,7 @@
         forceWake: false
         qq:
           enabled: true
+          groups: ["700031"]
           url: ws://127.0.0.1:3001
           token: REDACTED
           selfId: "700014"
