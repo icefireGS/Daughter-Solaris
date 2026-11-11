@@ -6660,7 +6660,7 @@ function lastUserText(messages) {
 
 // packages/adapter/src/plugin.ts
 var name = "solaris-mind";
-var inject = ["systemPrompt", "tools", "agents", "sessions"];
+var inject = ["systemPrompt", "tools", "agents", "sessions", "attachments"];
 function resolveHomeDir(config) {
   const fromConfig = config.homeDir?.trim();
   if (fromConfig !== void 0 && fromConfig !== "") {
@@ -6727,6 +6727,7 @@ function apply2(ctx, config = {}) {
       });
     }
   };
+  const attachmentsService = ctx.attachments;
   let lastImageUrl = null;
   const groupBuf = /* @__PURE__ */ new Map();
   const GROUP_FLUSH_COUNT = 6;
@@ -6813,9 +6814,53 @@ function apply2(ctx, config = {}) {
           return true;
         }
         bridge?.setTarget({ kind: "private", id: message.userId });
+        const incoming = `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09
+\uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`;
+        const imageUrl = message.imageSources[0];
+        const where = herAgent();
+        if (imageUrl !== void 0 && where !== void 0 && attachmentsService !== void 0) {
+          void (async () => {
+            try {
+              const response = await fetch(imageUrl);
+              if (!response.ok) throw new Error(`\u4E0B\u8F7D\u5931\u8D25 ${response.status}`);
+              const bytes = Buffer.from(await response.arrayBuffer());
+              const mediaType = response.headers.get("content-type") ?? "image/jpeg";
+              const admitted = await attachmentsService.admitPromptContent([
+                { type: "text", text: incoming },
+                { type: "image", data: bytes.toString("base64"), mediaType }
+              ]);
+              where.followup({
+                id: `qq-image-${Date.now().toString(36)}`,
+                role: "user",
+                content: admitted,
+                source: { kind: "user" }
+              });
+              appendLog(homeDir, "host.ndjson", {
+                ts: (/* @__PURE__ */ new Date()).toISOString(),
+                event: "qq-delivered-image",
+                bytes: bytes.length
+              });
+            } catch (error) {
+              appendLog(homeDir, "host.ndjson", {
+                ts: (/* @__PURE__ */ new Date()).toISOString(),
+                event: "qq-image-failed",
+                error: String(error).slice(0, 120)
+              });
+              pendingQq.push({ text: incoming, at: Date.now() });
+              flushQq();
+            }
+          })();
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "qq-inbound",
+            from: message.nickname ?? message.userId,
+            chars: message.text.length,
+            image: true
+          });
+          return true;
+        }
         pendingQq.push({
-          text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09
-\uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`,
+          text: incoming,
           at: Date.now()
         });
         appendLog(homeDir, "host.ndjson", {

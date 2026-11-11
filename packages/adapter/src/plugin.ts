@@ -111,7 +111,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "agents", "sessions"];
+export const inject = ["systemPrompt", "tools", "agents", "sessions", "attachments"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -276,6 +276,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 装配时抓：图片要先经它收进会话。 */
+  const attachmentsService = (ctx as unknown as {
+    attachments?: { admitPromptContent(content: unknown[]): Promise<unknown[]> };
+  }).attachments;
+
   /** 最近一条来信里的图片（她可以存进表情库）。 */
   let lastImageUrl: string | null = null;
 
@@ -369,8 +374,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
+        const incoming = `（QQ 上${message.nickname ?? "他"}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
+        const imageUrl = message.imageSources[0];
+        const where = herAgent();
+        if (imageUrl !== undefined && where !== undefined && attachmentsService !== undefined) {
+          // 有图：下载后和文字一起投，她真的能看见
+          void (async () => {
+            try {
+              const response = await fetch(imageUrl);
+              if (!response.ok) throw new Error(`下载失败 ${response.status}`);
+              const bytes = Buffer.from(await response.arrayBuffer());
+              const mediaType = response.headers.get("content-type") ?? "image/jpeg";
+              const admitted = await attachmentsService.admitPromptContent([
+                { type: "text", text: incoming },
+                { type: "image", data: bytes.toString("base64"), mediaType },
+              ]);
+              where.followup({
+                id: `qq-image-${Date.now().toString(36)}`,
+                role: "user",
+                content: admitted,
+                source: { kind: "user" },
+              });
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "qq-delivered-image",
+                bytes: bytes.length,
+              });
+            } catch (error) {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "qq-image-failed",
+                error: String(error).slice(0, 120),
+              });
+              pendingQq.push({ text: incoming, at: Date.now() });
+              flushQq();
+            }
+          })();
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "qq-inbound",
+            from: message.nickname ?? message.userId,
+            chars: message.text.length,
+            image: true,
+          });
+          return true;
+        }
         pendingQq.push({
-          text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`,
+          text: incoming,
           at: Date.now(),
         });
         appendLog(homeDir, "host.ndjson", {
