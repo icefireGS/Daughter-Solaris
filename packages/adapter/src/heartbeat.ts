@@ -87,6 +87,7 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
   };
 
   const wake = async (): Promise<boolean> => {
+    try {
     if (running) return false;
     if (Date.now() - lastWake < cooldown) return false;
     if (host.agents === undefined || host.sessions === undefined || host.makeUserMessage === undefined) {
@@ -129,12 +130,27 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
     } finally {
       running = false;
     }
+    } catch (error) {
+      options.onWake?.(false, `threw:${String(error).slice(0, 80)}`);
+      return false;
+    }
   };
+
+  options.onWake?.(false, `timer-armed:${tickMs}`);
 
   tickTimer = setInterval(() => {
     void (async () => {
-      await tick();
-      void wake();
+      try {
+        await tick();
+      } catch (error) {
+        options.onWake?.(false, `tick-threw:${String(error).slice(0, 80)}`);
+      }
+      try {
+        options.onWake?.(false, "tick");
+        await wake();
+      } catch (error) {
+        options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
+      }
     })();
   }, tickMs);
   (tickTimer as unknown as { unref?: () => void }).unref?.();

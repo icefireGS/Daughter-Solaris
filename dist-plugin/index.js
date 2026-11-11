@@ -5554,50 +5554,65 @@ function startHeartbeat(host, options = {}) {
     }
   };
   const wake = async () => {
-    if (running) return false;
-    if (Date.now() - lastWake < cooldown) return false;
-    if (host.agents === void 0 || host.sessions === void 0 || host.makeUserMessage === void 0) {
-      return false;
-    }
-    const worth = options.shouldWake === void 0 ? false : await options.shouldWake();
-    if (!worth) {
-      options.onWake?.(false, "below-threshold");
-      return false;
-    }
-    let agent;
-    if (options.isTarget === void 0) {
-      agent = host.agents.roots()[0];
-    } else {
-      for (const candidate of host.agents.roots()) {
-        if (await options.isTarget(candidate)) {
-          agent = candidate;
-          break;
+    try {
+      if (running) return false;
+      if (Date.now() - lastWake < cooldown) return false;
+      if (host.agents === void 0 || host.sessions === void 0 || host.makeUserMessage === void 0) {
+        return false;
+      }
+      const worth = options.shouldWake === void 0 ? false : await options.shouldWake();
+      if (!worth) {
+        options.onWake?.(false, "below-threshold");
+        return false;
+      }
+      let agent;
+      if (options.isTarget === void 0) {
+        agent = host.agents.roots()[0];
+      } else {
+        for (const candidate of host.agents.roots()) {
+          if (await options.isTarget(candidate)) {
+            agent = candidate;
+            break;
+          }
         }
       }
-    }
-    if (agent === void 0) {
-      options.onWake?.(false, "no-target");
-      return false;
-    }
-    running = true;
-    try {
-      const facts = options.facts === void 0 ? "" : await options.facts() ?? "";
-      agent.followup(host.makeUserMessage(prompt(facts)));
-      await host.sessions.flush(agent.session).catch(() => false);
-      lastWake = Date.now();
-      options.onWake?.(true, "sent");
-      return true;
+      if (agent === void 0) {
+        options.onWake?.(false, "no-target");
+        return false;
+      }
+      running = true;
+      try {
+        const facts = options.facts === void 0 ? "" : await options.facts() ?? "";
+        agent.followup(host.makeUserMessage(prompt(facts)));
+        await host.sessions.flush(agent.session).catch(() => false);
+        lastWake = Date.now();
+        options.onWake?.(true, "sent");
+        return true;
+      } catch (error) {
+        host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
+        return false;
+      } finally {
+        running = false;
+      }
     } catch (error) {
-      host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
+      options.onWake?.(false, `threw:${String(error).slice(0, 80)}`);
       return false;
-    } finally {
-      running = false;
     }
   };
+  options.onWake?.(false, `timer-armed:${tickMs}`);
   tickTimer = setInterval(() => {
     void (async () => {
-      await tick2();
-      void wake();
+      try {
+        await tick2();
+      } catch (error) {
+        options.onWake?.(false, `tick-threw:${String(error).slice(0, 80)}`);
+      }
+      try {
+        options.onWake?.(false, "tick");
+        await wake();
+      } catch (error) {
+        options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
+      }
     })();
   }, tickMs);
   tickTimer.unref?.();
