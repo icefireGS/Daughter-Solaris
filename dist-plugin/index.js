@@ -6680,6 +6680,9 @@ var FATHER = { name: "\u7238", relation: "father" };
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var singletons = globalThis;
 function apply2(ctx, config = {}) {
+  if (config.mode === void 0 && config.sessionId === void 0 && config.qq === void 0) {
+    return {};
+  }
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;

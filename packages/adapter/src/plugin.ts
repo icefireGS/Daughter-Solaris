@@ -219,6 +219,11 @@ const sleep = (ms: number): Promise<void> =>
 const singletons = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
 
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
+  // 没有配置的实例是宿主"顺手装配"的那份：什么都不做。
+  // 不然它会起第二份心跳、第二座 QQ 桥（实测会把消息投错会话）。
+  if (config.mode === undefined && config.sessionId === undefined && config.qq === undefined) {
+    return {} as Mind;
+  }
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
