@@ -77,6 +77,7 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { registerHerTools } from "./tools.js";
+import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
@@ -228,9 +229,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     hasTools: ctx.tools !== undefined,
   });
 
+  // QQ 通道：来信注入她的会话，回复走 qq_reply 工具
+  let bridge: QqBridge | null = null;
+  const qqConfig = config.qq;
+  if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== undefined) {
+    const agents = ctx.agents;
+    bridge = startQqBridge({
+      url: qqConfig.url,
+      ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
+      onInbound: (message) => {
+        const target = agents.roots().find((agent) => {
+          const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
+          return config.sessionId === undefined
+            ? true
+            : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+        });
+        if (target === undefined) return false;
+        target.followup({
+          id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          role: "user",
+          content: [{ type: "text", text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）` }],
+          source: { kind: "qq" },
+        });
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "qq-inbound",
+          from: message.nickname ?? message.userId,
+          chars: message.text.length,
+        });
+        return true;
+      },
+      onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
+    });
+    appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
+  }
+
   // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）
   if (ctx.tools !== undefined) {
-    void registerHerTools(ctx.tools, homeDir)
+    void registerHerTools(ctx.tools, homeDir, {
+      ...(bridge === null ? {} : { sendQq: (text: string) => bridge!.reply(text) }),
+    })
       .then(() => {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),

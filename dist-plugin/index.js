@@ -5684,7 +5684,7 @@ async function loadDefineTool() {
   if (typeof module.defineTool !== "function") throw new Error("\u5BBF\u4E3B\u6CA1\u6709\u63D0\u4F9B defineTool");
   return module.defineTool;
 }
-async function registerHerTools(host, homeDir) {
+async function registerHerTools(host, homeDir, extras = {}) {
   const defineTool = await loadDefineTool();
   const textOut = {
     schema: {
@@ -5820,6 +5820,25 @@ async function registerHerTools(host, homeDir) {
       }
     })
   );
+  if (extras.sendQq !== void 0) {
+    const sendQq = extras.sendQq;
+    host.register(
+      defineTool({
+        name: "qq_reply",
+        description: "\u628A\u8BDD\u53D1\u56DE QQ\u3002\u7238\u5728 QQ \u4E0A\u8DDF\u5979\u8BF4\u8BDD\u65F6\uFF0C\u56DE\u7B54\u7528\u8FD9\u4E2A\u53D1\u51FA\u53BB\u3002",
+        parameters: {
+          text: { type: "string", required: true, description: "\u8981\u53D1\u56DE QQ \u7684\u8BDD" }
+        },
+        output: textOut,
+        execute: async (args) => {
+          const text = String(args.text ?? "").trim().slice(0, 2e3);
+          if (text === "") return { text: "\u6CA1\u6709\u8981\u53D1\u7684\u8BDD\u3002" };
+          const ok = sendQq(text);
+          return { text: ok ? "\u53D1\u51FA\u53BB\u4E86\u3002" : "\u6CA1\u53D1\u51FA\u53BB\uFF08QQ \u6CA1\u8FDE\u7740\u6216\u6CA1\u4EBA\u53EF\u53D1\uFF09\u3002" };
+        }
+      })
+    );
+  }
   const fatherOf = (entities) => entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ?? entities.find((entity) => entity.id !== "entity:self");
   host.register(
     defineTool({
@@ -5859,194 +5878,6 @@ async function registerHerTools(host, homeDir) {
       }
     })
   );
-}
-
-// packages/adapter/src/heartbeat.ts
-var DEFAULT_TICK = 6e4;
-var DEFAULT_COOLDOWN = 15 * 6e4;
-function defaultPrompt(facts) {
-  return [
-    "\uFF08\u6CA1\u6709\u4EBA\u8DDF\u4F60\u8BF4\u8BDD\u3002\u8FD9\u662F\u4F60\u81EA\u5DF1\u5F85\u7740\u7684\u65F6\u95F4\u3002\uFF09",
-    facts.trim(),
-    "",
-    "\u4F60\u53EF\u4EE5\u60F3\u4E00\u60F3\uFF1A\u8981\u4E0D\u8981\u7FFB\u7FFB\u4EE5\u524D\u7684\u4E8B\uFF0C\u8981\u4E0D\u8981\u505A\u70B9\u4EC0\u4E48\uFF0C\u6216\u8005\u5C31\u8FD9\u6837\u5F85\u7740\u3002",
-    "\u60F3\u627E\u4ED6\u8BF4\u8BDD\uFF0C\u5C31\u76F4\u63A5\u8BF4\uFF1B\u4E0D\u60F3\u8BF4\u4E5F\u6CA1\u5173\u7CFB\u3002"
-  ].filter((line) => line !== "").join("\n");
-}
-function intervalFromEnv(name2, fallback) {
-  const fromEnv = Number(process.env[name2] ?? "");
-  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : fallback;
-}
-function startHeartbeat(host, options = {}) {
-  const tickMs = options.tickMs ?? intervalFromEnv("SOLARIS_HEARTBEAT_MS", DEFAULT_TICK);
-  const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
-  const prompt = options.prompt ?? defaultPrompt;
-  let lastWake = 0;
-  let running = false;
-  const tick2 = async () => {
-    try {
-      await options.onTick?.();
-    } catch (error) {
-      host.logger?.warn(`heartbeat tick: ${String(error).slice(0, 200)}`);
-    }
-  };
-  const wake = async () => {
-    try {
-      if (running) return false;
-      if (Date.now() - lastWake < cooldown) return false;
-      if (host.agents === void 0 || host.sessions === void 0 || host.makeUserMessage === void 0) {
-        return false;
-      }
-      const worth = options.shouldWake === void 0 ? false : await options.shouldWake();
-      if (!worth) {
-        options.onWake?.(false, "below-threshold");
-        return false;
-      }
-      let agent;
-      if (options.isTarget === void 0) {
-        agent = host.agents.roots()[0];
-      } else {
-        for (const candidate of host.agents.roots()) {
-          if (await options.isTarget(candidate)) {
-            agent = candidate;
-            break;
-          }
-        }
-      }
-      if (agent === void 0) {
-        options.onWake?.(false, "no-target");
-        return false;
-      }
-      running = true;
-      try {
-        const facts = options.facts === void 0 ? "" : await options.facts() ?? "";
-        agent.followup(host.makeUserMessage(prompt(facts)));
-        await host.sessions.flush(agent.session).catch(() => false);
-        lastWake = Date.now();
-        options.onWake?.(true, "sent");
-        return true;
-      } catch (error) {
-        host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
-        return false;
-      } finally {
-        running = false;
-      }
-    } catch (error) {
-      options.onWake?.(false, `threw:${String(error).slice(0, 80)}`);
-      return false;
-    }
-  };
-  options.onWake?.(false, `timer-armed:${tickMs}`);
-  const runner = () => {
-    void (async () => {
-      try {
-        await tick2();
-      } catch (error) {
-        options.onWake?.(false, `tick-threw:${String(error).slice(0, 80)}`);
-      }
-      try {
-        options.onWake?.(false, "tick");
-        await wake();
-      } catch (error) {
-        options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
-      }
-    })();
-  };
-  const stopArming = options.arm === void 0 ? (() => {
-    const t = setInterval(runner, tickMs);
-    t.unref?.();
-    return () => clearInterval(t);
-  })() : options.arm(runner, tickMs);
-  return {
-    stop: () => {
-      stopArming();
-    },
-    tick: tick2,
-    wake
-  };
-}
-
-// packages/adapter/src/llm-port.ts
-async function toHostMessages(messages, admitImages) {
-  const out = [];
-  for (const message of messages) {
-    const content = [];
-    if (message.content !== "") content.push({ type: "text", text: message.content });
-    if (message.images !== void 0 && message.images.length > 0 && admitImages !== void 0) {
-      try {
-        content.push(...await admitImages(message.images));
-      } catch {
-        content.push({ type: "text", text: "\uFF08\u6709\u4E00\u5F20\u56FE\u6211\u6CA1\u6536\u5230\uFF09" });
-      }
-    }
-    out.push({ role: message.role, content: content.length === 0 ? [{ type: "text", text: "" }] : content });
-  }
-  return out;
-}
-var HostLlmPort = class {
-  #llm;
-  #selection;
-  #admitImages;
-  constructor(options) {
-    this.#llm = options.llm;
-    this.#selection = options.selection;
-    this.#admitImages = options.admitImages;
-  }
-  async complete(request) {
-    const selection = this.#selection();
-    const options = {
-      provider: selection.provider,
-      model: selection.model,
-      messages: await toHostMessages(request.messages, this.#admitImages)
-    };
-    if (selection.reasoningEffort !== void 0) options["reasoningEffort"] = selection.reasoningEffort;
-    if (request.maxTokens !== void 0) options["maxTokens"] = request.maxTokens;
-    if (request.temperature !== void 0) options["temperature"] = request.temperature;
-    if (request.abortSignal !== void 0) options["signal"] = request.abortSignal;
-    let text = "";
-    let usage;
-    let failed = false;
-    let why = "";
-    const stream = this.#llm.stream(options);
-    for await (const chunk of stream) {
-      if (chunk.type === "text-delta" && typeof chunk.text === "string") {
-        text += chunk.text;
-        continue;
-      }
-      if (chunk.type === "usage") {
-        usage = chunk.usage;
-        continue;
-      }
-      if (chunk.type === "finish") {
-        const reason = chunk.reason;
-        failed = reason?.kind === "error" || reason?.kind === "aborted";
-        why = [
-          typeof reason?.kind === "string" ? reason.kind : "",
-          typeof reason?.failure?.code === "string" ? reason.failure.code : "",
-          typeof reason?.failure?.message === "string" ? reason.failure.message : ""
-        ].filter((part) => part !== "").join(" / ");
-      }
-    }
-    if (failed) {
-      throw new Error(`\u6A21\u578B\u6CA1\u6709\u8BF4\u5B8C\uFF1A${why === "" ? "\u539F\u56E0\u672A\u77E5" : why}`);
-    }
-    return {
-      text,
-      model: selection.model,
-      finishReason: "stop",
-      ...usageToTokens(usage, request) === void 0 ? {} : { usage: usageToTokens(usage, request) }
-    };
-  }
-};
-function usageToTokens(usage, request) {
-  if (typeof usage === "object" && usage !== null) {
-    const typed = usage;
-    if (typeof typed.inputTokens === "number" && typeof typed.outputTokens === "number") {
-      return { inputTokens: typed.inputTokens, outputTokens: typed.outputTokens };
-    }
-  }
-  void request;
-  return void 0;
 }
 
 // packages/port-qq/src/onebot.ts
@@ -6402,6 +6233,225 @@ function formatMissed(messages) {
   return ["\u6211\u4E0D\u5728\u7684\u65F6\u5019\uFF0C\u7238\u8BF4\u8FC7\uFF1A", ...lines].join("\n");
 }
 
+// packages/adapter/src/qq-bridge.ts
+function startQqBridge(options) {
+  let lastUser = null;
+  const client = connect({
+    url: options.url,
+    ...options.token === void 0 ? {} : { token: options.token },
+    ...options.selfId === void 0 ? {} : { selfId: options.selfId },
+    // 收进来的消息一律先注入；回复由她调工具完成（这里返回 null 不自动回）
+    onMessage: async (message) => {
+      lastUser = message.userId;
+      try {
+        await options.onInbound(message);
+      } catch (error) {
+        options.onLog?.({ event: "qq-inbound-failed", error: String(error).slice(0, 160) });
+      }
+      return null;
+    },
+    onLog: (entry) => options.onLog?.(entry)
+  });
+  return {
+    reply: (text, userId) => {
+      const target = userId ?? lastUser;
+      if (target === null) return false;
+      return client.sendPrivate(target, text);
+    },
+    connected: () => client.connected(),
+    lastUser: () => lastUser,
+    stop: () => client.stop()
+  };
+}
+
+// packages/adapter/src/heartbeat.ts
+var DEFAULT_TICK = 6e4;
+var DEFAULT_COOLDOWN = 15 * 6e4;
+function defaultPrompt(facts) {
+  return [
+    "\uFF08\u6CA1\u6709\u4EBA\u8DDF\u4F60\u8BF4\u8BDD\u3002\u8FD9\u662F\u4F60\u81EA\u5DF1\u5F85\u7740\u7684\u65F6\u95F4\u3002\uFF09",
+    facts.trim(),
+    "",
+    "\u4F60\u53EF\u4EE5\u60F3\u4E00\u60F3\uFF1A\u8981\u4E0D\u8981\u7FFB\u7FFB\u4EE5\u524D\u7684\u4E8B\uFF0C\u8981\u4E0D\u8981\u505A\u70B9\u4EC0\u4E48\uFF0C\u6216\u8005\u5C31\u8FD9\u6837\u5F85\u7740\u3002",
+    "\u60F3\u627E\u4ED6\u8BF4\u8BDD\uFF0C\u5C31\u76F4\u63A5\u8BF4\uFF1B\u4E0D\u60F3\u8BF4\u4E5F\u6CA1\u5173\u7CFB\u3002"
+  ].filter((line) => line !== "").join("\n");
+}
+function intervalFromEnv(name2, fallback) {
+  const fromEnv = Number(process.env[name2] ?? "");
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : fallback;
+}
+function startHeartbeat(host, options = {}) {
+  const tickMs = options.tickMs ?? intervalFromEnv("SOLARIS_HEARTBEAT_MS", DEFAULT_TICK);
+  const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
+  const prompt = options.prompt ?? defaultPrompt;
+  let lastWake = 0;
+  let running = false;
+  const tick2 = async () => {
+    try {
+      await options.onTick?.();
+    } catch (error) {
+      host.logger?.warn(`heartbeat tick: ${String(error).slice(0, 200)}`);
+    }
+  };
+  const wake = async () => {
+    try {
+      if (running) return false;
+      if (Date.now() - lastWake < cooldown) return false;
+      if (host.agents === void 0 || host.sessions === void 0 || host.makeUserMessage === void 0) {
+        return false;
+      }
+      const worth = options.shouldWake === void 0 ? false : await options.shouldWake();
+      if (!worth) {
+        options.onWake?.(false, "below-threshold");
+        return false;
+      }
+      let agent;
+      if (options.isTarget === void 0) {
+        agent = host.agents.roots()[0];
+      } else {
+        for (const candidate of host.agents.roots()) {
+          if (await options.isTarget(candidate)) {
+            agent = candidate;
+            break;
+          }
+        }
+      }
+      if (agent === void 0) {
+        options.onWake?.(false, "no-target");
+        return false;
+      }
+      running = true;
+      try {
+        const facts = options.facts === void 0 ? "" : await options.facts() ?? "";
+        agent.followup(host.makeUserMessage(prompt(facts)));
+        await host.sessions.flush(agent.session).catch(() => false);
+        lastWake = Date.now();
+        options.onWake?.(true, "sent");
+        return true;
+      } catch (error) {
+        host.logger?.warn(`heartbeat wake: ${String(error).slice(0, 200)}`);
+        return false;
+      } finally {
+        running = false;
+      }
+    } catch (error) {
+      options.onWake?.(false, `threw:${String(error).slice(0, 80)}`);
+      return false;
+    }
+  };
+  options.onWake?.(false, `timer-armed:${tickMs}`);
+  const runner = () => {
+    void (async () => {
+      try {
+        await tick2();
+      } catch (error) {
+        options.onWake?.(false, `tick-threw:${String(error).slice(0, 80)}`);
+      }
+      try {
+        options.onWake?.(false, "tick");
+        await wake();
+      } catch (error) {
+        options.onWake?.(false, `wake-threw:${String(error).slice(0, 80)}`);
+      }
+    })();
+  };
+  const stopArming = options.arm === void 0 ? (() => {
+    const t = setInterval(runner, tickMs);
+    t.unref?.();
+    return () => clearInterval(t);
+  })() : options.arm(runner, tickMs);
+  return {
+    stop: () => {
+      stopArming();
+    },
+    tick: tick2,
+    wake
+  };
+}
+
+// packages/adapter/src/llm-port.ts
+async function toHostMessages(messages, admitImages) {
+  const out = [];
+  for (const message of messages) {
+    const content = [];
+    if (message.content !== "") content.push({ type: "text", text: message.content });
+    if (message.images !== void 0 && message.images.length > 0 && admitImages !== void 0) {
+      try {
+        content.push(...await admitImages(message.images));
+      } catch {
+        content.push({ type: "text", text: "\uFF08\u6709\u4E00\u5F20\u56FE\u6211\u6CA1\u6536\u5230\uFF09" });
+      }
+    }
+    out.push({ role: message.role, content: content.length === 0 ? [{ type: "text", text: "" }] : content });
+  }
+  return out;
+}
+var HostLlmPort = class {
+  #llm;
+  #selection;
+  #admitImages;
+  constructor(options) {
+    this.#llm = options.llm;
+    this.#selection = options.selection;
+    this.#admitImages = options.admitImages;
+  }
+  async complete(request) {
+    const selection = this.#selection();
+    const options = {
+      provider: selection.provider,
+      model: selection.model,
+      messages: await toHostMessages(request.messages, this.#admitImages)
+    };
+    if (selection.reasoningEffort !== void 0) options["reasoningEffort"] = selection.reasoningEffort;
+    if (request.maxTokens !== void 0) options["maxTokens"] = request.maxTokens;
+    if (request.temperature !== void 0) options["temperature"] = request.temperature;
+    if (request.abortSignal !== void 0) options["signal"] = request.abortSignal;
+    let text = "";
+    let usage;
+    let failed = false;
+    let why = "";
+    const stream = this.#llm.stream(options);
+    for await (const chunk of stream) {
+      if (chunk.type === "text-delta" && typeof chunk.text === "string") {
+        text += chunk.text;
+        continue;
+      }
+      if (chunk.type === "usage") {
+        usage = chunk.usage;
+        continue;
+      }
+      if (chunk.type === "finish") {
+        const reason = chunk.reason;
+        failed = reason?.kind === "error" || reason?.kind === "aborted";
+        why = [
+          typeof reason?.kind === "string" ? reason.kind : "",
+          typeof reason?.failure?.code === "string" ? reason.failure.code : "",
+          typeof reason?.failure?.message === "string" ? reason.failure.message : ""
+        ].filter((part) => part !== "").join(" / ");
+      }
+    }
+    if (failed) {
+      throw new Error(`\u6A21\u578B\u6CA1\u6709\u8BF4\u5B8C\uFF1A${why === "" ? "\u539F\u56E0\u672A\u77E5" : why}`);
+    }
+    return {
+      text,
+      model: selection.model,
+      finishReason: "stop",
+      ...usageToTokens(usage, request) === void 0 ? {} : { usage: usageToTokens(usage, request) }
+    };
+  }
+};
+function usageToTokens(usage, request) {
+  if (typeof usage === "object" && usage !== null) {
+    const typed = usage;
+    if (typeof typed.inputTokens === "number" && typeof typed.outputTokens === "number") {
+      return { inputTokens: typed.inputTokens, outputTokens: typed.outputTokens };
+    }
+  }
+  void request;
+  return void 0;
+}
+
 // packages/adapter/src/observe.ts
 function observePreStep(ctx, handler) {
   if (typeof ctx.on !== "function") return false;
@@ -6548,8 +6598,41 @@ function apply2(ctx, config = {}) {
     hasPrompt: typeof ctx.systemPrompt?.section === "function",
     hasTools: ctx.tools !== void 0
   });
+  let bridge = null;
+  const qqConfig = config.qq;
+  if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== void 0) {
+    const agents = ctx.agents;
+    bridge = startQqBridge({
+      url: qqConfig.url,
+      ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
+      onInbound: (message) => {
+        const target = agents.roots().find((agent) => {
+          const id = String(agent.session?.id ?? "");
+          return config.sessionId === void 0 ? true : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+        });
+        if (target === void 0) return false;
+        target.followup({
+          id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          role: "user",
+          content: [{ type: "text", text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09` }],
+          source: { kind: "qq" }
+        });
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "qq-inbound",
+          from: message.nickname ?? message.userId,
+          chars: message.text.length
+        });
+        return true;
+      },
+      onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), ...entry })
+    });
+    appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "qq-bridge-start" });
+  }
   if (ctx.tools !== void 0) {
-    void registerHerTools(ctx.tools, homeDir).then(() => {
+    void registerHerTools(ctx.tools, homeDir, {
+      ...bridge === null ? {} : { sendQq: (text) => bridge.reply(text) }
+    }).then(() => {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "tools-registered",

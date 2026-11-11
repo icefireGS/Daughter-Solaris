@@ -141,7 +141,16 @@ async function loadDefineTool(): Promise<DefineTool> {
   return module.defineTool;
 }
 
-export async function registerHerTools(host: ToolHost, homeDir: string): Promise<void> {
+export interface ToolExtras {
+  /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
+  sendQq?: (text: string) => boolean;
+}
+
+export async function registerHerTools(
+  host: ToolHost,
+  homeDir: string,
+  extras: ToolExtras = {},
+): Promise<void> {
   const defineTool = await loadDefineTool();
   const textOut = {
     schema: {
@@ -292,6 +301,27 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
       },
     }),
   );
+
+  // QQ 回复：从 QQ 来的人，她的回答要能发回去
+  if (extras.sendQq !== undefined) {
+    const sendQq = extras.sendQq;
+    host.register(
+      defineTool({
+        name: "qq_reply",
+        description: "把话发回 QQ。爸在 QQ 上跟她说话时，回答用这个发出去。",
+        parameters: {
+          text: { type: "string", required: true, description: "要发回 QQ 的话" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const text = String(args.text ?? "").trim().slice(0, 2000);
+          if (text === "") return { text: "没有要发的话。" };
+          const ok = sendQq(text);
+          return { text: ok ? "发出去了。" : "没发出去（QQ 没连着或没人可发）。" };
+        },
+      }),
+    );
+  }
 
   const fatherOf = (entities: Entity[]): Entity | undefined =>
     entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??

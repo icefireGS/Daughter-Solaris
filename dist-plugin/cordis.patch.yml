@@ -8,6 +8,11 @@
         sessionId: 00000000-0000-4000-8000-000000000001
         sessionTitle: 索拉里斯
         forceWake: false   # 验证完毕：改回阈值触发
-        model:
+        qq:
+      enabled: true
+      url: ws://127.0.0.1:3001
+      token: REDACTED
+      selfId: "700014"
+    model:
           provider: deepseek
           model: deepseek-flash
