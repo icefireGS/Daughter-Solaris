@@ -1578,8 +1578,16 @@ ${hostLine}`;
       const sessionId = resolveSessionId(payload);
 
       if (!hers.has(sessionId)) {
-        const match = matchWake(text);
-        if (match !== null) claim(payload.agent, "prestep", match.rest);
+        // 配置里点名的那条会话直接认领：她在 DSH 里跟自己说话也算她
+        const pinned =
+          config.sessionId !== undefined &&
+          sessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+        if (pinned) {
+          claim(payload.agent, "prestep", text);
+        } else {
+          const match = matchWake(text);
+          if (match !== null) claim(payload.agent, "prestep", match.rest);
+        }
       }
 
       // **只有她那个会话里有人说话才算"有人在跟她说话"。**
