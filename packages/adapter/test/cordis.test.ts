@@ -10,6 +10,8 @@ import { MIND_SERVICE, apply, inject, name, type Mind } from "@daughter/adapter"
  */
 function host(): Context {
   const ctx = new Context();
+  ctx.provide("agents", { roots: () => [] });
+  ctx.provide("sessions", { flush: async () => true });
   ctx.provide("systemPrompt", { section() {} });
   ctx.provide("tools", { guard() {} });
   ctx.provide("llm", { async *stream() {} });
