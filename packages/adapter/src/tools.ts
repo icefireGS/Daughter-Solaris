@@ -229,8 +229,26 @@ export async function registerHerTools(
       execute: async (args: Record<string, unknown>) => {
         const query = String(args.query ?? "").trim();
         if (query === "") return { text: "没有说要找什么。" };
+        // 先看人：记忆里如果认得这个名字，直接说出来
+        const people = await readEntities(nodeFileSystem, homeDir);
+        const person =
+          resolveByName(people, query) ??
+          people.find((item) => item.identity?.qq === query) ??
+          people.find((item) => item.names.some((name) => name.includes(query)));
+        const parts: string[] = [];
+        if (person !== undefined) {
+          const relations = person.relations ?? [];
+          const lines = [
+            `记忆里的人：${person.preferred ?? person.names[0] ?? query}${person.identity?.qq === undefined ? "" : `（QQ ${person.identity.qq}）`}`,
+          ];
+          if (person.names.length > 1) lines.push(`叫过的名字：${person.names.join("、")}`);
+          if (relations.length > 0) lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
+          if (person.lastSeen !== undefined) lines.push(`上次说话：${person.lastSeen.slice(0, 16).replace("T", " ")}`);
+          parts.push(lines.join("\n"));
+        }
+
         const letters = await readLedger(homeDir);
-        if (letters.length === 0) return { text: "账本里什么都没有。" };
+        if (letters.length === 0) return { text: parts.length === 0 ? "账本里什么都没有。" : parts.join("\n") };
         const candidates = pickRelevant(letters, query);
         // 两边都必须露脸：各自先取 4 条，不够的再由另一方补
         const ordered: Letter[] = [];
@@ -255,7 +273,8 @@ export async function registerHerTools(
           const times = count > 1 ? `（重复 ${count} 次）` : "";
           return `${stamp(letter.ts)} ${body}${times}`;
         });
-        return { text: ["翻到了这些：", ...lines].join("\n") };
+        parts.push(["翻到了这些：", ...lines].join("\n"));
+        return { text: parts.join("\n\n") };
       },
     }),
   );
@@ -453,38 +472,6 @@ export async function registerHerTools(
       }),
     );
   }
-
-  // 记忆里这个人是谁：她自己查，不是我们推给她
-  host.register(
-    defineTool({
-      name: "whois",
-      description: "在记忆里查一个人：他是谁、怎么称呼、以前叫什么、跟他是什么关系。",
-      parameters: {
-        who: { type: "string", required: true, description: "名字、昵称或 QQ 号" },
-      },
-      output: textOut,
-      execute: async (args: Record<string, unknown>) => {
-        const who = String(args.who ?? "").trim();
-        if (who === "") return { text: "没有说是谁。" };
-        const entities = await readEntities(nodeFileSystem, homeDir);
-        const target =
-          resolveByName(entities, who) ??
-          entities.find((item) => item.identity?.qq === who) ??
-          undefined;
-        if (target === undefined) return { text: `记忆里没有「${who}」。` };
-        const lines = [
-          `我认识：${target.preferred ?? target.names[0] ?? who}${target.identity?.qq === undefined ? "" : `（QQ ${target.identity.qq}）`}`,
-        ];
-        if (target.names.length > 1) lines.push(`叫过的名字：${target.names.join("、")}`);
-        const relations = target.relations ?? [];
-        if (relations.length > 0) {
-          lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
-        }
-        if (target.lastSeen !== undefined) lines.push(`上次说话：${target.lastSeen.slice(0, 16).replace("T", " ")}`);
-        return { text: lines.join("\n") };
-      },
-    }),
-  );
 
   const fatherOf = (entities: Entity[]): Entity | undefined =>
     entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??
