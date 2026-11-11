@@ -108,7 +108,16 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel", "attachments"];
+export const inject = [
+  "systemPrompt",
+  "tools",
+  "llm",
+  "agentDefaultModel",
+  "attachments",
+  // 心跳要用：活着的 agent + 会话持久化
+  "agents",
+  "sessions",
+];
 
 export type WakeMode = "observe" | "persona";
 
@@ -269,6 +278,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
       },
     );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "heartbeat-start",
+      ...(config.sessionId === undefined ? {} : { sessionId: config.sessionId }),
+      forceWake: config.forceWake === true,
+    });
     ctx.effect?.(() => () => beating.stop(), "solaris-life.heartbeat()");
   }
 
