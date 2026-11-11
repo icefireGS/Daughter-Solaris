@@ -372,6 +372,25 @@ export async function converse(
     },
   });
 
+  // 每轮都要能看见"她这次回忆查了什么、捞到几条"
+  await appendEventSafe(
+    fs,
+    `${options.homeDir}/log/memory.ndjson`,
+    { now, timezone },
+    (id, ts) => ({
+      v: 1,
+      id,
+      ts,
+      type: "note",
+      data: {
+        kind: "recall-trace",
+        query: options.input.text.slice(0, 40),
+        hits: layered.items.length,
+        pool: pool.length,
+      },
+    }),
+  ).catch(() => undefined);
+
   // 迭代检索的结果就是最终结果——不再单独再查一遍（那是白花的钱和重复的记忆）
   const recalled = layered.items
     .slice(0, DEFAULT_RECALL_LIMIT)
