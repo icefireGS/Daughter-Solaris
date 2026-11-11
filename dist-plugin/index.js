@@ -6236,11 +6236,11 @@ function formatMissed(messages) {
 // packages/adapter/src/qq-bridge.ts
 function startQqBridge(options) {
   let lastUser = null;
+  let target = null;
   const client = connect({
     url: options.url,
     ...options.token === void 0 ? {} : { token: options.token },
     ...options.selfId === void 0 ? {} : { selfId: options.selfId },
-    // 收进来的消息一律先注入；回复由她调工具完成（这里返回 null 不自动回）
     onMessage: async (message) => {
       lastUser = message.userId;
       try {
@@ -6253,13 +6253,23 @@ function startQqBridge(options) {
     onLog: (entry) => options.onLog?.(entry)
   });
   return {
-    reply: (text, userId) => {
-      const target = userId ?? lastUser;
-      if (target === null) return false;
-      return client.sendPrivate(target, text);
+    reply: (text, groupId) => {
+      const where = groupId === void 0 ? target : { kind: "group", id: groupId };
+      if (where === null) return false;
+      if (where.kind === "group") {
+        void client.call("send_group_msg", { group_id: Number(where.id), message: text }).catch(
+          (error) => options.onLog?.({ event: "qq-group-send-failed", error: String(error).slice(0, 120) })
+        );
+        return true;
+      }
+      return client.sendPrivate(where.id, text);
     },
     connected: () => client.connected(),
     lastUser: () => lastUser,
+    lastTarget: () => target,
+    setTarget: (next) => {
+      target = next;
+    },
     stop: () => client.stop()
   };
 }
@@ -6634,6 +6644,40 @@ function apply2(ctx, config = {}) {
       });
     }
   };
+  const groupBuf = /* @__PURE__ */ new Map();
+  const GROUP_FLUSH_COUNT = 6;
+  const GROUP_FLUSH_MS = 9e4;
+  const flushGroups = (force = false) => {
+    const now = Date.now();
+    for (const [groupId, buf] of groupBuf) {
+      const due = force || buf.lines.length >= GROUP_FLUSH_COUNT || now - buf.firstAt >= GROUP_FLUSH_MS;
+      if (!due || buf.lines.length === 0) continue;
+      groupBuf.delete(groupId);
+      const target = herAgent();
+      if (target === void 0) {
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-drop", groupId, lines: buf.lines.length });
+        continue;
+      }
+      bridge?.setTarget({ kind: "group", id: groupId });
+      target.followup({
+        id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: [
+              "\uFF08\u7FA4\u91CC\u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A",
+              ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
+              "\uFF09",
+              "\uFF08\u60F3\u63A5\u8BDD\u5C31\u7528 qq_reply \u53D1\u5230\u7FA4\u91CC\uFF1B\u4E0D\u60F3\u7406\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09"
+            ].join("\n")
+          }
+        ],
+        source: { kind: "user" }
+      });
+      appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
+    }
+  };
   const qqConfig = config.qq;
   if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== void 0) {
     bridge = startQqBridge({
@@ -6711,6 +6755,7 @@ function apply2(ctx, config = {}) {
           onTick: async () => {
             await tickEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
             flushQq();
+            flushGroups();
           },
           // 情绪到阈值才叫醒——平静时想也没用
           // 只叫醒她那一条会话（标题匹配），别插进别人的对话

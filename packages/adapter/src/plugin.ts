@@ -275,6 +275,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 群消息缓冲：群里说话不逐条叫醒她。 */
+  const groupBuf = new Map<string, { lines: string[]; firstAt: number }>();
+  const GROUP_FLUSH_COUNT = 6;
+  const GROUP_FLUSH_MS = 90_000;
+
+  const flushGroups = (force = false): void => {
+    const now = Date.now();
+    for (const [groupId, buf] of groupBuf) {
+      const due = force || buf.lines.length >= GROUP_FLUSH_COUNT || now - buf.firstAt >= GROUP_FLUSH_MS;
+      if (!due || buf.lines.length === 0) continue;
+      groupBuf.delete(groupId);
+      const target = herAgent();
+      if (target === undefined) {
+        // 她不在场：丢掉，群消息不排队（不然她回来会被淹）
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-drop", groupId, lines: buf.lines.length });
+        continue;
+      }
+      bridge?.setTarget({ kind: "group", id: groupId });
+      target.followup({
+        id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: [
+              "（群里刚才这些话：",
+              ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
+              "）",
+              "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
+            ].join("\n"),
+          },
+        ],
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
+    }
+  };
+
   const qqConfig = config.qq;
   if (qqConfig?.enabled === true && typeof qqConfig.url === "string" && ctx.agents !== undefined) {
     bridge = startQqBridge({
@@ -359,6 +397,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           flushQq();
+          flushGroups();
         },
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
