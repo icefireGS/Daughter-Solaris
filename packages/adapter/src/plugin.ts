@@ -263,7 +263,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }>;
       };
       if (typeof resumable.resume !== "function") return undefined;
-      const handle = await resumable.resume({ resumeSessionId: config.sessionId });
+      // 持久化里的 id 可能带 session- 前缀，配置里可能是裸 UUID：两种都试
+      const candidates =
+        config.sessionId.startsWith("session-")
+          ? [config.sessionId, config.sessionId.slice("session-".length)]
+          : [config.sessionId, `session-${config.sessionId}`];
+      let handle: Awaited<ReturnType<typeof resumable.resume>> | undefined;
+      let lastError: unknown;
+      for (const candidate of candidates) {
+        try {
+          handle = await resumable.resume({ resumeSessionId: candidate });
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (handle === undefined) throw lastError;
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "session-resumed",
