@@ -292,11 +292,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     attachments?: { admitPromptContent(content: unknown[]): Promise<unknown[]> };
   }).attachments;
 
+  /** 把文字和最多两张图组成一条能投递的消息。 */
+  const withImages = async (text: string, urls: string[]): Promise<unknown[]> => {
+    const plain = [{ type: "text", text }];
+    if (urls.length === 0 || attachmentsService === undefined) return plain;
+    const parts: unknown[] = [{ type: "text", text }];
+    for (const url of urls.slice(0, 2)) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) continue;
+        const bytes = Buffer.from(await response.arrayBuffer());
+        const mediaType = response.headers.get("content-type") ?? "image/jpeg";
+        parts.push({ type: "image", data: bytes.toString("base64"), mediaType });
+      } catch {
+        // 下载失败就只发文字
+      }
+    }
+    if (parts.length === 1) return plain;
+    try {
+      return await attachmentsService.admitPromptContent(parts);
+    } catch {
+      return plain;
+    }
+  };
+
   /** 最近一条来信里的图片（她可以存进表情库）。 */
   let lastImageUrl: string | null = null;
 
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
-  const groupBuf = new Map<string, { lines: string[]; firstAt: number }>();
+  const groupBuf = new Map<string, { lines: string[]; images: string[]; firstAt: number }>();
   /** 每个群上次投给她是什么时候（冷却用）。 */
   const groupLastDelivered = new Map<string, number>();
   const GROUP_FLUSH_COUNT = 6;
@@ -304,7 +328,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 同一个群两次投递之间至少隔这么久。 */
   const GROUP_COOLDOWN_MS = 120_000;
 
-  const flushGroups = (force = false): void => {
+  const flushGroups = async (force = false): Promise<void> => {
     const now = Date.now();
     for (const [groupId, buf] of groupBuf) {
       const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
@@ -330,20 +354,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
+      const text = [
+        "（群里刚才这些话：",
+        ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
+        "）",
+        "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
+      ].join("\n");
+      const content = await withImages(text, buf.images);
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [
-          {
-            type: "text",
-            text: [
-              "（群里刚才这些话：",
-              ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
-              "）",
-              "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
-            ].join("\n"),
-          },
-        ],
+        content,
         source: { kind: "user" },
       });
       groupLastDelivered.set(groupId, now);
@@ -385,21 +406,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const calledMe = message.mentionedSelf || /索拉里斯/.test(message.text);
           if (calledMe) {
             bridge?.setTarget({ kind: "group", id: groupId });
-            pendingQq.push({
-              text: `（群里 ${who} 叫了我：${message.text}）\n（要回就 qq_reply，发到群里。）`,
-              at: Date.now(),
-            });
+            const mentionedText = `（群里 ${who} 叫了我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
+            const mentionPic = message.imageSources[0];
+            const mentionTarget = herAgent();
+            if (mentionPic !== undefined && mentionTarget !== undefined) {
+              void (async () => {
+                const content = await withImages(mentionedText, [mentionPic]);
+                mentionTarget.followup({
+                  id: `qq-mention-${Date.now().toString(36)}`,
+                  role: "user",
+                  content,
+                  source: { kind: "user" },
+                });
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "group-mentioned-image",
+                  groupId,
+                });
+              })();
+            } else {
+              pendingQq.push({ text: mentionedText, at: Date.now() });
+              flushQq();
+            }
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
               event: "group-mentioned",
               groupId,
               from: who,
             });
-            flushQq();
             return true;
           }
-          const buf = groupBuf.get(groupId) ?? { lines: [], firstAt: Date.now() };
+          const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
           buf.lines.push(`${who}：${message.text}`);
+          const pic = message.imageSources[0];
+          if (pic !== undefined && buf.images.length < 2) buf.images.push(pic);
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
           appendLog(homeDir, "host.ndjson", {
