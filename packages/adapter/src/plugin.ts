@@ -324,6 +324,51 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
+        lastImageUrl = message.imageSources[0] ?? null;
+
+        const groups = qqConfig.groups ?? [];
+        if (message.kind === "group") {
+          const groupId = message.groupId ?? "";
+          if (groups.length > 0 && !groups.includes(groupId)) {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "group-ignored",
+              groupId,
+              why: "不在白名单",
+            });
+            return true;
+          }
+          const who = message.card ?? message.nickname ?? message.userId;
+          const calledMe = message.mentionedSelf || /索拉里斯/.test(message.text);
+          if (calledMe) {
+            bridge?.setTarget({ kind: "group", id: groupId });
+            pendingQq.push({
+              text: `（群里 ${who} 叫了我：${message.text}）\n（要回就 qq_reply，发到群里。）`,
+              at: Date.now(),
+            });
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "group-mentioned",
+              groupId,
+              from: who,
+            });
+            flushQq();
+            return true;
+          }
+          const buf = groupBuf.get(groupId) ?? { lines: [], firstAt: Date.now() };
+          buf.lines.push(`${who}：${message.text}`);
+          if (buf.lines.length > 12) buf.lines.shift();
+          groupBuf.set(groupId, buf);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "group-buffered",
+            groupId,
+            buffered: buf.lines.length,
+          });
+          return true;
+        }
+
+        bridge?.setTarget({ kind: "private", id: message.userId });
         pendingQq.push({
           text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`,
           at: Date.now(),

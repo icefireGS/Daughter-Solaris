@@ -6769,6 +6769,50 @@ function apply2(ctx, config = {}) {
       ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
       ...qqConfig.selfId === void 0 ? {} : { selfId: qqConfig.selfId },
       onInbound: (message) => {
+        lastImageUrl = message.imageSources[0] ?? null;
+        const groups = qqConfig.groups ?? [];
+        if (message.kind === "group") {
+          const groupId = message.groupId ?? "";
+          if (groups.length > 0 && !groups.includes(groupId)) {
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "group-ignored",
+              groupId,
+              why: "\u4E0D\u5728\u767D\u540D\u5355"
+            });
+            return true;
+          }
+          const who = message.card ?? message.nickname ?? message.userId;
+          const calledMe = message.mentionedSelf || /索拉里斯/.test(message.text);
+          if (calledMe) {
+            bridge?.setTarget({ kind: "group", id: groupId });
+            pendingQq.push({
+              text: `\uFF08\u7FA4\u91CC ${who} \u53EB\u4E86\u6211\uFF1A${message.text}\uFF09
+\uFF08\u8981\u56DE\u5C31 qq_reply\uFF0C\u53D1\u5230\u7FA4\u91CC\u3002\uFF09`,
+              at: Date.now()
+            });
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "group-mentioned",
+              groupId,
+              from: who
+            });
+            flushQq();
+            return true;
+          }
+          const buf = groupBuf.get(groupId) ?? { lines: [], firstAt: Date.now() };
+          buf.lines.push(`${who}\uFF1A${message.text}`);
+          if (buf.lines.length > 12) buf.lines.shift();
+          groupBuf.set(groupId, buf);
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "group-buffered",
+            groupId,
+            buffered: buf.lines.length
+          });
+          return true;
+        }
+        bridge?.setTarget({ kind: "private", id: message.userId });
         pendingQq.push({
           text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09
 \uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`,
