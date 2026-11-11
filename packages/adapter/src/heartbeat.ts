@@ -35,6 +35,8 @@ export interface HeartbeatOptions {
   facts?: () => string | Promise<string>;
   /** 心跳提示语。 */
   prompt?: (facts: string) => string;
+  /** 只叫醒这个 agent（按标题挑她的专属会话）。不给就用第一个。 */
+  isTarget?: (agent: AgentLike) => boolean | Promise<boolean>;
 }
 
 export interface HeartbeatHandle {
@@ -92,7 +94,17 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
     const worth = options.shouldWake === undefined ? false : await options.shouldWake();
     if (!worth) return false;
 
-    const agent = host.agents.roots()[0];
+    let agent: AgentLike | undefined;
+    if (options.isTarget === undefined) {
+      agent = host.agents.roots()[0];
+    } else {
+      for (const candidate of host.agents.roots()) {
+        if (await options.isTarget(candidate)) {
+          agent = candidate;
+          break;
+        }
+      }
+    }
     if (agent === undefined) return false;
 
     running = true;

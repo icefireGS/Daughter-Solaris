@@ -113,6 +113,8 @@ export const inject = ["systemPrompt", "tools", "llm", "agentDefaultModel", "att
 export type WakeMode = "observe" | "persona";
 
 export interface MindPluginConfig {
+  /** 她的专属会话标题（心跳只投这条会话）。 */
+  sessionTitle?: string;
   /** 她的家。默认 `$DAUGHTER_HOME` 或 `~/daughter`。 */
   homeDir?: string;
   /** 是否往 `log/host.ndjson` 写启动/关闭记录。默认 true。 */
@@ -206,6 +208,7 @@ const sleep = (ms: number): Promise<void> =>
  */
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
   const homeDir = resolveHomeDir(config);
+  const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
 
   // DSH 是窗口，不是她的身体。
@@ -232,6 +235,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
         },
         // 情绪到阈值才叫醒——平静时想也没用
+        // 只叫醒她那一条会话（标题匹配），别插进别人的对话
+        isTarget: (agent: { session: unknown }) => {
+          if (sessionTitle === undefined) return true;
+          const titles = ctx.sessionTitles;
+          if (titles === undefined) return false;
+          const title = titles.titleOf(agent.session);
+          return typeof title === "string" && title.trim() === sessionTitle.trim();
+        },
         shouldWake: async () => {
           const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
           return now === null ? false : wakeThreshold(now).wake;

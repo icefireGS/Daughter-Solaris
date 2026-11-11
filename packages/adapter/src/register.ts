@@ -35,6 +35,10 @@ export interface HostContextLike {
   sessions?: {
     flush(session: unknown): Promise<boolean>;
   };
+  /** 会话标题（用来找她的专属会话）。名字可能不同，插件里会兜底。 */
+  sessionTitles?: {
+    titleOf(session: unknown): string | undefined;
+  };
 }
 
 /** 装配上下文里能拿到的身份（见 `dsh-agent` 的 `assembleContextFor`）。 */
