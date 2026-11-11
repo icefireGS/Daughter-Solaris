@@ -6678,9 +6678,8 @@ function appendLog(homeDir, file, line) {
 }
 var FATHER = { name: "\u7238", relation: "father" };
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var appliedOnce = null;
+var heartbeatStarted = false;
 function apply2(ctx, config = {}) {
-  if (appliedOnce !== null) return appliedOnce;
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
@@ -6914,7 +6913,8 @@ function apply2(ctx, config = {}) {
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
-    if (hostsAgents !== void 0 && hostsSessions !== void 0) {
+    if (hostsAgents !== void 0 && hostsSessions !== void 0 && !heartbeatStarted) {
+      heartbeatStarted = true;
       const beating = startHeartbeat(
         {
           agents: hostsAgents,
@@ -6990,7 +6990,6 @@ function apply2(ctx, config = {}) {
     }
     const mind2 = registerMind(ctx, { homeDir });
     applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
-    appliedOnce = mind2;
     return mind2;
   }
   const mode = config.wake?.mode ?? "observe";
@@ -7774,7 +7773,6 @@ ${hostLine}`;
     }
     return decision;
   });
-  appliedOnce = mind;
   return mind;
 }
 function agentIdOf(agent) {

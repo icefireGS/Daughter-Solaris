@@ -214,11 +214,11 @@ const sleep = (ms: number): Promise<void> =>
  *
  * 注意它是**同步**的：Cordis 的 apply 不该 await 长任务。
  */
-let appliedOnce: Mind | null = null;
+
+/** 双装配保护：同一进程里只起一份心跳。 */
+let heartbeatStarted = false;
 
 export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind {
-  // 同一个进程里被装配两次会出双份心跳、双份 QQ 桥
-  if (appliedOnce !== null) return appliedOnce;
   const homeDir = resolveHomeDir(config);
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
@@ -483,7 +483,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
   const hostsSessions = ctx.sessions;
-  if (hostsAgents !== undefined && hostsSessions !== undefined) {
+  if (hostsAgents !== undefined && hostsSessions !== undefined && !heartbeatStarted) {
+    heartbeatStarted = true;
     const beating = startHeartbeat(
       {
         agents: hostsAgents,
@@ -563,7 +564,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const mind = registerMind(ctx, { homeDir });
     applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
-    appliedOnce = mind;
     return mind;
   }
 
@@ -1599,7 +1599,6 @@ ${hostLine}`;
     return decision;
   });
 
-  appliedOnce = mind;
   return mind;
 }
 
