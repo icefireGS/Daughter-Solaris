@@ -262,7 +262,7 @@ export async function registerHerTools(
     defineTool({
       name: "recall",
       description:
-        "翻自己以前的记忆账本。想起什么、或想确认有没有这回事的时候用。参数是要找的内容，越具体越好。",
+        "想起以前的事。按意思找，不用关键词也行——比在文件里搜更全。想确认有没有这回事的时候也用。",
       parameters: {
         query: { type: "string", required: true, description: "要找什么，比如 轮椅 / 小白 / 昨天" },
       },
@@ -318,7 +318,7 @@ export async function registerHerTools(
         const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
         if (semantic.length > 0) {
           const lines = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
-          parts.push(["翻到了这些：", ...lines].join("\n"));
+          parts.push(["想起了这些：", ...lines].join("\n"));
           return { text: parts.join("\n\n") };
         }
 
@@ -346,7 +346,7 @@ export async function registerHerTools(
           const times = count > 1 ? `（重复 ${count} 次）` : "";
           return `${stamp(letter.ts)} ${body}${times}`;
         });
-        parts.push(["翻到了这些：", ...lines].join("\n"));
+        parts.push(["想起了这些：", ...lines].join("\n"));
         return { text: parts.join("\n\n") };
       },
     }),

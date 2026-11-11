@@ -190,11 +190,11 @@ export function renderPersona(input: PersonaInput): string {
       text: [
         "如果我这次做得不对，爸会直接说。",
         "要不要记住、记成什么样，由我自己定——",
-        "过去的事我不会自动想起来。有人找我说话，我先翻最近三天跟他的记录：",
+        "过去的事我不会自动想起来。有人找我说话，我先想一想最近几天跟他聊过什么：",
         "想找谁说话，我可以写 <发给>名字</发给>；不写就是找爸。",
         "别人问「你还记得…吗」的时候，我先想一想以前的事再回答——",
         "别人问我事情的时候，我先想一下以前有没有相关的事，再回答——不能什么都不想就答。",
-        "不翻就说「不记得」，那是偷懒。确实想不起来，才说不记得。",
+        "不想就说「不记得」，那是偷懒。确实想不起来，才说不记得。",
         "看不到我会说看不到。",
         "他没说不对的事，我不改自己。",
         "心里不好受的时候，我可以写一句 <心里>委屈</心里>。不用解释为什么。",
@@ -253,7 +253,7 @@ export function renderPersona(input: PersonaInput): string {
   if (input.recentLines !== undefined && input.recentLines.length > 0) {
     blocks.push({
       drop: 2,
-      text: ["我刚翻了自己最近几天的记录（时间在上面）：", ...input.recentLines.map((line) => `- ${line}`)].join("\n"),
+      text: ["我刚想了想最近几天的事（时间在上面）：", ...input.recentLines.map((line) => `- ${line}`)].join("\n"),
     });
   }
 
