@@ -539,6 +539,18 @@ export async function startRuntime(
           const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
           await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
           log("senses.ndjson", { event: "sticker-saved", name });
+        } else if (call.name === "look") {
+          const what = String(args.what ?? "").slice(0, 40);
+          if (what !== "") {
+            const looked = await finishWithLooks(`<看>${what}</看>`, thread, person);
+            if (looked.reply !== null && looked.reply !== "") toolAnswers.push(looked.reply);
+          }
+        } else if (call.name === "act") {
+          const what = String(args.what ?? "").slice(0, 60);
+          if (what !== "") {
+            const acted = await finishWithHands(`<动手>${what}</动手>`, thread, person);
+            if (acted.reply !== null && acted.reply !== "") toolAnswers.push(acted.reply);
+          }
         } else if (call.name === "recall") {
           const q = String(args.query ?? "").slice(0, 40);
           if (q !== "") {
@@ -1583,6 +1595,24 @@ ${body}`;
       parameters: {
         type: "object",
         properties: { what: { type: "string", description: "想要什么" } },
+        required: ["what"],
+      },
+    },
+    {
+      name: "look",
+      description: "去B站看看：首页、某个视频、或者搜一个词",
+      parameters: {
+        type: "object",
+        properties: { what: { type: "string", description: "看什么：首页 / 序号 / 搜索词" } },
+        required: ["what"],
+      },
+    },
+    {
+      name: "act",
+      description: "动手做一件事：打开工具窗口去操作电脑",
+      parameters: {
+        type: "object",
+        properties: { what: { type: "string", description: "要做什么，越具体越好" } },
         required: ["what"],
       },
     },
