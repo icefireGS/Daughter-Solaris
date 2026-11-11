@@ -1,95 +1,51 @@
-# 换电脑 / 换家
+# 备份与迁移
 
-一台电脑上的家是一个目录：`~/daughter`。
-换机器就是把那个目录搬到新机器上——**加密备份是搬运方式**。
-
-## 一、在旧机器上：备份
-
-```bash
-pnpm memory:backup          # 手动备一次
-```
-
-平时不用管：计划任务 `DaughterSolarisBackup` 每天 03:00 自动备。
-
-**必须带走的只有一样东西**：
+## 她的两部分东西
 
 ```
-~/daughter-backup-key.txt      ← 加密密钥
+① 家：~/daughter
+   memory/events.ndjson   记忆账本（事件）
+   entities.json          人
+   memory/graph/          图谱
+   emotion.json / state.json / principles.md
+   stickers/              表情
+   backups/               自动备份（含对话）
+
+② DSH 会话：~/.dsh/sessions/<项目>/session-<id>/session.v4.jsonl.zstd
+   她和爸的原始对话（DSH 的 transcript）
 ```
 
-这个文件丢了，网盘里的备份永远打不开。请抄到密码管理器或纸上，**不要只放在旧电脑里**。
+**两样都要。** 只备份家，换了电脑她就"记得事但不记得话"。
 
-## 二、在新机器上：迁移
+## 自动备份
 
-```bash
-git clone git@github.com:icefireGS/Daughter-Solaris.git
-cd Daughter-Solaris
-pnpm install
-
-# 1. 把密钥放好（从密码管理器里取）
-#    C:\Users\<你>\daughter-backup-key.txt
-
-# 2. 建一个新的家，并恢复
-pnpm memory:migrate --to C:\Users\<你>\daughter
-```
-
-`memory:migrate` 会：
+每天 03:00 后第一次心跳：
 
 ```
-从网盘挑最新那份 → 下载 → 解密 → 展开到新家
-→ 校验（记忆条数 / core.md / 日记 / 原则）
-→ 写 migrated.json（从哪份备份、什么时候、多少条记忆）
+~/daughter/backups/…               家（tar.gz，带校验）
+~/daughter/backups/conversations/session-<时间>.zstd   对话快照
 ```
 
-目标目录必须是空的——它不会往现有的家里盖东西。
+**日志：`backup-done` / `conversation-backed-up`。**
 
-## 三、填配置
+## 换电脑 / 丢了怎么恢复
 
-新机器上要重新填三样（这些**不在备份里**，因为都是凭据）：
+1. 装好 DSH（同版本），保证 `~/.dsh/profiles/desktop` 存在
+2. 把备份的 `daughter` 整个放回 `~/daughter`
+3. 恢复对话：
+   ```
+   把 backups/conversations/session-<时间>.zstd
+   复制到 ~/.dsh/sessions/<你原来的项目目录>/session-<她的 sessionId>/session.v4.jsonl.zstd
+   ```
+   项目目录名形如 `--C-Users-USER-daughter-room--`（工作区路径转义而来）
+4. 把 `profiles/desktop/package.json` 里的 `dsh-solaris` 依赖装回（`pnpm install`）
+5. 启动 DSH —— 插件会自动 `agents.resume` 把她和那段对话接回来
 
-```jsonc
-// ~/daughter/standalone.json
-{
-  "llm":  { "apiKey": "DeepSeek 的 key" },          // 对话：deepseek-flash / max
-  "embedding": { "apiKey": "硅基流动的 key" },       // 向量：BAAI/bge-m3
-  "qdrant": { "url": "...", "apiKey": "..." },       // 云端索引
-  "baidu": { "appKey": "...", "secretKey": "..." }   // 备份（授权要重做一次）
-}
-```
+## 只恢复记忆、不要旧对话
 
-百度网盘要重新授权（token 和设备绑定）：
+**直接把 `~/daughter` 放回去就行。** 她在新会话里照样能 `recall` 到旧账本。
 
-```bash
-pnpm memory:auth
-```
+## 一个注意
 
-## 四、重建云端向量索引
-
-**原文都在本地，重新算一遍就行**：
-
-```bash
-pnpm memory:index --full
-```
-
-新机器上 Qdrant 可以继续用同一个集群（索引是按事件 id 算的，恢复后 id 一致），
-也可以建新集群、重跑一次全量。
-
-## 五、启动
-
-```bash
-pnpm serve
-```
-
-## 恢复 vs 换家
-
-| 场景 | 命令 | 会不会动现在的家 |
-|---|---|---|
-| 只是想看看备份里有什么 | `pnpm memory:restore latest --to D:\tmp\x` | 不动 |
-| 从备份回滚（覆盖现有） | `pnpm memory:restore latest --to <家> --force` | 动（先把现有挪到 `daughter-before-restore-<时间戳>`） |
-| 换电脑 / 换家 | `pnpm memory:migrate --to <新家>` | 不动（新家必须是空的） |
-
-## 一条原则
-
-**家是文件夹，不是某个服务。** 换机器不丢人格，因为
-`core.md`、`principles.md`、`scar`、事件账本、日记全在那个目录里。
-云端的 Qdrant 只是索引，网盘只是备份——**两个都可以重新生成**。
+**sessionId 是绑定的。** 换电脑后用同一个 `sessionId` 恢复对话；如果换了新会话，
+把 `profiles/desktop/package.json` 里插件配置的 `sessionId` 改成新的即可。

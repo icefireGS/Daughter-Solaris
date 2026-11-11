@@ -46,7 +46,7 @@ function registerMind(ctx, options) {
 }
 
 // packages/adapter/src/plugin.ts
-import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3, readdir as readdir2, writeFile as writeFile2 } from "node:fs/promises";
+import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3, readdir as readdir2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
@@ -3702,6 +3702,17 @@ function cosine(a, b) {
 }
 
 // packages/senses/src/qdrant.ts
+function toPointId(eventId) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < eventId.length; i += 1) {
+    const code = eventId.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 16777619) >>> 0;
+    h2 = Math.imul(h2 + code, 2246822519) >>> 0;
+  }
+  const hex = (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).repeat(2);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
 async function call(config, path, init) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2e4);
@@ -3724,6 +3735,16 @@ async function call(config, path, init) {
   } finally {
     clearTimeout(timer);
   }
+}
+async function upsertPoints(config, points) {
+  if (points.length === 0) return true;
+  const result = await call(config, `/collections/${config.collection}/points?wait=false`, {
+    method: "PUT",
+    body: {
+      points: points.map((point) => ({ ...point, id: toPointId(point.id) }))
+    }
+  });
+  return result !== null;
 }
 async function searchPoints(config, vector, limit = 20, filter) {
   const body = { vector, limit, with_payload: ["eventId"] };
@@ -4132,6 +4153,11 @@ async function addRelation(fs, homeDir, entityId, relation) {
     })
   );
 }
+function resolveByName(list, name2) {
+  const clean = name2.trim();
+  if (clean === "") return void 0;
+  return list.find((item) => item.preferred === clean) ?? list.find((item) => item.names.includes(clean)) ?? list.find((item) => item.id === clean) ?? void 0;
+}
 
 // packages/home/src/entity-observe.ts
 var NOT_A_NAME = /[你他她我的吗呢吧啊]|爸爸|妈妈|父亲|母亲|哥哥|姐姐|朋友|同事|学生|老师/;
@@ -4211,6 +4237,12 @@ function provenanceRank(edge) {
     default:
       return 2;
   }
+}
+function toJsonl(graph) {
+  return {
+    nodes: graph.nodes.map((node) => JSON.stringify(node)).join("\n") + (graph.nodes.length ? "\n" : ""),
+    edges: graph.edges.map((edge) => JSON.stringify(edge)).join("\n") + (graph.edges.length ? "\n" : "")
+  };
 }
 function fromJsonl(nodesText, edgesText) {
   const parse = (text) => text.split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
@@ -5601,6 +5633,60 @@ var EXTRACT_PROMPT = [
   "- \u6700\u591A 12 \u6761"
 ].join("\n");
 
+// packages/home/src/memory-index.ts
+async function indexNewEvents(fs, homeDir, embedding, qdrant) {
+  if (embedding === void 0 || qdrant === void 0) return { pushed: 0, total: 0 };
+  const eventsPath = homePath(homeDir, "memory/events.ndjson");
+  if (!await fs.exists(eventsPath)) return { pushed: 0, total: 0 };
+  const donePath = homePath(homeDir, "memory/.index-done");
+  const done = new Set(
+    await fs.exists(donePath) ? (await fs.readFile(donePath)).split("\n").filter(Boolean) : []
+  );
+  const events = (await fs.readFile(eventsPath)).split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+  const wanted = events.flatMap((event) => {
+    if (typeof event.id !== "string" || done.has(event.id)) return [];
+    const text = event.type === "turn" ? event.data?.text ?? "" : event.data?.what ?? "";
+    if (text.trim() === "") return [];
+    if (event.type !== "turn" && event.type !== "note") return [];
+    return [{ id: event.id, ts: event.ts ?? "", kind: event.type === "turn" ? "turn" : event.data?.kind ?? "note", text: text.trim() }];
+  });
+  if (wanted.length === 0) return { pushed: 0, total: done.size };
+  let pushed = 0;
+  const BATCH = 32;
+  for (let start = 0; start < wanted.length; start += BATCH) {
+    const slice = wanted.slice(start, start + BATCH);
+    const vectors = await embed(
+      slice.map((item) => item.text.slice(0, 200)),
+      embedding
+    );
+    const points = [];
+    for (let i = 0; i < slice.length; i += 1) {
+      const item = slice[i];
+      const vector = vectors[i] ?? [];
+      if (item === void 0 || vector.length === 0) continue;
+      points.push({
+        id: item.id,
+        vector,
+        payload: { eventId: item.id, kind: item.kind, ts: item.ts }
+      });
+    }
+    if (points.length === 0) continue;
+    const ok = await upsertPoints(qdrant, points);
+    if (!ok) break;
+    for (const point of points) done.add(point.id);
+    pushed += points.length;
+    await fs.writeFile(donePath, `${[...done].join("\n")}
+`);
+  }
+  return { pushed, total: done.size };
+}
+
 // packages/home/src/appraise.ts
 var APPRAISE_PROMPT = [
   "\u4F60\u5728\u7ED9\u4E00\u53E5\u5BF9\u8BDD\u505A\u4E8B\u4EF6\u5206\u7C7B\u3002\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002",
@@ -5617,8 +5703,121 @@ var APPRAISE_PROMPT = [
   "\u300C\u4F60\u600E\u4E48\u8FD9\u4E48\u70E6\u300D\u2192 scolded\uFF1B\u300C\u660E\u5929\u51FA\u5DEE\u4E09\u5929\u300D\u2192 left-long\uFF1B\u300C\u6211\u5728\u300D\u2192 talked\u3002"
 ].join("\n");
 
+// packages/home/src/rumination.ts
+var FILE4 = "rumination.json";
+var MIN_INTENSITY = 0.05;
+var EFFECT_SCALE = 0.3;
+var DECAY_FACTOR = 0.8;
+var MAX_STAGES = 4;
+async function readRumination(fs, homeDir) {
+  const path = homePath(homeDir, FILE4);
+  if (!await fs.exists(path)) return { active: [] };
+  try {
+    return JSON.parse(await fs.readFile(path));
+  } catch {
+    return { active: [] };
+  }
+}
+async function writeRumination(fs, homeDir, state) {
+  await fs.writeFile(homePath(homeDir, FILE4), `${JSON.stringify(state, null, 2)}
+`);
+}
+function advance(state, now) {
+  const effects = [];
+  const active = [];
+  for (const entry of state.active) {
+    if (now - entry.at < 36e5) {
+      active.push(entry);
+      continue;
+    }
+    const nextIntensity = entry.intensity * DECAY_FACTOR;
+    const nextStage = entry.stage + 1;
+    if (nextStage >= MAX_STAGES || nextIntensity < MIN_INTENSITY) continue;
+    effects.push({ event: entry.event, intensity: nextIntensity * EFFECT_SCALE });
+    active.push({ ...entry, intensity: nextIntensity, stage: nextStage });
+  }
+  return { state: { active }, effects };
+}
+function applyEffects(emotion, effects, now) {
+  let next = emotion;
+  for (const effect of effects) {
+    next = applyScaled(next, effect.event, effect.intensity, now);
+  }
+  return next;
+}
+
 // packages/home/src/pending-reply.ts
 var REPLY_TIMEOUT_MS = 2 * 36e5;
+
+// packages/home/src/entity-graph.ts
+var slug = (text) => `n:${text.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 40)}`;
+function entityTriples(entity) {
+  if (entity.kind !== "person") return [];
+  const triples = [];
+  for (const call2 of entity.identity?.saidNames ?? []) triples.push({ rel: "\u4ED6\u81EA\u79F0", to: call2 });
+  for (const relation of entity.relations ?? []) triples.push({ rel: relation.rel, to: relation.to });
+  return triples;
+}
+function mergeEntitiesIntoGraph(graph, entities, when) {
+  const list = entities;
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const edges = graph.edges.map((edge) => ({ ...edge }));
+  const touch = (name2, type) => {
+    const id = type === "person" && name2 === "\u6211" ? "n:person:self" : type === "person" ? `n:person:${name2.trim()}` : slug(name2);
+    const existing = nodes.get(id);
+    if (existing === void 0) {
+      nodes.set(id, { id, type, name: name2.trim(), first_seen: when, last_seen: when });
+    } else if (existing.last_seen === void 0 || when > existing.last_seen) {
+      nodes.set(id, { ...existing, last_seen: when });
+    }
+    return id;
+  };
+  for (const entity of entities) {
+    const personName = entity.id === "entity:self" ? "\u6211" : entity.preferred;
+    if (personName.trim() === "") continue;
+    const fromId = touch(personName, "person");
+    for (const triple of entityTriples(entity)) {
+      const target = list.find((item) => item.id === triple.to);
+      if (target !== void 0) {
+        triple.to = target.id === "entity:self" ? "\u6211" : target.preferred;
+      }
+      if (triple.to.trim() === "") continue;
+      if (triple.to.trim() === personName) continue;
+      const toId = touch(
+        triple.to,
+        triple.rel === "\u4ED6\u81EA\u79F0" || triple.rel.startsWith("\u662F") ? "person" : "topic"
+      );
+      const exists = edges.some(
+        (edge) => edge.from === fromId && edge.rel === triple.rel && edge.to === toId
+      );
+      if (exists) continue;
+      edges.push({
+        from: fromId,
+        rel: triple.rel,
+        to: toId,
+        when,
+        source: "entity",
+        provenance: triple.rel === "\u4ED6\u81EA\u79F0" ? "claim" : "hers",
+        valid_to: null
+      });
+    }
+  }
+  return { nodes: [...nodes.values()], edges };
+}
+async function syncEntitiesToGraph(fs, homeDir) {
+  const entities = await readEntities(fs, homeDir);
+  if (entities.length === 0) return 0;
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  const nodesText = await fs.exists(nodesPath) ? await fs.readFile(nodesPath) : "";
+  const edgesText = await fs.exists(edgesPath) ? await fs.readFile(edgesPath) : "";
+  const graph = fromJsonl(nodesText, edgesText);
+  const merged = mergeEntitiesIntoGraph(graph, entities, (/* @__PURE__ */ new Date()).toISOString());
+  const jsonl = toJsonl(merged);
+  await fs.writeFile(nodesPath, jsonl.nodes);
+  await fs.writeFile(edgesPath, jsonl.edges);
+  return entities.reduce((sum, entity) => sum + entityTriples(entity).length, 0);
+}
 
 // packages/adapter/src/tools.ts
 import { readFile as readFile2 } from "node:fs/promises";
@@ -5658,6 +5857,26 @@ async function readLedger(homeDir) {
 function stripLegacyTags(text) {
   return text.replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
 }
+async function semanticRecall(query, letters, homeDir) {
+  let embedding;
+  try {
+    const raw = JSON.parse(await readFile2(join2(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^﻿/, "")));
+    embedding = raw.embedding;
+  } catch {
+    return [];
+  }
+  if (embedding === void 0) return [];
+  const candidates = letters.map((letter) => ({
+    id: letter.id,
+    when: letter.ts,
+    text: letter.text
+  }));
+  return hybridRecall(query, candidates, 8, {
+    embedding,
+    now: /* @__PURE__ */ new Date(),
+    cachePath: join2(homeDir, "memory", "embedding-cache.json")
+  });
+}
 function pickRelevant(letters, query) {
   const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
   const scored = letters.map((letter) => {
@@ -5679,19 +5898,52 @@ function stamp(ts) {
   if (ts.length < 16) return ts;
   return `${ts.slice(5, 7)}/${ts.slice(8, 10)} ${ts.slice(11, 16)}`;
 }
+function specToSchema(spec) {
+  const properties = {};
+  const required = [];
+  for (const [name2, raw] of Object.entries(spec ?? {})) {
+    const node = raw ?? {};
+    const out = {};
+    for (const key of ["type", "description", "enum", "const", "items"]) {
+      if (node[key] !== void 0) out[key] = node[key];
+    }
+    properties[name2] = out;
+    if (node["required"] === true) required.push(name2);
+  }
+  return {
+    type: "object",
+    properties,
+    ...required.length === 0 ? {} : { required }
+  };
+}
+function localDefineTool(options) {
+  return {
+    name: options.name,
+    description: options.description,
+    parameters: specToSchema(options.parameters),
+    output: {
+      schema: { type: "object", properties: options.output?.schema?.properties ?? {} },
+      render: options.output?.render ?? ((_args, value) => [{ type: "text", text: JSON.stringify(value) }])
+    },
+    execute: options.execute ?? (() => ({ text: "" }))
+  };
+}
 async function loadDefineTool() {
   const name2 = "@deepseek-ai/dsh-tools";
-  const module = await import(name2);
-  if (typeof module.defineTool !== "function") throw new Error("\u5BBF\u4E3B\u6CA1\u6709\u63D0\u4F9B defineTool");
-  return module.defineTool;
+  try {
+    const module = await import(name2);
+    if (typeof module.defineTool === "function") return module.defineTool;
+  } catch {
+  }
+  return localDefineTool;
 }
 async function registerHerTools(host, homeDir, extras = {}) {
   const defineTool = await loadDefineTool();
   const textOut = {
     schema: {
       type: "object",
-      additionalProperties: false,
-      properties: { text: { type: "string", required: true } }
+      properties: { text: { type: "string" } },
+      required: ["text"]
     },
     render: (_args, value) => [
       { type: "text", text: String(value.text ?? "") }
@@ -5708,8 +5960,27 @@ async function registerHerTools(host, homeDir, extras = {}) {
       execute: async (args) => {
         const query = String(args.query ?? "").trim();
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
+        const people = await readEntities(nodeFileSystem, homeDir);
+        const person = resolveByName(people, query) ?? people.find((item) => item.identity?.qq === query) ?? people.find((item) => item.names.some((name2) => name2.includes(query)));
+        const parts = [];
+        if (person !== void 0) {
+          const relations = person.relations ?? [];
+          const lines2 = [
+            `\u8BB0\u5FC6\u91CC\u7684\u4EBA\uFF1A${person.preferred ?? person.names[0] ?? query}${person.identity?.qq === void 0 ? "" : `\uFF08QQ ${person.identity.qq}\uFF09`}`
+          ];
+          if (person.names.length > 1) lines2.push(`\u53EB\u8FC7\u7684\u540D\u5B57\uFF1A${person.names.join("\u3001")}`);
+          if (relations.length > 0) lines2.push(`\u5173\u7CFB\uFF1A${relations.map((rel) => `${rel.rel}${rel.to}`).join("\u3001")}`);
+          if (person.lastSeen !== void 0) lines2.push(`\u4E0A\u6B21\u8BF4\u8BDD\uFF1A${person.lastSeen.slice(0, 16).replace("T", " ")}`);
+          parts.push(lines2.join("\n"));
+        }
         const letters = await readLedger(homeDir);
-        if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
+        if (letters.length === 0) return { text: parts.length === 0 ? "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" : parts.join("\n") };
+        const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
+        if (semantic.length > 0) {
+          const lines2 = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
+          parts.push(["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines2].join("\n"));
+          return { text: parts.join("\n\n") };
+        }
         const candidates = pickRelevant(letters, query);
         const ordered = [];
         for (const side of ["\u4ED6\u8BF4", "\u6211\u8BF4"]) {
@@ -5733,7 +6004,8 @@ async function registerHerTools(host, homeDir, extras = {}) {
           const times = count > 1 ? `\uFF08\u91CD\u590D ${count} \u6B21\uFF09` : "";
           return `${stamp(letter.ts)} ${body}${times}`;
         });
-        return { text: ["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") };
+        parts.push(["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n"));
+        return { text: parts.join("\n\n") };
       }
     })
   );
@@ -5861,7 +6133,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
       host.register(
         defineTool({
           name: "save_sticker",
-          description: "\u628A\u521A\u6536\u5230\u7684\u90A3\u5F20\u56FE\u5B58\u8FDB\u81EA\u5DF1\u7684\u8868\u60C5\u5E93\u3002",
+          description: "\u628A\u521A\u6536\u5230\u7684\u90A3\u5F20\u56FE\u5B58\u8FDB\u8868\u60C5\u5E93\u3002\u7559\u4E0D\u7559\u7531\u4F60\u5B9A\u2014\u2014\u6709\u610F\u601D\u7684\u3001\u4EE5\u540E\u7528\u5F97\u4E0A\u7684\u624D\u503C\u5F97\u5360\u5730\u65B9\u3002",
           parameters: {
             name: { type: "string", required: true, description: "\u7ED9\u8FD9\u5F20\u56FE\u8D77\u4E2A\u540D\u5B57\uFF08\u5E26\u6269\u5C55\u540D\uFF0C\u6BD4\u5982 \u5C0F\u732B.jpg\uFF09" }
           },
@@ -6015,6 +6287,7 @@ function parseInbound(event, selfId) {
   if (userId === ownId) return null;
   const imageSegments = Array.isArray(event.message) ? event.message.filter((segment) => segment.type === "image") : [];
   const images = Array.isArray(event.message) ? imageSegments.length : (event.raw_message ?? "").includes("[CQ:image") ? 1 : 0;
+  const forwardIds = (Array.isArray(event.message) ? event.message : []).filter((segment) => segment.type === "forward").map((segment) => segment.data?.["id"] ?? segment.data?.["res_id"]).filter((value) => typeof value === "string" && value !== "");
   const imageSources = imageSegments.map((segment) => segment.data?.["url"] ?? segment.data?.["file"]).filter((value) => typeof value === "string" && value !== "");
   const parsed = Array.isArray(event.message) ? segmentsToText(event.message, ownId) : stripCqCodes(event.raw_message ?? (typeof event.message === "string" ? event.message : ""), ownId);
   if (parsed.text === "") return null;
@@ -6028,6 +6301,7 @@ function parseInbound(event, selfId) {
     nickname: event.sender?.nickname ?? null,
     card: typeof event.sender?.card === "string" && event.sender.card.trim() !== "" ? event.sender.card.trim() : null,
     mentionedSelf: parsed.mentionedSelf,
+    forwardIds,
     images,
     imageSources
   };
@@ -6137,6 +6411,10 @@ function connect(options) {
     }
     if (event.post_type === "meta_event") return;
     if (event.post_type !== "message") return;
+    const raw = JSON.stringify(event);
+    if (raw.includes('"image"')) {
+      log({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "raw-image", raw: raw.slice(0, 900) });
+    }
     const message = parseInbound(event, options.selfId ?? "");
     if (message === null) return;
     log({
@@ -6148,6 +6426,23 @@ function connect(options) {
       mentionedSelf: message.mentionedSelf,
       length: message.text.length
     });
+    if (message.forwardIds.length > 0) {
+      const chunks = [];
+      for (const id of message.forwardIds.slice(0, 2)) {
+        try {
+          const response = await call2("get_forward_msg", { id }, 8e3);
+          for (const item of (response.data?.messages ?? []).slice(0, 10)) {
+            const who = item.sender?.nickname ?? "\u67D0\u4EBA";
+            const body = Array.isArray(item.message) ? segmentsToText(item.message, options.selfId ?? "").text : String(item.message ?? "");
+            if (body.trim() !== "") chunks.push(`${who}\uFF1A${body.slice(0, 80)}`);
+          }
+        } catch {
+        }
+      }
+      if (chunks.length > 0) {
+        message.text = message.text.replace("[\u804A\u5929\u8BB0\u5F55]", `[\u804A\u5929\u8BB0\u5F55]${chunks.join(" / ")}`);
+      }
+    }
     let reply = null;
     try {
       reply = await options.onMessage(message);
@@ -6660,7 +6955,7 @@ function lastUserText(messages) {
 
 // packages/adapter/src/plugin.ts
 var name = "solaris-mind";
-var inject = ["systemPrompt", "tools", "agents", "sessions", "attachments"];
+var inject = ["systemPrompt", "tools", "agents", "sessions"];
 function resolveHomeDir(config) {
   const fromConfig = config.homeDir?.trim();
   if (fromConfig !== void 0 && fromConfig !== "") {
@@ -6679,9 +6974,11 @@ function appendLog(homeDir, file, line) {
 var FATHER = { name: "\u7238", relation: "father" };
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var singletons = globalThis;
+var SELF_URL = import.meta.url;
 function apply2(ctx, config = {}) {
   if (Object.keys(config).length === 0) return {};
   const homeDir = resolveHomeDir(config);
+  const stops = [];
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
   appendLog(homeDir, "host.ndjson", {
@@ -6697,6 +6994,40 @@ function apply2(ctx, config = {}) {
   let bridge = null;
   const pendingQq = [];
   const agentsService = ctx.agents;
+  const resumeHer = async () => {
+    const live = herAgent();
+    if (live !== void 0) return live;
+    if (config.sessionId === void 0 || agentsService === void 0) return void 0;
+    try {
+      const resumable = agentsService;
+      if (typeof resumable.resume !== "function") return void 0;
+      const candidates = config.sessionId.startsWith("session-") ? [config.sessionId, config.sessionId.slice("session-".length)] : [config.sessionId, `session-${config.sessionId}`];
+      let handle;
+      let lastError;
+      for (const candidate of candidates) {
+        try {
+          handle = await resumable.resume({ resumeSessionId: candidate });
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (handle === void 0) throw lastError;
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "session-resumed",
+        sessionId: config.sessionId
+      });
+      return handle.agent;
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "session-resume-failed",
+        error: String(error).slice(0, 160)
+      });
+      return void 0;
+    }
+  };
   const herAgent = () => {
     const agents = agentsService;
     if (agents === void 0 || config.sessionId === void 0) return void 0;
@@ -6705,9 +7036,9 @@ function apply2(ctx, config = {}) {
       return config.sessionId === void 0 ? true : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     });
   };
-  const flushQq = () => {
+  const flushQq = async () => {
     if (bridge === null || pendingQq.length === 0) return;
-    const target = herAgent();
+    const target = await resumeHer();
     if (target === void 0) {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -6730,39 +7061,294 @@ function apply2(ctx, config = {}) {
       });
     }
   };
-  const attachmentsService = ctx.attachments;
+  const pickService = (name2) => {
+    try {
+      return ctx.get?.(name2);
+    } catch {
+      return void 0;
+    }
+  };
+  const attachmentsService = pickService("attachments");
+  const withImages = async (text, urls) => {
+    const plain = [{ type: "text", text }];
+    if (urls.length === 0 || attachmentsService === void 0) return plain;
+    const parts = [{ type: "text", text }];
+    for (const url of urls.slice(0, 2)) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) continue;
+        const bytes = Buffer.from(await response.arrayBuffer());
+        const mediaType = response.headers.get("content-type") ?? "image/jpeg";
+        parts.push({ type: "image", data: bytes.toString("base64"), mediaType });
+      } catch {
+      }
+    }
+    if (parts.length === 1) return plain;
+    try {
+      return await attachmentsService.admitPromptContent(parts);
+    } catch {
+      return plain;
+    }
+  };
   let lastImageUrl = null;
+  const rememberSender = (userId, nickname) => {
+    if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
+    void ensurePerson(
+      nodeFileSystem,
+      homeDir,
+      {
+        qq: userId,
+        ...nickname === null ? {} : { nickname }
+      },
+      /* @__PURE__ */ new Date()
+    ).then((person) => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "person-seen",
+        qq: userId,
+        name: person.preferred ?? person.names?.[0] ?? nickname ?? ""
+      });
+    }).catch(() => void 0);
+  };
+  let recordedSeq;
+  let lastGraphAt = 0;
+  let lastObserveAt = 0;
+  let lastSeenObservation = null;
+  let lastIndexAt = 0;
+  let lastBackupDay = "";
+  const recordSessionTurns = async () => {
+    const agent = herAgent();
+    if (agent === void 0) return;
+    const session = agent.session;
+    const seq = typeof session.seq === "number" ? session.seq : void 0;
+    if (seq === void 0 || typeof session.snapshotEvents !== "function") return;
+    if (recordedSeq === void 0) {
+      recordedSeq = Math.max(0, seq - 20);
+      return;
+    }
+    if (seq <= recordedSeq) return;
+    const events = session.snapshotEvents(recordedSeq, seq);
+    const ledger = joinPath(homeDir, "memory", "events.ndjson");
+    const now = /* @__PURE__ */ new Date();
+    const textOf2 = (payload) => {
+      const data = payload;
+      const content = data?.message?.content;
+      if (!Array.isArray(content)) return "";
+      const parts = [];
+      for (const part of content) {
+        const item = part;
+        if (item.type === "text" && typeof item.text === "string" && item.text.trim() !== "") {
+          parts.push(item.text.trim());
+        }
+        if (item.type === "image") parts.push("[\u56FE\u7247]");
+      }
+      return parts.join("\n").trim();
+    };
+    for (const event of events) {
+      const type = event.type ?? "";
+      if (type !== "user/message" && type !== "assistant/message") continue;
+      const text = textOf2(event.data);
+      if (text === "") continue;
+      const role = type === "assistant/message" ? "assistant" : "user";
+      await appendEventSafe(
+        nodeFileSystem,
+        ledger,
+        { now, timezone: "Asia/Shanghai" },
+        (id, ts) => ({
+          v: 1,
+          id,
+          ts,
+          type: "turn",
+          data: { role, text, source: "dsh" }
+        })
+      ).catch(() => void 0);
+      try {
+        if (role === "assistant") {
+          for (const report of text.matchAll(/<交差>([\s\S]*?)<\/交差>/g)) {
+            const what = (report[1] ?? "").trim().slice(0, 40);
+            if (what !== "") await markReported(nodeFileSystem, homeDir, what);
+          }
+          const promise = /(我答应|我这就去|我马上|回头给你|等会儿给你)/.test(text);
+          if (promise && text.length <= 120) {
+            await addCommitment(nodeFileSystem, homeDir, text.replace(/<[^>]*>/g, "").trim(), "\u7238", now);
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "commitment-added",
+              what: text.slice(0, 40)
+            });
+          }
+        }
+      } catch {
+      }
+    }
+    recordedSeq = seq;
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "turns-recorded",
+      count: events.length,
+      seq
+    });
+  };
+  globalThis.__solarisReload = {
+    stops,
+    config,
+    ctx
+  };
+  const reloadFilePath = joinPath(homeDir, "reload.request");
+  let lastReloadSeen = 0;
+  const maybeReload = async () => {
+    try {
+      const info = await stat2(reloadFilePath);
+      if (info.mtimeMs <= lastReloadSeen) return;
+      lastReloadSeen = info.mtimeMs;
+      const state = globalThis.__solarisReload;
+      if (state === void 0) return;
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "plugin-reloading"
+      });
+      const fresh = await import(`${SELF_URL}?v=${Date.now()}`);
+      if (typeof fresh.apply !== "function") {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "plugin-reload-no-apply"
+        });
+        return;
+      }
+      for (const stop2 of state.stops) {
+        try {
+          stop2();
+        } catch {
+        }
+      }
+      state.stops = [];
+      const flags = globalThis;
+      flags.__solarisHeartbeat = false;
+      flags.__solarisQq = false;
+      fresh.apply(ctx, config);
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "plugin-reloaded"
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "plugin-reload-failed",
+        error: String(error).slice(0, 200)
+      });
+    }
+  };
+  const copyConversation = async () => {
+    if (config.sessionId === void 0) return;
+    try {
+      const root = joinPath(process.env.USERPROFILE ?? "", ".dsh", "sessions");
+      const wanted = `session-${config.sessionId}`;
+      const found = [];
+      for (const project of await readdir2(root)) {
+        const dir = joinPath(root, project, wanted);
+        try {
+          const info = await stat2(joinPath(dir, "session.v4.jsonl.zstd"));
+          if (info.size > 0) found.push(dir);
+        } catch {
+        }
+      }
+      if (found.length === 0) return;
+      const target = joinPath(homeDir, "backups", "conversations");
+      await mkdir2(target, { recursive: true });
+      const stamp2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      const source = joinPath(found[0], "session.v4.jsonl.zstd");
+      await writeFile2(joinPath(target, `session-${stamp2}.zstd`), await readFile3(source));
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "conversation-backed-up",
+        source
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "conversation-backup-failed",
+        error: String(error).slice(0, 160)
+      });
+    }
+  };
+  const indexNow = async () => {
+    try {
+      const raw = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^﻿/, ""));
+      const result = await indexNewEvents(nodeFileSystem, homeDir, cfg.embedding, cfg.qdrant);
+      if (result.pushed > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "memory-indexed",
+          pushed: result.pushed,
+          total: result.total
+        });
+      }
+    } catch {
+    }
+  };
+  if (typeof ctx.on === "function") {
+    ctx.on("compaction/start", () => {
+      void recordSessionTurns().catch(() => void 0).then(() => indexNow());
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "pre-compaction-flush"
+      });
+    });
+  }
+  const senderLabel = (userId, who) => qqConfig?.fatherId !== void 0 && userId === qqConfig.fatherId ? "\u7238" : `${who}\uFF08QQ ${userId}\uFF09`;
   const groupBuf = /* @__PURE__ */ new Map();
+  const groupLastDelivered = /* @__PURE__ */ new Map();
   const GROUP_FLUSH_COUNT = 6;
   const GROUP_FLUSH_MS = 9e4;
-  const flushGroups = (force = false) => {
+  const GROUP_COOLDOWN_MS = 12e4;
+  const flushGroups = async (force = false) => {
     const now = Date.now();
     for (const [groupId, buf] of groupBuf) {
-      const due = force || buf.lines.length >= GROUP_FLUSH_COUNT || now - buf.firstAt >= GROUP_FLUSH_MS;
-      if (!due || buf.lines.length === 0) continue;
+      const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
+      const aged = now - buf.firstAt >= GROUP_FLUSH_MS;
+      if (!force && !enough && !aged) continue;
+      if (buf.lines.length === 0) continue;
+      const lastAt = groupLastDelivered.get(groupId) ?? 0;
+      if (!force && now - lastAt < GROUP_COOLDOWN_MS) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "group-cooling",
+          groupId,
+          waitMs: GROUP_COOLDOWN_MS - (now - lastAt)
+        });
+        continue;
+      }
       groupBuf.delete(groupId);
-      const target = herAgent();
+      const target = await resumeHer();
       if (target === void 0) {
-        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-drop", groupId, lines: buf.lines.length });
+        buf.lines = buf.lines.slice(-5);
+        buf.images = buf.images.slice(-1);
+        buf.firstAt = now;
+        groupBuf.set(groupId, buf);
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "group-waiting",
+          groupId,
+          lines: buf.lines.length
+        });
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
+      const text = [
+        "\uFF08\u7FA4\u91CC\u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A",
+        ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
+        "\uFF09",
+        "\uFF08\u60F3\u63A5\u8BDD\u5C31\u7528 qq_reply \u53D1\u5230\u7FA4\u91CC\uFF1B\u4E0D\u60F3\u7406\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09"
+      ].join("\n");
+      const content = await withImages(text, buf.images);
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [
-          {
-            type: "text",
-            text: [
-              "\uFF08\u7FA4\u91CC\u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A",
-              ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
-              "\uFF09",
-              "\uFF08\u60F3\u63A5\u8BDD\u5C31\u7528 qq_reply \u53D1\u5230\u7FA4\u91CC\uFF1B\u4E0D\u60F3\u7406\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09"
-            ].join("\n")
-          }
-        ],
+        content,
         source: { kind: "user" }
       });
+      groupLastDelivered.set(groupId, now);
       appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
     }
   };
@@ -6777,37 +7363,58 @@ function apply2(ctx, config = {}) {
       onInbound: (message) => {
         lastImageUrl = message.imageSources[0] ?? null;
         const groups = qqConfig.groups ?? [];
+        const groupOpen = qqConfig.allowAllGroups === true;
         if (message.kind === "group") {
           const groupId = message.groupId ?? "";
-          if (groups.length > 0 && !groups.includes(groupId)) {
+          if (!groupOpen && (groups.length === 0 || !groups.includes(groupId))) {
             appendLog(homeDir, "host.ndjson", {
               ts: (/* @__PURE__ */ new Date()).toISOString(),
               event: "group-ignored",
               groupId,
-              why: "\u4E0D\u5728\u767D\u540D\u5355"
+              why: groups.length === 0 ? "\u7FA4\u804A\u5173\u95ED\uFF08\u767D\u540D\u5355\u4E3A\u7A7A\uFF09" : "\u4E0D\u5728\u767D\u540D\u5355"
             });
             return true;
           }
           const who = message.card ?? message.nickname ?? message.userId;
-          const calledMe = message.mentionedSelf || /索拉里斯/.test(message.text);
+          rememberSender(message.userId, who);
+          const calledMe = message.mentionedSelf || /索拉里斯|小索拉|solaris/i.test(message.text);
           if (calledMe) {
             bridge?.setTarget({ kind: "group", id: groupId });
-            pendingQq.push({
-              text: `\uFF08\u7FA4\u91CC ${who} \u53EB\u4E86\u6211\uFF1A${message.text}\uFF09
-\uFF08\u8981\u56DE\u5C31 qq_reply\uFF0C\u53D1\u5230\u7FA4\u91CC\u3002\uFF09`,
-              at: Date.now()
-            });
+            const mentionedText = `\uFF08\u7FA4\u91CC ${senderLabel(message.userId, who)} \u5728\u53EB\u6211\uFF1A${message.text}\uFF09
+\uFF08\u8981\u56DE\u5C31 qq_reply\uFF0C\u53D1\u5230\u7FA4\u91CC\u3002\uFF09`;
+            const mentionPic = message.imageSources[0];
+            const mentionTarget = herAgent();
+            if (mentionPic !== void 0 && mentionTarget !== void 0) {
+              void (async () => {
+                const content = await withImages(mentionedText, [mentionPic]);
+                mentionTarget.followup({
+                  id: `qq-mention-${Date.now().toString(36)}`,
+                  role: "user",
+                  content,
+                  source: { kind: "user" }
+                });
+                appendLog(homeDir, "host.ndjson", {
+                  ts: (/* @__PURE__ */ new Date()).toISOString(),
+                  event: "group-mentioned-image",
+                  groupId
+                });
+              })();
+            } else {
+              pendingQq.push({ text: mentionedText, at: Date.now() });
+              void flushQq();
+            }
             appendLog(homeDir, "host.ndjson", {
               ts: (/* @__PURE__ */ new Date()).toISOString(),
               event: "group-mentioned",
               groupId,
               from: who
             });
-            flushQq();
             return true;
           }
-          const buf = groupBuf.get(groupId) ?? { lines: [], firstAt: Date.now() };
-          buf.lines.push(`${who}\uFF1A${message.text}`);
+          const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
+          buf.lines.push(`${senderLabel(message.userId, who)}\uFF1A${message.text}`);
+          const pic = message.imageSources[0];
+          if (pic !== void 0 && buf.images.length < 2) buf.images.push(pic);
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
           appendLog(homeDir, "host.ndjson", {
@@ -6819,7 +7426,7 @@ function apply2(ctx, config = {}) {
           return true;
         }
         bridge?.setTarget({ kind: "private", id: message.userId });
-        const incoming = `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09
+        const incoming = `\uFF08QQ \u4E0A${senderLabel(message.userId, message.nickname ?? "\u4ED6")}\u8BF4\uFF1A${message.text}\uFF09
 \uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`;
         const imageUrl = message.imageSources[0];
         const where = herAgent();
@@ -6852,7 +7459,7 @@ function apply2(ctx, config = {}) {
                 error: String(error).slice(0, 120)
               });
               pendingQq.push({ text: incoming, at: Date.now() });
-              flushQq();
+              void flushQq();
             }
           })();
           appendLog(homeDir, "host.ndjson", {
@@ -6874,16 +7481,60 @@ function apply2(ctx, config = {}) {
           from: message.nickname ?? message.userId,
           chars: message.text.length
         });
-        flushQq();
+        void flushQq();
         return true;
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), ...entry })
     });
+    stops.push(() => bridge?.stop());
     appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "qq-bridge-start" });
+    const retryResume = (left) => {
+      if (left <= 0) return;
+      void resumeHer().then((agent) => {
+        if (agent === void 0) {
+          setTimeout(() => retryResume(left - 1), 5e3).unref?.();
+        }
+      }).catch(() => setTimeout(() => retryResume(left - 1), 5e3).unref?.());
+    };
+    retryResume(10);
+    try {
+      if (config.sessionId !== void 0) {
+        const controller = pickService("sessionController");
+        if (controller?.resume === void 0) {
+        } else {
+          void controller.resume(config.sessionId).then(() => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "session-resumed",
+              sessionId: config.sessionId
+            });
+          }).catch((error) => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "session-resume-failed",
+              error: String(error).slice(0, 160)
+            });
+          });
+        }
+      }
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "session-resume-threw",
+        error: String(error).slice(0, 160)
+      });
+    }
   }
   if (ctx.tools !== void 0) {
     const bridgeRef = bridge;
-    void registerHerTools(ctx.tools, homeDir, {
+    const toolRegistry = {
+      register: (definition) => {
+        const disposer = ctx.tools.register(definition);
+        if (typeof disposer === "function") stops.push(disposer);
+        return disposer;
+      }
+    };
+    void registerHerTools(toolRegistry, homeDir, {
       ...bridgeRef === null ? {} : { sendQq: (text) => bridgeRef.reply(text) },
       listStickers: async () => {
         try {
@@ -6949,8 +7600,104 @@ function apply2(ctx, config = {}) {
           // 短 tick：只推进状态，不思考（不花模型钱）
           onTick: async () => {
             await tickEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
-            flushQq();
+            await maybeReload();
+            void flushQq();
             flushGroups();
+            if (Date.now() - lastObserveAt > 5 * 6e4) {
+              lastObserveAt = Date.now();
+              try {
+                const record = await observeOnce(nodeFileSystem, {
+                  homeDir,
+                  now: /* @__PURE__ */ new Date(),
+                  timezone: "Asia/Shanghai",
+                  config: { apps: [], tier: "activity", titles: false },
+                  previous: lastSeenObservation
+                });
+                lastSeenObservation = record.observation;
+                if (record.recorded) {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: (/* @__PURE__ */ new Date()).toISOString(),
+                    event: "observed",
+                    note: record.line ?? ""
+                  });
+                }
+              } catch (error) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: (/* @__PURE__ */ new Date()).toISOString(),
+                  event: "observe-failed",
+                  error: String(error).slice(0, 160)
+                });
+              }
+            }
+            if (Date.now() - lastIndexAt > 5 * 6e4) {
+              lastIndexAt = Date.now();
+              try {
+                const raw = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
+                const cfg = JSON.parse(raw.replace(/^\uFEFF/, ""));
+                const result = await indexNewEvents(
+                  nodeFileSystem,
+                  homeDir,
+                  cfg.embedding,
+                  cfg.qdrant
+                );
+                if (result.pushed > 0) {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: (/* @__PURE__ */ new Date()).toISOString(),
+                    event: "memory-indexed",
+                    pushed: result.pushed,
+                    total: result.total
+                  });
+                }
+              } catch {
+              }
+            }
+            {
+              const nowDate = /* @__PURE__ */ new Date();
+              const day = nowDate.toISOString().slice(0, 10);
+              if (nowDate.getHours() >= 3 && lastBackupDay !== day) {
+                lastBackupDay = day;
+                void runBackup(nodeFileSystem, { homeDir, now: nowDate }).then(async () => {
+                  await copyConversation();
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: (/* @__PURE__ */ new Date()).toISOString(),
+                    event: "backup-done"
+                  });
+                }).catch((error) => {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: (/* @__PURE__ */ new Date()).toISOString(),
+                    event: "backup-failed",
+                    error: String(error).slice(0, 160)
+                  });
+                });
+              }
+            }
+            try {
+              const ruminate = await readRumination(nodeFileSystem, homeDir);
+              const { state: nextRumination, effects } = advance(ruminate, Date.now());
+              if (effects.length > 0) {
+                const current = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date());
+                const next = applyEffects(current, effects, Date.now());
+                await saveEmotion(nodeFileSystem, homeDir, next);
+                appendLog(homeDir, "host.ndjson", {
+                  ts: (/* @__PURE__ */ new Date()).toISOString(),
+                  event: "rumination-effects",
+                  effects: effects.map((item) => item.event)
+                });
+              }
+              await writeRumination(nodeFileSystem, homeDir, nextRumination);
+            } catch {
+            }
+            await recordSessionTurns().catch(() => void 0);
+            if (Date.now() - lastGraphAt > 5 * 6e4) {
+              lastGraphAt = Date.now();
+              await syncEntitiesToGraph(nodeFileSystem, homeDir).then(
+                (count) => appendLog(homeDir, "host.ndjson", {
+                  ts: (/* @__PURE__ */ new Date()).toISOString(),
+                  event: "graph-synced",
+                  triples: count
+                })
+              ).catch(() => void 0);
+            }
           },
           // 情绪到阈值才叫醒——平静时想也没用
           // 只叫醒她那一条会话（标题匹配），别插进别人的对话
@@ -6992,7 +7739,15 @@ function apply2(ctx, config = {}) {
       });
       if (config.forceWake === true) void beating.wake();
     }
-    const mind2 = registerMind(ctx, { homeDir });
+    const recordingCtx = {
+      provide: (name2, value) => {
+        const disposer = ctx.provide(name2, value);
+        if (typeof disposer === "function") stops.push(disposer);
+        return disposer;
+      },
+      ...typeof ctx.effect === "function" ? { effect: ctx.effect.bind(ctx) } : {}
+    };
+    const mind2 = registerMind(recordingCtx, { homeDir });
     applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
     return mind2;
   }
@@ -7751,8 +8506,13 @@ ${hostLine}`;
       const text = lastUserText(messages);
       const sessionId = resolveSessionId(payload);
       if (!hers.has(sessionId)) {
-        const match = matchWake(text);
-        if (match !== null) claim(payload.agent, "prestep", match.rest);
+        const pinned = config.sessionId !== void 0 && sessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+        if (pinned) {
+          claim(payload.agent, "prestep", text);
+        } else {
+          const match = matchWake(text);
+          if (match !== null) claim(payload.agent, "prestep", match.rest);
+        }
       }
       if (hers.has(sessionId)) {
         napping = false;

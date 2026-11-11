@@ -41,6 +41,8 @@ export interface InboundMessage {
   card: string | null;
   /** 这条消息里有没有 @她。 */
   mentionedSelf: boolean;
+  /** 合并转发的 id（NapCat 的 forward 段）。 */
+  forwardIds: string[];
   /** 有几张图。她看不见图，但得知道有。 */
   images: number;
   /** 图在哪（file:// 或 http(s)://）。取不到的为空。 */
@@ -146,6 +148,11 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
   const images = Array.isArray(event.message)
     ? imageSegments.length
     : (event.raw_message ?? "").includes("[CQ:image") ? 1 : 0;
+  const forwardIds = (Array.isArray(event.message) ? event.message : [])
+    .filter((segment) => segment.type === "forward")
+    .map((segment) => segment.data?.["id"] ?? segment.data?.["res_id"])
+    .filter((value): value is string => typeof value === "string" && value !== "");
+
   const imageSources = imageSegments
     .map((segment) => segment.data?.["url"] ?? segment.data?.["file"])
     .filter((value): value is string => typeof value === "string" && value !== "");
@@ -166,6 +173,7 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     nickname: event.sender?.nickname ?? null,
     card: typeof event.sender?.card === "string" && event.sender.card.trim() !== "" ? event.sender.card.trim() : null,
     mentionedSelf: parsed.mentionedSelf,
+    forwardIds,
     images,
     imageSources,
   };

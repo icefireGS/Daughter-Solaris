@@ -1,6 +1,7 @@
 import {
   buildReply,
   parseInbound,
+  segmentsToText,
   threadOf,
   type InboundMessage,
   type OneBotEvent,
@@ -192,6 +193,30 @@ export function connect(options: ClientOptions): ClientHandle {
       mentionedSelf: message.mentionedSelf,
       length: message.text.length,
     });
+
+    // 合并转发：NapCat 只给一个 id，内容要另取
+    if (message.forwardIds.length > 0) {
+      const chunks: string[] = [];
+      for (const id of message.forwardIds.slice(0, 2)) {
+        try {
+          const response = (await call("get_forward_msg", { id }, 8000)) as {
+            data?: { messages?: Array<{ sender?: { nickname?: string }; message?: unknown }> };
+          };
+          for (const item of (response.data?.messages ?? []).slice(0, 10)) {
+            const who = item.sender?.nickname ?? "某人";
+            const body = Array.isArray(item.message)
+              ? segmentsToText(item.message as never, options.selfId ?? "").text
+              : String(item.message ?? "");
+            if (body.trim() !== "") chunks.push(`${who}：${body.slice(0, 80)}`);
+          }
+        } catch {
+          // 取不到就保留占位
+        }
+      }
+      if (chunks.length > 0) {
+        message.text = message.text.replace("[聊天记录]", `[聊天记录]${chunks.join(" / ")}`);
+      }
+    }
 
     let reply: string | null = null;
     try {

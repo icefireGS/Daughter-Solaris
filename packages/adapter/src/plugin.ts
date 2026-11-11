@@ -429,6 +429,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastSeenObservation: unknown = null;
   /** 上次建索引的时间。 */
   let lastIndexAt = 0;
+  /** 上次备份的日期（YYYY-MM-DD）。 */
+  let lastBackupDay = "";
 
   /** 把她会话里新发生的对话补进账本——DSH 里的记忆全靠这一步。 */
   const recordSessionTurns = async (): Promise<void> => {
@@ -574,6 +576,75 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
     }
   };
+
+  /** 把她的 DSH 会话文件复制进家里——对话丢了还能翻出来。 */
+  const copyConversation = async (): Promise<void> => {
+    if (config.sessionId === undefined) return;
+    try {
+      const root = joinPath(process.env.USERPROFILE ?? "", ".dsh", "sessions");
+      const wanted = `session-${config.sessionId}`;
+      const found: string[] = [];
+      for (const project of await readdir(root)) {
+        const dir = joinPath(root, project, wanted);
+        try {
+          const info = await stat(joinPath(dir, "session.v4.jsonl.zstd"));
+          if (info.size > 0) found.push(dir);
+        } catch {
+          // 不是这个项目
+        }
+      }
+      if (found.length === 0) return;
+      const target = joinPath(homeDir, "backups", "conversations");
+      await mkdir(target, { recursive: true });
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+      const source = joinPath(found[0]!, "session.v4.jsonl.zstd");
+      await writeFile(joinPath(target, `session-${stamp}.zstd`), await readFile(source));
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "conversation-backed-up",
+        source,
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "conversation-backup-failed",
+        error: String(error).slice(0, 160),
+      });
+    }
+  };
+
+  /** 立刻把新事件推进向量库。 */
+  const indexNow = async (): Promise<void> => {
+    try {
+      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^﻿/, "")) as { embedding?: unknown; qdrant?: unknown };
+      const result = await indexNewEvents(nodeFileSystem, homeDir, cfg.embedding as never, cfg.qdrant as never);
+      if (result.pushed > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "memory-indexed",
+          pushed: result.pushed,
+          total: result.total,
+        });
+      }
+    } catch {
+      // 索引失败不影响她
+    }
+  };
+
+  // 上下文要压缩之前，先把这段时间的对话入账+建索引——
+  // 压缩会剪掉原始消息，等定时器就晚了
+  if (typeof ctx.on === "function") {
+    ctx.on("compaction/start", () => {
+      void recordSessionTurns()
+        .catch(() => undefined)
+        .then(() => indexNow());
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "pre-compaction-flush",
+      });
+    });
+  }
 
   /** 一条消息的发件人怎么写她才能认出来。 */
   const senderLabel = (userId: string, who: string): string =>
@@ -975,6 +1046,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               }
             } catch {
               // 索引失败不影响她
+            }
+          }
+
+          // 备份：每天 03:00 之后跑一次（含她的对话文件）
+          {
+            const nowDate = new Date();
+            const day = nowDate.toISOString().slice(0, 10);
+            if (nowDate.getHours() >= 3 && lastBackupDay !== day) {
+              lastBackupDay = day;
+              void runBackup(nodeFileSystem, { homeDir, now: nowDate })
+                .then(async () => {
+                  await copyConversation();
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "backup-done",
+                  });
+                })
+                .catch((error: unknown) => {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "backup-failed",
+                    error: String(error).slice(0, 160),
+                  });
+                });
             }
           }
 
