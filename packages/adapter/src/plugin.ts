@@ -248,6 +248,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 它不该起心跳、不该连 QQ、不该碰任何会话。
   if (Object.keys(config).length === 0) return {} as Mind;
   const homeDir = resolveHomeDir(config);
+
+  // 接管前先把上一个实例拆掉：反复热重载时别留下多个心跳/桥
+  const previousState = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
+  if (previousState !== undefined) {
+    for (const stop of previousState.stops) {
+      try {
+        stop();
+      } catch {
+        // 拆不掉的就算了
+      }
+    }
+    previousState.stops = [];
+  }
+
   const stops: Array<() => void> = [];
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
