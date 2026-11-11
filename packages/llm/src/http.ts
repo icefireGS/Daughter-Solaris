@@ -88,12 +88,33 @@ export function createHttpLlm(options: HttpLlmOptions): {
 
         const body = (await response.json()) as CompletionBody;
         const text = body.choices?.[0]?.message?.content ?? "";
-        if (text.trim() === "") throw new HttpLlmError("模型没有说完（空回复）");
+
+        // 模型可能只调工具、一个字都不说——那不是"空回复"
+        const rawCalls = (body.choices?.[0]?.message?.tool_calls ?? []) as Array<{
+          id?: string;
+          function?: { name?: string; arguments?: string };
+        }>;
+        const toolCalls = rawCalls.flatMap((call) =>
+          typeof call.function?.name === "string"
+            ? [
+                {
+                  id: call.id ?? "",
+                  name: call.function.name,
+                  arguments: call.function.arguments ?? "{}",
+                },
+              ]
+            : [],
+        );
+
+        if (text.trim() === "" && toolCalls.length === 0) {
+          throw new HttpLlmError("模型没有说完（空回复）");
+        }
 
         return {
           model: options.model,
           text,
           finishReason: "stop",
+          ...(toolCalls.length === 0 ? {} : { toolCalls }),
           usage: {
             inputTokens: body.usage?.prompt_tokens ?? 0,
             outputTokens: body.usage?.completion_tokens ?? 0,
