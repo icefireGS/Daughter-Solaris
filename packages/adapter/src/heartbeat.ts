@@ -67,7 +67,9 @@ export function defaultPrompt(facts: string): string {
  * 宁可不跳，也不要半死不活地报错。
  */
 export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = {}): HeartbeatHandle {
-  const interval = options.intervalMs ?? DEFAULT_INTERVAL;
+  // 测试时用 SOLARIS_HEARTBEAT_MS 缩短间隔，不然要等 15 分钟
+  const fromEnv = Number(process.env.SOLARIS_HEARTBEAT_MS ?? "");
+  const interval = options.intervalMs ?? (Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DEFAULT_INTERVAL);
   const prompt = options.prompt ?? defaultPrompt;
   let timer: ReturnType<typeof setInterval> | null = null;
   let running = false;
