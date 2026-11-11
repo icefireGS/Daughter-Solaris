@@ -89,7 +89,6 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { registerHerTools } from "./tools.js";
-import { createHttpLlm } from "@daughter/llm";
 import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
@@ -643,63 +642,49 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 她自己的 key：日记和梦用它，不占 DSH 额度。 */
-  const diaryLlm = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
-    try {
-      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
-      const cfg = JSON.parse(raw.replace(/^﻿/, "")) as {
-        llm?: { baseUrl?: string; apiKey?: string; model?: string };
-      };
-      if (cfg.llm?.apiKey === undefined || cfg.llm.baseUrl === undefined || cfg.llm.model === undefined) {
-        return null;
-      }
-      return createHttpLlm({
-        baseUrl: cfg.llm.baseUrl,
-        apiKey: cfg.llm.apiKey,
-        model: cfg.llm.model,
-        reasoningEffort: "high",
-      });
-    } catch {
-      return null;
-    }
-  };
-
-  /** 日记与梦：一天一次，晚上写；夜里做梦。 */
+  /**
+   * 日记与梦：不再另调模型（不需要额外 key），
+   * 到点提醒她自己在会话里写——她本来就有文件工具。
+   */
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
-    const llm = await diaryLlm();
-    if (llm === null) return;
+    const target = await resumeHer();
+    if (target === undefined) return;
+
     const now = new Date();
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const hour = now.getHours();
+    const markPath = joinPath(homeDir, "memory", `.dsh-lifeday-${day}`);
+
+    let marked = "";
     try {
-      const today = isoZoned(now, "Asia/Shanghai").slice(0, 10);
-      const day = await pendingDiaryDay(nodeFileSystem, homeDir, now);
-      if (day !== null && (day !== today || now.getHours() >= 22)) {
-        const result = await writeDiary(nodeFileSystem, { homeDir, llm, day, now });
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "diary-written",
-          day,
-          written: result.written,
-          reason: result.reason ?? "",
-        });
-      }
-      const dreamDay = await pendingDreamDay(nodeFileSystem, homeDir, now);
-      if (dreamDay !== null) {
-        const dream = await writeDream(nodeFileSystem, { homeDir, llm, day: dreamDay, now });
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "dream-written",
-          day: dreamDay,
-          relieved: Number(((dream.relieved ?? 0) as number).toFixed(3)),
-        });
-      }
-    } catch (error) {
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "diary-failed",
-        error: String(error).slice(0, 160),
+      marked = (await readFile(markPath, "utf8")).trim();
+    } catch {
+      marked = "";
+    }
+
+    const send = (text: string): void => {
+      target.followup({
+        id: `life-${Date.now().toString(36)}`,
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" },
       });
+    };
+
+    try {
+      if (hour >= 22 && !marked.includes("diary")) {
+        send(`（今天快过完了。想写日记的话，写进 diary/${day}.md；不写也没关系。）`);
+        await writeFile(markPath, `${marked} diary`.trim(), "utf8");
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "diary-prompted", day });
+      } else if (hour >= 1 && hour < 6 && !marked.includes("dream")) {
+        send("（夜深了。想做一场梦就做吧，醒来可以不记得。）");
+        await writeFile(markPath, `${marked} dream`.trim(), "utf8");
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dream-prompted", day });
+      }
+    } catch {
+      // 提醒失败不影响别的
     }
   };
 
