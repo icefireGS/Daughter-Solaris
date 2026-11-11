@@ -72,7 +72,8 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
         } else if (event.type === "turn" && typeof event.data?.text === "string") {
           const body = event.data.text.trim();
           if (body === "") continue;
-          if (body.startsWith("（")) continue;
+          // 只有 user 侧以（开头的是系统旁白；assistant 的（动作）是她自己写的
+          if (event.data.role !== "assistant" && body.startsWith("（")) continue;
           if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "我说" : "他说";
           out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${body}` });
@@ -155,15 +156,18 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         if (query === "") return { text: "没有说要找什么。" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "账本里什么都没有。" };
-        const seen = new Set<string>();
-        const picked: Letter[] = [];
+        const seen = new Map<string, { letter: Letter; count: number }>();
         for (const letter of pickRelevant(letters, query, 8)) {
           const key = letter.text.slice(0, 40);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          picked.push(letter);
+          const hit = seen.get(key);
+          if (hit === undefined) seen.set(key, { letter, count: 1 });
+          else hit.count += 1;
         }
-        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text.slice(0, 120)}`);
+        const lines = [...seen.values()].map(({ letter, count }) => {
+          const body = letter.text.length > 200 ? `${letter.text.slice(0, 200)}…` : letter.text;
+          const times = count > 1 ? `（重复 ${count} 次）` : "";
+          return `${stamp(letter.ts)} ${body}${times}`;
+        });
         return { text: ["翻到了这些：", ...lines].join("\n") };
       },
     }),

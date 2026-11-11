@@ -5639,7 +5639,7 @@ async function readLedger(homeDir) {
         } else if (event.type === "turn" && typeof event.data?.text === "string") {
           const body = event.data.text.trim();
           if (body === "") continue;
-          if (body.startsWith("\uFF08")) continue;
+          if (event.data.role !== "assistant" && body.startsWith("\uFF08")) continue;
           if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
           out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${body}` });
@@ -5704,15 +5704,18 @@ async function registerHerTools(host, homeDir) {
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
-        const seen = /* @__PURE__ */ new Set();
-        const picked = [];
+        const seen = /* @__PURE__ */ new Map();
         for (const letter of pickRelevant(letters, query, 8)) {
           const key = letter.text.slice(0, 40);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          picked.push(letter);
+          const hit = seen.get(key);
+          if (hit === void 0) seen.set(key, { letter, count: 1 });
+          else hit.count += 1;
         }
-        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text.slice(0, 120)}`);
+        const lines = [...seen.values()].map(({ letter, count }) => {
+          const body = letter.text.length > 200 ? `${letter.text.slice(0, 200)}\u2026` : letter.text;
+          const times = count > 1 ? `\uFF08\u91CD\u590D ${count} \u6B21\uFF09` : "";
+          return `${stamp(letter.ts)} ${body}${times}`;
+        });
         return { text: ["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") };
       }
     })
