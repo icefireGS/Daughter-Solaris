@@ -131,6 +131,9 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
       additionalProperties: false,
       properties: { text: { type: "string", required: true } },
     },
+    render: (_args: unknown, value: unknown) => [
+      { type: "text", text: String((value as { text?: string }).text ?? "") },
+    ],
   };
 
   host.register(

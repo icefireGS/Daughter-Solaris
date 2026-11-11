@@ -5682,7 +5682,10 @@ async function registerHerTools(host, homeDir) {
       type: "object",
       additionalProperties: false,
       properties: { text: { type: "string", required: true } }
-    }
+    },
+    render: (_args, value) => [
+      { type: "text", text: String(value.text ?? "") }
+    ]
   };
   host.register(
     defineTool({
