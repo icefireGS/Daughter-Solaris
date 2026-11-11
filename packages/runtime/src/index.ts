@@ -431,7 +431,7 @@ export async function startRuntime(
 
     // 图打开时，顺便告诉她这张图能做什么（不是命令，是选项）
     if (pictures.length > 0) {
-      parts.push("（这张图我看见了。喜欢的话，写 <偷>名字</偷> 留着。）");
+      parts.push("（这张图我看见了。）");
     }
 
     // 图没打开就说实话——不让她对着占位符猜
