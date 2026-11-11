@@ -8,6 +8,8 @@ import {
   parseAppraisal,
   readAppraiseCache,
   addCommitment,
+  addPrinciples,
+  addWant,
   advanceRumination,
   ensurePerson,
   findByQq,
@@ -519,11 +521,12 @@ export async function startRuntime(
     }
 
     // 她调了工具：真的去做，然后把结果当事实回给她
+    const toolAnswers: string[] = [];
     if (answer !== undefined && answer.toolCalls !== undefined) {
       for (const call of answer.toolCalls) {
-        let args: { name?: string } = {};
+        let args: { name?: string; query?: string; text?: string; what?: string } = {};
         try {
-          args = JSON.parse(call.arguments) as { name?: string };
+          args = JSON.parse(call.arguments) as { name?: string; query?: string; text?: string; what?: string };
         } catch {
           continue;
         }
@@ -536,6 +539,24 @@ export async function startRuntime(
           const ext = picture.mediaType.replace("image/", "").replace("jpeg", "jpg");
           await fs.writeBytes(`${homeDir}/stickers/${name}.${ext}`, picture.bytes).catch(() => undefined);
           log("senses.ndjson", { event: "sticker-saved", name });
+        } else if (call.name === "recall") {
+          const q = String(args.query ?? "").slice(0, 40);
+          if (q !== "") {
+            const recalled = await finishWithRecall(`<回忆>${q}</回忆>`, thread);
+            if (recalled.reply !== null && recalled.reply !== "") toolAnswers.push(recalled.reply);
+          }
+        } else if (call.name === "remember") {
+          const text = String(args.text ?? "").slice(0, 80);
+          if (text !== "") {
+            await addPrinciples(fs, homeDir, [text]).catch(() => undefined);
+            log("senses.ndjson", { event: "remembered", text });
+          }
+        } else if (call.name === "want") {
+          const what = String(args.what ?? "").slice(0, 40);
+          if (what !== "") {
+            await addWant(fs, homeDir, { what, since: new Date().toISOString() }).catch(() => undefined);
+            log("senses.ndjson", { event: "wanted", what });
+          }
         } else if (call.name === "send_sticker") {
           if (message !== null) await sendSticker(message.userId, name);
         }
@@ -1536,6 +1557,33 @@ ${body}`;
         type: "object",
         properties: { name: { type: "string", description: "表情的名字" } },
         required: ["name"],
+      },
+    },
+    {
+      name: "recall",
+      description: "翻自己的账本，找过去发生过的事",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "找什么：日期、词、或者一句描述" } },
+        required: ["query"],
+      },
+    },
+    {
+      name: "remember",
+      description: "把自己学到的一条规矩记下来，以后都算数",
+      parameters: {
+        type: "object",
+        properties: { text: { type: "string", description: "要记住的那句话" } },
+        required: ["text"],
+      },
+    },
+    {
+      name: "want",
+      description: "记下一个自己想要的愿望",
+      parameters: {
+        type: "object",
+        properties: { what: { type: "string", description: "想要什么" } },
+        required: ["what"],
       },
     },
   ] as const;
