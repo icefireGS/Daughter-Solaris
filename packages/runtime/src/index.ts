@@ -548,8 +548,22 @@ export async function startRuntime(
         } else if (call.name === "act") {
           const what = String(args.what ?? "").slice(0, 60);
           if (what !== "") {
-            const acted = await finishWithHands(`<动手>${what}</动手>`, thread, person);
-            if (acted.reply !== null && acted.reply !== "") toolAnswers.push(acted.reply);
+            // 长动作放后台：先让她把话说完，做完再补一句
+            void (async () => {
+              const acted = await finishWithHands(`<动手>${what}</动手>`, thread, person).catch(
+                () => null,
+              );
+              if (acted === null || acted.reply === null || acted.reply === "") return;
+              if (fatherQq === undefined) return;
+              const follow = await answerOf(
+                null,
+                null,
+                `（刚才那件事做完了：${acted.reply.slice(0, 200)}）`,
+              ).catch(() => null);
+              if (follow !== null && follow.reply !== null && follow.reply !== "") {
+                qqHandle?.sendPrivate(fatherQq, follow.reply);
+              }
+            })();
           }
         } else if (call.name === "recall") {
           const q = String(args.query ?? "").slice(0, 40);
