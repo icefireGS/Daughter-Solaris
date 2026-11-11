@@ -283,7 +283,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         pendingQq.push({
-          text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）`,
+          text: `（QQ 上${message.nickname ?? "他"}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`,
           at: Date.now(),
         });
         appendLog(homeDir, "host.ndjson", {

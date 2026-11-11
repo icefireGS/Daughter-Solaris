@@ -6642,7 +6642,8 @@ function apply2(ctx, config = {}) {
       ...qqConfig.selfId === void 0 ? {} : { selfId: qqConfig.selfId },
       onInbound: (message) => {
         pendingQq.push({
-          text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09`,
+          text: `\uFF08QQ \u4E0A${message.nickname ?? "\u4ED6"}\u8BF4\uFF1A${message.text}\uFF09
+\uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`,
           at: Date.now()
         });
         appendLog(homeDir, "host.ndjson", {
