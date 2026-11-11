@@ -9,6 +9,7 @@ import {
   readAppraiseCache,
   addCommitment,
   addPrinciples,
+  addRelation,
   addWant,
   advanceRumination,
   ensurePerson,
@@ -524,9 +525,9 @@ export async function startRuntime(
     const toolAnswers: string[] = [];
     if (answer !== undefined && answer.toolCalls !== undefined) {
       for (const call of answer.toolCalls) {
-        let args: { name?: string; query?: string; text?: string; what?: string } = {};
+        let args: Record<string, unknown> = {};
         try {
-          args = JSON.parse(call.arguments) as { name?: string; query?: string; text?: string; what?: string };
+          args = JSON.parse(call.arguments) as Record<string, unknown>;
         } catch {
           continue;
         }
@@ -544,6 +545,29 @@ export async function startRuntime(
           if (what !== "") {
             const looked = await finishWithLooks(`<看>${what}</看>`, thread, person);
             if (looked.reply !== null && looked.reply !== "") toolAnswers.push(looked.reply);
+          }
+        } else if (call.name === "set_call" && message !== null) {
+          const nick = String(args.name ?? "").slice(0, 16);
+          if (nick !== "") {
+            const people = await readEntities(fs, homeDir);
+            const target = findByQq(people, String(message.userId ?? ""));
+            if (target !== undefined) {
+              await setPreferredName(fs, homeDir, target.id, nick).catch(() => null);
+              log("senses.ndjson", { event: "call-changed", to: nick });
+            }
+          }
+        } else if (call.name === "set_relation" && message !== null) {
+          const rel = String(args.rel ?? "").slice(0, 8);
+          if (rel !== "") {
+            const people = await readEntities(fs, homeDir);
+            const target = findByQq(people, String(message.userId ?? ""));
+            if (target !== undefined) {
+              await addRelation(fs, homeDir, target.id, {
+                rel: `是${rel}于`,
+                to: "entity:self",
+              }).catch(() => undefined);
+              log("senses.ndjson", { event: "relation-set", rel: `是${rel}于` });
+            }
           }
         } else if (call.name === "recall") {
           const q = String(args.query ?? "").slice(0, 40);
@@ -1604,6 +1628,24 @@ ${body}`;
         type: "object",
         properties: { what: { type: "string", description: "看什么：首页 / 序号 / 搜索词" } },
         required: ["what"],
+      },
+    },
+    {
+      name: "set_call",
+      description: "改对眼前这个人的称呼（以后就这么叫他）",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string", description: "以后怎么叫他" } },
+        required: ["name"],
+      },
+    },
+    {
+      name: "set_relation",
+      description: "认定眼前这个人跟自己的关系（要自己确认过才算）",
+      parameters: {
+        type: "object",
+        properties: { rel: { type: "string", description: "关系：爸、妈、哥、朋友…" } },
+        required: ["rel"],
       },
     },
   ] as const;
