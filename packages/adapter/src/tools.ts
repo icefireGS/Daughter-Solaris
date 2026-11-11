@@ -54,6 +54,9 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
           data?: { role?: string; text?: string; kind?: string; what?: string };
         };
         const ts = event.ts ?? "";
+        // 测试对话不进回忆；注入块（以"（"开头的长文本）也不是她自己说的话
+        const data = event.data as { test?: boolean } | undefined;
+        if (data?.test === true) continue;
         if (event.type === "note" && typeof event.data?.what === "string") {
           const label =
             event.data.kind === "watched"
@@ -69,6 +72,8 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
         } else if (event.type === "turn" && typeof event.data?.text === "string") {
           const body = event.data.text.trim();
           if (body === "") continue;
+          if (body.startsWith("（")) continue;
+          if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "我说" : "他说";
           out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${body}` });
         }
@@ -150,8 +155,15 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         if (query === "") return { text: "没有说要找什么。" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "账本里什么都没有。" };
-        const picked = pickRelevant(letters, query, 8);
-        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text}`);
+        const seen = new Set<string>();
+        const picked: Letter[] = [];
+        for (const letter of pickRelevant(letters, query, 8)) {
+          const key = letter.text.slice(0, 40);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          picked.push(letter);
+        }
+        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text.slice(0, 120)}`);
         return { text: ["翻到了这些：", ...lines].join("\n") };
       },
     }),
@@ -225,11 +237,10 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
       execute: async () => {
         const parts: string[] = [];
         try {
-          const emotion = JSON.parse(await readFile(join(homeDir, "emotion.json"), "utf8")) as {
-            state?: Record<string, number>;
-            baseline?: Record<string, number>;
-          };
-          const state = emotion.state ?? {};
+          const state = JSON.parse(await readFile(join(homeDir, "emotion.json"), "utf8")) as Record<
+            string,
+            number
+          >;
           parts.push(
             `情绪 愉悦${state.valence} 能量${state.energy} 焦虑${state.anxiety} 烦躁${state.irritation} 孤独${state.loneliness} 安心${state.security}`,
           );
@@ -237,11 +248,14 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
           parts.push("情绪读不到");
         }
         try {
-          const state = JSON.parse(await readFile(join(homeDir, "state.json"), "utf8")) as {
-            mood?: string;
-            doing?: string;
+          const life = JSON.parse(await readFile(join(homeDir, "state.json"), "utf8")) as {
+            mood?: { valence?: number; energy?: number; labels?: string[] };
+            doing?: { current?: string };
           };
-          parts.push(`心情 ${state.mood ?? "?"}｜手头 ${state.doing ?? "?"}`);
+          const labels = (life.mood?.labels ?? []).join("、");
+          parts.push(
+            `心情 ${labels === "" ? "说不上" : labels}｜手头 ${life.doing?.current ?? "?"}`,
+          );
         } catch {
           parts.push("状态读不到");
         }

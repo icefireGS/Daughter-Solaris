@@ -5631,12 +5631,16 @@ async function readLedger(homeDir) {
       try {
         const event = JSON.parse(line);
         const ts = event.ts ?? "";
+        const data = event.data;
+        if (data?.test === true) continue;
         if (event.type === "note" && typeof event.data?.what === "string") {
           const label = event.data.kind === "watched" ? "\u770B" : event.data.kind === "wished" ? "\u60F3" : event.data.kind === "heard" ? "\u542C\u5230" : event.data.kind === "felt" ? "\u5FC3\u91CC" : "";
           out.push({ id: event.id ?? `${ts}-n`, ts, text: `${label}\uFF1A${event.data.what}`, kind: event.data.kind });
         } else if (event.type === "turn" && typeof event.data?.text === "string") {
           const body = event.data.text.trim();
           if (body === "") continue;
+          if (body.startsWith("\uFF08")) continue;
+          if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
           out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${body}` });
         }
@@ -5700,8 +5704,15 @@ async function registerHerTools(host, homeDir) {
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
-        const picked = pickRelevant(letters, query, 8);
-        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text}`);
+        const seen = /* @__PURE__ */ new Set();
+        const picked = [];
+        for (const letter of pickRelevant(letters, query, 8)) {
+          const key = letter.text.slice(0, 40);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          picked.push(letter);
+        }
+        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text.slice(0, 120)}`);
         return { text: ["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") };
       }
     })
@@ -5769,8 +5780,7 @@ async function registerHerTools(host, homeDir) {
       execute: async () => {
         const parts = [];
         try {
-          const emotion = JSON.parse(await readFile2(join2(homeDir, "emotion.json"), "utf8"));
-          const state = emotion.state ?? {};
+          const state = JSON.parse(await readFile2(join2(homeDir, "emotion.json"), "utf8"));
           parts.push(
             `\u60C5\u7EEA \u6109\u60A6${state.valence} \u80FD\u91CF${state.energy} \u7126\u8651${state.anxiety} \u70E6\u8E81${state.irritation} \u5B64\u72EC${state.loneliness} \u5B89\u5FC3${state.security}`
           );
@@ -5778,8 +5788,11 @@ async function registerHerTools(host, homeDir) {
           parts.push("\u60C5\u7EEA\u8BFB\u4E0D\u5230");
         }
         try {
-          const state = JSON.parse(await readFile2(join2(homeDir, "state.json"), "utf8"));
-          parts.push(`\u5FC3\u60C5 ${state.mood ?? "?"}\uFF5C\u624B\u5934 ${state.doing ?? "?"}`);
+          const life = JSON.parse(await readFile2(join2(homeDir, "state.json"), "utf8"));
+          const labels = (life.mood?.labels ?? []).join("\u3001");
+          parts.push(
+            `\u5FC3\u60C5 ${labels === "" ? "\u8BF4\u4E0D\u4E0A" : labels}\uFF5C\u624B\u5934 ${life.doing?.current ?? "?"}`
+          );
         } catch {
           parts.push("\u72B6\u6001\u8BFB\u4E0D\u5230");
         }
