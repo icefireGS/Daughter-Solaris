@@ -571,8 +571,13 @@ export async function startRuntime(
           }
         } else if (call.name === "recall") {
           const q = String(args.query ?? "").slice(0, 40);
+          log("senses.ndjson", { event: "recall-call", q });
           if (q !== "") {
             const recalled = await finishWithRecall(`<回忆>${q}</回忆>`, thread);
+            log("senses.ndjson", {
+              event: "recall-result",
+              has: recalled.reply === null ? -1 : recalled.reply.length,
+            });
             if (recalled.reply !== null && recalled.reply !== "") toolAnswers.push(recalled.reply);
           }
         } else if (call.name === "remember") {
