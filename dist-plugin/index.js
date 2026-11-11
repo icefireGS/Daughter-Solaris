@@ -5642,7 +5642,9 @@ async function readLedger(homeDir) {
           if (event.data.role !== "assistant" && body.startsWith("\uFF08")) continue;
           if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
-          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${body}` });
+          const cleaned = stripLegacyTags(body);
+          if (cleaned === "") continue;
+          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${cleaned}` });
         }
       } catch {
       }
@@ -5651,6 +5653,9 @@ async function readLedger(homeDir) {
     return [];
   }
   return out;
+}
+function stripLegacyTags(text) {
+  return text.replace(/<([^<>\n]{1,20})>[\s\S]*?<\/\1>/g, " ").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
 }
 function pickRelevant(letters, query, limit) {
   const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
@@ -5704,8 +5709,18 @@ async function registerHerTools(host, homeDir) {
         if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
+        const candidates = pickRelevant(letters, query, 16);
+        const ordered = [];
+        for (const side of ["\u4ED6\u8BF4", "\u6211\u8BF4"]) {
+          const mine = candidates.filter((letter) => letter.text.startsWith(side)).slice(0, 3);
+          for (const letter of mine) if (!ordered.includes(letter)) ordered.push(letter);
+        }
+        for (const letter of candidates) {
+          if (ordered.length >= 8) break;
+          if (!ordered.includes(letter)) ordered.push(letter);
+        }
         const seen = /* @__PURE__ */ new Map();
-        for (const letter of pickRelevant(letters, query, 8)) {
+        for (const letter of ordered) {
           const key = letter.text.slice(0, 40);
           const hit = seen.get(key);
           if (hit === void 0) seen.set(key, { letter, count: 1 });
@@ -5784,8 +5799,9 @@ async function registerHerTools(host, homeDir) {
         const parts = [];
         try {
           const state = JSON.parse(await readFile2(join2(homeDir, "emotion.json"), "utf8"));
+          const n = (key) => Number(state[key] ?? 0).toFixed(2);
           parts.push(
-            `\u60C5\u7EEA \u6109\u60A6${state.valence} \u80FD\u91CF${state.energy} \u7126\u8651${state.anxiety} \u70E6\u8E81${state.irritation} \u5B64\u72EC${state.loneliness} \u5B89\u5FC3${state.security}`
+            `\u60C5\u7EEA \u6109\u60A6${n("valence")} \u80FD\u91CF${n("energy")} \u7126\u8651${n("anxiety")} \u70E6\u8E81${n("irritation")} \u5B64\u72EC${n("loneliness")} \u5B89\u5FC3${n("security")}`
           );
         } catch {
           parts.push("\u60C5\u7EEA\u8BFB\u4E0D\u5230");

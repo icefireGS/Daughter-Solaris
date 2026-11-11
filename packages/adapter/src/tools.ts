@@ -76,7 +76,9 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
           if (event.data.role !== "assistant" && body.startsWith("（")) continue;
           if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "我说" : "他说";
-          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${body}` });
+          const cleaned = stripLegacyTags(body);
+          if (cleaned === "") continue;
+          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${cleaned}` });
         }
       } catch {
         // 坏行跳过
@@ -86,6 +88,15 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
     return [];
   }
   return out;
+}
+
+/** 旧架构留下的标签（<看>、<用>、<回忆>…）不是她说的话，念出来之前剥掉。 */
+function stripLegacyTags(text: string): string {
+  return text
+    .replace(/<([^<>\n]{1,20})>[\s\S]*?<\/\1>/g, " ")
+    .replace(/<[^<>\n]{1,40}\/?>/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
 }
 
 /** 很朴素的相关度：字面命中越多越靠前，最近的话优先一点。 */
@@ -156,8 +167,19 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         if (query === "") return { text: "没有说要找什么。" };
         const letters = await readLedger(homeDir);
         if (letters.length === 0) return { text: "账本里什么都没有。" };
+        const candidates = pickRelevant(letters, query, 16);
+        // 他说/我说都该出现：先各拿 3 条，再按相关度补满 8 条
+        const ordered: Letter[] = [];
+        for (const side of ["他说", "我说"]) {
+          const mine = candidates.filter((letter) => letter.text.startsWith(side)).slice(0, 3);
+          for (const letter of mine) if (!ordered.includes(letter)) ordered.push(letter);
+        }
+        for (const letter of candidates) {
+          if (ordered.length >= 8) break;
+          if (!ordered.includes(letter)) ordered.push(letter);
+        }
         const seen = new Map<string, { letter: Letter; count: number }>();
-        for (const letter of pickRelevant(letters, query, 8)) {
+        for (const letter of ordered) {
           const key = letter.text.slice(0, 40);
           const hit = seen.get(key);
           if (hit === undefined) seen.set(key, { letter, count: 1 });
@@ -245,8 +267,9 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
             string,
             number
           >;
+          const n = (key: string): string => Number(state[key] ?? 0).toFixed(2);
           parts.push(
-            `情绪 愉悦${state.valence} 能量${state.energy} 焦虑${state.anxiety} 烦躁${state.irritation} 孤独${state.loneliness} 安心${state.security}`,
+            `情绪 愉悦${n("valence")} 能量${n("energy")} 焦虑${n("anxiety")} 烦躁${n("irritation")} 孤独${n("loneliness")} 安心${n("security")}`,
           );
         } catch {
           parts.push("情绪读不到");
