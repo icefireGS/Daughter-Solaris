@@ -1276,6 +1276,16 @@ ${body}`;
       // 我们只把场合说清楚（谁在说话、有没有叫到她），再告诉她别每句都接。
       const answer = await answerOf(message, null);
       let reply = answer.reply;
+
+      // 工具标签可能残留（她写成文字形式）：发出去之前清掉
+      if (reply.includes("<save_sticker")) {
+        reply = reply
+          .replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "")
+          .replace(/<save_sticker[^>]*\/?>/g, "")
+          .replace(/<\/save_sticker>/g, "")
+          .trim();
+        if (reply === "") return null;
+      }
       if (reply === null) return null;
 
     // 她想留下这张图：<偷>名字</偷>
