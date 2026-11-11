@@ -855,6 +855,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
           flushGroups();
+          // 把她新说的话补进账本（DSH 里的记忆靠这一步）
+          await recordSessionTurns().catch(() => undefined);
         },
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
