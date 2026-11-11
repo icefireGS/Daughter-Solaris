@@ -431,7 +431,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastBackupDay = "";
 
   /** 把她会话里新发生的对话补进账本——DSH 里的记忆全靠这一步。 */
-  const recordSessionTurns = async (): Promise<void> => {
+  const seqFile = joinPath(homeDir, "memory", ".dsh-session-seq");
+  let recording: Promise<void> = Promise.resolve();
+
+  /** 串行化：压缩和回合结束可能同时触发，不能交叠读游标。 */
+  const recordSessionTurns = (): Promise<void> => {
+    recording = recording.then(() => recordSessionTurnsInner()).catch(() => undefined);
+    return recording;
+  };
+
+  const recordSessionTurnsInner = async (): Promise<void> => {
     const agent = herAgent();
     if (agent === undefined) return;
     const session = agent.session as {
@@ -441,12 +450,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const seq = typeof session.seq === "number" ? session.seq : undefined;
     if (seq === undefined || typeof session.snapshotEvents !== "function") return;
     if (recordedSeq === undefined) {
-      // 第一次只从最近一点开始记，不补历史（历史 truths 早就在账本里）
-      recordedSeq = Math.max(0, seq - 20);
-      return;
+      // 游标落盘过就接着上次；否则只从最近 20 条开始（旧历史早在账本里）
+      try {
+        const saved = Number((await readFile(seqFile, "utf8")).trim());
+        if (Number.isFinite(saved) && saved > 0) recordedSeq = Math.min(saved, seq);
+      } catch {
+        recordedSeq = Math.max(0, seq - 20);
+        await writeFile(seqFile, String(recordedSeq), "utf8").catch(() => undefined);
+        return;
+      }
+      await writeFile(seqFile, String(recordedSeq), "utf8").catch(() => undefined);
     }
-    if (seq <= recordedSeq) return;
-    const events = session.snapshotEvents(recordedSeq, seq);
+    const cursor = recordedSeq ?? seq;
+    if (seq <= cursor) return;
+    const events = session.snapshotEvents(cursor, seq);
     const ledger = joinPath(homeDir, "memory", "events.ndjson");
     const now = new Date();
 
@@ -506,6 +523,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     recordedSeq = seq;
+    await writeFile(seqFile, String(seq), "utf8").catch(() => undefined);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "turns-recorded",
