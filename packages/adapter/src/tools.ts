@@ -39,6 +39,7 @@ interface Letter {
   ts: string;
   text: string;
   kind?: string;
+  source?: string;
 }
 
 /** 账本 → 可念的条目。和 runtime 里的读法保持一致。 */
@@ -80,7 +81,14 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
           const who = event.data.role === "assistant" ? "我说" : "他说";
           const cleaned = stripLegacyTags(body);
           if (cleaned === "") continue;
-          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${cleaned}` });
+          out.push({
+            id: event.id ?? `${ts}-t`,
+            ts,
+            text: `${who}：${cleaned}`,
+            ...(typeof (event.data as { source?: string }).source === "string"
+              ? { source: (event.data as { source: string }).source }
+              : {}),
+          });
         }
       } catch {
         // 坏行跳过
@@ -276,7 +284,18 @@ export async function registerHerTools(
           parts.push(lines.join("\n"));
         }
 
-        const letters = await readLedger(homeDir);
+        let compactedAt = "";
+        try {
+          compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+        } catch {
+          compactedAt = "";
+        }
+        // 还在上下文里的对话不用翻：只留压缩点之前（或非 DSH 来源）的事件
+        const visible = (letter: Letter): boolean => {
+          if (letter.source !== "dsh") return true;
+          return compactedAt !== "" && letter.ts <= compactedAt;
+        };
+        const letters = (await readLedger(homeDir)).filter(visible);
         if (letters.length === 0) return { text: parts.length === 0 ? "账本里什么都没有。" : parts.join("\n") };
         // 先试语义 + 字面融合；没配 embedding 或没结果再用字面
         const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);

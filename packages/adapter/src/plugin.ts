@@ -725,6 +725,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
 
     ctx.on("compaction/start", () => {
+      // 记下"上下文从哪儿断开"：这之前的对话已经不在她眼前了
+      void writeFile(joinPath(homeDir, "memory", ".dsh-compacted-at"), new Date().toISOString(), "utf8").catch(
+        () => undefined,
+      );
       void recordSessionTurns()
         .catch(() => undefined)
         .then(() => indexNow());
