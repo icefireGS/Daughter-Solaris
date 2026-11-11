@@ -135,23 +135,22 @@ type DefineTool = (options: Record<string, unknown>) => unknown;
 
 /** 兜底：把参数 spec 转成 JSON Schema（宿主 defineTool 做的事一样）。 */
 function specToSchema(spec: Record<string, unknown> | undefined): Record<string, unknown> {
-  const toSchema = (value: unknown): Record<string, unknown> => {
-    const node = (value ?? {}) as Record<string, unknown>;
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const [name, raw] of Object.entries(spec ?? {})) {
+    const node = (raw ?? {}) as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    for (const key of ["type", "description", "enum", "const", "additionalProperties", "required"] as const) {
+    for (const key of ["type", "description", "enum", "const", "items"] as const) {
       if (node[key] !== undefined) out[key] = node[key];
     }
-    if (node["properties"] !== undefined) {
-      const properties: Record<string, unknown> = {};
-      for (const [name, child] of Object.entries(node["properties"] as Record<string, unknown>)) {
-        properties[name] = toSchema(child);
-      }
-      out["properties"] = properties;
-    }
-    if (node["items"] !== undefined) out["items"] = toSchema(node["items"]);
-    return out;
+    properties[name] = out;
+    if (node["required"] === true) required.push(name);
+  }
+  return {
+    type: "object",
+    properties,
+    ...(required.length === 0 ? {} : { required }),
   };
-  return { type: "object", properties: spec === undefined ? {} : toSchema(spec)["properties"] ?? {}, additionalProperties: false };
 }
 
 function localDefineTool(options: {
@@ -166,7 +165,7 @@ function localDefineTool(options: {
     description: options.description,
     parameters: specToSchema(options.parameters),
     output: {
-      schema: options.output?.schema ?? { type: "object", additionalProperties: true },
+      schema: { type: "object", properties: (options.output?.schema as { properties?: unknown } | undefined)?.properties ?? {} },
       render:
         options.output?.render ??
         ((_args: unknown, value: unknown) => [{ type: "text", text: JSON.stringify(value) }]),

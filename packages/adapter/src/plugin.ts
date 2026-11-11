@@ -525,11 +525,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     // 重启后自动把她的会话拉起来（不用人手动点开）
     if (config.sessionId !== undefined) {
-      const controller = (
-        ctx as unknown as {
-          get?: (name: string) => { resume?: (sessionId: string) => Promise<unknown> } | undefined;
-        }
-      ).get?.("sessionController");
+      const bag = ctx as unknown as {
+        get?: (name: string) => unknown;
+        sessionController?: unknown;
+        session?: unknown;
+        root?: { get?: (name: string) => unknown };
+      };
+      const candidates = [
+        bag.get?.("sessionController"),
+        bag.sessionController,
+        (bag.session as { controller?: unknown } | undefined)?.controller,
+        bag.root?.get?.("sessionController"),
+      ];
+      const controller = candidates.find(
+        (item) =>
+          typeof (item as { resume?: unknown } | undefined)?.resume === "function",
+      ) as { resume: (sessionId: string) => Promise<unknown> } | undefined;
       if (controller?.resume === undefined) {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
