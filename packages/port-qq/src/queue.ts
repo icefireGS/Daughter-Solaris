@@ -16,15 +16,19 @@ export interface QueueOptions {
   /** 队列超过这么长就开始丢后面的——她跟不上，就别假装跟得上。 */
   maxPending?: number;
   onDrop?: (message: InboundMessage, reason: string) => void;
+  /** 任务失败时的回调——以前是静默丢弃，出问题只能猜。 */
+  onError?: (error: unknown) => void;
 }
 
 export class MouthQueue {
   #tail: Promise<unknown> = Promise.resolve();
   #pending = 0;
   readonly #maxPending: number;
+  readonly #onError?: (error: unknown) => void;
 
   constructor(options: QueueOptions = {}) {
     this.#maxPending = options.maxPending ?? 8;
+    this.#onError = options.onError;
   }
 
   get pending(): number {
@@ -41,7 +45,10 @@ export class MouthQueue {
 
     const next = this.#tail
       .then(() => job.run())
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        this.#onError?.(error);
+        return undefined;
+      })
       .finally(() => {
         this.#pending -= 1;
       });

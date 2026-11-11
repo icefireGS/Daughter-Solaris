@@ -252,7 +252,10 @@ export async function startRuntime(
     );
   }
 
-  const mouth = new MouthQueue({ maxPending: 8 });
+  const mouth = new MouthQueue({
+    maxPending: 8,
+    onError: (error: unknown) => log("life-errors.ndjson", { message: `说话失败：${String(error).slice(0, 300)}` }),
+  });
   const stickers = await listStickers(fs, homeDir);
   const bindings = await readBindings(fs, homeDir);
   const fatherQq = bindings.father.qq[0];
