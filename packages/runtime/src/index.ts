@@ -427,7 +427,7 @@ export async function startRuntime(
     }
 
     // 有图才给存图的工具（渐进披露：用得到的时候才出现）
-    const toolsForThisTurn = pictures.length === 0 ? undefined : STICKER_TOOLS;
+    const toolsForThisTurn = STICKER_TOOLS;
 
     // 图打开时，顺便告诉她这张图能做什么（不是命令，是选项）
     if (pictures.length > 0) {
@@ -472,6 +472,14 @@ export async function startRuntime(
         offered: toolsForThisTurn.map((tool) => tool.name),
         called: answer?.toolCalls?.map((call) => call.name) ?? [],
       });
+    }
+
+    // 兜底：她把发表情也写成标签
+    if (answer !== undefined && answer.reply.includes("<send_sticker")) {
+      const sendMatch = /<send_stickers+name="([^"]+)"/.exec(answer.reply);
+      if (sendMatch !== null && message !== null) {
+        await sendSticker(message.userId, String(sendMatch[1]).slice(0, 16));
+      }
     }
 
     // 兜底：她把工具写成标签（<save_sticker name="x">）也执行
@@ -1279,7 +1287,7 @@ ${body}`;
       if (reply === null) return null;
 
       // 工具标签可能残留（她写成文字形式）：发出去之前清掉
-      if (reply.includes("<save_sticker")) {
+      if (reply.includes("<save_sticker") || reply.includes("<send_sticker")) {
         reply = reply
           .replace(/<save_sticker[\s\S]*?<\/save_sticker>/g, "")
           .replace(/<save_sticker[^>]*\/?>/g, "")
