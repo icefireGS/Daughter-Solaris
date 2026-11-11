@@ -174,6 +174,12 @@ export function connect(options: ClientOptions): ClientHandle {
     if (event.post_type === "meta_event") return;
     if (event.post_type !== "message") return;
 
+    // 调试：带图的消息把原始事件形状记下来（NapCat 的 image 段字段各家不同）
+    const raw = JSON.stringify(event);
+    if (raw.includes('"image"')) {
+      log({ ts: new Date().toISOString(), event: "raw-image", raw: raw.slice(0, 900) });
+    }
+
     const message = parseInbound(event, options.selfId ?? "");
     if (message === null) return;
 
