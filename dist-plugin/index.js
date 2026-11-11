@@ -5760,6 +5760,33 @@ async function registerHerTools(host, homeDir) {
       }
     })
   );
+  host.register(
+    defineTool({
+      name: "solaris_peek",
+      description: "\u8C03\u8BD5\u7528\uFF1A\u770B\u4E00\u773C\u5979\u7684\u5F53\u524D\u72B6\u6001\uFF08\u60C5\u7EEA\u3001\u4F1A\u8BDD\u3001\u6700\u8FD1\u7684\u5FC3\u8DF3\uFF09\u3002\u53EA\u8BFB\uFF0C\u4E0D\u6539\u4EFB\u4F55\u4E1C\u897F\u3002",
+      parameters: {},
+      output: textOut,
+      execute: async () => {
+        const parts = [];
+        try {
+          const emotion = JSON.parse(await readFile2(join2(homeDir, "emotion.json"), "utf8"));
+          const state = emotion.state ?? {};
+          parts.push(
+            `\u60C5\u7EEA \u6109\u60A6${state.valence} \u80FD\u91CF${state.energy} \u7126\u8651${state.anxiety} \u70E6\u8E81${state.irritation} \u5B64\u72EC${state.loneliness} \u5B89\u5FC3${state.security}`
+          );
+        } catch {
+          parts.push("\u60C5\u7EEA\u8BFB\u4E0D\u5230");
+        }
+        try {
+          const state = JSON.parse(await readFile2(join2(homeDir, "state.json"), "utf8"));
+          parts.push(`\u5FC3\u60C5 ${state.mood ?? "?"}\uFF5C\u624B\u5934 ${state.doing ?? "?"}`);
+        } catch {
+          parts.push("\u72B6\u6001\u8BFB\u4E0D\u5230");
+        }
+        return { text: parts.join("\n") };
+      }
+    })
+  );
   const fatherOf = (entities) => entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ?? entities.find((entity) => entity.id !== "entity:self");
   host.register(
     defineTool({

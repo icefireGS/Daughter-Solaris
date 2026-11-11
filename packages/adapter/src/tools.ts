@@ -245,8 +245,7 @@ export async function registerHerTools(host: ToolHost, homeDir: string): Promise
         } catch {
           parts.push("状态读不到");
         }
-        return { text: parts.join("
-") };
+        return { text: parts.join("\n") };
       },
     }),
   );
