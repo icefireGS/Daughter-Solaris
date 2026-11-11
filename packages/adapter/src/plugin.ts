@@ -89,6 +89,7 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { registerHerTools } from "./tools.js";
+import { createHttpLlm } from "@daughter/llm";
 import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
@@ -429,6 +430,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastSeenObservation: unknown = null;
   /** 上次备份的日期（YYYY-MM-DD）。 */
   let lastBackupDay = "";
+  /** 上次尝试写日记的时间。 */
+  let lastDiaryAt = 0;
 
   /** 把她会话里新发生的对话补进账本——DSH 里的记忆全靠这一步。 */
   const seqFile = joinPath(homeDir, "memory", ".dsh-session-seq");
@@ -624,6 +627,66 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "conversation-backup-failed",
+        error: String(error).slice(0, 160),
+      });
+    }
+  };
+
+  /** 她自己的 key：日记和梦用它，不占 DSH 额度。 */
+  const diaryLlm = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
+    try {
+      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^﻿/, "")) as {
+        llm?: { baseUrl?: string; apiKey?: string; model?: string };
+      };
+      if (cfg.llm?.apiKey === undefined || cfg.llm.baseUrl === undefined || cfg.llm.model === undefined) {
+        return null;
+      }
+      return createHttpLlm({
+        baseUrl: cfg.llm.baseUrl,
+        apiKey: cfg.llm.apiKey,
+        model: cfg.llm.model,
+        reasoningEffort: "high",
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  /** 日记与梦：一天一次，晚上写；夜里做梦。 */
+  const runDiaryJobs = async (): Promise<void> => {
+    if (Date.now() - lastDiaryAt < 30 * 60_000) return;
+    lastDiaryAt = Date.now();
+    const llm = await diaryLlm();
+    if (llm === null) return;
+    const now = new Date();
+    try {
+      const today = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+      const day = await pendingDiaryDay(nodeFileSystem, homeDir, now);
+      if (day !== null && (day !== today || now.getHours() >= 22)) {
+        const result = await writeDiary(nodeFileSystem, { homeDir, llm, day, now });
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "diary-written",
+          day,
+          written: result.written,
+          reason: result.reason ?? "",
+        });
+      }
+      const dreamDay = await pendingDreamDay(nodeFileSystem, homeDir, now);
+      if (dreamDay !== null) {
+        const dream = await writeDream(nodeFileSystem, { homeDir, llm, day: dreamDay, now });
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "dream-written",
+          day: dreamDay,
+          relieved: Number(((dream.relieved ?? 0) as number).toFixed(3)),
+        });
+      }
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "diary-failed",
         error: String(error).slice(0, 160),
       });
     }
@@ -1046,6 +1109,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               });
             }
           }
+
+          // 日记与梦（每 30 分钟最多试一次，实际一天一次）
+          await runDiaryJobs();
 
           // 备份：每天 03:00 之后跑一次（含她的对话文件）
           {
