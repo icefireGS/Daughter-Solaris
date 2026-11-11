@@ -545,26 +545,6 @@ export async function startRuntime(
             const looked = await finishWithLooks(`<看>${what}</看>`, thread, person);
             if (looked.reply !== null && looked.reply !== "") toolAnswers.push(looked.reply);
           }
-        } else if (call.name === "act") {
-          const what = String(args.what ?? "").slice(0, 60);
-          if (what !== "") {
-            // 长动作放后台：先让她把话说完，做完再补一句
-            void (async () => {
-              const acted = await finishWithHands(`<动手>${what}</动手>`, thread, person).catch(
-                () => null,
-              );
-              if (acted === null || acted.reply === null || acted.reply === "") return;
-              if (fatherQq === undefined) return;
-              const follow = await answerOf(
-                null,
-                null,
-                `（刚才那件事做完了：${acted.reply.slice(0, 200)}）`,
-              ).catch(() => null);
-              if (follow !== null && follow.reply !== null && follow.reply !== "") {
-                qqHandle?.sendPrivate(fatherQq, follow.reply);
-              }
-            })();
-          }
         } else if (call.name === "recall") {
           const q = String(args.query ?? "").slice(0, 40);
           if (q !== "") {
@@ -1623,15 +1603,6 @@ ${body}`;
       parameters: {
         type: "object",
         properties: { what: { type: "string", description: "看什么：首页 / 序号 / 搜索词" } },
-        required: ["what"],
-      },
-    },
-    {
-      name: "act",
-      description: "动手做一件事：打开工具窗口去操作电脑",
-      parameters: {
-        type: "object",
-        properties: { what: { type: "string", description: "要做什么，越具体越好" } },
         required: ["what"],
       },
     },
