@@ -522,6 +522,38 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
     });
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "qq-bridge-start" });
+
+    // 重启后自动把她的会话拉起来（不用人手动点开）
+    if (config.sessionId !== undefined) {
+      const controller = (
+        ctx as unknown as {
+          get?: (name: string) => { resume?: (sessionId: string) => Promise<unknown> } | undefined;
+        }
+      ).get?.("sessionController");
+      if (controller?.resume === undefined) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "session-resume-unavailable",
+        });
+      } else {
+        void controller
+          .resume(config.sessionId)
+          .then(() => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "session-resumed",
+              sessionId: config.sessionId,
+            });
+          })
+          .catch((error: unknown) => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "session-resume-failed",
+              error: String(error).slice(0, 160),
+            });
+          });
+      }
+    }
   }
 
   // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）

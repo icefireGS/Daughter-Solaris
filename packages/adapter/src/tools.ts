@@ -133,12 +133,58 @@ function stamp(ts: string): string {
 
 type DefineTool = (options: Record<string, unknown>) => unknown;
 
+/** 兜底：把参数 spec 转成 JSON Schema（宿主 defineTool 做的事一样）。 */
+function specToSchema(spec: Record<string, unknown> | undefined): Record<string, unknown> {
+  const toSchema = (value: unknown): Record<string, unknown> => {
+    const node = (value ?? {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of ["type", "description", "enum", "const", "additionalProperties", "required"] as const) {
+      if (node[key] !== undefined) out[key] = node[key];
+    }
+    if (node["properties"] !== undefined) {
+      const properties: Record<string, unknown> = {};
+      for (const [name, child] of Object.entries(node["properties"] as Record<string, unknown>)) {
+        properties[name] = toSchema(child);
+      }
+      out["properties"] = properties;
+    }
+    if (node["items"] !== undefined) out["items"] = toSchema(node["items"]);
+    return out;
+  };
+  return { type: "object", properties: spec === undefined ? {} : toSchema(spec)["properties"] ?? {}, additionalProperties: false };
+}
+
+function localDefineTool(options: {
+  name: string;
+  description: string;
+  parameters?: Record<string, unknown>;
+  output?: { schema?: Record<string, unknown>; render?: (args: unknown, value: unknown) => unknown };
+  execute?: (args: Record<string, unknown>, exec: unknown) => unknown;
+}): unknown {
+  return {
+    name: options.name,
+    description: options.description,
+    parameters: specToSchema(options.parameters),
+    output: {
+      schema: options.output?.schema ?? { type: "object", additionalProperties: true },
+      render:
+        options.output?.render ??
+        ((_args: unknown, value: unknown) => [{ type: "text", text: JSON.stringify(value) }]),
+    },
+    execute: options.execute ?? ((): unknown => ({ text: "" })),
+  };
+}
+
 /** 宿主模块在运行时才存在（仓库不装它）。 */
 async function loadDefineTool(): Promise<DefineTool> {
   const name = "@deepseek-ai/dsh-tools";
-  const module = (await import(name)) as { defineTool?: DefineTool };
-  if (typeof module.defineTool !== "function") throw new Error("宿主没有提供 defineTool");
-  return module.defineTool;
+  try {
+    const module = (await import(name)) as { defineTool?: DefineTool };
+    if (typeof module.defineTool === "function") return module.defineTool;
+  } catch {
+    // 打包环境里解析不到宿主包：用本地实现
+  }
+  return localDefineTool as unknown as DefineTool;
 }
 
 export interface ToolExtras {
