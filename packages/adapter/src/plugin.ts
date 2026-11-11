@@ -531,6 +531,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       lastReloadSeen = info.mtimeMs;
       const state = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
       if (state === undefined) return;
+
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "plugin-reloading",
+      });
+
+      // 先把新代码 import 进来；失败就什么都不动，旧的继续跑
+      const fresh = (await import(`${SELF_URL}?v=${Date.now()}`)) as {
+        apply?: (c: HostContextLike, cfg: MindPluginConfig) => unknown;
+      };
+      if (typeof fresh.apply !== "function") {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "plugin-reload-no-apply",
+        });
+        return;
+      }
+
+      // 新代码可用，再停旧的
       for (const stop of state.stops) {
         try {
           stop();
@@ -542,22 +561,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const flags = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
       flags.__solarisHeartbeat = false;
       flags.__solarisQq = false;
+      fresh.apply(ctx, config);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
-        event: "plugin-reloading",
+        event: "plugin-reloaded",
       });
-      const fresh = (await import(`${SELF_URL}?v=${Date.now()}`)) as {
-        apply?: (c: HostContextLike, cfg: MindPluginConfig) => unknown;
-      };
-      if (typeof fresh.apply === "function") {
-        fresh.apply(ctx, config);
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "plugin-reloaded",
-        });
-      }
-    } catch {
-      // 重载失败就继续用旧的
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "plugin-reload-failed",
+        error: String(error).slice(0, 200),
+      });
     }
   };
 
@@ -795,58 +809,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         | { resume?: (sessionId: string) => Promise<unknown> }
         | undefined;
       if (controller?.resume === undefined) {
-        // 兜底：借调度器把会话拉起来（宿主调度器投递时会 activate 会话）
-        const scheduler = pickService("schedule") as
-          | {
-              create(request: unknown, actorSessionId?: string): Promise<unknown>;
-              list(request?: unknown): Promise<{ items: Array<{ id: string; title: string }> }>;
-              edit(request: unknown, actorSessionId?: string): Promise<unknown>;
-            }
-          | undefined;
-        if (scheduler === undefined) {
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "session-resume-unavailable",
-          });
-        } else {
-          const title = "启动唤醒";
-          void scheduler
-            .create(
-              {
-                title,
-                prompt: "（你刚醒来。看看现在什么状态，想自己的事。）",
-                timing: { kind: "after", after_seconds: 3 },
-                target: { kind: "session", sessionId: config.sessionId },
-              },
-              config.sessionId,
-            )
-            .then(async () => {
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "session-resume-via-schedule",
-              });
-              // 20 秒后清掉这条一次性任务，别越堆越多
-              setTimeout(() => {
-                void (async () => {
-                  try {
-                    const listed = await scheduler.list({ active: false });
-                    for (const item of listed.items) {
-                      if (item.title === title) await scheduler.edit({ id: item.id, action: "delete" }, config.sessionId);
-                    }
-                  } catch {
-                    // 清理失败不影响她活着
-                  }
-                })();
-              }, 20_000).unref?.();
-            })
-            .catch((error: unknown) => {
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "session-resume-schedule-failed",
-                error: String(error).slice(0, 160),
-              });
-            });
-        }
       } else {
         void controller
           .resume(config.sessionId)
@@ -979,8 +941,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   note: record.line ?? "",
                 });
               }
-            } catch {
-              // 观察失败不影响她
+            } catch (error) {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "observe-failed",
+                error: String(error).slice(0, 160),
+              });
             }
           }
 
@@ -1089,7 +1055,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   }
 
-  const mind = registerMind(ctx, { homeDir });
+  const recordingCtx = {
+    provide: (name: string, value: unknown): unknown => {
+      const disposer = ctx.provide(name, value);
+      if (typeof disposer === "function") stops.push(disposer as () => void);
+      return disposer;
+    },
+    ...(typeof ctx.effect === "function" ? { effect: ctx.effect.bind(ctx) } : {}),
+  } as unknown as HostContextLike;
+
+  const mind = registerMind(recordingCtx, { homeDir });
     applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
     return mind;
   }
