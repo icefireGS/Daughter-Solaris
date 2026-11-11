@@ -32,6 +32,8 @@ const { Context } = await import("@deepseek-ai/cordis");
 const ctx = new Context();
 // 宿主里 systemPrompt 永远在（dsh-system-prompt 是核心包）；
 // 这里给个桩，让插件的 inject 能解析。
+ctx.provide("agents", { roots: () => [] });
+ctx.provide("sessions", { flush: async () => true });
 ctx.provide("systemPrompt", { section() {} });
 ctx.provide("tools", { guard() {} });
 ctx.provide("llm", { async *stream() {} });

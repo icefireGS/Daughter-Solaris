@@ -110,7 +110,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "agents", "sessions", "timer", "schedule"];
+export const inject = ["systemPrompt", "tools", "agents", "sessions"];
 
 export type WakeMode = "observe" | "persona";
 

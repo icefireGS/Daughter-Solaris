@@ -6181,7 +6181,7 @@ function lastUserText(messages) {
 
 // packages/adapter/src/plugin.ts
 var name = "solaris-mind";
-var inject = ["systemPrompt", "tools", "agents", "sessions", "timer", "schedule"];
+var inject = ["systemPrompt", "tools", "agents", "sessions"];
 function resolveHomeDir(config) {
   const fromConfig = config.homeDir?.trim();
   if (fromConfig !== void 0 && fromConfig !== "") {
