@@ -76,6 +76,7 @@ import {
 } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
+import { registerHerTools } from "./tools.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
@@ -226,6 +227,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     hasPrompt: typeof ctx.systemPrompt?.section === "function",
     hasTools: ctx.tools !== undefined,
   });
+
+  // 她的工具面：注册成 DSH 原生工具（结果会回灌到 agent loop）
+  if (ctx.tools !== undefined) {
+    void registerHerTools(ctx.tools, homeDir)
+      .then(() => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "tools-registered",
+          names: ["recall", "remember", "want", "look", "set_call", "set_relation"],
+        });
+      })
+      .catch((error: unknown) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "tools-register-failed",
+          error: String(error).slice(0, 160),
+        });
+      });
+  }
 
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）

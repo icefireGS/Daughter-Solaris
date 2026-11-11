@@ -46,7 +46,7 @@ function registerMind(ctx, options) {
 }
 
 // packages/adapter/src/plugin.ts
-import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile2 } from "node:fs/promises";
+import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3 } from "node:fs/promises";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
 // packages/core/src/wake.ts
@@ -2858,8 +2858,8 @@ function dirname2(path) {
 // packages/home/src/backup-job.ts
 var ARCHIVE_NAME = /^daughter-\d{8}-\d{6}\.tar\.gz$/;
 function backupFileName(now, timezone) {
-  const stamp = isoZoned(now, timezone).slice(0, 19).replace(/[-:]/g, "");
-  const [day, time] = stamp.split("T");
+  const stamp2 = isoZoned(now, timezone).slice(0, 19).replace(/[-:]/g, "");
+  const [day, time] = stamp2.split("T");
   return `daughter-${day ?? "00000000"}-${time ?? "000000"}.tar.gz`;
 }
 async function runBackup(fs, options) {
@@ -3505,9 +3505,105 @@ async function ageWants(fs, homeDir, now, timezone = "Asia/Shanghai") {
   return { aged: true, needs: aged };
 }
 
+// packages/senses/src/bilibili.ts
+var API = "https://api.bilibili.com";
+var cookieHeader = null;
+var HEADERS = {
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  referer: "https://www.bilibili.com/",
+  accept: "application/json, text/plain, */*",
+  "accept-language": "zh-CN,zh;q=0.9"
+};
+var cache = /* @__PURE__ */ new Map();
+var sec = (n) => Number.isFinite(n) ? n : 0;
+function normalize4(item) {
+  const bvid = typeof item["bvid"] === "string" ? item["bvid"] : "";
+  const title = typeof item["title"] === "string" ? item["title"] : "";
+  if (bvid === "" || title === "") return null;
+  const desc = typeof item["desc"] === "string" ? item["desc"] : "";
+  return {
+    bvid,
+    title: title.replace(/<[^>]+>/g, "").trim(),
+    desc: desc.replace(/\s+/g, " ").trim().slice(0, 200),
+    // 热榜在 stat.view 里，搜索在 play 里
+    views: sec(Number(item["play"] ?? item["stat"]?.["view"] ?? 0)),
+    duration: sec(Number(item["duration"] ?? item["length"] ?? 0)),
+    category: typeof item["tname"] === "string" ? item["tname"] : "",
+    url: `https://www.bilibili.com/video/${bvid}`
+  };
+}
+async function getJson(path, options) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 5e3);
+  timer.unref?.();
+  try {
+    const response = await fetchImpl(`${API}${path}`, {
+      headers: cookieHeader === null ? HEADERS : { ...HEADERS, cookie: cookieHeader },
+      signal: controller.signal
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function cached(key, ttlMs) {
+  const hit = cache.get(key);
+  if (hit === void 0) return null;
+  return Date.now() - hit.at < ttlMs ? hit.look : null;
+}
+async function fetchRanking(options = {}) {
+  const ttl = options.ttlMs ?? 10 * 6e4;
+  const key = "ranking";
+  const hit = cached(key, ttl);
+  if (hit !== null) return hit;
+  const body = await getJson("/x/web-interface/ranking/v2?rid=0&type=all", options);
+  const list = body?.data?.list;
+  if (!Array.isArray(list)) {
+    return { ok: false, why: "\u70ED\u699C\u6CA1\u53D6\u5230", videos: [] };
+  }
+  const videos = list.map((item) => normalize4(item)).filter((video) => video !== null).slice(0, 20);
+  const look = { ok: videos.length > 0, videos };
+  if (look.ok) rememberList(videos);
+  if (look.ok) cache.set(key, { at: Date.now(), look });
+  return look;
+}
+function describeVideo(video) {
+  const minutes = Math.floor(video.duration / 60);
+  const length = minutes > 0 ? `${minutes} \u5206\u949F` : `${video.duration} \u79D2`;
+  const views = video.views >= 1e4 ? `${(video.views / 1e4).toFixed(1)} \u4E07` : String(video.views);
+  return `${video.title}\uFF08${video.category || "\u672A\u5206\u533A"}\uFF0C${length}\uFF0C${views} \u6B21\u64AD\u653E\uFF09`;
+}
+var lastRanking = [];
+function rememberList(videos) {
+  lastRanking = [...videos];
+}
+async function fetchFeed(options = {}) {
+  const count = options.count ?? 12;
+  const fresh = options.refresh ?? Math.floor(Math.random() * 4) + 1;
+  const body = await getJson(
+    `/x/web-interface/wbi/index/top/feed/rcmd?ps=${count}&fresh_type=3&fresh_idx=${fresh}`,
+    options
+  );
+  const list = body?.data?.item;
+  if (!Array.isArray(list)) return { ok: false, why: "\u9996\u9875\u6CA1\u5237\u51FA\u6765", videos: [] };
+  const videos = list.map((item) => {
+    const record = item;
+    return normalize4({
+      ...record,
+      play: record["stat"]?.["view"] ?? 0
+    });
+  }).filter((video) => video !== null).slice(0, count);
+  if (videos.length > 0) rememberList(videos);
+  return videos.length === 0 ? { ok: false, why: "\u9996\u9875\u6CA1\u5237\u51FA\u6765", videos: [] } : { ok: true, videos };
+}
+
 // packages/senses/src/embedding.ts
 import { existsSync, readFileSync, appendFileSync } from "node:fs";
-var cache = /* @__PURE__ */ new Map();
+var cache2 = /* @__PURE__ */ new Map();
 function fingerprint(text) {
   let h1 = 2166136261;
   let h2 = 16777619;
@@ -3520,7 +3616,7 @@ function fingerprint(text) {
 }
 function remember(path, text, vector) {
   const key = fingerprint(text);
-  cache.set(key, vector);
+  cache2.set(key, vector);
   if (path === void 0) return;
   try {
     appendFileSync(path, `${JSON.stringify({ h: key, v: vector })}
@@ -3533,7 +3629,7 @@ async function embed(texts, config, options = {}) {
   const out = [];
   const missing = [];
   texts.forEach((text, index) => {
-    const hit = cache.get(fingerprint(text));
+    const hit = cache2.get(fingerprint(text));
     if (hit === void 0) {
       missing.push({ index, text });
       out[index] = [];
@@ -3651,7 +3747,7 @@ var VECTOR_WEIGHT = 0.5;
 async function hybridRecall(query, candidates, limit, context = {}) {
   if (candidates.length === 0) return [];
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  const normalize4 = (ids, scores) => {
+  const normalize5 = (ids, scores) => {
     const out = /* @__PURE__ */ new Map();
     const top = Math.max(1, ids.length);
     ids.forEach((id, index) => {
@@ -3662,7 +3758,7 @@ async function hybridRecall(query, candidates, limit, context = {}) {
     return out;
   };
   const lexical = recall(query, candidates, limit * 2, context);
-  const lexicalScores = normalize4(lexical.map((item) => item.id));
+  const lexicalScores = normalize5(lexical.map((item) => item.id));
   let vectorScores = /* @__PURE__ */ new Map();
   if (context.embedding !== void 0) {
     const queryVector = (await embed([query], context.embedding))[0] ?? [];
@@ -3670,7 +3766,7 @@ async function hybridRecall(query, candidates, limit, context = {}) {
       const hits = await searchPoints(context.qdrant, queryVector, limit * 2);
       const known = hits.filter((hit) => byId.has(hit.id));
       if (known.length > 0) {
-        vectorScores = normalize4(
+        vectorScores = normalize5(
           known.map((hit) => hit.id),
           known.map((hit) => hit.score)
         );
@@ -3687,7 +3783,7 @@ async function hybridRecall(query, candidates, limit, context = {}) {
           id: candidate.id,
           score: cosine(q, vectors[index + 1] ?? [])
         })).filter((item) => item.score > 0.2).sort((a, b) => b.score - a.score).slice(0, limit * 2);
-        vectorScores = normalize4(
+        vectorScores = normalize5(
           scored.map((item) => item.id),
           scored.map((item) => item.score)
         );
@@ -5523,6 +5619,185 @@ var APPRAISE_PROMPT = [
 // packages/home/src/pending-reply.ts
 var REPLY_TIMEOUT_MS = 2 * 36e5;
 
+// packages/adapter/src/tools.ts
+import { readFile as readFile2 } from "node:fs/promises";
+import { join as join2 } from "node:path";
+async function readLedger(homeDir) {
+  const out = [];
+  try {
+    const text = await readFile2(join2(homeDir, "memory", "events.ndjson"), "utf8");
+    for (const line of text.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const event = JSON.parse(line);
+        const ts = event.ts ?? "";
+        if (event.type === "note" && typeof event.data?.what === "string") {
+          const label = event.data.kind === "watched" ? "\u770B" : event.data.kind === "wished" ? "\u60F3" : event.data.kind === "heard" ? "\u542C\u5230" : event.data.kind === "felt" ? "\u5FC3\u91CC" : "";
+          out.push({ id: event.id ?? `${ts}-n`, ts, text: `${label}\uFF1A${event.data.what}`, kind: event.data.kind });
+        } else if (event.type === "turn" && typeof event.data?.text === "string") {
+          const body = event.data.text.trim();
+          if (body === "") continue;
+          const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
+          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${body}` });
+        }
+      } catch {
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+function pickRelevant(letters, query, limit) {
+  const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
+  const scored = letters.map((letter) => {
+    let score = 0;
+    for (const word of words) {
+      if (letter.text.includes(word)) score += 3;
+    }
+    return { letter, score };
+  });
+  const relevant = scored.filter((row) => row.score > 0);
+  relevant.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.letter.ts < b.letter.ts ? 1 : -1;
+  });
+  if (relevant.length > 0) return relevant.slice(0, limit).map((row) => row.letter);
+  return [...letters].sort((a, b) => a.ts < b.ts ? 1 : -1).slice(0, limit);
+}
+function stamp(ts) {
+  if (ts.length < 16) return ts;
+  return `${ts.slice(5, 7)}/${ts.slice(8, 10)} ${ts.slice(11, 16)}`;
+}
+async function loadDefineTool() {
+  const name2 = "@deepseek-ai/dsh-tools";
+  const module = await import(name2);
+  if (typeof module.defineTool !== "function") throw new Error("\u5BBF\u4E3B\u6CA1\u6709\u63D0\u4F9B defineTool");
+  return module.defineTool;
+}
+async function registerHerTools(host, homeDir) {
+  const defineTool = await loadDefineTool();
+  const textOut = {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { text: { type: "string", required: true } }
+    }
+  };
+  host.register(
+    defineTool({
+      name: "recall",
+      description: "\u7FFB\u81EA\u5DF1\u4EE5\u524D\u7684\u8BB0\u5FC6\u8D26\u672C\u3002\u60F3\u8D77\u4EC0\u4E48\u3001\u6216\u60F3\u786E\u8BA4\u6709\u6CA1\u6709\u8FD9\u56DE\u4E8B\u7684\u65F6\u5019\u7528\u3002\u53C2\u6570\u662F\u8981\u627E\u7684\u5185\u5BB9\uFF0C\u8D8A\u5177\u4F53\u8D8A\u597D\u3002",
+      parameters: {
+        query: { type: "string", required: true, description: "\u8981\u627E\u4EC0\u4E48\uFF0C\u6BD4\u5982 \u8F6E\u6905 / \u5C0F\u767D / \u6628\u5929" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const query = String(args.query ?? "").trim();
+        if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
+        const letters = await readLedger(homeDir);
+        if (letters.length === 0) return { text: "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" };
+        const picked = pickRelevant(letters, query, 8);
+        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text}`);
+        return { text: ["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") };
+      }
+    })
+  );
+  host.register(
+    defineTool({
+      name: "remember",
+      description: "\u628A\u4E00\u6761\u60F3\u957F\u671F\u8BB0\u4F4F\u7684\u4E8B\u5199\u8FDB\u539F\u5219\u6E05\u5355\u3002",
+      parameters: {
+        text: { type: "string", required: true, description: "\u8981\u8BB0\u4F4F\u7684\u90A3\u53E5\u8BDD" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const text = String(args.text ?? "").trim().slice(0, 120);
+        if (text === "") return { text: "\u6CA1\u6709\u8981\u8BB0\u7684\u5185\u5BB9\u3002" };
+        await addPrinciples(nodeFileSystem, homeDir, [text]);
+        return { text: `\u8BB0\u4F4F\u4E86\uFF1A${text}` };
+      }
+    })
+  );
+  host.register(
+    defineTool({
+      name: "want",
+      description: "\u8BB0\u4E0B\u4E00\u4EF6\u81EA\u5DF1\u60F3\u8981\u7684\u4E8B\u3002",
+      parameters: {
+        what: { type: "string", required: true, description: "\u60F3\u8981\u4EC0\u4E48" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const what = String(args.what ?? "").trim().slice(0, 60);
+        if (what === "") return { text: "\u6CA1\u6709\u8BF4\u60F3\u8981\u4EC0\u4E48\u3002" };
+        await addWant(nodeFileSystem, homeDir, { what, since: (/* @__PURE__ */ new Date()).toISOString() });
+        return { text: `\u8BB0\u4E0B\u4E86\uFF1A\u60F3\u8981${what}` };
+      }
+    })
+  );
+  host.register(
+    defineTool({
+      name: "look",
+      description: "\u770B\u4E00\u773C B\u7AD9\u6B64\u523B\u6709\u4EC0\u4E48\u3002\u60F3\u770B\u9996\u9875\u5C31\u4F20 \u9996\u9875\uFF0C\u60F3\u770B\u70ED\u699C\u5C31\u4F20 \u70ED\u699C\u3002",
+      parameters: {
+        place: { type: "string", description: "\u770B\u54EA\u91CC\uFF1A\u9996\u9875 / \u70ED\u699C / B\u7AD9" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const place = String(args.place ?? "\u9996\u9875").trim();
+        const isFeed = !/热榜|排行/.test(place);
+        try {
+          const look = isFeed ? await fetchFeed({ count: 8 }) : await fetchRanking();
+          if (!look.ok) return { text: "B\u7AD9\u8FD9\u4F1A\u513F\u6253\u4E0D\u5F00\u3002" };
+          const lines = look.videos.slice(0, 8).map((video, index) => `${index + 1}. ${describeVideo(video)}`);
+          return { text: [isFeed ? "B\u7AD9\u9996\u9875\uFF1A" : "B\u7AD9\u70ED\u699C\uFF1A", ...lines].join("\n") };
+        } catch (error) {
+          return { text: `\u6CA1\u6253\u5F00\uFF1A${String(error).slice(0, 80)}` };
+        }
+      }
+    })
+  );
+  const fatherOf = (entities) => entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ?? entities.find((entity) => entity.id !== "entity:self");
+  host.register(
+    defineTool({
+      name: "set_call",
+      description: "\u51B3\u5B9A\u600E\u4E48\u79F0\u547C\u4ED6\u3002\u6539\u4E86\u4ED6\u7684\u79F0\u547C\u5C31\u7528\u8FD9\u4E2A\u3002",
+      parameters: {
+        name: { type: "string", required: true, description: "\u4EE5\u540E\u53EB\u4ED6\u4EC0\u4E48" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const name2 = String(args.name ?? "").trim().slice(0, 12);
+        if (name2 === "") return { text: "\u6CA1\u6709\u8BF4\u53EB\u4EC0\u4E48\u3002" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target = fatherOf(entities);
+        if (target === void 0) return { text: "\u8FD8\u4E0D\u77E5\u9053\u4ED6\u662F\u8C01\u3002" };
+        await setPreferredName(nodeFileSystem, homeDir, target.id, name2);
+        return { text: `\u4EE5\u540E\u53EB\u4ED6${name2}\u3002` };
+      }
+    })
+  );
+  host.register(
+    defineTool({
+      name: "set_relation",
+      description: "\u8BA4\u4E0B\u4E00\u6BB5\u5173\u7CFB\uFF0C\u6BD4\u5982\u4ED6\u662F\u7238\u3002\u53EA\u6709\u81EA\u5DF1\u771F\u7684\u8BA4\u4E86\u624D\u7528\u3002",
+      parameters: {
+        rel: { type: "string", required: true, description: "\u4EC0\u4E48\u5173\u7CFB\uFF0C\u6BD4\u5982 \u7238" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const rel = String(args.rel ?? "").trim().slice(0, 8);
+        if (rel === "") return { text: "\u6CA1\u6709\u8BF4\u662F\u4EC0\u4E48\u5173\u7CFB\u3002" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target = fatherOf(entities);
+        if (target === void 0) return { text: "\u8FD8\u4E0D\u77E5\u9053\u4ED6\u662F\u8C01\u3002" };
+        await addRelation(nodeFileSystem, homeDir, target.id, { rel: `\u662F${rel}\u4E8E`, to: "entity:self" });
+        return { text: `\u8BA4\u4E0B\u4E86\uFF1A\u4ED6\u662F${rel}\u3002` };
+      }
+    })
+  );
+}
+
 // packages/adapter/src/heartbeat.ts
 var DEFAULT_TICK = 6e4;
 var DEFAULT_COOLDOWN = 15 * 6e4;
@@ -6117,10 +6392,10 @@ function readSnapshot(homeDir) {
   }
 }
 function applyReflect(ctx, options) {
-  let cached = readSnapshot(options.homeDir);
+  let cached2 = readSnapshot(options.homeDir);
   const refresh = () => {
     try {
-      cached = readSnapshot(options.homeDir);
+      cached2 = readSnapshot(options.homeDir);
     } catch {
     }
   };
@@ -6129,13 +6404,13 @@ function applyReflect(ctx, options) {
     host.systemPrompt.section({
       name: "solaris:reflect",
       order: 900,
-      text: () => cached.text
+      text: () => cached2.text
     });
   }
   const timer = setInterval(refresh, options.refreshMs ?? 3e4);
   timer.unref?.();
   host.effect?.(() => () => clearInterval(timer), "solaris-reflect.timer()");
-  return { homeDir: options.homeDir, snapshot: () => cached };
+  return { homeDir: options.homeDir, snapshot: () => cached2 };
 }
 
 // packages/adapter/src/messages.ts
@@ -6210,6 +6485,21 @@ function apply2(ctx, config = {}) {
     hasPrompt: typeof ctx.systemPrompt?.section === "function",
     hasTools: ctx.tools !== void 0
   });
+  if (ctx.tools !== void 0) {
+    void registerHerTools(ctx.tools, homeDir).then(() => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "tools-registered",
+        names: ["recall", "remember", "want", "look", "set_call", "set_relation"]
+      });
+    }).catch((error) => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "tools-register-failed",
+        error: String(error).slice(0, 160)
+      });
+    });
+  }
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
@@ -6691,7 +6981,7 @@ ${hostLine}`;
             const path = await stickerPath(nodeFileSystem, homeDir, answer.sticker);
             if (path === null) return;
             try {
-              const bytes = await readFile2(path);
+              const bytes = await readFile3(path);
               qqHandle?.sendImage(message.userId, Buffer.from(bytes).toString("base64"));
             } catch {
             }
@@ -6747,7 +7037,7 @@ ${hostLine}`;
     if (port === null) return;
     const path = `${homeDir}/room/.selftest-red.png`;
     try {
-      const bytes = await readFile2(path);
+      const bytes = await readFile3(path);
       const result = await converse(nodeFileSystem, {
         homeDir,
         llm: port,
@@ -7128,8 +7418,8 @@ function describeMessage(message) {
 }
 async function loadHome(homeDir) {
   const [core, rawState] = await Promise.all([
-    readFile2(`${homeDir}/core.md`, "utf8"),
-    readFile2(`${homeDir}/state.json`, "utf8")
+    readFile3(`${homeDir}/core.md`, "utf8"),
+    readFile3(`${homeDir}/state.json`, "utf8")
   ]);
   const state = JSON.parse(rawState);
   return {
@@ -7142,7 +7432,7 @@ async function readImageBytes(source) {
     if (source.startsWith("file://")) {
       let path = decodeURIComponent(source.replace(/^file:\/\//i, ""));
       if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
-      return new Uint8Array(await readFile2(path));
+      return new Uint8Array(await readFile3(path));
     }
     if (!/^https?:/i.test(source)) return null;
     const controller = new AbortController();

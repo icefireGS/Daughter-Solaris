@@ -1,0 +1,258 @@
+/**
+ * 她的工具面（DSH 原生版）。
+ *
+ * 以前这些工具是"标签"——她从自己的话里被抠出来，我们事后执行，
+ * 结果永远回不到她面前。现在它们是真的工具：调用、执行、结果回灌，
+ * agent loop 会拿着结果继续说。
+ *
+ * 这里只放**她自己会主动用**的能力：
+ *   recall   翻以前的账本
+ *   remember 记下一条原则
+ *   want     记下一个想要
+ *   look     B站此刻有什么
+ *   set_call 给爸换个称呼
+ *   set_relation 认下一段关系
+ *
+ * 发表情/存图需要 QQ 通道，等 QQ 接进 DSH 再注册。
+ */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  addPrinciples,
+  addRelation,
+  addWant,
+  readEntities,
+  setPreferredName,
+  type Entity,
+} from "@daughter/home";
+import { fetchFeed, fetchRanking, describeVideo, type BiliVideo } from "@daughter/senses";
+import { nodeFileSystem } from "@daughter/state";
+
+interface ToolHost {
+  register(definition: unknown): unknown;
+}
+
+interface Letter {
+  id: string;
+  ts: string;
+  text: string;
+  kind?: string;
+}
+
+/** 账本 → 可念的条目。和 runtime 里的读法保持一致。 */
+async function readLedger(homeDir: string): Promise<Letter[]> {
+  const out: Letter[] = [];
+  try {
+    const text = await readFile(join(homeDir, "memory", "events.ndjson"), "utf8");
+    for (const line of text.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const event = JSON.parse(line) as {
+          id?: string;
+          type?: string;
+          ts?: string;
+          data?: { role?: string; text?: string; kind?: string; what?: string };
+        };
+        const ts = event.ts ?? "";
+        if (event.type === "note" && typeof event.data?.what === "string") {
+          const label =
+            event.data.kind === "watched"
+              ? "看"
+              : event.data.kind === "wished"
+                ? "想"
+                : event.data.kind === "heard"
+                  ? "听到"
+                  : event.data.kind === "felt"
+                    ? "心里"
+                    : "";
+          out.push({ id: event.id ?? `${ts}-n`, ts, text: `${label}：${event.data.what}`, kind: event.data.kind });
+        } else if (event.type === "turn" && typeof event.data?.text === "string") {
+          const body = event.data.text.trim();
+          if (body === "") continue;
+          const who = event.data.role === "assistant" ? "我说" : "他说";
+          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}：${body}` });
+        }
+      } catch {
+        // 坏行跳过
+      }
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/** 很朴素的相关度：字面命中越多越靠前，最近的话优先一点。 */
+function pickRelevant(letters: Letter[], query: string, limit: number): Letter[] {
+  const words = query
+    .split(/[\s，。？、,.?!：:；;]+/)
+    .map((word) => word.trim())
+    .filter((word) => word.length >= 1);
+
+  const scored = letters.map((letter) => {
+    let score = 0;
+    for (const word of words) {
+      if (letter.text.includes(word)) score += 3;
+    }
+    return { letter, score };
+  });
+
+  const relevant = scored.filter((row) => row.score > 0);
+  relevant.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.letter.ts < b.letter.ts ? 1 : -1;
+  });
+
+  if (relevant.length > 0) return relevant.slice(0, limit).map((row) => row.letter);
+  // 一个字都没命中：给她最近说过的话，让她自己判断有没有关系
+  return [...letters].sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, limit);
+}
+
+function stamp(ts: string): string {
+  if (ts.length < 16) return ts;
+  return `${ts.slice(5, 7)}/${ts.slice(8, 10)} ${ts.slice(11, 16)}`;
+}
+
+type DefineTool = (options: Record<string, unknown>) => unknown;
+
+/** 宿主模块在运行时才存在（仓库不装它）。 */
+async function loadDefineTool(): Promise<DefineTool> {
+  const name = "@deepseek-ai/dsh-tools";
+  const module = (await import(name)) as { defineTool?: DefineTool };
+  if (typeof module.defineTool !== "function") throw new Error("宿主没有提供 defineTool");
+  return module.defineTool;
+}
+
+export async function registerHerTools(host: ToolHost, homeDir: string): Promise<void> {
+  const defineTool = await loadDefineTool();
+  const textOut = {
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { text: { type: "string", required: true } },
+    },
+  };
+
+  host.register(
+    defineTool({
+      name: "recall",
+      description:
+        "翻自己以前的记忆账本。想起什么、或想确认有没有这回事的时候用。参数是要找的内容，越具体越好。",
+      parameters: {
+        query: { type: "string", required: true, description: "要找什么，比如 轮椅 / 小白 / 昨天" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const query = String(args.query ?? "").trim();
+        if (query === "") return { text: "没有说要找什么。" };
+        const letters = await readLedger(homeDir);
+        if (letters.length === 0) return { text: "账本里什么都没有。" };
+        const picked = pickRelevant(letters, query, 8);
+        const lines = picked.map((letter) => `${stamp(letter.ts)} ${letter.text}`);
+        return { text: ["翻到了这些：", ...lines].join("\n") };
+      },
+    }),
+  );
+
+  host.register(
+    defineTool({
+      name: "remember",
+      description: "把一条想长期记住的事写进原则清单。",
+      parameters: {
+        text: { type: "string", required: true, description: "要记住的那句话" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const text = String(args.text ?? "").trim().slice(0, 120);
+        if (text === "") return { text: "没有要记的内容。" };
+        await addPrinciples(nodeFileSystem, homeDir, [text]);
+        return { text: `记住了：${text}` };
+      },
+    }),
+  );
+
+  host.register(
+    defineTool({
+      name: "want",
+      description: "记下一件自己想要的事。",
+      parameters: {
+        what: { type: "string", required: true, description: "想要什么" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const what = String(args.what ?? "").trim().slice(0, 60);
+        if (what === "") return { text: "没有说想要什么。" };
+        await addWant(nodeFileSystem, homeDir, { what, since: new Date().toISOString() });
+        return { text: `记下了：想要${what}` };
+      },
+    }),
+  );
+
+  host.register(
+    defineTool({
+      name: "look",
+      description: "看一眼 B站此刻有什么。想看首页就传 首页，想看热榜就传 热榜。",
+      parameters: {
+        place: { type: "string", description: "看哪里：首页 / 热榜 / B站" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const place = String(args.place ?? "首页").trim();
+        const isFeed = !/热榜|排行/.test(place);
+        try {
+          const look = isFeed ? await fetchFeed({ count: 8 }) : await fetchRanking();
+          if (!look.ok) return { text: "B站这会儿打不开。" };
+          const lines = look.videos.slice(0, 8).map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}`);
+          return { text: [isFeed ? "B站首页：" : "B站热榜：", ...lines].join("\n") };
+        } catch (error) {
+          return { text: `没打开：${String(error).slice(0, 80)}` };
+        }
+      },
+    }),
+  );
+
+  const fatherOf = (entities: Entity[]): Entity | undefined =>
+    entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??
+    entities.find((entity) => entity.id !== "entity:self");
+
+  host.register(
+    defineTool({
+      name: "set_call",
+      description: "决定怎么称呼他。改了他的称呼就用这个。",
+      parameters: {
+        name: { type: "string", required: true, description: "以后叫他什么" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const name = String(args.name ?? "").trim().slice(0, 12);
+        if (name === "") return { text: "没有说叫什么。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target = fatherOf(entities);
+        if (target === undefined) return { text: "还不知道他是谁。" };
+        await setPreferredName(nodeFileSystem, homeDir, target.id, name);
+        return { text: `以后叫他${name}。` };
+      },
+    }),
+  );
+
+  host.register(
+    defineTool({
+      name: "set_relation",
+      description: "认下一段关系，比如他是爸。只有自己真的认了才用。",
+      parameters: {
+        rel: { type: "string", required: true, description: "什么关系，比如 爸" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const rel = String(args.rel ?? "").trim().slice(0, 8);
+        if (rel === "") return { text: "没有说是什么关系。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target = fatherOf(entities);
+        if (target === undefined) return { text: "还不知道他是谁。" };
+        await addRelation(nodeFileSystem, homeDir, target.id, { rel: `是${rel}于`, to: "entity:self" });
+        return { text: `认下了：他是${rel}。` };
+      },
+    }),
+  );
+}
+

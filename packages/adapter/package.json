@@ -26,5 +26,8 @@
     "@daughter/state": "workspace:*",
     "@daughter/llm": "workspace:*",
     "@daughter/port-qq": "workspace:*"
+  },
+  "dependencies": {
+    "@daughter/senses": "workspace:*"
   }
 }
