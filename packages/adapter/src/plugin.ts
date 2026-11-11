@@ -111,7 +111,7 @@ export const name = "solaris-mind";
  *
  * Cordis 不允许访问未 inject 的服务。DSH 里这两个都是核心包，永远在。
  */
-export const inject = ["systemPrompt", "tools", "agents", "sessions", "attachments"];
+export const inject = ["systemPrompt", "tools", "agents", "sessions"];
 
 export type WakeMode = "observe" | "persona";
 
@@ -288,9 +288,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 装配时抓：图片要先经它收进会话。 */
-  const attachmentsService = (ctx as unknown as {
-    attachments?: { admitPromptContent(content: unknown[]): Promise<unknown[]> };
-  }).attachments;
+  const pickService = (name: string): unknown => {
+    try {
+      return (ctx as unknown as { get?: (key: string) => unknown }).get?.(name);
+    } catch {
+      return undefined;
+    }
+  };
+  const attachmentsService = pickService("attachments") as
+    | { admitPromptContent(content: unknown[]): Promise<unknown[]> }
+    | undefined;
 
   /** 把文字和最多两张图组成一条能投递的消息。 */
   const withImages = async (text: string, urls: string[]): Promise<unknown[]> => {
@@ -526,22 +533,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 重启后自动把她的会话拉起来（不用人手动点开）
     try {
       if (config.sessionId !== undefined) {
-      const bag = ctx as unknown as {
-        get?: (name: string) => unknown;
-        sessionController?: unknown;
-        session?: unknown;
-        root?: { get?: (name: string) => unknown };
-      };
-      const candidates = [
-        bag.get?.("sessionController"),
-        bag.sessionController,
-        (bag.session as { controller?: unknown } | undefined)?.controller,
-        bag.root?.get?.("sessionController"),
-      ];
-      const controller = candidates.find(
-        (item) =>
-          typeof (item as { resume?: unknown } | undefined)?.resume === "function",
-      ) as { resume: (sessionId: string) => Promise<unknown> } | undefined;
+      const controller = pickService("sessionController") as
+        | { resume?: (sessionId: string) => Promise<unknown> }
+        | undefined;
       if (controller?.resume === undefined) {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
