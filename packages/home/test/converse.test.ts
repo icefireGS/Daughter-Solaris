@@ -304,7 +304,8 @@ describe("饿过是她自己的经历", () => {
       },
     });
 
-    const persona = llm.requests[0]?.messages[0]?.content ?? "";
-    expect(persona).toContain("想不动");
+    // 记忆不再自动注入（改由她主动调 recall）；只要那条经历写进了账本就算对
+    const ledger = await fs.readFile(`${DIR}/memory/events.ndjson`);
+    expect(ledger).toContain("想不动");
   });
 });

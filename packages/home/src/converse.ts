@@ -220,9 +220,10 @@ export async function converse(
   // 按**时间**取，不按条数：只取最近 6 轮的话，聊久一点前面就掉出去了，
   // 她只能靠检索去捞"刚才说过什么"。改成"最近几个小时的都带上"（有上限），
   // 更像人记得刚才那段对话。
-  const limit = options.historyLimit ?? 20;
+  // 历史交给 DSH（transcript）；本地不再拼窗口
+  const limit = options.historyLimit ?? 0;
   // 1 小时内的对话直接进上下文；更早的靠她自己翻账本
-  const withinHours = options.historyHours ?? 1;
+  const withinHours = options.historyHours ?? 0;
   const currentPerson = personOf(options.input.thread);
   const allTurns = await readTurns(log);
   // 空线程 = 老记录，归当前这个人；别因为没记线程就丢掉
@@ -357,7 +358,7 @@ export async function converse(
   // 上一轮找到的线索拼进下一轮的查询。
   const layered = await layeredRecall({
     query: options.input.text,
-    rounds: 2,
+    rounds: 0, // 记忆改成由她主动调 recall，不再每轮自动检索
     perRound: 4,
     search: async (query, seen) => {
       const hits = await hybridRecall(query, pool, 6, {
