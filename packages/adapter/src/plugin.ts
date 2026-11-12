@@ -1594,7 +1594,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (!stillCurrent()) return false;
         void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
         if (message.kind === "private") void wakeFromSleep();
-        void feelEvent("talked", message.kind === "group" ? 0.5 : 1);
+        void feelEvent("talked", message.kind === "group" ? 0.6 : 1);
         if (message.kind === "private") void appraiseAndFeel(message.text);
         const newest = message.imageSources[0];
         const threadKey =

@@ -80,7 +80,8 @@ export function decay(
     ...state,
     anxiety: state.anxiety * fade,
     irritation: state.irritation * fade,
-    loneliness: state.loneliness * fade,
+    // 孤独不随时间消解：没人理就是没人理，久了只会更闷（由 left-long/隔离漂移推高）
+    loneliness: state.loneliness,
     valence: drift(state.valence, baseline.valence),
     security: drift(state.security, baseline.security),
     // 精力也会回：休息够了就恢复（否则一旦掉到 0 就永远没劲）

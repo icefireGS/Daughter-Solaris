@@ -21,6 +21,7 @@ import { STATE_SCHEMA_VERSION, type BodyState, type State } from "@daughter/cont
 import { MigrationRegistry } from "@daughter/contracts";
 import { HOME_PATHS, homePath } from "./layout.js";
 import { readPersonality } from "./personality.js";
+import { lastInboundAt } from "./event-id.js";
 
 const FILE = "emotion.json";
 
@@ -114,8 +115,18 @@ export async function tickEmotion(
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
 
-  // 随时间衰减 + 耦合反馈（半衰期约 4.6 小时）
+  // 随时间衰减 + 耦合反馈（半衰期约 4.6 小时；孤独不衰减）
+  const stepHours = current.at > 0 ? Math.max(0, Math.min((now.getTime() - current.at) / 3_600_000, 12)) : 0;
   let next = tick(current, now.getTime());
+
+  // 隔离漂移：安静超过 3 小时后，孤独按小时慢慢涨
+  const lastInbound = await lastInboundAt(fs, homeDir).catch(() => null);
+  if (lastInbound !== null && stepHours > 0) {
+    const quietHours = (now.getTime() - lastInbound) / 3_600_000;
+    if (quietHours > 3) {
+      next = { ...next, loneliness: Math.min(1, next.loneliness + 0.03 * stepHours) };
+    }
+  }
 
   // 身体：饿了、累了、深夜（读不到身体数据就只做时间演化）
   const body = await readBody(fs, homeDir);
