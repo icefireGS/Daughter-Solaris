@@ -322,6 +322,7 @@ export {
 export {
   XIAOYS_OCEAN,
   deriveTraits,
+  adjustPersonality,
   readPersonality,
   type DerivedTraits,
   type Ocean,

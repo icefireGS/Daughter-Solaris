@@ -71,3 +71,81 @@ export async function readPersonality(
 
   return { ocean: XIAOYS_OCEAN, traits: deriveTraits(XIAOYS_OCEAN) };
 }
+
+
+export interface AdjustPersonalityOptions {
+  dimension: keyof Ocean;
+  delta: number;
+  why?: string;
+  now?: Date;
+}
+
+export interface AdjustPersonalityResult {
+  changed: boolean;
+  before: Ocean;
+  after: Ocean;
+  reason?: string;
+}
+
+const WEEKLY_BUDGET = 0.03;
+const OCEAN_KEYS: Array<keyof Ocean> = [
+  "openness",
+  "conscientiousness",
+  "extraversion",
+  "agreeableness",
+  "neuroticism",
+];
+
+/** 她自己调性格刻度：单维单周最多 ±0.03，范围 0.05..0.95。 */
+export async function adjustPersonality(
+  fs: FileSystemPort,
+  homeDir: string,
+  options: AdjustPersonalityOptions,
+): Promise<AdjustPersonalityResult> {
+  const now = options.now ?? new Date();
+  const { ocean } = await readPersonality(fs, homeDir);
+  const key = options.dimension;
+  if (!OCEAN_KEYS.includes(key)) {
+    return { changed: false, before: ocean, after: ocean, reason: "没有这个维度。" };
+  }
+  if (!Number.isFinite(options.delta) || options.delta === 0) {
+    return { changed: false, before: ocean, after: ocean, reason: "没有给出变化量。" };
+  }
+
+  // 过去 7 天这个维度已经调过多少
+  const ledgerPath = homePath(homeDir, "memory/personality-adjust.json");
+  let ledger: Array<{ dimension: string; delta: number; at: string }> = [];
+  try {
+    ledger = JSON.parse(await fs.readFile(ledgerPath)) as Array<{ dimension: string; delta: number; at: string }>;
+  } catch {
+    ledger = [];
+  }
+  const cutoff = now.getTime() - 7 * 24 * 3_600_000;
+  const used = ledger
+    .filter((item) => item.dimension === key && Date.parse(item.at) >= cutoff)
+    .reduce((sum, item) => sum + item.delta, 0);
+
+  const room = WEEKLY_BUDGET - Math.abs(used);
+  if (room <= 0.001) {
+    return { changed: false, before: ocean, after: ocean, reason: "这个维度这周已经调满了（±0.03）。" };
+  }
+  const delta = Math.max(-room, Math.min(room, options.delta));
+  const clamp = (value: number): number => Math.max(0.05, Math.min(0.95, value));
+  const next: Ocean = { ...ocean, [key]: Number(clamp(ocean[key] + delta).toFixed(3)) };
+
+  let existing: Record<string, unknown> = {};
+  try {
+    existing = JSON.parse(await fs.readFile(homePath(homeDir, "personality.json"))) as Record<string, unknown>;
+  } catch {
+    existing = {};
+  }
+  await fs.writeFile(
+    homePath(homeDir, "personality.json"),
+    JSON.stringify({ ...existing, ...next }, null, 2) + "\n",
+  );
+  await fs.writeFile(
+    ledgerPath,
+    JSON.stringify([...ledger.slice(-200), { dimension: key, delta, at: now.toISOString() }]) + "\n",
+  );
+  return { changed: true, before: ocean, after: next };
+}

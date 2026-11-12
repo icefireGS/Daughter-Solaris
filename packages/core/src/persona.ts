@@ -163,6 +163,7 @@ export function renderPersona(input: PersonaInput): string {
     "要回忆的时候先用 recall，不要用 bash 去 grep memory 文件——那是我以前工具坏了时留下的笨办法。",
     "不要假设工具不在：先用，真用不了再换别的办法。",
     "不写旧标签（“记下”“use”“look”那种用尖括号包起来的词）——要做什么就直接调工具。",
+    "我的性格刻度可以自己调：adjust_personality（单维每周最多 0.03，要有依据）。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
 

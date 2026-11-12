@@ -19,6 +19,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
+  adjustPersonality,
   demotePrinciple,
   readPrinciples,
   hybridRecall,
@@ -472,6 +473,42 @@ export async function registerHerTools(
           };
         }
         return { text: `记住了：${text}` };
+      },
+    }),
+  );
+
+  host.register(
+    defineTool({
+      name: "adjust_personality",
+      description:
+        "调整自己的性格刻度（开放性/尽责性/外向性/宜人性/神经质）。单维每周最多 ±0.03，范围 0.05~0.95；要有依据再调。",
+      parameters: {
+        dimension: {
+          type: "string",
+          required: true,
+          description: "哪个维度：openness / conscientiousness / extraversion / agreeableness / neuroticism",
+        },
+        delta: { type: "number", required: true, description: "变化量，比如 +0.02 或 -0.01" },
+        why: { type: "string", description: "依据（一句话）" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const dimension = String(args.dimension ?? "").trim();
+        const delta = Number(args.delta ?? 0);
+        const why = String(args.why ?? "").trim().slice(0, 120);
+        const result = await adjustPersonality(nodeFileSystem, homeDir, {
+          dimension: dimension as never,
+          delta,
+          ...(why === "" ? {} : { why }),
+        });
+        if (!result.changed) {
+          return { text: "没调：" + (result.reason ?? "没有变化。") };
+        }
+        const before = result.before[dimension as keyof typeof result.before];
+        const after = result.after[dimension as keyof typeof result.after];
+        return {
+          text: `调好了：${dimension} ${before} → ${after}${why === "" ? "" : "（依据：" + why + "）"}`,
+        };
       },
     }),
   );

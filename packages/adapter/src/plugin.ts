@@ -84,7 +84,6 @@ import {
   writeRumination,
   advanceRumination,
   advanceBody,
-  writeWeeklyReflection,
   advanceCollapse,
   readCollapse,
   writeCollapse,
@@ -1386,7 +1385,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 每周一次：写周记 + 据此微调人格（喜剧性的补偿系数跟着漂）。 */
   const WEEKLY_INTERVAL_MS = 7 * 24 * 3_600_000;
-  const weeklyReflection = async (): Promise<void> => {
+  const weeklyPrompt = async (): Promise<void> => {
     const marker = joinPath(homeDir, "memory", ".last-weekly");
     let last = 0;
     try {
@@ -1398,48 +1397,70 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (last > 0 && Date.now() - last < WEEKLY_INTERVAL_MS) return;
 
     try {
-      const llm = await buildHerLlm();
-      if (llm === null) return;
-      const result = await writeWeeklyReflection(nodeFileSystem, homeDir, llm, {});
-      if (!result.written) {
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "weekly-skipped",
-          reason: result.reason ?? "unknown",
-        });
-        return;
-      }
-      await writeFile(marker, String(Date.now()), "utf8").catch(() => undefined);
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "weekly-written",
-        path: result.path,
-        changes: result.changes ?? {},
-        why: result.why ?? "",
-      });
+      const now = new Date();
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+      const cutoff = now.getTime() - 7 * 24 * 3_600_000;
 
-      const changed = Object.entries(result.changes ?? {});
+      const diaries: string[] = [];
+      try {
+        for (const name of await readdir(joinPath(homeDir, "diary"))) {
+          if (!name.endsWith(".md")) continue;
+          const at = Date.parse(name.slice(0, 10) + "T12:00:00+08:00");
+          if (Number.isFinite(at) && at >= cutoff) diaries.push(name);
+        }
+      } catch {
+        // 没有日记
+      }
+
+      const digest: string[] = [];
+      try {
+        const raw = await readFile(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
+        for (const line of raw.split("\n")) {
+          if (line.trim() === "") continue;
+          try {
+            const event = JSON.parse(line) as { ts?: string; type?: string; data?: { text?: string; role?: string } };
+            const at = Date.parse(event.ts ?? "");
+            if (!Number.isFinite(at) || at < cutoff || event.type !== "turn") continue;
+            const text = String(event.data?.text ?? "").trim();
+            if (text === "" || text.startsWith("（")) continue;
+            digest.push((event.data?.role === "assistant" ? "我: " : "对方: ") + text.slice(0, 60));
+          } catch {
+            // 坏行跳过
+          }
+        }
+      } catch {
+        // 没有账本
+      }
+
       const target = await resumeHer();
-      target?.followup({
+      if (target === undefined) return;
+      target.followup({
         id: "weekly-" + Date.now().toString(36),
         role: "user",
         content: [
           {
             type: "text",
-            text:
-              "（周记写好了，就在家里的 memory/weekly/ 里。" +
-              (changed.length === 0
-                ? "这周的性格刻度没有变。"
-                : "这周的性格刻度动了：" +
-                  changed.map(([key, delta]) => key + " " + (delta! > 0 ? "+" : "") + delta).join("，") +
-                  "。") +
+            text: [
+              "（一周了。这周的日记在 diary/：" + (diaries.length === 0 ? "（没有）" : diaries.join("、")),
+              "这周的对话摘录：",
+              ...digest.slice(-60),
+              "想写周记就写进 memory/weekly/" + day + ".md（你自己写）。",
+              "觉得自己哪方面变了，可以调性格刻度：adjust_personality（单维每周最多 ±0.03，要有依据）。",
               "）",
+            ].join("\n"),
           },
         ],
         source: { kind: "user" },
       });
+      await writeFile(marker, String(Date.now()), "utf8").catch(() => undefined);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "weekly-prompted",
+        diaries: diaries.length,
+        digest: digest.length,
+      });
     } catch {
-      // 周记失败不影响别的
+      // 周记提醒失败不影响别的
     }
   };
 
@@ -2088,7 +2109,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
           await nightlyMemory().catch(() => undefined);
-          await weeklyReflection().catch(() => undefined);
+          await weeklyPrompt().catch(() => undefined);
           await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
 
