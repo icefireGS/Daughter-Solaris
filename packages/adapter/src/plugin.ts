@@ -2300,6 +2300,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
    */
   let personaCache: string | null = null;
+  /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
+  const personaLogged = new Set<string>();
   /** 她的能力档。和年龄无关——由 state.capability 决定。 */
   let capabilityTier: CapabilityTier = "none";
   let lastRefresh = 0;
@@ -3264,7 +3266,17 @@ ${hostLine}`;
           refreshPersona();
           const agentId = context?.agent?.id ?? context?.scope?.id;
           if (agentId === undefined || !hers.has(agentId)) return "";
-          return personaCache ?? "";
+          const text = personaCache ?? "";
+          if (text !== "" && !personaLogged.has(agentId)) {
+            personaLogged.add(agentId);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "persona-injected",
+              sessionId: agentId,
+              chars: text.length,
+            });
+          }
+          return text;
         },
       });
       if (typeof sectionDisposer === "function") stops.push(sectionDisposer as () => void);
