@@ -789,8 +789,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     ["loneliness", "孤独"],
     ["security", "安心"],
   ];
-  let lastEmotionNudgeAt = 0;
   const emotionSentFile = joinPath(homeDir, "memory", ".emotion-sent.json");
+
+  /** 情绪变化的最小感知：只报变化超过阈值的维度，攒到一个缓冲窗再一起说。 */
+  const EMOTION_BUFFER_MS = 10 * 60_000;
+  const EMOTION_THRESHOLD = 0.12;
+  const pendingEmotions = new Map<string, string>();
+  let pendingSince = 0;
 
   const emotionNudge = async (): Promise<void> => {
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
@@ -811,29 +816,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
 
+    // 只记录跨过阈值的维度（相对上次真正发给她时的状态）
     let maxDelta = 0;
-    let changedAny = false;
-    const parts: string[] = [];
     for (const [key, label] of EMOTION_DIMS) {
       const value = (current as unknown as Record<string, number>)[key];
-      if (typeof value !== "number") continue;
       const before = sent[key];
-      const delta = typeof before === "number" ? value - before : null;
-      if (delta !== null && Math.abs(delta) >= 0.12) {
-        maxDelta = Math.max(maxDelta, Math.abs(delta));
-        changedAny = true;
-      }
-      const sign = delta === null ? "" : "（较上次 " + (delta >= 0 ? "+" : "") + delta.toFixed(2) + "）";
-      parts.push(label + " " + value.toFixed(2) + sign);
+      if (typeof value !== "number" || typeof before !== "number") continue;
+      const delta = value - before;
+      if (Math.abs(delta) < EMOTION_THRESHOLD) continue;
+      maxDelta = Math.max(maxDelta, Math.abs(delta));
+      pendingEmotions.set(key, label);
     }
-    if (!changedAny) return;
+    if (pendingEmotions.size === 0) return;
+    if (pendingSince === 0) pendingSince = now;
 
-    // 正在说话时她直接感受得到，这一拍不提醒。
-    // 但**不更新基线**：没告诉她的事不能算已经说过，
-    // 等她安静下来，把这期间累积的变化一起报给她。
-    if (Date.now() - lastTalkAt < 2 * 60_000) return;
-    // 每 8 分钟最多一次；变化特别大时不受限
-    if (now - lastEmotionNudgeAt < 8 * 60_000 && maxDelta < 0.35) return;
+    // 变化特别大：不等缓冲窗
+    const urgent = maxDelta >= 0.35;
+    if (!urgent && now - pendingSince < EMOTION_BUFFER_MS) return;
+    // 她正在说话时先攒着，安静下来再报
+    if (now - lastTalkAt < 2 * 60_000) return;
+
+    const parts: string[] = [];
+    for (const [key, label] of pendingEmotions) {
+      const value = (current as unknown as Record<string, number>)[key];
+      const before = sent[key];
+      if (typeof value !== "number") continue;
+      const delta = typeof before === "number" ? value - before : 0;
+      const sign = (delta >= 0 ? "+" : "") + delta.toFixed(2);
+      parts.push(label + " " + value.toFixed(2) + "（较上次 " + sign + "）");
+    }
+    if (parts.length === 0) {
+      pendingEmotions.clear();
+      pendingSince = 0;
+      return;
+    }
 
     const target = await resumeHer();
     if (target === undefined) return;
@@ -843,7 +859,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       content: [{ type: "text", text: "（身体状态：" + parts.join("；") + "。）" }],
       source: { kind: "user" },
     });
-    lastEmotionNudgeAt = now;
+    pendingEmotions.clear();
+    pendingSince = 0;
     await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
       () => undefined,
     );
