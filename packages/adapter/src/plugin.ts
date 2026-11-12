@@ -709,11 +709,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         {
           type: "text",
           text: [
-            "（我的 QQ 连不上了。可能是她的 QQ 客户端没起来。）",
-            "我可以自己修：",
-            '1. 先看端口：powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3001 -State Listen"',
-            "2. 没有监听就运行：powershell -NoProfile -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/guard-solaris-qq.ps1",
-            "3. 修好后回到这里说一声。",
+            "（QQ 掉了：端口 3001 没有监听。）",
+            "你自己能修：",
+            "1. 先确认：powershell -NoProfile -Command \"Get-NetTCPConnection -LocalPort 3001 -State Listen\"",
+            "2. 没有就运行：powershell -NoProfile -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/guard-solaris-qq.ps1",
+            "3. 修好了跟我说一声。",
           ].join("\n"),
         },
       ],
