@@ -611,6 +611,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     for (const [offset, event] of events.entries()) {
       const eventSeq = cursor + offset;
       const type = event.type ?? "";
+
+      // 压缩事件从她的会话流里直接检测（ctx.on 收不到 turn/end，压缩多半也一样）
+      if (type === "compaction/start") {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "pre-compaction-flush",
+          seq: eventSeq,
+        });
+        continue;
+      }
+      if (type === "compaction/summary" || type === "compaction/prune") {
+        const data = (event.data ?? {}) as {
+          shadowedRange?: { start?: number; end?: number };
+        };
+        const range = data.shadowedRange;
+        if (range?.start !== undefined && range.end !== undefined) {
+          const shadowFile = joinPath(homeDir, "memory", ".dsh-shadowed.json");
+          let runs: Array<[number, number]> = [];
+          try {
+            runs = JSON.parse(await readFile(shadowFile, "utf8")) as Array<[number, number]>;
+          } catch {
+            runs = [];
+          }
+          const next = [...runs, [Number(range.start), Number(range.end)] as [number, number]].slice(-200);
+          await writeFile(shadowFile, JSON.stringify(next), "utf8").catch(() => undefined);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "compaction-shadowed",
+            range: [Number(range.start), Number(range.end)],
+          });
+        }
+        continue;
+      }
+
       if (type !== "user/message" && type !== "assistant/message") continue;
       const text = textOf(event.data);
       if (text === "") continue;
