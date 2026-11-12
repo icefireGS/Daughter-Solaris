@@ -3204,6 +3204,9 @@ ${hostLine}`;
     },
   });
 
+  /** 已经拒绝过认领的 agent（避免日志刷屏）。 */
+  const claimRejected = new Set<string>();
+
   /** 认领会话。同步、幂等——两条检测路径谁先到都行。 */
   const claim = (
     agent: unknown,
@@ -3212,8 +3215,21 @@ ${hostLine}`;
   ): void => {
     const agentId = agentIdOf(agent);
     if (agentId === undefined || hers.has(agentId)) return;
-    // 配了 sessionId 就只认那一个——别人会话里提到"索拉里斯"不算
-    if (config.sessionId !== undefined && agentId !== config.sessionId) return;
+    // 配了 sessionId 就只认那一个——别人会话里提到"索拉里斯"不算。
+    // provider 的 agent.id 可能带 "session-" 前缀，配置里是裸 UUID：两边都去掉再比。
+    const bare = (id: string): string => id.replace(/^session-/, "");
+    if (config.sessionId !== undefined && bare(agentId) !== bare(config.sessionId)) {
+      if (!claimRejected.has(agentId)) {
+        claimRejected.add(agentId);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "claim-rejected",
+          agentId,
+          expected: config.sessionId,
+        });
+      }
+      return;
+    }
 
     const summon = decideSummon({ channel: "local" }, new Date());
     if (!summon.allowed) return;
