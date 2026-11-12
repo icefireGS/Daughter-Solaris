@@ -1044,7 +1044,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       : `${who}（QQ ${userId}）`;
 
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
-  const groupBuf = new Map<string, { lines: string[]; images: string[]; firstAt: number }>();
+  const groupBuf = new Map<
+    string,
+    { lines: string[]; images: Array<{ url: string; from: string }>; firstAt: number }
+  >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
   const groupLastDelivered = new Map<string, number>();
   const GROUP_FLUSH_COUNT = 6;
@@ -1087,13 +1090,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
+      const notes = buf.images.map((img, index) => "图" + (index + 1) + " 来自 " + img.from);
       const text = [
         `（${groupTag(groupId)} 刚才这些话：`,
         ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
         "）",
+        ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
-      const content = await withImages(text, buf.images);
+      const content = await withImages(text, buf.images.map((img) => img.url));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -1187,7 +1192,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
           buf.lines.push(`${senderLabel(message.userId, who)}：${message.text}`);
           const pic = message.imageSources[0];
-          if (pic !== undefined && buf.images.length < 2) buf.images.push(pic);
+          if (pic !== undefined && buf.images.length < 2) {
+            buf.images.push({ url: pic, from: senderLabel(message.userId, who) });
+          }
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
           appendLog(homeDir, "host.ndjson", {
