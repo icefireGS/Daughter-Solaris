@@ -83,6 +83,7 @@ import {
   advanceRumination,
   advanceBody,
   decayRelationsDaily,
+  rotateLedger,
   extractGraph,
   applyRuminationEffects,
   APPRAISE_PROMPT,
@@ -1108,6 +1109,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
       }
+      const rotation = await rotateLedger(nodeFileSystem, homeDir, { now }).catch(() => null);
+      if (rotation !== null && rotation.rotated) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "ledger-archived",
+          events: rotation.events,
+          archive: rotation.archive,
+        });
+      }
+
       const decay = await decayRelationsDaily(nodeFileSystem, homeDir, now).catch(() => null);
       if (decay !== null && decay.decayed.length > 0) {
         appendLog(homeDir, "host.ndjson", {

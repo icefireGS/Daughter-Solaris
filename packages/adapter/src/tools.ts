@@ -15,7 +15,7 @@
  *
  * 发表情/存图需要 QQ 通道，等 QQ 接进 DSH 再注册。
  */
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
@@ -107,6 +107,46 @@ async function readLedger(homeDir: string): Promise<Letter[]> {
 }
 
 /** 旧架构留下的标签（<看>、<用>、<回忆>…）不是她说的话，念出来之前剥掉。 */
+
+/** 活跃账本没找到时，去归档里翻（只查字面，最多几条）。 */
+async function searchArchive(
+  query: string,
+  homeDir: string,
+  limit = 5,
+): Promise<Array<{ ts: string; text: string }>> {
+  const dir = join(homeDir, "memory", "archive");
+  let names: string[] = [];
+  try {
+    names = (await readdir(dir)).filter((name) => name.startsWith("events-")).sort().reverse();
+  } catch {
+    return [];
+  }
+  const needle = query.trim();
+  if (needle === "") return [];
+  const found: Array<{ ts: string; text: string }> = [];
+  for (const name of names) {
+    let text = "";
+    try {
+      text = await readFile(join(dir, name), "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split("\n")) {
+      if (line.trim() === "" || !line.includes(needle)) continue;
+      try {
+        const event = JSON.parse(line) as { ts?: string; data?: { text?: string; role?: string } };
+        const body = String(event.data?.text ?? "").trim();
+        if (body === "" || body.length > 200) continue;
+        found.push({ ts: String(event.ts ?? "").slice(0, 16).replace("T", " "), text: body });
+        if (found.length >= limit) return found;
+      } catch {
+        // 坏行跳过
+      }
+    }
+  }
+  return found;
+}
+
 function stripLegacyTags(text: string): string {
   return text
     // 标签里的内容是她在说的事：保留内容，只去壳
@@ -354,7 +394,17 @@ export async function registerHerTools(
           const times = count > 1 ? `（重复 ${count} 次）` : "";
           return `${stamp(letter.ts)} ${body}${times}`;
         });
-        parts.push(["想起了这些：", ...lines].join("\n"));
+        if (lines.length === 0) {
+          const archived = await searchArchive(query, homeDir).catch(() => []);
+          if (archived.length > 0) {
+            parts.push([
+              "（活跃账本里没有，旧档里翻到的：）",
+              ...archived.map((item) => `${item.ts} ${item.text.slice(0, 200)}`),
+            ].join("\n"));
+            return { text: parts.join("\n\n") };
+          }
+        }
+        parts.push(lines.length > 0 ? ["想起了这些：", ...lines].join("\n") : "没找到相关的记录。");
         return { text: parts.join("\n\n") };
       },
     }),

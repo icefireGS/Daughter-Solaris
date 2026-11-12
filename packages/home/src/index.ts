@@ -98,7 +98,7 @@ export {
   type MeetResult,
 } from "./people.js";
 
-export { appendEventSafe } from "./event-id.js";
+export { appendEventSafe, rotateLedger } from "./event-id.js";
 
 export {
   addPrinciples,

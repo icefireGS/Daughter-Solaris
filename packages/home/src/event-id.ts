@@ -195,3 +195,67 @@ export async function markProactive(fs: FileSystemPort, homeDir: string, now = n
   const { state } = await store.load();
   await store.save({ ...state, runtime: { ...state.runtime, last_proactive_at: now.toISOString() } });
 }
+
+
+/**
+ * 账本归档：超过上限就把整份账本移进 archive/，新账本写一条"接手"记录。
+ * 原文一条不少，她（或我们）都能回去翻；活跃账本保持小，检索不变慢。
+ */
+export async function rotateLedger(
+  fs: FileSystemPort,
+  homeDir: string,
+  options: { maxBytes?: number; now?: Date; timezone?: string } = {},
+): Promise<{ rotated: boolean; archive?: string; events: number }> {
+  const maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
+  const now = options.now ?? new Date();
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const path = `${homeDir}/memory/events.ndjson`;
+
+  let text = "";
+  try {
+    text = await fs.readFile(path);
+  } catch {
+    return { rotated: false, events: 0 };
+  }
+  if (text.length === 0 || text.length < maxBytes) return { rotated: false, events: 0 };
+
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const stamp = new Date(now).toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const archiveDir = `${homeDir}/memory/archive`;
+  const archive = `${archiveDir}/events-${stamp}.ndjson`;
+  await fs.mkdirp(archiveDir);
+  await fs.writeFile(archive, text);
+
+  const firstTs = (() => {
+    try {
+      return JSON.parse(lines[0] ?? "{}").ts ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const lastTs = (() => {
+    try {
+      return JSON.parse(lines[lines.length - 1] ?? "{}").ts ?? "";
+    } catch {
+      return "";
+    }
+  })();
+
+  const anchor = {
+    v: 1,
+    id: formatEventId(zonedParts(now, timezone), 0),
+    ts: isoZoned(now, timezone),
+    type: "note",
+    source: "self",
+    data: {
+      kind: "archive",
+      file: archive,
+      events: lines.length,
+      from: firstTs,
+      to: lastTs,
+      text: `我把以前的记录收进 ${archive}（${lines.length} 条，${firstTs} 到 ${lastTs}）。`,
+    },
+  };
+  await fs.writeFile(path, JSON.stringify(anchor) + "\n");
+  return { rotated: true, archive, events: lines.length };
+}
