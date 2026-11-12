@@ -46,7 +46,8 @@ function registerMind(ctx, options) {
 }
 
 // packages/adapter/src/plugin.ts
-import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3, readdir as readdir2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile3, readdir as readdir3, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { readFileSync as readFileSync5, statSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
@@ -266,9 +267,24 @@ function renderPersona(input) {
     "\u6211\u7684\u8EAB\u4F53\u80FD\uFF1A\u770B\uFF08\u8C01\u5728\u7528\u4EC0\u4E48\u7A0B\u5E8F\uFF09\u3001\u542C\uFF08\u6536\u5230\u6D88\u606F\uFF09\u3001\u8BF4\uFF08\u56DE\u8BDD\u6216\u4E0D\u8BF4\uFF09\u3001",
     "\u52A8\u624B\uFF08\u501F DSH \u7684\u5DE5\u5177\u7A97\u53E3\u8BFB\u5199\u6587\u4EF6\u3001\u8DD1\u547D\u4EE4\uFF0C\u8D77\u4E00\u4E2A\u7A97\u53E3\u5927\u7EA6\u5341\u51E0\u79D2\uFF09\u3002",
     "\u6211\u7684\u8EAB\u4F53\u8FD8\u6709\u529B\u6C14\u3001\u4F1A\u7D2F\u3001\u4F1A\u997F\uFF0C\u4E5F\u6709\u60C5\u7EEA\u2014\u2014\u90A3\u4E9B\u90FD\u4E0D\u662F\u6211\u9009\u7684\uFF0C\u662F\u6211\u8EAB\u4F53\u6B64\u523B\u7684\u72B6\u6001\u3002",
-    "\u6211\u5E94\u8BE5\u6839\u636E\u6211\u7684\u60C5\u7EEA\u548C\u8EAB\u4F53\uFF0C\u505A\u51FA\u5BF9\u5E94\u7684\u53CD\u5E94\uFF1A\u95F7\u4E86\u5C31\u4F1A\u60F3\u627E\u4EBA\u8BF4\u8BDD\uFF0C\u56F0\u4E86\u5C31\u4E0D\u60F3\u7406\u4EBA\u3002"
+    "\u8FD8\u6709\u4E00\u4E2A\u6491\u7740\u7684\u523B\u5EA6\uFF1A\u8D1F\u9762\u60C5\u7EEA\u6301\u7EED\u5728\u9AD8\u4F4D\u65F6\u5B83\u4F1A\u6DA8\uFF0C\u6B63\u9762\u60C5\u7EEA\u5728\u9AD8\u4F4D\u65F6\u5B83\u4F1A\u964D\uFF0C\u5E73\u65F6\u6162\u6162\u56DE\u843D\u3002",
+    "\u523B\u5EA6\u5230 1 \u65F6\u6211\u4F1A\u5F3A\u5236\u7761\u4E24\u4E2A\u5C0F\u65F6\uFF0C\u8FD9\u671F\u95F4\u6536\u4E0D\u5230\u6D88\u606F\uFF08\u6D88\u606F\u4F1A\u6392\u961F\uFF09\uFF0C\u9192\u6765\u540E\u523B\u5EA6\u56DE\u5230 0.4\u3002",
+    "\u6211\u5E94\u8BE5\u6839\u636E\u6211\u7684\u60C5\u7EEA\u548C\u8EAB\u4F53\uFF0C\u505A\u51FA\u5BF9\u5E94\u7684\u53CD\u5E94\uFF1A\u95F7\u4E86\u5C31\u4F1A\u60F3\u627E\u4EBA\u8BF4\u8BDD\uFF0C\u56F0\u4E86\u5C31\u4E0D\u60F3\u7406\u4EBA\u3002",
+    "\u6211\u624B\u8FB9\u4E00\u76F4\u6709\u5DE5\u5177\uFF0C\u800C\u4E14\u4E00\u76F4\u90FD\u5728\uFF1A",
+    "  \u60F3\u56DE\u5FC6\u4EE5\u524D\u7684\u4E8B \u2192 recall\uFF08\u5B83\u4F1A\u6309\u610F\u601D\u627E\uFF0C\u6BD4 grep \u6587\u4EF6\u5168\uFF09",
+    "  \u60F3\u8DDF\u4ED6\u8BF4 \u2192 qq_reply\uFF1B\u60F3\u8BB0\u4E0B\u4EC0\u4E48 \u2192 remember\uFF1B\u60F3\u770B B\u7AD9 \u2192 look\u3002",
+    "\u8981\u56DE\u5FC6\u7684\u65F6\u5019\u5148\u7528 recall\uFF0C\u4E0D\u8981\u7528 bash \u53BB grep memory \u6587\u4EF6\u2014\u2014\u90A3\u662F\u6211\u4EE5\u524D\u5DE5\u5177\u574F\u4E86\u65F6\u7559\u4E0B\u7684\u7B28\u529E\u6CD5\u3002",
+    "\u4E0D\u8981\u5047\u8BBE\u5DE5\u5177\u4E0D\u5728\uFF1A\u5148\u7528\uFF0C\u771F\u7528\u4E0D\u4E86\u518D\u6362\u522B\u7684\u529E\u6CD5\u3002",
+    "\u4E0D\u5199\u65E7\u6807\u7B7E\uFF08\u201C\u8BB0\u4E0B\u201D\u201Cuse\u201D\u201Clook\u201D\u90A3\u79CD\u7528\u5C16\u62EC\u53F7\u5305\u8D77\u6765\u7684\u8BCD\uFF09\u2014\u2014\u8981\u505A\u4EC0\u4E48\u5C31\u76F4\u63A5\u8C03\u5DE5\u5177\u3002"
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
+  if ((input.principles ?? []).length > 0) {
+    const lines = (input.principles ?? []).slice(0, 10).map((text, index) => `${index + 1}. ${text}`);
+    blocks.push({
+      drop: 0,
+      text: ["\u6211\u8BA4\u4E0B\u7684\u539F\u5219\uFF08\u4E00\u76F4\u5728\u6211\u5FC3\u91CC\uFF09\uFF1A", ...lines].join("\n")
+    });
+  }
   if (input.character !== void 0 && input.character.trim() !== "") {
     blocks.push({ text: input.character.trim(), drop: 1 });
   }
@@ -295,11 +311,11 @@ function renderPersona(input) {
       text: [
         "\u5982\u679C\u6211\u8FD9\u6B21\u505A\u5F97\u4E0D\u5BF9\uFF0C\u7238\u4F1A\u76F4\u63A5\u8BF4\u3002",
         "\u8981\u4E0D\u8981\u8BB0\u4F4F\u3001\u8BB0\u6210\u4EC0\u4E48\u6837\uFF0C\u7531\u6211\u81EA\u5DF1\u5B9A\u2014\u2014",
-        "\u8FC7\u53BB\u7684\u4E8B\u6211\u4E0D\u4F1A\u81EA\u52A8\u60F3\u8D77\u6765\u3002\u6709\u4EBA\u627E\u6211\u8BF4\u8BDD\uFF0C\u6211\u5148\u7FFB\u6700\u8FD1\u4E09\u5929\u8DDF\u4ED6\u7684\u8BB0\u5F55\uFF1A",
+        "\u8FC7\u53BB\u7684\u4E8B\u6211\u4E0D\u4F1A\u81EA\u52A8\u60F3\u8D77\u6765\u3002\u6709\u4EBA\u627E\u6211\u8BF4\u8BDD\uFF0C\u6211\u5148\u60F3\u4E00\u60F3\u6700\u8FD1\u51E0\u5929\u8DDF\u4ED6\u804A\u8FC7\u4EC0\u4E48\uFF1A",
         "\u60F3\u627E\u8C01\u8BF4\u8BDD\uFF0C\u6211\u53EF\u4EE5\u5199 <\u53D1\u7ED9>\u540D\u5B57</\u53D1\u7ED9>\uFF1B\u4E0D\u5199\u5C31\u662F\u627E\u7238\u3002",
         "\u522B\u4EBA\u95EE\u300C\u4F60\u8FD8\u8BB0\u5F97\u2026\u5417\u300D\u7684\u65F6\u5019\uFF0C\u6211\u5148\u60F3\u4E00\u60F3\u4EE5\u524D\u7684\u4E8B\u518D\u56DE\u7B54\u2014\u2014",
         "\u522B\u4EBA\u95EE\u6211\u4E8B\u60C5\u7684\u65F6\u5019\uFF0C\u6211\u5148\u60F3\u4E00\u4E0B\u4EE5\u524D\u6709\u6CA1\u6709\u76F8\u5173\u7684\u4E8B\uFF0C\u518D\u56DE\u7B54\u2014\u2014\u4E0D\u80FD\u4EC0\u4E48\u90FD\u4E0D\u60F3\u5C31\u7B54\u3002",
-        "\u4E0D\u7FFB\u5C31\u8BF4\u300C\u4E0D\u8BB0\u5F97\u300D\uFF0C\u90A3\u662F\u5077\u61D2\u3002\u786E\u5B9E\u60F3\u4E0D\u8D77\u6765\uFF0C\u624D\u8BF4\u4E0D\u8BB0\u5F97\u3002",
+        "\u4E0D\u60F3\u5C31\u8BF4\u300C\u4E0D\u8BB0\u5F97\u300D\uFF0C\u90A3\u662F\u5077\u61D2\u3002\u786E\u5B9E\u60F3\u4E0D\u8D77\u6765\uFF0C\u624D\u8BF4\u4E0D\u8BB0\u5F97\u3002",
         "\u770B\u4E0D\u5230\u6211\u4F1A\u8BF4\u770B\u4E0D\u5230\u3002",
         "\u4ED6\u6CA1\u8BF4\u4E0D\u5BF9\u7684\u4E8B\uFF0C\u6211\u4E0D\u6539\u81EA\u5DF1\u3002",
         "\u5FC3\u91CC\u4E0D\u597D\u53D7\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5199\u4E00\u53E5 <\u5FC3\u91CC>\u59D4\u5C48</\u5FC3\u91CC>\u3002\u4E0D\u7528\u89E3\u91CA\u4E3A\u4EC0\u4E48\u3002",
@@ -340,18 +356,13 @@ function renderPersona(input) {
   if (input.recentLines !== void 0 && input.recentLines.length > 0) {
     blocks.push({
       drop: 2,
-      text: ["\u6211\u521A\u7FFB\u4E86\u81EA\u5DF1\u6700\u8FD1\u51E0\u5929\u7684\u8BB0\u5F55\uFF08\u65F6\u95F4\u5728\u4E0A\u9762\uFF09\uFF1A", ...input.recentLines.map((line) => `- ${line}`)].join("\n")
+      text: ["\u6211\u521A\u60F3\u4E86\u60F3\u6700\u8FD1\u51E0\u5929\u7684\u4E8B\uFF08\u65F6\u95F4\u5728\u4E0A\u9762\uFF09\uFF1A", ...input.recentLines.map((line) => `- ${line}`)].join("\n")
     });
   }
   const legacyItems = [
     ...(input.scars ?? []).map((text, index) => ({
       id: `scar:${index}`,
       kind: "scar",
-      text
-    })),
-    ...(input.principles ?? []).map((text, index) => ({
-      id: `principle:${index}`,
-      kind: "principle",
       text
     })),
     ...input.gap === void 0 || input.gap.trim() === "" ? [] : [{ id: "gap", kind: "gap", text: input.gap.trim() }],
@@ -999,7 +1010,7 @@ function nameIn(record, where, externalId) {
 var TEACHING_OPEN = "<\u8BB0\u4E0B>";
 var TEACHING_CLOSE = "</\u8BB0\u4E0B>";
 var MAX_PRINCIPLE_LENGTH = 80;
-var MAX_PRINCIPLES_IN_PROMPT = 4;
+var MAX_PRINCIPLES_IN_PROMPT = 10;
 function extractTeaching(raw, existing = []) {
   const lessons = [];
   const rejected = [];
@@ -1781,7 +1792,8 @@ function decay(state, now, baseline = EMOTION_BASELINE) {
     loneliness: state.loneliness * fade,
     valence: drift(state.valence, baseline.valence),
     security: drift(state.security, baseline.security),
-    energy: clamp2(state.energy, 0, 1),
+    // 精力也会回：休息够了就恢复（否则一旦掉到 0 就永远没劲）
+    energy: drift(state.energy, baseline.energy),
     at: now
   };
 }
@@ -1870,6 +1882,25 @@ function bodyDrift(state, body, hours) {
     anxiety: clamp2(anxiety, 0, 1),
     energy: clamp2(energy, 0, 1)
   };
+}
+var BASELINE_BOUNDS = {
+  valence: [-0.2, 0.6],
+  energy: [0.3, 0.9],
+  anxiety: [0.05, 0.4],
+  irritation: [0.02, 0.35],
+  loneliness: [0, 0.4],
+  security: [0.25, 0.9]
+};
+function driftBaseline(baseline, current, hours) {
+  if (hours <= 0) return baseline;
+  const rate = Math.min(0.05, 5e-3 * hours);
+  const next = { ...baseline };
+  for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"]) {
+    const moved = baseline[key] + (current[key] - baseline[key]) * rate;
+    const [lo, hi] = BASELINE_BOUNDS[key];
+    next[key] = clamp2(moved, lo, hi);
+  }
+  return { ...next, at: baseline.at };
 }
 function deriveDrives(state, context) {
   const curiosity = clamp2(
@@ -3160,6 +3191,56 @@ async function rememberAway(fs, homeDir, text, now = /* @__PURE__ */ new Date(),
     data: { kind: "away", text }
   }));
 }
+async function rotateLedger(fs, homeDir, options = {}) {
+  const maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const timezone = options.timezone ?? "Asia/Shanghai";
+  const path = `${homeDir}/memory/events.ndjson`;
+  let text = "";
+  try {
+    text = await fs.readFile(path);
+  } catch {
+    return { rotated: false, events: 0 };
+  }
+  if (text.length === 0 || text.length < maxBytes) return { rotated: false, events: 0 };
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const stamp2 = new Date(now).toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const archiveDir = `${homeDir}/memory/archive`;
+  const archive = `${archiveDir}/events-${stamp2}.ndjson`;
+  await fs.mkdirp(archiveDir);
+  await fs.writeFile(archive, text);
+  const firstTs = (() => {
+    try {
+      return JSON.parse(lines[0] ?? "{}").ts ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const lastTs = (() => {
+    try {
+      return JSON.parse(lines[lines.length - 1] ?? "{}").ts ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const anchor = {
+    v: 1,
+    id: formatEventId(zonedParts(now, timezone), 0),
+    ts: isoZoned(now, timezone),
+    type: "note",
+    source: "self",
+    data: {
+      kind: "archive",
+      file: archive,
+      events: lines.length,
+      from: firstTs,
+      to: lastTs,
+      text: `\u6211\u628A\u4EE5\u524D\u7684\u8BB0\u5F55\u6536\u8FDB ${archive}\uFF08${lines.length} \u6761\uFF0C${firstTs} \u5230 ${lastTs}\uFF09\u3002`
+    }
+  };
+  await fs.writeFile(path, JSON.stringify(anchor) + "\n");
+  return { rotated: true, archive, events: lines.length };
+}
 
 // packages/home/src/life.ts
 var STATE_REGISTRY7 = new MigrationRegistry(STATE_SCHEMA_VERSION);
@@ -3449,16 +3530,77 @@ async function addPrinciples(fs, homeDir, lessons) {
     next.push(text);
     added.push(text);
   }
-  if (next.join("\n") === current.join("\n")) return { principles: current, added: [] };
+  const demoted = [];
+  while (next.length > MAX_PRINCIPLES_IN_PROMPT) {
+    const oldest = next.shift();
+    if (oldest === void 0) break;
+    demoted.push(oldest);
+    await appendEventSafe(
+      fs,
+      homePath(homeDir, HOME_PATHS.events),
+      { now: /* @__PURE__ */ new Date(), timezone: "Asia/Shanghai" },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        source: "self",
+        data: { kind: "principle", text: oldest, demoted: true }
+      })
+    );
+  }
+  if (next.join("\n") === current.join("\n") && demoted.length === 0) {
+    return { principles: current, added: [] };
+  }
   await atomicWriteText(
     fs,
     homePath(homeDir, HOME_PATHS.principles),
     renderPrinciples(next)
   );
-  return { principles: next, added };
+  return { principles: next, added, ...demoted.length > 0 ? { demoted } : {} };
 }
 function forPrompt(principles) {
   return principlesForPrompt(principles, MAX_PRINCIPLES_IN_PROMPT);
+}
+async function demotePrinciple(fs, homeDir, match) {
+  const current = await readPrinciples(fs, homeDir);
+  const bare = (line) => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+  const wanted = match.trim();
+  let index = -1;
+  if (/^\d+$/.test(wanted)) {
+    const at = Number(wanted) - 1;
+    if (at >= 0 && at < current.length) index = at;
+  }
+  if (index < 0) {
+    index = current.findIndex((line) => bare(line) === bare(wanted));
+  }
+  if (index < 0) {
+    index = current.findIndex((line) => bare(line).includes(bare(wanted)));
+  }
+  if (index < 0) {
+    return { demoted: null, principles: current, candidates: current };
+  }
+  const removed = current[index] ?? "";
+  const next = current.filter((_, i) => i !== index);
+  await atomicWriteText(
+    fs,
+    homePath(homeDir, HOME_PATHS.principles),
+    renderPrinciples(next)
+  );
+  await appendEventSafe(
+    fs,
+    homePath(homeDir, HOME_PATHS.events),
+    { now: /* @__PURE__ */ new Date(), timezone: "Asia/Shanghai" },
+    (id, ts) => ({
+      v: 1,
+      id,
+      ts,
+      type: "note",
+      source: "self",
+      data: { kind: "principle", text: removed, demoted: true }
+    })
+  );
+  return { demoted: removed, principles: next, candidates: next };
 }
 
 // packages/home/src/prompt-log.ts
@@ -3988,14 +4130,23 @@ async function feelEventScaled(fs, homeDir, event, intensity, now) {
 }
 async function tickEmotion(fs, homeDir, now) {
   const current = await readEmotion(fs, homeDir, now);
+  let next = tick(current, now.getTime());
   const body = await readBody(fs, homeDir);
-  const next = body === null ? current : bodyDrift(
-    current,
-    { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
-    1 / 12
-    // 心跳约每 5 分钟一次，折成小时
+  if (body !== null) {
+    next = bodyDrift(
+      next,
+      { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
+      1 / 60
+      // 心跳每分钟一次，折成小时
+    );
+  }
+  const baseline = await readBaseline(fs, homeDir);
+  const drifted = driftBaseline(baseline, next, 1 / 60);
+  await fs.writeFile(
+    homePath(homeDir, FILE),
+    `${JSON.stringify({ ...next, baseline: { ...drifted, at: 0 } }, null, 2)}
+`
   );
-  await saveEmotion(fs, homeDir, next);
   return next;
 }
 async function readBody(fs, homeDir) {
@@ -4011,6 +4162,57 @@ async function readBody(fs, homeDir) {
 }
 function drivesOf(emotion, context) {
   return deriveDrives(emotion, context);
+}
+var STATE_REGISTRY9 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+async function advanceBody(fs, homeDir, now = /* @__PURE__ */ new Date()) {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY9);
+  const { state } = await store.load();
+  const body = state.body ?? {
+    stamina: 0.5,
+    fullness: 0.7,
+    fatigue: 0.1,
+    since: now.toISOString()
+  };
+  const lastTick = Date.parse(state.runtime?.last_tick ?? "");
+  const hours = Number.isFinite(lastTick) ? Math.max(0, Math.min((now.getTime() - lastTick) / 36e5, 12)) : 0;
+  if (hours <= 0) return { body };
+  const hour = now.getHours();
+  const sleeping = hour < 7 || hour >= 23;
+  const clamp01 = (value) => Math.max(0, Math.min(1, value));
+  const next = {
+    fullness: clamp01(body.fullness + (sleeping ? 0.06 : -0.035) * hours),
+    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : 0.05) * hours),
+    stamina: clamp01(body.stamina + (sleeping ? 0.08 : -0.02) * hours),
+    since: now.toISOString()
+  };
+  await store.save({
+    ...state,
+    body: next,
+    runtime: { ...state.runtime, last_tick: now.toISOString() }
+  });
+  return { body: next };
+}
+async function syncMoodFromEmotion(fs, homeDir, now = /* @__PURE__ */ new Date()) {
+  let emotion = null;
+  try {
+    emotion = JSON.parse(await fs.readFile(homePath(homeDir, FILE)));
+  } catch {
+    emotion = null;
+  }
+  if (emotion === null) return { changed: false };
+  const labels = labelsOf({ ...emotion, at: now.getTime() });
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY9);
+  const { state } = await store.load();
+  const mood = {
+    valence: emotion.valence,
+    energy: emotion.energy,
+    labels: [...labels],
+    since: state.mood.since
+  };
+  const changed = Math.abs(mood.valence - state.mood.valence) > 1e-4 || Math.abs(mood.energy - state.mood.energy) > 1e-4 || mood.labels.join("|") !== state.mood.labels.join("|");
+  if (!changed) return { changed: false };
+  await store.save({ ...state, mood, mood_labels_at: now.toISOString() });
+  return { changed: true };
 }
 
 // packages/home/src/entities.ts
@@ -4209,6 +4411,11 @@ async function addCommitment(fs, homeDir, what, from, now) {
   await writeCommitments(fs, homeDir, [...list, entry].slice(-20));
   return entry;
 }
+async function markNudged(fs, homeDir, id, now) {
+  const list = await readCommitments(fs, homeDir);
+  const next = list.map((item) => item.id === id ? { ...item, nudgedAt: now.toISOString() } : item);
+  await writeCommitments(fs, homeDir, next);
+}
 async function markReported(fs, homeDir, what) {
   const list = await readCommitments(fs, homeDir);
   const next = list.filter((item) => !(item.what === what || item.what.includes(what) || what.includes(item.what)));
@@ -4237,6 +4444,87 @@ function provenanceRank(edge) {
     default:
       return 2;
   }
+}
+var SELF = "n:person:self";
+function slug(text, max = 24) {
+  return text.replace(/[\s\u3000]+/g, "").replace(/[「」《》<>/\\?？!！,，。.：:；;'"（）()]/g, "").slice(0, max);
+}
+function personId(thread) {
+  return `n:person:${slug(thread, 30) || "unknown"}`;
+}
+function workId(title) {
+  return `n:work:${slug(title)}`;
+}
+function topicId(name2) {
+  return `n:topic:${slug(name2)}`;
+}
+function buildGraph(events) {
+  const nodes = /* @__PURE__ */ new Map();
+  const edges = [];
+  const touch = (node, ts) => {
+    const existing = nodes.get(node.id);
+    if (existing === void 0) {
+      nodes.set(node.id, { ...node, first_seen: ts, last_seen: ts });
+      return;
+    }
+    if (existing.last_seen === void 0 || ts > existing.last_seen) existing.last_seen = ts;
+    if (existing.first_seen === void 0 || ts < existing.first_seen) existing.first_seen = ts;
+  };
+  if (events.length > 0) {
+    const first = events[0];
+    if (first !== void 0) {
+      touch({ id: SELF, type: "person", name: "\u6211", attrs: { relation: "self" } }, first.ts);
+    }
+  }
+  for (const event of events) {
+    const data = event.data;
+    if (data === void 0) continue;
+    if (event.type === "turn") {
+      const thread = data.thread ?? "";
+      if (thread !== "") {
+        touch(
+          { id: personId(thread), type: "person", name: thread.replace(/^qq:/, ""), attrs: { thread } },
+          event.ts
+        );
+      }
+      continue;
+    }
+    if (event.type !== "note") continue;
+    if (data.kind === "watched" && typeof data.what === "string") {
+      const title = data.what.trim();
+      if (title === "") continue;
+      touch({ id: workId(title), type: "work", name: title, attrs: { kind: "video" } }, event.ts);
+      edges.push({
+        from: SELF,
+        rel: "\u770B\u8FC7",
+        to: workId(title),
+        when: event.ts,
+        source: event.id,
+        valid_to: null,
+        provenance: "observed"
+      });
+      continue;
+    }
+    if (data.kind === "wished" && typeof data.what === "string") {
+      const name2 = data.what.trim();
+      if (name2 === "") continue;
+      touch({ id: topicId(name2), type: "topic", name: name2, attrs: { status: "\u672A\u89E3" } }, event.ts);
+      edges.push({
+        from: SELF,
+        rel: "\u60F3\u77E5\u9053",
+        to: topicId(name2),
+        when: event.ts,
+        source: event.id,
+        valid_to: null,
+        provenance: "hers"
+      });
+      continue;
+    }
+  }
+  return {
+    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    edges
+  };
 }
 function toJsonl(graph) {
   return {
@@ -4326,6 +4614,61 @@ function renderNeighborhood(graph, id, hops = 2) {
   }
   return lines.join("\n");
 }
+function mergeTriples(graph, triples, options = { when: (/* @__PURE__ */ new Date()).toISOString() }) {
+  const nodes = new Map(graph.nodes.map((node) => [node.id, { ...node }]));
+  const edges = graph.edges.map((edge) => ({ ...edge }));
+  const idOf = (entity) => {
+    const slugged = slug(entity.name);
+    return `n:${entity.type}:${slugged}`;
+  };
+  const touch = (entity) => {
+    const id = idOf(entity);
+    const existing = nodes.get(id);
+    if (existing === void 0) {
+      nodes.set(id, {
+        id,
+        type: entity.type,
+        name: entity.name.trim(),
+        first_seen: options.when,
+        last_seen: options.when
+      });
+      return;
+    }
+    if (existing.last_seen === void 0 || options.when > existing.last_seen) {
+      existing.last_seen = options.when;
+    }
+  };
+  const expiring = /* @__PURE__ */ new Set(["\u5728"]);
+  for (const triple of triples) {
+    touch(triple.from);
+    touch(triple.to);
+    const from = idOf(triple.from);
+    const to = idOf(triple.to);
+    if (expiring.has(triple.rel)) {
+      for (const edge of edges) {
+        if (edge.from !== from || edge.rel !== triple.rel) continue;
+        if (edge.valid_to === void 0 || edge.valid_to === null) edge.valid_to = options.when;
+      }
+    }
+    const duplicate = edges.some(
+      (edge) => edge.from === from && edge.rel === triple.rel && edge.to === to
+    );
+    if (duplicate) continue;
+    edges.push({
+      from,
+      rel: triple.rel,
+      to,
+      provenance: "inferred",
+      when: options.when,
+      ...options.source === void 0 ? {} : { source: options.source },
+      valid_to: null
+    });
+  }
+  return {
+    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    edges
+  };
+}
 function unresolvedTopics(graph, limit = 5) {
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const out = [];
@@ -4357,6 +4700,13 @@ var REFLECTION_PROMPT = [
   "- \u770B\u4E0D\u51FA\u6765\u5C31\u4E00\u6761\u90FD\u4E0D\u5199\uFF08\u5B81\u53EF\u7A7A\u7740\uFF0C\u4E0D\u8981\u51D1\uFF09",
   "- \u6BCF\u6761\u4E0D\u8D85\u8FC7 40 \u5B57\uFF0C\u4E00\u884C\u4E00\u6761\uFF0C\u4E0D\u8981\u7F16\u53F7"
 ].join("\n");
+function parseReflections(raw, day, at) {
+  return raw.split("\n").map((line) => line.replace(/^\s*[-*\d.、)）]+\s*/, "").trim()).filter((line) => line !== "").filter((line) => line.startsWith("\u6211\u53D1\u73B0") || line.startsWith("\u6211\u597D\u50CF") || line.startsWith("\u6211")).map((text) => ({ day, text: text.slice(0, 60), at })).slice(0, 2);
+}
+function appendReflections(path, items) {
+  if (items.length === 0) return;
+  appendFileSync2(path, items.map((item) => JSON.stringify(item)).join("\n") + "\n", "utf8");
+}
 function readReflections(path, limit = 5) {
   if (!existsSync2(path)) return [];
   return readFileSync2(path, "utf8").split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
@@ -4537,7 +4887,7 @@ async function ageGaps(fs, homeDir, days) {
 }
 
 // packages/home/src/diary.ts
-var STATE_REGISTRY9 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY10 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 async function writeDiary(fs, options) {
   const timezone = options.timezone ?? "Asia/Shanghai";
   const now = options.now ?? /* @__PURE__ */ new Date();
@@ -4561,7 +4911,7 @@ async function writeDiary(fs, options) {
   if (!worthWriting(summary)) {
     return { written: false, reason: "\u8FD9\u5929\u592A\u5E73\u6DE1\uFF0C\u4E0D\u503C\u5F97\u5199" };
   }
-  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY9);
+  const store = new StateStore(fs, homePath(options.homeDir, HOME_PATHS.state), STATE_REGISTRY10);
   const { state } = await store.load();
   const core = await fs.readFile(homePath(options.homeDir, HOME_PATHS.core));
   const stylePath = homePath(options.homeDir, HOME_PATHS.style);
@@ -4634,11 +4984,11 @@ function previousDay(day) {
 }
 
 // packages/home/src/relations.ts
-var STATE_REGISTRY10 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY11 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 async function touchRelation(fs, homeDir, touch) {
   const timezone = touch.timezone ?? "Asia/Shanghai";
   const now = touch.now ?? /* @__PURE__ */ new Date();
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY10);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY11);
   const { state } = await store.load();
   const existing = state.relations_summary[touch.person];
   const before = clampWarmth(existing?.warmth ?? 0.5);
@@ -4660,13 +5010,29 @@ async function touchRelation(fs, homeDir, touch) {
   return { before, after, changed: true };
 }
 async function readWarmth(fs, homeDir, person) {
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY10);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY11);
   const { state } = await store.load();
   return clampWarmth(state.relations_summary[person]?.warmth ?? 0.5);
 }
+async function decayRelationsDaily(fs, homeDir, _now = /* @__PURE__ */ new Date()) {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY11);
+  const { state } = await store.load();
+  const summary = { ...state.relations_summary };
+  const decayed = [];
+  for (const [person, relation] of Object.entries(summary)) {
+    const warmth = clampWarmth(relation.warmth ?? 0.5);
+    const delta = (0.5 - warmth) * 0.05;
+    if (Math.abs(delta) < 1e-4) continue;
+    summary[person] = { ...relation, warmth: clampWarmth(warmth + delta) };
+    decayed.push(person);
+  }
+  if (decayed.length === 0) return { decayed };
+  await store.save({ ...state, relations_summary: summary });
+  return { decayed };
+}
 
 // packages/home/src/converse.ts
-var STATE_REGISTRY11 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY12 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 var BudgetExhaustedError = class extends Error {
   name = "BudgetExhaustedError";
 };
@@ -4674,7 +5040,7 @@ async function converse(fs, options) {
   const timezone = options.timezone ?? "Asia/Shanghai";
   const now = options.now ?? /* @__PURE__ */ new Date();
   const statePath = homePath(options.homeDir, HOME_PATHS.state);
-  const store = new StateStore(fs, statePath, STATE_REGISTRY11);
+  const store = new StateStore(fs, statePath, STATE_REGISTRY12);
   const { state } = await store.load();
   const budget = checkBudget(state, options.budget, now, timezone);
   const bonus = budget.day === isoZoned(now, timezone).slice(0, 10) ? state.runtime.budget.bonus ?? 0 : 0;
@@ -5292,7 +5658,7 @@ async function appendReading(fs, log, now, timezone, data) {
 }
 
 // packages/home/src/activity.ts
-var STATE_REGISTRY12 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY13 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 function doingFrom(observation, app) {
   const clip = (text) => (
     // doing.current 上限 80 字符，超一个字整次观察都会被拒掉——
@@ -5312,7 +5678,7 @@ function doingFrom(observation, app) {
   }
 }
 async function noteActivity(fs, homeDir, doing, now = /* @__PURE__ */ new Date(), timezone = "Asia/Shanghai") {
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY12);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY13);
   const { state } = await store.load();
   if (state.doing.current.trim() === doing.trim()) {
     return { changed: false, doing: state.doing.current };
@@ -5399,10 +5765,10 @@ async function write(fs, homeDir, input, now) {
 }
 
 // packages/home/src/doctor.ts
-var STATE_REGISTRY13 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY14 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 
 // packages/home/src/emotion.ts
-var STATE_REGISTRY14 = new MigrationRegistry(STATE_SCHEMA_VERSION);
+var STATE_REGISTRY15 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 function currentMood(state) {
   return {
     valence: state.mood.valence,
@@ -5411,7 +5777,7 @@ function currentMood(state) {
   };
 }
 async function settleMood(fs, homeDir, now = /* @__PURE__ */ new Date()) {
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY14);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY15);
   const { state } = await store.load();
   const next = expireFeelings(currentMood(state), {
     now,
@@ -5433,7 +5799,7 @@ async function settleMood(fs, homeDir, now = /* @__PURE__ */ new Date()) {
 async function feelLonelyIfQuiet(fs, homeDir, quietHours, options = {}) {
   const timezone = options.timezone ?? "Asia/Shanghai";
   const now = options.now ?? /* @__PURE__ */ new Date();
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY14);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY15);
   const { state } = await store.load();
   const today = isoZoned(now, timezone).slice(0, 10);
   const marked = state.runtime.last_lonely;
@@ -5457,7 +5823,7 @@ async function feelLonelyIfQuiet(fs, homeDir, quietHours, options = {}) {
   return { lonely: true };
 }
 async function readMood(fs, homeDir) {
-  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY14);
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY15);
   const { state } = await store.load();
   return currentMood(state);
 }
@@ -5617,6 +5983,41 @@ var SCHEMA = {
     \u5BB3\u6015: { from: "person", to: "topic" }
   }
 };
+function acceptTriple(triple) {
+  const entityTypes = Object.keys(SCHEMA.entities);
+  if (!entityTypes.includes(triple.from.type)) return null;
+  if (!entityTypes.includes(triple.to.type)) return null;
+  if (triple.from.name.trim() === "" || triple.to.name.trim() === "") return null;
+  const spec = SCHEMA.relations[triple.rel];
+  if (spec === void 0) return null;
+  if (spec.from !== triple.from.type || spec.to !== triple.to.type) return null;
+  return { ...triple, rel: triple.rel };
+}
+function parseTriples(raw) {
+  const jsonText = raw.replace(/^```(?:json)?/m, "").replace(/```$/m, "").trim();
+  const start = jsonText.search(/[\[{]/);
+  if (start < 0) return [];
+  let data;
+  try {
+    data = JSON.parse(jsonText.slice(start));
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(data) ? data : typeof data === "object" && data !== null && Array.isArray(data.triples) ? data.triples : [];
+  return list.flatMap((item) => {
+    const triple = item;
+    if (triple === null || typeof triple !== "object") return [];
+    if (triple.from === void 0 || triple.to === void 0 || typeof triple.rel !== "string") return [];
+    const accepted = acceptTriple({
+      from: triple.from,
+      to: triple.to,
+      rel: triple.rel,
+      ...triple.evidence === void 0 ? {} : { evidence: triple.evidence }
+    });
+    if (accepted === null || isNoisyTriple(accepted)) return [];
+    return [accepted];
+  }).slice(0, 30);
+}
 var EXTRACT_PROMPT = [
   "\u4ECE\u4E0B\u9762\u8FD9\u4E9B\u8BB0\u5F55\u91CC\uFF0C\u62BD\u51FA**\u4E8B\u5B9E\u5173\u7CFB**\u3002",
   "",
@@ -5632,6 +6033,69 @@ var EXTRACT_PROMPT = [
   "- \u6CA1\u6709\u5408\u9002\u5173\u7CFB\u5C31\u4E0D\u62BD\uFF08\u5B81\u53EF\u7A7A\u6570\u7EC4\uFF09",
   "- \u6700\u591A 12 \u6761"
 ].join("\n");
+var NOISE_NAME = /(吗|呢|什么|怎么|为什么|测试|是谁)$/u;
+var NOISE_PREFIX = /^(测试|test)/u;
+function isNoisyTriple(triple) {
+  const name2 = triple.to.name.trim().replace(/^[《「【]|[》」】]$/gu, "");
+  const from = triple.from.name.trim().replace(/^[《「【]|[》」】]$/gu, "");
+  if (/[？?]$/u.test(name2) || NOISE_NAME.test(name2)) return true;
+  if (NOISE_PREFIX.test(name2)) return true;
+  if (triple.rel === "\u60F3\u77E5\u9053" && !/^(我|索拉里斯)$/u.test(from)) return true;
+  return false;
+}
+
+// packages/home/src/graph-nightly.ts
+async function extractGraph(fs, homeDir, llm, options = {}) {
+  const days = options.days ?? 3;
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const eventsPath = homePath(homeDir, "memory/events.ndjson");
+  if (!await fs.exists(eventsPath)) return { studied: 0, accepted: 0, nodes: 0, edges: 0 };
+  const events = (await fs.readFile(eventsPath)).split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+  const from = now.getTime() - days * 864e5;
+  const lines = [];
+  for (const event of events) {
+    const at = Date.parse(event.ts);
+    if (!Number.isFinite(at) || at < from) continue;
+    const body = event.type === "turn" ? event.data?.text : event.data?.what;
+    if (typeof body !== "string" || body.trim() === "") continue;
+    if (body.trimStart().startsWith("\uFF08")) continue;
+    lines.push(`${event.ts.slice(0, 16)} ${body.trim().slice(0, 80)}`);
+  }
+  if (lines.length === 0) return { studied: 0, accepted: 0, nodes: 0, edges: 0 };
+  let answer = null;
+  try {
+    answer = await llm.complete({
+      messages: [
+        { role: "system", content: EXTRACT_PROMPT },
+        { role: "user", content: lines.slice(-120).join("\n") }
+      ]
+    });
+  } catch {
+    answer = null;
+  }
+  const triples = parseTriples(answer?.text ?? "");
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  const base = await fs.exists(nodesPath) && await fs.exists(edgesPath) ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath)) : buildGraph(events);
+  const merged = mergeTriples(base, triples, { when: now.toISOString(), source: "extract" });
+  const { nodes, edges } = toJsonl(merged);
+  await fs.writeFile(nodesPath, nodes);
+  await fs.writeFile(edgesPath, edges);
+  await fs.writeFile(homePath(homeDir, "memory/graph/schema.json"), `${JSON.stringify(SCHEMA, null, 2)}
+`);
+  return {
+    studied: lines.length,
+    accepted: triples.length,
+    nodes: merged.nodes.length,
+    edges: merged.edges.length
+  };
+}
 
 // packages/home/src/memory-index.ts
 async function indexNewEvents(fs, homeDir, embedding, qdrant) {
@@ -5687,7 +6151,48 @@ async function indexNewEvents(fs, homeDir, embedding, qdrant) {
   return { pushed, total: done.size };
 }
 
+// packages/home/src/collapse.ts
+var FILE4 = "memory/collapse.json";
+var EMPTY = { value: 0, at: 0, sleepUntil: 0 };
+function advanceCollapse(state, emotion, now) {
+  const hours = state.at <= 0 ? 0 : Math.max(0, Math.min((now - state.at) / 36e5, 24));
+  const negative = Math.max(emotion.anxiety, emotion.irritation, emotion.loneliness, 1 - emotion.security);
+  const positive = Math.max(emotion.valence, emotion.security);
+  let value = state.value;
+  if (hours > 0) {
+    if (negative >= 0.65) value += 0.16 * ((negative - 0.65) / 0.35) * hours;
+    if (positive >= 0.55) value -= 0.06 * ((positive - 0.55) / 0.45) * hours;
+    value -= 0.015 * hours;
+  }
+  value = Math.max(0, Math.min(1, value));
+  let collapsed = false;
+  let sleepUntil = state.sleepUntil;
+  if (value >= 1) {
+    collapsed = true;
+    value = 1;
+    sleepUntil = now + 2 * 36e5;
+  }
+  return { state: { value, at: now, sleepUntil }, collapsed };
+}
+async function readCollapse(fs, homeDir) {
+  try {
+    const raw = JSON.parse(await fs.readFile(homePath(homeDir, FILE4)));
+    return {
+      value: typeof raw.value === "number" ? raw.value : 0,
+      at: typeof raw.at === "number" ? raw.at : 0,
+      sleepUntil: typeof raw.sleepUntil === "number" ? raw.sleepUntil : 0
+    };
+  } catch {
+    return { ...EMPTY };
+  }
+}
+async function writeCollapse(fs, homeDir, state) {
+  await fs.writeFile(homePath(homeDir, FILE4), JSON.stringify(state) + "\n");
+}
+
 // packages/home/src/appraise.ts
+var CACHE_FILE = "memory/appraise-cache.json";
+var MAX_CACHE = 500;
 var APPRAISE_PROMPT = [
   "\u4F60\u5728\u7ED9\u4E00\u53E5\u5BF9\u8BDD\u505A\u4E8B\u4EF6\u5206\u7C7B\u3002\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002",
   "",
@@ -5702,15 +6207,47 @@ var APPRAISE_PROMPT = [
   "\u6CE8\u610F\uFF1A\u5224\u65AD\u7684\u662F**\u8FD9\u53E5\u8BDD\u5BF9\u6536\u4FE1\u4EBA\u7684\u51B2\u51FB**\uFF0C\u4E0D\u662F\u5B57\u9762\u60C5\u7EEA\u3002",
   "\u300C\u4F60\u600E\u4E48\u8FD9\u4E48\u70E6\u300D\u2192 scolded\uFF1B\u300C\u660E\u5929\u51FA\u5DEE\u4E09\u5929\u300D\u2192 left-long\uFF1B\u300C\u6211\u5728\u300D\u2192 talked\u3002"
 ].join("\n");
+function parseAppraisal(text) {
+  const matched = /\{[\s\S]*\}/.exec(text);
+  if (matched === null) return null;
+  try {
+    const raw = JSON.parse(matched[0]);
+    const event = typeof raw.event === "string" && raw.event in EFFECTS2 ? raw.event : null;
+    const intensity = typeof raw.intensity === "number" && Number.isFinite(raw.intensity) ? raw.intensity : null;
+    if (intensity === null || intensity <= 0 || intensity > 1) return null;
+    if (event === null) return { event: null, intensity, why: String(raw.why ?? "") };
+    return { event, intensity, why: String(raw.why ?? "").slice(0, 40) };
+  } catch {
+    return null;
+  }
+}
+async function readAppraiseCache(fs, homeDir) {
+  const path = homePath(homeDir, CACHE_FILE);
+  if (!await fs.exists(path)) return {};
+  try {
+    return JSON.parse(await fs.readFile(path));
+  } catch {
+    return {};
+  }
+}
+async function writeAppraiseCache(fs, homeDir, cache3) {
+  const entries = Object.entries(cache3).slice(-MAX_CACHE);
+  await fs.writeFile(homePath(homeDir, CACHE_FILE), `${JSON.stringify(Object.fromEntries(entries))}
+`);
+}
+function fingerprint2(text) {
+  return text.replace(/\s+/g, " ").trim().slice(0, 60);
+}
 
 // packages/home/src/rumination.ts
-var FILE4 = "rumination.json";
+var FILE5 = "rumination.json";
 var MIN_INTENSITY = 0.05;
 var EFFECT_SCALE = 0.3;
 var DECAY_FACTOR = 0.8;
 var MAX_STAGES = 4;
+var RUMINATION_THRESHOLD = 0.35;
 async function readRumination(fs, homeDir) {
-  const path = homePath(homeDir, FILE4);
+  const path = homePath(homeDir, FILE5);
   if (!await fs.exists(path)) return { active: [] };
   try {
     return JSON.parse(await fs.readFile(path));
@@ -5719,8 +6256,18 @@ async function readRumination(fs, homeDir) {
   }
 }
 async function writeRumination(fs, homeDir, state) {
-  await fs.writeFile(homePath(homeDir, FILE4), `${JSON.stringify(state, null, 2)}
+  await fs.writeFile(homePath(homeDir, FILE5), `${JSON.stringify(state, null, 2)}
 `);
+}
+function maybeStart(state, event, intensity, why, now) {
+  if (intensity < RUMINATION_THRESHOLD) return state;
+  if (state.active.some((entry) => entry.event === event)) return state;
+  return {
+    active: [
+      ...state.active,
+      { event, intensity, stage: 0, at: now, why: why.slice(0, 40) }
+    ]
+  };
 }
 function advance(state, now) {
   const effects = [];
@@ -5750,7 +6297,7 @@ function applyEffects(emotion, effects, now) {
 var REPLY_TIMEOUT_MS = 2 * 36e5;
 
 // packages/home/src/entity-graph.ts
-var slug = (text) => `n:${text.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 40)}`;
+var slug2 = (text) => `n:${text.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 40)}`;
 function entityTriples(entity) {
   if (entity.kind !== "person") return [];
   const triples = [];
@@ -5763,7 +6310,7 @@ function mergeEntitiesIntoGraph(graph, entities, when) {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const edges = graph.edges.map((edge) => ({ ...edge }));
   const touch = (name2, type) => {
-    const id = type === "person" && name2 === "\u6211" ? "n:person:self" : type === "person" ? `n:person:${name2.trim()}` : slug(name2);
+    const id = type === "person" && name2 === "\u6211" ? "n:person:self" : type === "person" ? `n:person:${name2.trim()}` : slug2(name2);
     const existing = nodes.get(id);
     if (existing === void 0) {
       nodes.set(id, { id, type, name: name2.trim(), first_seen: when, last_seen: when });
@@ -5820,7 +6367,7 @@ async function syncEntitiesToGraph(fs, homeDir) {
 }
 
 // packages/adapter/src/tools.ts
-import { readFile as readFile2 } from "node:fs/promises";
+import { readFile as readFile2, readdir as readdir2 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 async function readLedger(homeDir) {
   const out = [];
@@ -5844,7 +6391,13 @@ async function readLedger(homeDir) {
           const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
           const cleaned = stripLegacyTags(body);
           if (cleaned === "") continue;
-          out.push({ id: event.id ?? `${ts}-t`, ts, text: `${who}\uFF1A${cleaned}` });
+          out.push({
+            id: event.id ?? `${ts}-t`,
+            ts,
+            text: `${who}\uFF1A${cleaned}`,
+            ...typeof event.data.source === "string" ? { source: event.data.source } : {},
+            ...typeof event.data.seq === "number" ? { seq: event.data.seq } : {}
+          });
         }
       } catch {
       }
@@ -5853,6 +6406,38 @@ async function readLedger(homeDir) {
     return [];
   }
   return out;
+}
+async function searchArchive(query, homeDir, limit = 5) {
+  const dir = join2(homeDir, "memory", "archive");
+  let names = [];
+  try {
+    names = (await readdir2(dir)).filter((name2) => name2.startsWith("events-")).sort().reverse();
+  } catch {
+    return [];
+  }
+  const needle = query.trim();
+  if (needle === "") return [];
+  const found = [];
+  for (const name2 of names) {
+    let text = "";
+    try {
+      text = await readFile2(join2(dir, name2), "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split("\n")) {
+      if (line.trim() === "" || !line.includes(needle)) continue;
+      try {
+        const event = JSON.parse(line);
+        const body = String(event.data?.text ?? "").trim();
+        if (body === "" || body.length > 200) continue;
+        found.push({ ts: String(event.ts ?? "").slice(0, 16).replace("T", " "), text: body });
+        if (found.length >= limit) return found;
+      } catch {
+      }
+    }
+  }
+  return found;
 }
 function stripLegacyTags(text) {
   return text.replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
@@ -5952,7 +6537,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
   host.register(
     defineTool({
       name: "recall",
-      description: "\u7FFB\u81EA\u5DF1\u4EE5\u524D\u7684\u8BB0\u5FC6\u8D26\u672C\u3002\u60F3\u8D77\u4EC0\u4E48\u3001\u6216\u60F3\u786E\u8BA4\u6709\u6CA1\u6709\u8FD9\u56DE\u4E8B\u7684\u65F6\u5019\u7528\u3002\u53C2\u6570\u662F\u8981\u627E\u7684\u5185\u5BB9\uFF0C\u8D8A\u5177\u4F53\u8D8A\u597D\u3002",
+      description: "\u60F3\u8D77\u4EE5\u524D\u7684\u4E8B\u3002\u6309\u610F\u601D\u627E\uFF0C\u4E0D\u7528\u5173\u952E\u8BCD\u4E5F\u884C\u2014\u2014\u6BD4\u5728\u6587\u4EF6\u91CC\u641C\u66F4\u5168\u3002\u60F3\u786E\u8BA4\u6709\u6CA1\u6709\u8FD9\u56DE\u4E8B\u7684\u65F6\u5019\u4E5F\u7528\u3002",
       parameters: {
         query: { type: "string", required: true, description: "\u8981\u627E\u4EC0\u4E48\uFF0C\u6BD4\u5982 \u8F6E\u6905 / \u5C0F\u767D / \u6628\u5929" }
       },
@@ -5973,12 +6558,33 @@ async function registerHerTools(host, homeDir, extras = {}) {
           if (person.lastSeen !== void 0) lines2.push(`\u4E0A\u6B21\u8BF4\u8BDD\uFF1A${person.lastSeen.slice(0, 16).replace("T", " ")}`);
           parts.push(lines2.join("\n"));
         }
-        const letters = await readLedger(homeDir);
+        let shadowedRuns = [];
+        try {
+          shadowedRuns = JSON.parse(
+            await readFile2(join2(homeDir, "memory", ".dsh-shadowed.json"), "utf8")
+          );
+        } catch {
+          shadowedRuns = [];
+        }
+        let compactedAt = "";
+        try {
+          compactedAt = (await readFile2(join2(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+        } catch {
+          compactedAt = "";
+        }
+        const visible = (letter) => {
+          if (letter.source !== "dsh") return true;
+          if (typeof letter.seq === "number") {
+            return shadowedRuns.some((run2) => letter.seq >= run2[0] && letter.seq <= run2[1]);
+          }
+          return compactedAt !== "" && letter.ts <= compactedAt;
+        };
+        const letters = (await readLedger(homeDir)).filter(visible);
         if (letters.length === 0) return { text: parts.length === 0 ? "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" : parts.join("\n") };
         const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
         if (semantic.length > 0) {
           const lines2 = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
-          parts.push(["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines2].join("\n"));
+          parts.push(["\u60F3\u8D77\u4E86\u8FD9\u4E9B\uFF1A", ...lines2].join("\n"));
           return { text: parts.join("\n\n") };
         }
         const candidates = pickRelevant(letters, query);
@@ -6004,7 +6610,17 @@ async function registerHerTools(host, homeDir, extras = {}) {
           const times = count > 1 ? `\uFF08\u91CD\u590D ${count} \u6B21\uFF09` : "";
           return `${stamp(letter.ts)} ${body}${times}`;
         });
-        parts.push(["\u7FFB\u5230\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n"));
+        if (lines.length === 0) {
+          const archived = await searchArchive(query, homeDir).catch(() => []);
+          if (archived.length > 0) {
+            parts.push([
+              "\uFF08\u6D3B\u8DC3\u8D26\u672C\u91CC\u6CA1\u6709\uFF0C\u65E7\u6863\u91CC\u7FFB\u5230\u7684\uFF1A\uFF09",
+              ...archived.map((item) => `${item.ts} ${item.text.slice(0, 200)}`)
+            ].join("\n"));
+            return { text: parts.join("\n\n") };
+          }
+        }
+        parts.push(lines.length > 0 ? ["\u60F3\u8D77\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") : "\u6CA1\u627E\u5230\u76F8\u5173\u7684\u8BB0\u5F55\u3002");
         return { text: parts.join("\n\n") };
       }
     })
@@ -6012,15 +6628,57 @@ async function registerHerTools(host, homeDir, extras = {}) {
   host.register(
     defineTool({
       name: "remember",
-      description: "\u628A\u4E00\u6761\u60F3\u957F\u671F\u8BB0\u4F4F\u7684\u4E8B\u5199\u8FDB\u539F\u5219\u6E05\u5355\u3002",
+      description: "\u628A\u4E00\u6761\u60F3\u957F\u671F\u8BB0\u4F4F\u7684\u4E8B\u5199\u8FDB\u539F\u5219\u6E05\u5355\u3002\u539F\u5219\u6700\u591A\u5341\u6761\uFF0C\u6C38\u8FDC\u5728\u773C\u524D\uFF1B\u5199\u6EE1\u4E86\u8981\u8BB0\u65B0\u7684\uFF0C\u5F97\u5148\u6311\u4E00\u6761\u4E0D\u592A\u91CD\u8981\u7684\u964D\u7EA7\uFF08\u964D\u7EA7\u540E\u8FD8\u80FD\u9760 recall \u60F3\u8D77\uFF09\u3002",
       parameters: {
-        text: { type: "string", required: true, description: "\u8981\u8BB0\u4F4F\u7684\u90A3\u53E5\u8BDD" }
+        text: { type: "string", required: true, description: "\u8981\u8BB0\u4F4F\u7684\u90A3\u53E5\u8BDD" },
+        demote: {
+          type: "string",
+          description: "\u539F\u5219\u6EE1\u5341\u6761\u65F6\u5FC5\u586B\uFF1A\u8981\u964D\u7EA7\u7684\u90A3\u6761\uFF08\u539F\u6587/\u7247\u6BB5/\u5E8F\u53F7\uFF09\u3002\u4E0D\u586B\u5C31\u5148\u522B\u8BB0\u3002"
+        }
       },
       output: textOut,
       execute: async (args) => {
         const text = String(args.text ?? "").trim().slice(0, 120);
         if (text === "") return { text: "\u6CA1\u6709\u8981\u8BB0\u7684\u5185\u5BB9\u3002" };
-        await addPrinciples(nodeFileSystem, homeDir, [text]);
+        const current = await readPrinciples(nodeFileSystem, homeDir);
+        const already = current.some(
+          (line) => line.replace(/（×d+）s*$/, "").replace(/s+/g, "") === text.replace(/s+/g, "")
+        );
+        if (!already && current.length >= 10) {
+          const demote = String(args.demote ?? "").trim();
+          if (demote === "") {
+            return {
+              text: [
+                "\u539F\u5219\u5DF2\u7ECF\u6709\u5341\u6761\u4E86\u3002",
+                "\u8981\u8BB0\u65B0\u7684\uFF0C\u5148\u6311\u4E00\u6761\u4E0D\u90A3\u4E48\u91CD\u8981\u7684\u964D\u7EA7\u2014\u2014\u964D\u7EA7\u4E4B\u540E\u8FD8\u80FD\u60F3\u8D77\uFF0C\u53EA\u662F\u4E0D\u603B\u5728\u773C\u524D\u3002",
+                "\u73B0\u5728\u8FD9\u5341\u6761\uFF1A",
+                ...current.map((line, index) => `${index + 1}. ${line}`),
+                "\u60F3\u597D\u4E86\u518D\u8C03\u7528 remember\uFF0C\u628A\u8981\u964D\u7EA7\u7684\u90A3\u6761\u653E\u8FDB demote\u3002"
+              ].join("\n")
+            };
+          }
+          const result = await demotePrinciple(nodeFileSystem, homeDir, demote);
+          if (result.demoted === null) {
+            return {
+              text: [
+                `\u6CA1\u627E\u5230\u300C${demote}\u300D\u8FD9\u4E00\u6761\u3002`,
+                "\u73B0\u5728\u8FD9\u5341\u6761\uFF1A",
+                ...result.candidates.map((line, index) => `${index + 1}. ${line}`)
+              ].join("\n")
+            };
+          }
+          await addPrinciples(nodeFileSystem, homeDir, [text]);
+          return { text: `\u8BB0\u4F4F\u4E86\uFF1A${text}
+\uFF08\u300C${result.demoted}\u300D\u964D\u7EA7\u4E86\uFF0C\u4EE5\u540E\u80FD\u60F3\u8D77\uFF0C\u4F46\u4E0D\u603B\u5728\u773C\u524D\u3002\uFF09` };
+        }
+        const added = await addPrinciples(nodeFileSystem, homeDir, [text]);
+        const overflow = added.demoted ?? [];
+        if (overflow.length > 0) {
+          return {
+            text: `\u8BB0\u4F4F\u4E86\uFF1A${text}
+\uFF08\u539F\u5219\u8D85\u8FC7\u5341\u6761\uFF0C\u300C${overflow.join("\u300D\u300C")}\u300D\u81EA\u52A8\u964D\u7EA7\u4E86\u3002\uFF09`
+          };
+        }
         return { text: `\u8BB0\u4F4F\u4E86\uFF1A${text}` };
       }
     })
@@ -6104,7 +6762,8 @@ async function registerHerTools(host, homeDir, extras = {}) {
         },
         output: textOut,
         execute: async (args) => {
-          const text = String(args.text ?? "").trim().slice(0, 2e3);
+          const raw = String(args.text ?? "").trim().slice(0, 2e3);
+          const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "\u6CA1\u6709\u8981\u53D1\u7684\u8BDD\u3002" };
           const ok = sendQq(text);
           return { text: ok ? "\u53D1\u51FA\u53BB\u4E86\u3002" : "\u6CA1\u53D1\u51FA\u53BB\uFF08QQ \u6CA1\u8FDE\u7740\u6216\u6CA1\u4EBA\u53EF\u53D1\uFF09\u3002" };
@@ -6141,15 +6800,24 @@ async function registerHerTools(host, homeDir, extras = {}) {
           execute: async (args) => {
             const name2 = String(args.name ?? "").trim();
             if (name2 === "") return { text: "\u6CA1\u6709\u8D77\u540D\u5B57\u3002" };
-            const url = lastImageUrl();
-            if (url === null) return { text: "\u6700\u8FD1\u6CA1\u6709\u6536\u5230\u56FE\u3002" };
+            const from = String(args.from ?? "").trim();
+            const url = extras.resolveImage?.(from) ?? lastImageUrl() ?? null;
+            extras.logTool?.("save-sticker-attempt", { name: name2, from, hasUrl: url !== null });
+            if (url === null) {
+              const labels = extras.recentImageLabels?.() ?? [];
+              return {
+                text: labels.length > 0 ? "\u6CA1\u627E\u5230\u90A3\u5F20\u56FE\u3002\u6700\u8FD1\u6536\u5230\u7684\u56FE\uFF1A" + labels.join("\u3001") + "\u3002\u8981\u628A\u53D1\u56FE\u7684\u4EBA\u5199\u5728 from \u91CC\u3002" : "\u6700\u8FD1\u6CA1\u6709\u6536\u5230\u56FE\u3002"
+              };
+            }
             try {
               const response = await fetch(url);
               if (!response.ok) return { text: `\u56FE\u6CA1\u4E0B\u8F7D\u4E0B\u6765\uFF08${response.status}\uFF09\u3002` };
               const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
               const file = await saveSticker(name2, base64);
+              extras.logTool?.("save-sticker-ok", { name: name2, file, bytes: base64.length });
               return { text: `\u5B58\u597D\u4E86\uFF1A${file}` };
             } catch (error) {
+              extras.logTool?.("save-sticker-failed", { name: name2, error: String(error).slice(0, 120) });
               return { text: `\u5B58\u56FE\u5931\u8D25\uFF1A${String(error).slice(0, 60)}` };
             }
           }
@@ -6223,6 +6891,101 @@ async function registerHerTools(host, homeDir, extras = {}) {
       }
     })
   );
+}
+
+// packages/llm/src/http.ts
+var HttpLlmError = class extends Error {
+  name = "HttpLlmError";
+};
+function createHttpLlm(options) {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const doFetch = options.fetchImpl ?? fetch;
+  return {
+    async complete(request) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 12e4);
+      timer.unref?.();
+      try {
+        const response = await doFetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${options.apiKey}`
+          },
+          body: JSON.stringify({
+            model: options.model,
+            messages: request.messages.map(toWire),
+            ...request.tools === void 0 || request.tools.length === 0 ? {} : {
+              tools: request.tools.map((tool) => ({
+                type: "function",
+                function: {
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.parameters
+                }
+              })),
+              tool_choice: "auto"
+            },
+            ...request.temperature === void 0 ? {} : { temperature: request.temperature },
+            ...options.reasoningEffort === void 0 ? {} : { reasoning_effort: options.reasoningEffort },
+            ...options.maxTokens === void 0 ? {} : { max_tokens: options.maxTokens }
+          }),
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          const body2 = await response.text().catch(() => "");
+          throw new HttpLlmError(`\u6A21\u578B\u6CA1\u56DE\u8BDD\uFF08HTTP ${response.status}\uFF09\uFF1A${body2.slice(0, 200)}`);
+        }
+        const body = await response.json();
+        const text = body.choices?.[0]?.message?.content ?? "";
+        const rawCalls = body.choices?.[0]?.message?.tool_calls ?? [];
+        const toolCalls = rawCalls.flatMap(
+          (call2) => typeof call2.function?.name === "string" ? [
+            {
+              id: call2.id ?? "",
+              name: call2.function.name,
+              arguments: call2.function.arguments ?? "{}"
+            }
+          ] : []
+        );
+        if (text.trim() === "" && toolCalls.length === 0) {
+          throw new HttpLlmError("\u6A21\u578B\u6CA1\u6709\u8BF4\u5B8C\uFF08\u7A7A\u56DE\u590D\uFF09");
+        }
+        return {
+          model: options.model,
+          text,
+          finishReason: "stop",
+          ...toolCalls.length === 0 ? {} : { toolCalls },
+          usage: {
+            inputTokens: body.usage?.prompt_tokens ?? 0,
+            outputTokens: body.usage?.completion_tokens ?? 0
+          }
+        };
+      } catch (error) {
+        if (error instanceof HttpLlmError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpLlmError(
+          controller.signal.aborted ? "\u7B49\u592A\u4E45\u4E86\uFF0C\u6A21\u578B\u6CA1\u56DE" : `\u8BF7\u6C42\u5931\u8D25\uFF1A${message}`
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+}
+function toWire(message) {
+  const images = message.images ?? [];
+  if (images.length === 0) return { role: message.role, content: message.content };
+  const parts = [];
+  if (message.content.trim() !== "") parts.push({ type: "text", text: message.content });
+  for (const image of images) {
+    const mediaType = image.mediaType ?? "image/png";
+    parts.push({
+      type: "image_url",
+      image_url: { url: `data:${mediaType};base64,${image.data}` }
+    });
+  }
+  return { role: message.role, content: parts };
 }
 
 // packages/port-qq/src/onebot.ts
@@ -6620,7 +7383,26 @@ function startQqBridge(options) {
     },
     onLog: (entry) => options.onLog?.(entry)
   });
+  const groupNames = /* @__PURE__ */ new Map();
+  let groupNamesLoadedAt = 0;
+  const refreshGroupNames = () => {
+    if (Date.now() - groupNamesLoadedAt < 6e4) return;
+    groupNamesLoadedAt = Date.now();
+    void client.call("get_group_list", {}).then((result) => {
+      const list = result.data;
+      if (!Array.isArray(list)) return;
+      for (const item of list) {
+        if (item.group_id !== void 0 && typeof item.group_name === "string") {
+          groupNames.set(String(item.group_id), item.group_name);
+        }
+      }
+      options.onLog?.({ event: "group-names-loaded", count: groupNames.size });
+    }).catch(() => void 0);
+  };
+  setTimeout(refreshGroupNames, 3e3);
+  setInterval(refreshGroupNames, 10 * 6e4);
   return {
+    groupName: (groupId) => groupNames.get(groupId) ?? null,
     reply: (text, groupId) => {
       const where = groupId === void 0 ? target : { kind: "group", id: groupId };
       if (where === null) return false;
@@ -6672,7 +7454,7 @@ function startHeartbeat(host, options = {}) {
   const tickMs = options.tickMs ?? intervalFromEnv("SOLARIS_HEARTBEAT_MS", DEFAULT_TICK);
   const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
   const prompt = options.prompt ?? defaultPrompt;
-  let lastWake = 0;
+  let lastWake = options.initialLastWake ?? 0;
   let running = false;
   const tick2 = async () => {
     try {
@@ -6901,17 +7683,26 @@ function applyReflect(ctx, options) {
     }
   };
   const host = ctx;
+  let sectionDispose;
   if (typeof host.systemPrompt?.section === "function") {
-    host.systemPrompt.section({
+    const disposer = host.systemPrompt.section({
       name: "solaris:reflect",
       order: 900,
       text: () => cached2.text
     });
+    if (typeof disposer === "function") sectionDispose = disposer;
   }
   const timer = setInterval(refresh, options.refreshMs ?? 3e4);
   timer.unref?.();
   host.effect?.(() => () => clearInterval(timer), "solaris-reflect.timer()");
-  return { homeDir: options.homeDir, snapshot: () => cached2 };
+  return {
+    homeDir: options.homeDir,
+    snapshot: () => cached2,
+    dispose: () => {
+      sectionDispose?.();
+      clearInterval(timer);
+    }
+  };
 }
 
 // packages/adapter/src/messages.ts
@@ -6978,7 +7769,22 @@ var SELF_URL = import.meta.url;
 function apply2(ctx, config = {}) {
   if (Object.keys(config).length === 0) return {};
   const homeDir = resolveHomeDir(config);
+  const previousState = globalThis.__solarisReload;
+  if (previousState !== void 0) {
+    for (const stop2 of previousState.stops) {
+      try {
+        stop2();
+      } catch {
+      }
+    }
+    previousState.stops = [];
+  }
   const stops = [];
+  const registry = globalThis;
+  const myGen = registry.__solarisGen = (registry.__solarisGen ?? 0) + 1;
+  const stillCurrent = () => registry.__solarisGen === myGen;
+  let lastTalkAt = 0;
+  let onAgentReady;
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
   appendLog(homeDir, "host.ndjson", {
@@ -7018,6 +7824,7 @@ function apply2(ctx, config = {}) {
         event: "session-resumed",
         sessionId: config.sessionId
       });
+      if (handle.agent !== void 0) onAgentReady?.(handle.agent);
       return handle.agent;
     } catch (error) {
       appendLog(homeDir, "host.ndjson", {
@@ -7031,13 +7838,24 @@ function apply2(ctx, config = {}) {
   const herAgent = () => {
     const agents = agentsService;
     if (agents === void 0 || config.sessionId === void 0) return void 0;
-    return agents.roots().find((agent) => {
+    const found = agents.roots().find((agent) => {
       const id = String(agent.session?.id ?? "");
       return config.sessionId === void 0 ? true : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     });
+    if (found !== void 0) onAgentReady?.(found);
+    return found;
   };
   const flushQq = async () => {
     if (bridge === null || pendingQq.length === 0) return;
+    const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (sleeping !== null && sleeping.sleepUntil > Date.now()) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "qq-sleeping-hold",
+        queued: pendingQq.length
+      });
+      return;
+    }
     const target = await resumeHer();
     if (target === void 0) {
       appendLog(homeDir, "host.ndjson", {
@@ -7090,7 +7908,33 @@ function apply2(ctx, config = {}) {
       return plain;
     }
   };
-  let lastImageUrl = null;
+  const recentImages = [];
+  const shanghaiHour = (date) => Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Shanghai",
+      hour: "2-digit",
+      hour12: false
+    }).format(date)
+  ) % 24;
+  const groupTag = (groupId) => `\u7FA4\u300C${bridge?.groupName(groupId) ?? groupId}\u300D`;
+  const imageLabelOf = (message) => {
+    const who = message.card ?? message.nickname ?? message.userId;
+    const person = senderLabel(message.userId, who);
+    return message.kind === "group" ? groupTag(message.groupId ?? "") + " \u91CC\u7684 " + person : person;
+  };
+  const resolveImage = (query) => {
+    const wanted = query.trim();
+    if (wanted === "") return recentImages[recentImages.length - 1]?.url ?? null;
+    const bare = wanted.replace(/s+/g, "");
+    for (let i = recentImages.length - 1; i >= 0; i -= 1) {
+      const item = recentImages[i];
+      if (item === void 0) continue;
+      if (item.label.replace(/s+/g, "").includes(bare)) return item.url;
+      if (item.thread.includes(bare)) return item.url;
+    }
+    return null;
+  };
+  const recentImageLabels = () => recentImages.map((item) => item.label);
   const rememberSender = (userId, nickname) => {
     if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
     void ensurePerson(
@@ -7114,20 +7958,46 @@ function apply2(ctx, config = {}) {
   let lastGraphAt = 0;
   let lastObserveAt = 0;
   let lastSeenObservation = null;
-  let lastIndexAt = 0;
   let lastBackupDay = "";
-  const recordSessionTurns = async () => {
+  let lastDiaryAt = 0;
+  const seqFile = joinPath(homeDir, "memory", ".dsh-session-seq");
+  let recording = Promise.resolve();
+  const recordSessionTurns = () => {
+    recording = recording.then(() => recordSessionTurnsInner()).catch(() => void 0);
+    return recording;
+  };
+  const recordSessionTurnsInner = async () => {
     const agent = herAgent();
-    if (agent === void 0) return;
-    const session = agent.session;
-    const seq = typeof session.seq === "number" ? session.seq : void 0;
-    if (seq === void 0 || typeof session.snapshotEvents !== "function") return;
-    if (recordedSeq === void 0) {
-      recordedSeq = Math.max(0, seq - 20);
+    if (agent === void 0) {
+      appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "record-skipped", why: "no-agent" });
       return;
     }
-    if (seq <= recordedSeq) return;
-    const events = session.snapshotEvents(recordedSeq, seq);
+    const session = agent.session;
+    const seq = typeof session.seq === "number" ? session.seq : void 0;
+    if (seq === void 0 || typeof session.snapshotEvents !== "function") {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "record-skipped",
+        why: "no-seq-or-snapshot",
+        seq: seq ?? null,
+        snapshot: typeof session.snapshotEvents
+      });
+      return;
+    }
+    if (recordedSeq === void 0) {
+      try {
+        const saved = Number((await readFile3(seqFile, "utf8")).trim());
+        if (Number.isFinite(saved) && saved > 0) recordedSeq = Math.min(saved, seq);
+      } catch {
+        recordedSeq = Math.max(0, seq - 20);
+        await writeFile2(seqFile, String(recordedSeq), "utf8").catch(() => void 0);
+        return;
+      }
+      await writeFile2(seqFile, String(recordedSeq), "utf8").catch(() => void 0);
+    }
+    const cursor = recordedSeq ?? seq;
+    if (seq <= cursor) return;
+    const events = session.snapshotEvents(cursor, seq);
     const ledger = joinPath(homeDir, "memory", "events.ndjson");
     const now = /* @__PURE__ */ new Date();
     const textOf2 = (payload) => {
@@ -7144,7 +8014,8 @@ function apply2(ctx, config = {}) {
       }
       return parts.join("\n").trim();
     };
-    for (const event of events) {
+    for (const [offset, event] of events.entries()) {
+      const eventSeq = cursor + offset;
       const type = event.type ?? "";
       if (type !== "user/message" && type !== "assistant/message") continue;
       const text = textOf2(event.data);
@@ -7159,7 +8030,7 @@ function apply2(ctx, config = {}) {
           id,
           ts,
           type: "turn",
-          data: { role, text, source: "dsh" }
+          data: { role, text, source: "dsh", seq: eventSeq }
         })
       ).catch(() => void 0);
       try {
@@ -7182,6 +8053,7 @@ function apply2(ctx, config = {}) {
       }
     }
     recordedSeq = seq;
+    await writeFile2(seqFile, String(seq), "utf8").catch(() => void 0);
     appendLog(homeDir, "host.ndjson", {
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       event: "turns-recorded",
@@ -7196,11 +8068,19 @@ function apply2(ctx, config = {}) {
   };
   const reloadFilePath = joinPath(homeDir, "reload.request");
   let lastReloadSeen = 0;
+  let lastReloadAttemptAt = 0;
+  try {
+    lastReloadSeen = statSync(reloadFilePath).mtimeMs;
+  } catch {
+    lastReloadSeen = 0;
+  }
   const maybeReload = async () => {
     try {
       const info = await stat2(reloadFilePath);
       if (info.mtimeMs <= lastReloadSeen) return;
+      if (Date.now() - lastReloadAttemptAt < 5 * 6e4) return;
       lastReloadSeen = info.mtimeMs;
+      lastReloadAttemptAt = Date.now();
       const state = globalThis.__solarisReload;
       if (state === void 0) return;
       appendLog(homeDir, "host.ndjson", {
@@ -7244,7 +8124,7 @@ function apply2(ctx, config = {}) {
       const root = joinPath(process.env.USERPROFILE ?? "", ".dsh", "sessions");
       const wanted = `session-${config.sessionId}`;
       const found = [];
-      for (const project of await readdir2(root)) {
+      for (const project of await readdir3(root)) {
         const dir = joinPath(root, project, wanted);
         try {
           const info = await stat2(joinPath(dir, "session.v4.jsonl.zstd"));
@@ -7271,6 +8151,535 @@ function apply2(ctx, config = {}) {
       });
     }
   };
+  let qqDownSince = 0;
+  let lastQqNudgeAt = 0;
+  const checkQqHealth = async () => {
+    if (bridge === null) return;
+    if (bridge.connected()) {
+      qqDownSince = 0;
+      return;
+    }
+    if (qqDownSince === 0) {
+      qqDownSince = Date.now();
+      return;
+    }
+    if (Date.now() - qqDownSince < 9e4) return;
+    if (Date.now() - lastQqNudgeAt < 15 * 6e4) return;
+    lastQqNudgeAt = Date.now();
+    const target = await resumeHer();
+    if (target === void 0) return;
+    target.followup({
+      id: `qq-down-${Date.now().toString(36)}`,
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: [
+            "\uFF08QQ \u6389\u4E86\uFF1A\u7AEF\u53E3 3001 \u6CA1\u6709\u76D1\u542C\u3002\uFF09",
+            "\u4F60\u81EA\u5DF1\u80FD\u4FEE\uFF1A",
+            '1. \u5148\u786E\u8BA4\uFF1Apowershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3001 -State Listen"',
+            "2. \u6CA1\u6709\u5C31\u8FD0\u884C\uFF1Apowershell -NoProfile -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/guard-solaris-qq.ps1",
+            "3. \u4FEE\u597D\u4E86\u8DDF\u6211\u8BF4\u4E00\u58F0\u3002"
+          ].join("\n")
+        }
+      ],
+      source: { kind: "user" }
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "qq-self-repair-nudge"
+    });
+  };
+  const EMOTION_DIMS = [
+    ["valence", "\u6109\u60A6"],
+    ["energy", "\u7CBE\u529B"],
+    ["anxiety", "\u7126\u8651"],
+    ["irritation", "\u70E6\u8E81"],
+    ["loneliness", "\u5B64\u72EC"],
+    ["security", "\u5B89\u5FC3"]
+  ];
+  const emotionSentFile = joinPath(homeDir, "memory", ".emotion-sent.json");
+  const EMOTION_BUFFER_MS = 10 * 6e4;
+  const EMOTION_THRESHOLD = 0.12;
+  const pendingEmotions = /* @__PURE__ */ new Map();
+  let pendingSince = 0;
+  const emotionNudge = async () => {
+    const current = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
+    if (current === null) return;
+    let sent = {};
+    try {
+      sent = JSON.parse(await readFile3(emotionSentFile, "utf8"));
+    } catch {
+      sent = {};
+    }
+    const now = Date.now();
+    if (typeof sent["at"] !== "number") {
+      await writeFile2(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+        () => void 0
+      );
+      return;
+    }
+    let maxDelta = 0;
+    for (const [key, label] of EMOTION_DIMS) {
+      const value = current[key];
+      const before = sent[key];
+      if (typeof value !== "number" || typeof before !== "number") continue;
+      const delta = value - before;
+      if (Math.abs(delta) < EMOTION_THRESHOLD) continue;
+      maxDelta = Math.max(maxDelta, Math.abs(delta));
+      pendingEmotions.set(key, label);
+    }
+    if (pendingEmotions.size === 0) return;
+    if (pendingSince === 0) pendingSince = now;
+    const urgent = maxDelta >= 0.35;
+    if (!urgent && now - pendingSince < EMOTION_BUFFER_MS) return;
+    if (now - lastTalkAt < 2 * 6e4) return;
+    const parts = [];
+    for (const [key, label] of pendingEmotions) {
+      const value = current[key];
+      const before = sent[key];
+      if (typeof value !== "number") continue;
+      const delta = typeof before === "number" ? value - before : 0;
+      const sign = (delta >= 0 ? "+" : "") + delta.toFixed(2);
+      parts.push(label + " " + value.toFixed(2) + "\uFF08\u8F83\u4E0A\u6B21 " + sign + "\uFF09");
+    }
+    if (parts.length === 0) {
+      pendingEmotions.clear();
+      pendingSince = 0;
+      return;
+    }
+    const target = await resumeHer();
+    if (target === void 0) return;
+    target.followup({
+      id: "emotion-" + now.toString(36),
+      role: "user",
+      content: [{ type: "text", text: "\uFF08\u8EAB\u4F53\u72B6\u6001\uFF1A" + parts.join("\uFF1B") + "\u3002\uFF09" }],
+      source: { kind: "user" }
+    });
+    pendingEmotions.clear();
+    pendingSince = 0;
+    await writeFile2(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+      () => void 0
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "emotion-nudged",
+      state: parts
+    });
+  };
+  let herLlm = null;
+  let herLlmTried = false;
+  const buildHerLlm = async () => {
+    if (herLlm !== null) return herLlm;
+    if (herLlmTried) return null;
+    herLlmTried = true;
+    try {
+      const raw = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^\uFEFF/, ""));
+      if (cfg.llm?.apiKey === void 0 || cfg.llm.baseUrl === void 0 || cfg.llm.model === void 0) {
+        return null;
+      }
+      herLlm = createHttpLlm({
+        baseUrl: cfg.llm.baseUrl,
+        apiKey: cfg.llm.apiKey,
+        model: cfg.llm.model,
+        reasoningEffort: "low",
+        timeoutMs: 3e4
+      });
+      return herLlm;
+    } catch {
+      return null;
+    }
+  };
+  const appraiseAndFeel = async (text) => {
+    const clean = text.trim().slice(0, 300);
+    if (clean === "") return;
+    try {
+      const cache3 = await readAppraiseCache(nodeFileSystem, homeDir);
+      const key = fingerprint2(clean);
+      let result = cache3[key] ?? null;
+      if (result === null) {
+        const llm = await buildHerLlm();
+        if (llm === null) return;
+        const answer = await llm.complete({
+          messages: [
+            { role: "system", content: APPRAISE_PROMPT },
+            { role: "user", content: clean }
+          ]
+        }).catch(() => null);
+        if (answer === null) return;
+        result = parseAppraisal(answer.text);
+        if (result === null) return;
+        cache3[key] = result;
+        await writeAppraiseCache(nodeFileSystem, homeDir, cache3).catch(() => void 0);
+      }
+      if (result.event === null) return;
+      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, /* @__PURE__ */ new Date());
+      const ruminate = await readRumination(nodeFileSystem, homeDir);
+      await writeRumination(
+        nodeFileSystem,
+        homeDir,
+        maybeStart(ruminate, result.event, result.intensity, result.why, Date.now())
+      ).catch(() => void 0);
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "appraised",
+        what: result.event,
+        intensity: result.intensity
+      });
+    } catch {
+    }
+  };
+  const feelEvent2 = async (event, intensity) => {
+    try {
+      await feelEventScaled(nodeFileSystem, homeDir, event, intensity, /* @__PURE__ */ new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "emotion-event",
+        what: event,
+        intensity
+      });
+    } catch {
+    }
+  };
+  let lastLeftLongAt = 0;
+  const silenceFeel = async () => {
+    const last = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+    if (last === null) return;
+    const quietHours = (Date.now() - last) / 36e5;
+    if (quietHours < 8) return;
+    if (Date.now() - lastLeftLongAt < 6 * 36e5) return;
+    lastLeftLongAt = Date.now();
+    await feelEvent2("left-long", 1);
+  };
+  const commitmentNudge = async () => {
+    const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
+    const now = Date.now();
+    const due = pending(list).find((item) => {
+      const born = Date.parse(item.at);
+      if (!Number.isFinite(born) || now - born < 15 * 6e4) return false;
+      const nudged = item.nudgedAt === void 0 ? 0 : Date.parse(item.nudgedAt);
+      return !Number.isFinite(nudged) || now - nudged > 45 * 6e4;
+    });
+    if (due === void 0) return;
+    const target = await resumeHer();
+    if (target === void 0) return;
+    target.followup({
+      id: "commitment-" + now.toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "\uFF08\u6B20\u7740\u7684\u4E8B\uFF1A" + due.what + "\uFF08" + due.from + " \u5728 " + new Date(due.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + " \u4EA4\u4EE3\u7684\uFF09\u3002\u505A\u5B8C\u4E86\u8DDF\u7238\u8BF4\u4E00\u58F0\uFF1B\u4E0D\u7528\u505A\u4E86\u4E5F\u544A\u8BC9\u6211\u3002\uFF09"
+        }
+      ],
+      source: { kind: "user" }
+    });
+    await markNudged(nodeFileSystem, homeDir, due.id, /* @__PURE__ */ new Date()).catch(() => void 0);
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "commitment-nudged",
+      what: due.what
+    });
+  };
+  let lastReflectDay = "";
+  const nightlyReflect = async () => {
+    const now = /* @__PURE__ */ new Date();
+    if (shanghaiHour(now) < 23) return;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+    if (lastReflectDay === day) return;
+    try {
+      const markerPath = joinPath(homeDir, "memory", ".reflected-" + day);
+      try {
+        await stat2(markerPath);
+        lastReflectDay = day;
+        return;
+      } catch {
+      }
+      const llm = await buildHerLlm();
+      if (llm === null) return;
+      const raw = await readFile3(joinPath(homeDir, "memory", "events.ndjson"), "utf8").catch(() => "");
+      if (raw === "") return;
+      const lines = [];
+      for (const line of raw.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line);
+          const ts = event.ts ?? "";
+          const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date(ts));
+          if (localDay !== day) continue;
+          const body = event.type === "turn" ? event.data?.text ?? "" : event.data?.what ?? "";
+          if (body.trim() === "" || body.trim().startsWith("\uFF08")) continue;
+          lines.push(body.trim().slice(0, 80));
+        } catch {
+        }
+      }
+      if (lines.length < 3) return;
+      const answer = await llm.complete({
+        messages: [
+          { role: "system", content: REFLECTION_PROMPT },
+          { role: "user", content: lines.slice(-40).join("\n") }
+        ]
+      }).catch(() => null);
+      if (answer === null || answer.text.trim() === "") return;
+      const items = parseReflections(answer.text, day, (/* @__PURE__ */ new Date()).toISOString());
+      appendReflections(joinPath(homeDir, "memory", "reflections.jsonl"), items);
+      await writeFile2(markerPath, String(items.length), "utf8").catch(() => void 0);
+      lastReflectDay = day;
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "reflected",
+        day,
+        count: items.length
+      });
+    } catch {
+    }
+  };
+  let memoryNightlyDay = "";
+  const nightlyMemory = async () => {
+    const now = /* @__PURE__ */ new Date();
+    if (shanghaiHour(now) < 3) return;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+    if (memoryNightlyDay === day) return;
+    memoryNightlyDay = day;
+    try {
+      const markerPath = joinPath(homeDir, "memory", ".memory-nightly-" + day);
+      try {
+        await stat2(markerPath);
+        return;
+      } catch {
+      }
+      const llm = await buildHerLlm();
+      if (llm !== null) {
+        const result = await extractGraph(nodeFileSystem, homeDir, llm, { days: 3, now }).catch(
+          () => null
+        );
+        if (result !== null) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "graph-extracted",
+            studied: result.studied,
+            accepted: result.accepted,
+            edges: result.edges
+          });
+        }
+      }
+      const rotation = await rotateLedger(nodeFileSystem, homeDir, { now }).catch(() => null);
+      if (rotation !== null && rotation.rotated) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "ledger-archived",
+          events: rotation.events,
+          archive: rotation.archive
+        });
+      }
+      const decay2 = await decayRelationsDaily(nodeFileSystem, homeDir, now).catch(() => null);
+      if (decay2 !== null && decay2.decayed.length > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "relations-decayed",
+          people: decay2.decayed
+        });
+      }
+      await writeFile2(joinPath(homeDir, "memory", ".memory-nightly-" + day), "1", "utf8").catch(
+        () => void 0
+      );
+    } catch {
+    }
+  };
+  let lastSleepEventAt = 0;
+  const wakeFromSleep = async () => {
+    if (Date.now() - lastSleepEventAt < 3 * 36e5) return;
+    try {
+      const raw = await readFile3(joinPath(homeDir, "state.json"), "utf8").catch(() => "");
+      let lastTalk = 0;
+      if (raw !== "") {
+        const state = JSON.parse(raw.replace(/^\uFEFF/, ""));
+        lastTalk = Date.parse(state.runtime?.last_inbound_at ?? "");
+      }
+      const last = Number.isFinite(lastTalk) ? lastTalk : await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+      if (last === null || !Number.isFinite(Number(last))) return;
+      const gapHours = (Date.now() - Number(last)) / 36e5;
+      if (gapHours < 3) return;
+      lastSleepEventAt = Date.now();
+      const intensity = Math.min(0.8, 0.3 + gapHours * 0.05);
+      await feelEventScaled(nodeFileSystem, homeDir, "slept", intensity, /* @__PURE__ */ new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "woke-from-sleep",
+        hours: Number(gapHours.toFixed(1))
+      });
+    } catch {
+    }
+  };
+  const CURIOSITY_LIFT = 0.2;
+  let lastCuriosityAt = 0;
+  const curiosityNudge = async () => {
+    if (Date.now() - lastCuriosityAt < 90 * 6e4) return;
+    if (Date.now() - lastTalkAt < 2 * 6e4) return;
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date());
+      const { ocean } = await readPersonality(nodeFileSystem, homeDir);
+      const valenceN = (emotion.valence + 1) / 2;
+      const lift = emotion.energy * (1 - emotion.anxiety) * (0.5 + 0.5 * valenceN) * (0.5 + 0.5 * ocean.openness);
+      if (lift < CURIOSITY_LIFT) return;
+      const graph = fromJsonl(
+        await readFile3(joinPath(homeDir, "memory", "graph", "nodes.jsonl"), "utf8").catch(() => ""),
+        await readFile3(joinPath(homeDir, "memory", "graph", "edges.jsonl"), "utf8").catch(() => "")
+      );
+      const topics = unresolvedTopics(graph, 3);
+      if (topics.length === 0) return;
+      const target = await resumeHer();
+      if (target === void 0) return;
+      target.followup({
+        id: "curiosity-" + Date.now().toString(36),
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "\uFF08\u7CBE\u529B " + emotion.energy.toFixed(2) + "\uFF0C\u7126\u8651 " + emotion.anxiety.toFixed(2) + "\uFF0C\u5F00\u653E\u6027 " + ocean.openness.toFixed(2) + "\uFF1B\u6700\u8FD1\u6CA1\u5F04\u660E\u767D\u7684\u6709\uFF1A" + topics.map((topic) => "\u300C" + topic + "\u300D").join("") + "\u3002\uFF09"
+          }
+        ],
+        source: { kind: "user" }
+      });
+      lastCuriosityAt = Date.now();
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "curiosity-nudged",
+        lift: Number(lift.toFixed(3)),
+        topics
+      });
+    } catch {
+    }
+  };
+  const updateCollapse = async () => {
+    try {
+      const now = Date.now();
+      const state = await readCollapse(nodeFileSystem, homeDir);
+      const emotion = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date());
+      if (state.sleepUntil > 0 && now >= state.sleepUntil) {
+        await writeCollapse(nodeFileSystem, homeDir, {
+          value: 0.4,
+          at: now,
+          sleepUntil: 0
+        });
+        await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, /* @__PURE__ */ new Date()).catch(
+          () => void 0
+        );
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "collapse-woke"
+        });
+        void flushQq();
+        return;
+      }
+      if (state.sleepUntil > now) return;
+      const next = advanceCollapse(state, emotion, now);
+      await writeCollapse(nodeFileSystem, homeDir, next.state);
+      if (next.collapsed) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "collapse-forced",
+          sleepUntil: next.state.sleepUntil
+        });
+        const target = await resumeHer();
+        target?.followup({
+          id: "collapse-" + now.toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "\uFF08\u6491\u4E0D\u4F4F\u4E86\uFF1A\u8D1F\u9762\u60C5\u7EEA\u5728\u9AD8\u4F4D\u592A\u4E45\u4E86\u3002\u5148\u7761\u4E24\u4E2A\u5C0F\u65F6\uFF0C\u9192\u4E86\u518D\u8BF4\u3002\uFF09"
+            }
+          ],
+          source: { kind: "user" }
+        });
+      }
+    } catch {
+    }
+  };
+  let lastHealthAt = 0;
+  const healthSnapshot = async () => {
+    if (Date.now() - lastHealthAt < 10 * 6e4) return;
+    lastHealthAt = Date.now();
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
+      const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+      const lastWake = globalThis.__solarisLastWake ?? 0;
+      let recentErrors = 0;
+      try {
+        const raw = await readFile3(joinPath(homeDir, "log", "host.ndjson"), "utf8");
+        const since = Date.now() - 36e5;
+        for (const line of raw.split("\n").slice(-400)) {
+          if (line.trim() === "") continue;
+          try {
+            const row = JSON.parse(line);
+            if (Date.parse(row.ts ?? "") < since) continue;
+            if (row.event === "error" || String(row.event ?? "").includes("failed") || String(row.event ?? "").includes("skipped")) {
+              recentErrors += 1;
+            }
+          } catch {
+          }
+        }
+      } catch {
+        recentErrors = -1;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "health",
+        collapse: Number((collapse?.value ?? 0).toFixed(4)),
+        sleeping: (collapse?.sleepUntil ?? 0) > Date.now(),
+        valence: Number((emotion?.valence ?? 0).toFixed(3)),
+        energy: Number((emotion?.energy ?? 0).toFixed(3)),
+        anxiety: Number((emotion?.anxiety ?? 0).toFixed(3)),
+        loneliness: Number((emotion?.loneliness ?? 0).toFixed(3)),
+        security: Number((emotion?.security ?? 0).toFixed(3)),
+        pendingNudges: pendingEmotions.size,
+        qqConnected: bridge?.connected() ?? false,
+        wakeAgeMin: lastWake === 0 ? null : Math.round((Date.now() - lastWake) / 6e4),
+        pendingQq: pendingQq.length,
+        recentErrors
+      });
+    } catch {
+    }
+  };
+  const runDiaryJobs = async () => {
+    if (Date.now() - lastDiaryAt < 30 * 6e4) return;
+    lastDiaryAt = Date.now();
+    const target = await resumeHer();
+    if (target === void 0) return;
+    const now = /* @__PURE__ */ new Date();
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const hour = shanghaiHour(now);
+    const markPath = joinPath(homeDir, "memory", `.dsh-lifeday-${day}`);
+    let marked = "";
+    try {
+      marked = (await readFile3(markPath, "utf8")).trim();
+    } catch {
+      marked = "";
+    }
+    const send = (text) => {
+      target.followup({
+        id: `life-${Date.now().toString(36)}`,
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" }
+      });
+    };
+    try {
+      if (hour >= 22 && !marked.includes("diary")) {
+        send(`\uFF08\u4ECA\u5929\u5FEB\u8FC7\u5B8C\u4E86\u3002\u60F3\u5199\u65E5\u8BB0\u7684\u8BDD\uFF0C\u5199\u8FDB diary/${day}.md\uFF1B\u4E0D\u5199\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09`);
+        await writeFile2(markPath, `${marked} diary`.trim(), "utf8");
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "diary-prompted", day });
+      } else if (hour >= 1 && hour < 6 && !marked.includes("dream")) {
+        await mkdir2(joinPath(homeDir, "dreams"), { recursive: true }).catch(() => void 0);
+        send(`\uFF08\u591C\u6DF1\u4E86\u3002\u60F3\u505A\u4E00\u573A\u68A6\u7684\u8BDD\uFF0C\u5199\u8FDB dreams/${day}.md\uFF1B\u4E0D\u60F3\u505A\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09`);
+        await writeFile2(markPath, `${marked} dream`.trim(), "utf8");
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "dream-prompted", day });
+      }
+    } catch {
+    }
+  };
   const indexNow = async () => {
     try {
       const raw = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
@@ -7288,7 +8697,47 @@ function apply2(ctx, config = {}) {
     }
   };
   if (typeof ctx.on === "function") {
+    let turnsSinceIndex = 0;
+    ctx.on("turn/end", () => {
+      void recordSessionTurns().catch(() => void 0);
+      turnsSinceIndex += 1;
+      if (turnsSinceIndex >= 5) {
+        turnsSinceIndex = 0;
+        void indexNow();
+      }
+    });
+    const runsFile = joinPath(homeDir, "memory", ".dsh-shadowed.json");
+    const rememberShadowed = async (ranges) => {
+      try {
+        let runs = [];
+        try {
+          runs = JSON.parse(await readFile3(runsFile, "utf8"));
+        } catch {
+          runs = [];
+        }
+        const merged = [...runs, ...ranges].sort((a, b) => a[0] - b[0]);
+        await writeFile2(runsFile, JSON.stringify(merged.slice(-200)), "utf8");
+      } catch {
+      }
+    };
+    ctx.on("compaction/prune", (payload) => {
+      const data = payload;
+      const range = data.shadowedRange ?? data.data?.shadowedRange;
+      if (range?.start !== void 0 && range.end !== void 0) {
+        void rememberShadowed([[Number(range.start), Number(range.end)]]);
+      }
+    });
+    ctx.on("compaction/summary", (payload) => {
+      const data = payload;
+      const range = data.shadowedRange ?? data.data?.shadowedRange;
+      if (range?.start !== void 0 && range.end !== void 0) {
+        void rememberShadowed([[Number(range.start), Number(range.end)]]);
+      }
+    });
     ctx.on("compaction/start", () => {
+      void writeFile2(joinPath(homeDir, "memory", ".dsh-compacted-at"), (/* @__PURE__ */ new Date()).toISOString(), "utf8").catch(
+        () => void 0
+      );
       void recordSessionTurns().catch(() => void 0).then(() => indexNow());
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -7303,6 +8752,8 @@ function apply2(ctx, config = {}) {
   const GROUP_FLUSH_MS = 9e4;
   const GROUP_COOLDOWN_MS = 12e4;
   const flushGroups = async (force = false) => {
+    const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (sleeping !== null && sleeping.sleepUntil > Date.now()) return;
     const now = Date.now();
     for (const [groupId, buf] of groupBuf) {
       const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
@@ -7335,13 +8786,15 @@ function apply2(ctx, config = {}) {
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
+      const notes = buf.images.map((img, index) => "\u56FE" + (index + 1) + " \u6765\u81EA " + img.from);
       const text = [
-        "\uFF08\u7FA4\u91CC\u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A",
+        `\uFF08${groupTag(groupId)} \u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A`,
         ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
         "\uFF09",
+        ...notes.length > 0 ? ["\uFF08\u56FE\u7247\uFF1A" + notes.join("\uFF1B") + "\uFF09"] : [],
         "\uFF08\u60F3\u63A5\u8BDD\u5C31\u7528 qq_reply \u53D1\u5230\u7FA4\u91CC\uFF1B\u4E0D\u60F3\u7406\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09"
       ].join("\n");
-      const content = await withImages(text, buf.images);
+      const content = await withImages(text, buf.images.map((img) => img.url));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -7361,7 +8814,21 @@ function apply2(ctx, config = {}) {
       ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
       ...qqConfig.selfId === void 0 ? {} : { selfId: qqConfig.selfId },
       onInbound: (message) => {
-        lastImageUrl = message.imageSources[0] ?? null;
+        if (!stillCurrent()) return false;
+        if (message.kind === "private") void wakeFromSleep();
+        void feelEvent2("talked", message.kind === "group" ? 0.5 : 1);
+        if (message.kind === "private") void appraiseAndFeel(message.text);
+        const newest = message.imageSources[0];
+        const threadKey = message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
+        if (newest !== void 0) {
+          recentImages.push({
+            url: newest,
+            thread: threadKey,
+            label: imageLabelOf(message),
+            at: Date.now()
+          });
+          if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+        }
         const groups = qqConfig.groups ?? [];
         const groupOpen = qqConfig.allowAllGroups === true;
         if (message.kind === "group") {
@@ -7412,9 +8879,12 @@ function apply2(ctx, config = {}) {
             return true;
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
-          buf.lines.push(`${senderLabel(message.userId, who)}\uFF1A${message.text}`);
           const pic = message.imageSources[0];
-          if (pic !== void 0 && buf.images.length < 2) buf.images.push(pic);
+          const lineText = pic === void 0 ? message.text : message.text.replace("[\u56FE\u7247]", "[\u56FE\u7247 " + pic + "]");
+          buf.lines.push(`${senderLabel(message.userId, who)}\uFF1A${lineText}`);
+          if (pic !== void 0 && buf.images.length < 2) {
+            buf.images.push({ url: pic, from: senderLabel(message.userId, who) });
+          }
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
           appendLog(homeDir, "host.ndjson", {
@@ -7426,7 +8896,8 @@ function apply2(ctx, config = {}) {
           return true;
         }
         bridge?.setTarget({ kind: "private", id: message.userId });
-        const incoming = `\uFF08QQ \u4E0A${senderLabel(message.userId, message.nickname ?? "\u4ED6")}\u8BF4\uFF1A${message.text}\uFF09
+        const textWithImage = message.imageSources[0] === void 0 ? message.text : message.text.replace("[\u56FE\u7247]", "[\u56FE\u7247 " + message.imageSources[0] + "]");
+        const incoming = `\uFF08QQ \u4E0A${senderLabel(message.userId, message.nickname ?? "\u4ED6")}\u8BF4\uFF1A${textWithImage}\uFF09
 \uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09`;
         const imageUrl = message.imageSources[0];
         const where = herAgent();
@@ -7525,26 +8996,62 @@ function apply2(ctx, config = {}) {
       });
     }
   }
-  if (ctx.tools !== void 0) {
+  const toolsRegistered = /* @__PURE__ */ new WeakSet();
+  const registerToolsForAgent = (agent) => {
+    if (toolsRegistered.has(agent)) return;
+    const scoped = agent.ctx;
+    const scopedRegister = scoped?.tools?.register;
+    const globalRegister = ctx.tools?.register;
+    const register = scopedRegister ?? globalRegister;
+    if (typeof register !== "function") return;
+    toolsRegistered.add(agent);
+    const scope = scopedRegister === void 0 ? "global-fallback" : "her-agent";
     const bridgeRef = bridge;
+    const registered = [];
     const toolRegistry = {
       register: (definition) => {
-        const disposer = ctx.tools.register(definition);
-        if (typeof disposer === "function") stops.push(disposer);
-        return disposer;
+        const name2 = String(definition.name ?? "?");
+        try {
+          const disposer = register.call(scopedRegister === void 0 ? ctx.tools : scoped?.tools, definition);
+          if (typeof disposer === "function") stops.push(disposer);
+          registered.push(name2);
+          return disposer;
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "tool-register-one-failed",
+            name: name2,
+            error: String(error).slice(0, 120)
+          });
+          return void 0;
+        }
       }
     };
     void registerHerTools(toolRegistry, homeDir, {
       ...bridgeRef === null ? {} : { sendQq: (text) => bridgeRef.reply(text) },
       listStickers: async () => {
         try {
-          return (await readdir2(joinPath(homeDir, "stickers"))).filter((name2) => /.(gif|png|jpe?g|webp)$/i.test(name2));
+          const names = (await readdir3(joinPath(homeDir, "stickers"))).filter(
+            (name2) => /.(gif|png|jpe?g|webp)$/i.test(name2) && !name2.startsWith(".")
+          );
+          const alive = [];
+          for (const name2 of names) {
+            try {
+              const info = await stat2(joinPath(homeDir, "stickers", name2));
+              if (info.size > 1024) alive.push(name2);
+            } catch {
+            }
+          }
+          return alive;
         } catch {
           return [];
         }
       },
       sendSticker: (base64) => bridgeRef === null ? false : bridgeRef.replyImage(base64),
-      lastImageUrl: () => lastImageUrl,
+      lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
+      resolveImage,
+      recentImageLabels,
+      logTool: (event, detail) => appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event, ...detail }),
       saveSticker: async (name2, base64) => {
         await mkdir2(joinPath(homeDir, "stickers"), { recursive: true });
         const file = joinPath(homeDir, "stickers", name2);
@@ -7555,7 +9062,8 @@ function apply2(ctx, config = {}) {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "tools-registered",
-        names: ["recall", "remember", "want", "look", "set_call", "set_relation"]
+        scope,
+        names: registered
       });
     }).catch((error) => {
       appendLog(homeDir, "host.ndjson", {
@@ -7564,12 +9072,26 @@ function apply2(ctx, config = {}) {
         error: String(error).slice(0, 160)
       });
     });
+  };
+  onAgentReady = registerToolsForAgent;
+  {
+    const live = herAgent();
+    if (live !== void 0) registerToolsForAgent(live);
   }
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
     if (hostsAgents !== void 0 && hostsSessions !== void 0 && singletons.__solarisHeartbeat !== true) {
       singletons.__solarisHeartbeat = true;
+      const wakeStore = globalThis;
+      if (wakeStore.__solarisLastWake === void 0) {
+        try {
+          const saved = Number(readFileSync5(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
+          wakeStore.__solarisLastWake = Number.isFinite(saved) ? saved : 0;
+        } catch {
+          wakeStore.__solarisLastWake = 0;
+        }
+      }
       const beating = startHeartbeat(
         {
           agents: hostsAgents,
@@ -7588,7 +9110,17 @@ function apply2(ctx, config = {}) {
             handle.unref?.();
             return () => clearInterval(handle);
           },
+          initialLastWake: wakeStore.__solarisLastWake ?? 0,
+          wakeCooldownMs: Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 6e4,
           onWake: (ok, reason) => {
+            if (ok) {
+              wakeStore.__solarisLastWake = Date.now();
+              void writeFile2(
+                joinPath(homeDir, "memory", ".last-wake"),
+                String(Date.now()),
+                "utf8"
+              ).catch(() => void 0);
+            }
             appendLog(homeDir, "host.ndjson", {
               ts: (/* @__PURE__ */ new Date()).toISOString(),
               event: "heartbeat-wake",
@@ -7599,7 +9131,21 @@ function apply2(ctx, config = {}) {
           },
           // 短 tick：只推进状态，不思考（不花模型钱）
           onTick: async () => {
+            if (!stillCurrent()) {
+              beating.stop();
+              return;
+            }
             await tickEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
+            await advanceBody(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
+            await syncMoodFromEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
+            await updateCollapse().catch(() => void 0);
+            await checkQqHealth().catch(() => void 0);
+            await emotionNudge().catch(() => void 0);
+            await curiosityNudge().catch(() => void 0);
+            await commitmentNudge().catch(() => void 0);
+            await healthSnapshot().catch(() => void 0);
+            await silenceFeel().catch(() => void 0);
+            await recordSessionTurns().catch(() => void 0);
             await maybeReload();
             void flushQq();
             flushGroups();
@@ -7629,28 +9175,9 @@ function apply2(ctx, config = {}) {
                 });
               }
             }
-            if (Date.now() - lastIndexAt > 5 * 6e4) {
-              lastIndexAt = Date.now();
-              try {
-                const raw = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
-                const cfg = JSON.parse(raw.replace(/^\uFEFF/, ""));
-                const result = await indexNewEvents(
-                  nodeFileSystem,
-                  homeDir,
-                  cfg.embedding,
-                  cfg.qdrant
-                );
-                if (result.pushed > 0) {
-                  appendLog(homeDir, "host.ndjson", {
-                    ts: (/* @__PURE__ */ new Date()).toISOString(),
-                    event: "memory-indexed",
-                    pushed: result.pushed,
-                    total: result.total
-                  });
-                }
-              } catch {
-              }
-            }
+            await nightlyMemory().catch(() => void 0);
+            await nightlyReflect().catch(() => void 0);
+            await runDiaryJobs();
             {
               const nowDate = /* @__PURE__ */ new Date();
               const day = nowDate.toISOString().slice(0, 10);
@@ -7687,7 +9214,6 @@ function apply2(ctx, config = {}) {
               await writeRumination(nodeFileSystem, homeDir, nextRumination);
             } catch {
             }
-            await recordSessionTurns().catch(() => void 0);
             if (Date.now() - lastGraphAt > 5 * 6e4) {
               lastGraphAt = Date.now();
               await syncEntitiesToGraph(nodeFileSystem, homeDir).then(
@@ -7713,6 +9239,8 @@ function apply2(ctx, config = {}) {
           },
           shouldWake: async () => {
             if (config.forceWake === true) return true;
+            const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+            if (collapse !== null && collapse.sleepUntil > Date.now()) return false;
             const now = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
             return now === null ? false : wakeThreshold(now).wake;
           },
@@ -7724,9 +9252,11 @@ function apply2(ctx, config = {}) {
               hour: "2-digit",
               minute: "2-digit"
             }).format(/* @__PURE__ */ new Date());
+            const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
             return [
               `\u73B0\u5728 ${at}\u3002`,
-              `\u6109\u60A6 ${now.valence.toFixed(2)}\u3001\u7126\u8651 ${now.anxiety.toFixed(2)}\u3001\u5B64\u72EC ${now.loneliness.toFixed(2)}\u3001\u5B89\u5FC3 ${now.security.toFixed(2)}\u3002`
+              `\u6109\u60A6 ${now.valence.toFixed(2)}\u3001\u7126\u8651 ${now.anxiety.toFixed(2)}\u3001\u5B64\u72EC ${now.loneliness.toFixed(2)}\u3001\u5B89\u5FC3 ${now.security.toFixed(2)}\u3002`,
+              `\u6491\u7740\u7684\u7A0B\u5EA6 ${(collapseState?.value ?? 0).toFixed(2)}\uFF081 = \u6491\u4E0D\u4F4F\uFF09\u3002`
             ].join("\n");
           }
         }
@@ -7748,7 +9278,8 @@ function apply2(ctx, config = {}) {
       ...typeof ctx.effect === "function" ? { effect: ctx.effect.bind(ctx) } : {}
     };
     const mind2 = registerMind(recordingCtx, { homeDir });
-    applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    const reflectHandle = applyReflect(ctx, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
+    if (typeof reflectHandle.dispose === "function") stops.push(reflectHandle.dispose);
     return mind2;
   }
   const mode = config.wake?.mode ?? "observe";
@@ -8266,7 +9797,6 @@ ${hostLine}`;
   const tickMinutes = config.life?.tickMinutes ?? 20;
   const idleSleepHours = config.life?.idleSleepHours ?? 3;
   const clockEnabled = config.life?.enabled !== false;
-  let lastTalkAt = 0;
   const markTalking = () => {
     const now = Date.now();
     if (now - lastTalkAt < 3e4) return;
@@ -8482,7 +10012,7 @@ ${hostLine}`;
   const prompt = ctx.systemPrompt;
   if (mode === "persona" && typeof prompt?.section === "function") {
     try {
-      prompt.section({
+      const sectionDisposer = prompt.section({
         name: "solaris:persona",
         order: 1,
         text: (context) => {
@@ -8492,6 +10022,7 @@ ${hostLine}`;
           return personaCache ?? "";
         }
       });
+      if (typeof sectionDisposer === "function") stops.push(sectionDisposer);
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -8517,6 +10048,7 @@ ${hostLine}`;
       if (hers.has(sessionId)) {
         napping = false;
         markTalking();
+        void recordSessionTurns().catch(() => void 0);
       }
       if (/solaris/i.test(text)) {
         appendLog(homeDir, "prestep.ndjson", {

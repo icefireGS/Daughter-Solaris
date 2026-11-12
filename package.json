@@ -34,7 +34,8 @@
     "train:darwin": "node scripts/darwin-loop.mjs",
     "build:plugin": "esbuild packages/adapter/src/index.ts --bundle --format=esm --platform=node --target=node20 --external:@deepseek-ai/* --outfile=dist-plugin/index.js --log-level=warning",
     "verify:coverage": "tsx scripts/verify-coverage.mts",
-    "reload:plugin": "node scripts/reload-plugin.mjs"
+    "reload:plugin": "node scripts/reload-plugin.mjs",
+    "repair:ledger": "tsx scripts/repair-ledger.mts"
   },
   "license": "Apache-2.0",
   "devDependencies": {
