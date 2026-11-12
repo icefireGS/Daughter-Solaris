@@ -2103,6 +2103,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             beating.stop();
             return;
           }
+          // 事件钩子（inbox/pre-step）在 DSH 里不一定派发；按配置直接找她认领
+          if (hers.size === 0 && config.sessionId !== undefined) {
+            const bare = (id: string): string => id.replace(/^session-/, "");
+            const target = hostsAgents.roots().find((candidate) => {
+              const id = String((candidate.session as { id?: string } | undefined)?.id ?? "");
+              return bare(id) === bare(config.sessionId!);
+            });
+            if (target !== undefined) claim(target, "prestep", "");
+          }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
@@ -3281,7 +3290,13 @@ ${hostLine}`;
         text: (context) => {
           refreshPersona();
           const agentId = context?.agent?.id ?? context?.scope?.id;
-          if (agentId === undefined || !hers.has(agentId)) return "";
+          if (agentId === undefined) return "";
+          const bare = (id: string): string => id.replace(/^session-/, "");
+          const isHer =
+            config.sessionId !== undefined
+              ? bare(agentId) === bare(config.sessionId)
+              : hers.has(agentId);
+          if (!isHer) return "";
           const text = personaCache ?? "";
           if (text !== "" && !personaLogged.has(agentId)) {
             personaLogged.add(agentId);
