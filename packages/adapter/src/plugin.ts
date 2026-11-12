@@ -1427,12 +1427,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           {
             type: "text",
             text:
-              "（我写了这周的周记：" +
-              (result.path ?? "memory/weekly/") +
-              "。" +
+              "（周记写好了，就在家里的 memory/weekly/ 里。" +
               (changed.length === 0
-                ? "这周人格没有调整。"
-                : "据此微调了人格：" +
+                ? "这周的性格刻度没有变。"
+                : "这周的性格刻度动了：" +
                   changed.map(([key, delta]) => key + " " + (delta! > 0 ? "+" : "") + delta).join("，") +
                   "。") +
               "）",
