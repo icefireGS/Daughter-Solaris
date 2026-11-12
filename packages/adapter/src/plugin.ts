@@ -860,6 +860,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     ["security", "安心"],
   ];
   const emotionSentFile = joinPath(homeDir, "memory", ".emotion-sent.json");
+  /** 上次补索引的时间。 */
+  let lastIndexAt = 0;
 
   /** 情绪变化的最小感知：只报变化超过阈值的维度，攒到一个缓冲窗再一起说。 */
   const EMOTION_BUFFER_MS = 10 * 60_000;
@@ -1555,8 +1557,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           total: result.total,
         });
       }
-    } catch {
-      // 索引失败不影响她
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "memory-index-failed",
+        error: String(error).slice(0, 160),
+      });
     }
   };
 
@@ -2106,6 +2112,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await curiosityNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
           await healthSnapshot().catch(() => undefined);
+          // 索引：每 15 分钟把新事件推进向量库（之前 DSH 里没人调用，停在 11-11）
+          if (Date.now() - lastIndexAt > 15 * 60_000) {
+            lastIndexAt = Date.now();
+            await indexNow().catch(() => undefined);
+          }
           await silenceFeel().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);
