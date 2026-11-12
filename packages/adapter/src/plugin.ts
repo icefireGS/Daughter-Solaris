@@ -684,6 +684,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 日记与梦：不再另调模型（不需要额外 key），
    * 到点提醒她自己在会话里写——她本来就有文件工具。
    */
+  /** QQ 掉线时，直接告诉她，让她自己修。 */
+  let qqDownSince = 0;
+  let lastQqNudgeAt = 0;
+  const checkQqHealth = async (): Promise<void> => {
+    if (bridge === null) return;
+    if (bridge.connected()) {
+      qqDownSince = 0;
+      return;
+    }
+    if (qqDownSince === 0) {
+      qqDownSince = Date.now();
+      return;
+    }
+    if (Date.now() - qqDownSince < 90_000) return;
+    if (Date.now() - lastQqNudgeAt < 15 * 60_000) return;
+    lastQqNudgeAt = Date.now();
+    const target = await resumeHer();
+    if (target === undefined) return;
+    target.followup({
+      id: `qq-down-${Date.now().toString(36)}`,
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: [
+            "（我的 QQ 连不上了。可能是她的 QQ 客户端没起来。）",
+            "我可以自己修：",
+            '1. 先看端口：powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3001 -State Listen"',
+            "2. 没有监听就运行：powershell -NoProfile -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/guard-solaris-qq.ps1",
+            "3. 修好后回到这里说一声。",
+          ].join("\n"),
+        },
+      ],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "qq-self-repair-nudge",
+    });
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1193,6 +1234,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await checkQqHealth().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);
           await maybeReload();
