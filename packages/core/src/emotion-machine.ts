@@ -83,7 +83,8 @@ export function decay(
     loneliness: state.loneliness * fade,
     valence: drift(state.valence, baseline.valence),
     security: drift(state.security, baseline.security),
-    energy: clamp(state.energy, 0, 1),
+    // 精力也会回：休息够了就恢复（否则一旦掉到 0 就永远没劲）
+    energy: drift(state.energy, baseline.energy),
     at: now,
   };
 }
