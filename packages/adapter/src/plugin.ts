@@ -216,7 +216,7 @@ export interface MindPluginConfig {
     tickMinutes?: number;
     idleSleepHours?: number;
     enabled?: boolean;
-    /** 两次'自动化任务'唤醒之间至少隔多少分钟（默认 30）。 */
+    /** 两次'自动化任务'唤醒之间至少隔多少分钟（默认 15）。 */
     wakeCooldownMinutes?: number;
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
@@ -1784,7 +1784,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return () => clearInterval(handle);
         },
         initialLastWake: wakeStore.__solarisLastWake ?? 0,
-        wakeCooldownMs: Math.max(5, config.life?.wakeCooldownMinutes ?? 30) * 60_000,
+        wakeCooldownMs: Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 60_000,
         onWake: (ok: boolean, reason: string) => {
           if (ok) {
             wakeStore.__solarisLastWake = Date.now();
