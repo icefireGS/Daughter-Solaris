@@ -283,6 +283,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 它不该起心跳、不该连 QQ、不该碰任何会话。
   if (Object.keys(config).length === 0) return {} as Mind;
   const homeDir = resolveHomeDir(config);
+  const mode: WakeMode = config.wake?.mode ?? "observe";
 
   // 接管前先把上一个实例拆掉：反复热重载时别留下多个心跳/桥
   const previousState = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
@@ -2044,6 +2045,90 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (live !== undefined) registerToolsForAgent(live);
   }
 
+  /** 哪些会话是她的。**唯一的真相来源。** */
+  const hers = new Map<string, SessionRecord>();
+
+  /**
+   * 人格缓存。
+   *
+   * 装配时 `section.text()` 是**同步**的，不能等文件读。所以缓存，
+   * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
+   */
+  let personaCache: string | null = null;
+  /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
+  const personaLogged = new Set<string>();
+  /** 已经记过一次'没匹配上'的 agent。 */
+  const personaMissLogged = new Set<string>();
+  /** 她的能力档。和年龄无关——由 state.capability 决定。 */
+  let capabilityTier: CapabilityTier = "none";
+  let lastRefresh = 0;
+
+  const refreshPersona = (): void => {
+    const now = Date.now();
+    if (now - lastRefresh < 3_000) return;
+    lastRefresh = now;
+    void loadHome(homeDir)
+      .then((home) => {
+        personaCache = home.persona;
+        capabilityTier = home.tier;
+      })
+      .catch(() => undefined);
+  };
+
+
+  // ② 人格段：注册一次、每回合求值。
+  //    只有 `context.agent` 是她的时候才返回内容——别的会话拿到空字符串。
+  const prompt = ctx.systemPrompt;
+  if (mode === "persona" && typeof prompt?.section === "function") {
+    try {
+      const sectionDisposer = prompt.section({
+        name: "solaris:persona",
+        order: 1,
+        text: (context) => {
+          refreshPersona();
+          const agentId = context?.agent?.id ?? context?.scope?.id;
+          if (agentId === undefined) return "";
+          const bare = (id: string): string => id.replace(/^session-/, "");
+          const isHer =
+            config.sessionId !== undefined
+              ? bare(agentId) === bare(config.sessionId)
+              : hers.has(agentId);
+          if (!isHer) {
+            if (!personaMissLogged.has(agentId)) {
+              personaMissLogged.add(agentId);
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "persona-miss",
+                agentId,
+                expected: config.sessionId ?? null,
+              });
+            }
+            return "";
+          }
+          const text = personaCache ?? "";
+          if (text !== "" && !personaLogged.has(agentId)) {
+            personaLogged.add(agentId);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "persona-injected",
+              sessionId: agentId,
+              chars: text.length,
+            });
+          }
+          return text;
+        },
+      });
+      if (typeof sectionDisposer === "function") stops.push(sectionDisposer as () => void);
+    } catch (error) {
+      appendLog(homeDir, "wake-errors.ndjson", {
+        ts: new Date().toISOString(),
+        message: `注册人格段失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  }
+
+
+
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
@@ -2102,16 +2187,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (!stillCurrent()) {
             beating.stop();
             return;
-          }
-          // 事件钩子（inbox/pre-step）在 DSH 里不一定派发；按配置直接找她认领
-          if (hers.size === 0 && config.sessionId !== undefined) {
-            const bare = (id: string): string => id.replace(/^session-/, "");
-            const target = hostsAgents.roots().find((candidate) => {
-              const id = String((candidate.session as { id?: string } | undefined)?.id ?? "");
-              return bare(id) === bare(config.sessionId!);
-            });
-            const sessionId = String((target?.session as { id?: string } | undefined)?.id ?? "");
-            if (target !== undefined && sessionId !== "") claim(target, "prestep", "", sessionId);
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
@@ -2298,37 +2373,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return mind;
   }
 
-  const mode: WakeMode = config.wake?.mode ?? "observe";
-
-  /** 哪些会话是她的。**唯一的真相来源。** */
-  const hers = new Map<string, SessionRecord>();
-
-  /**
-   * 人格缓存。
-   *
-   * 装配时 `section.text()` 是**同步**的，不能等文件读。所以缓存，
-   * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
-   */
-  let personaCache: string | null = null;
-  /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
-  const personaLogged = new Set<string>();
-  /** 已经记过一次'没匹配上'的 agent。 */
-  const personaMissLogged = new Set<string>();
-  /** 她的能力档。和年龄无关——由 state.capability 决定。 */
-  let capabilityTier: CapabilityTier = "none";
-  let lastRefresh = 0;
-
-  const refreshPersona = (): void => {
-    const now = Date.now();
-    if (now - lastRefresh < 3_000) return;
-    lastRefresh = now;
-    void loadHome(homeDir)
-      .then((home) => {
-        personaCache = home.persona;
-        capabilityTier = home.tier;
-      })
-      .catch(() => undefined);
-  };
 
   // ---- 她自己的嘴：不借 agent loop 也能说话 ---------------------------
   const hostCtx = ctx as unknown as {
@@ -3282,57 +3326,6 @@ ${hostLine}`;
       if (match === null) return;
       claim(typed?.agent, "inbox", match.rest);
     });
-  }
-
-  // ② 人格段：注册一次、每回合求值。
-  //    只有 `context.agent` 是她的时候才返回内容——别的会话拿到空字符串。
-  const prompt = ctx.systemPrompt;
-  if (mode === "persona" && typeof prompt?.section === "function") {
-    try {
-      const sectionDisposer = prompt.section({
-        name: "solaris:persona",
-        order: 1,
-        text: (context) => {
-          refreshPersona();
-          const agentId = context?.agent?.id ?? context?.scope?.id;
-          if (agentId === undefined) return "";
-          const bare = (id: string): string => id.replace(/^session-/, "");
-          const isHer =
-            config.sessionId !== undefined
-              ? bare(agentId) === bare(config.sessionId)
-              : hers.has(agentId);
-          if (!isHer) {
-            if (!personaMissLogged.has(agentId)) {
-              personaMissLogged.add(agentId);
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "persona-miss",
-                agentId,
-                expected: config.sessionId ?? null,
-              });
-            }
-            return "";
-          }
-          const text = personaCache ?? "";
-          if (text !== "" && !personaLogged.has(agentId)) {
-            personaLogged.add(agentId);
-            appendLog(homeDir, "host.ndjson", {
-              ts: new Date().toISOString(),
-              event: "persona-injected",
-              sessionId: agentId,
-              chars: text.length,
-            });
-          }
-          return text;
-        },
-      });
-      if (typeof sectionDisposer === "function") stops.push(sectionDisposer as () => void);
-    } catch (error) {
-      appendLog(homeDir, "wake-errors.ndjson", {
-        ts: new Date().toISOString(),
-        message: `注册人格段失败：${error instanceof Error ? error.message : String(error)}`,
-      });
-    }
   }
 
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
