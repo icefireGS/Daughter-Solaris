@@ -296,6 +296,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     previousState.stops = [];
+    // 单例标志也要清：否则新实例以为心跳/QQ 桥还开着，不再启动
+    const flags = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
+    flags.__solarisHeartbeat = false;
+    flags.__solarisQq = false;
   }
 
   const stops: Array<() => void> = [];
