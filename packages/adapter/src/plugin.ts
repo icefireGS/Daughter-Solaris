@@ -317,6 +317,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 最近一次有人跟她说话（毫秒）。早声明：reflect 分支里的心跳要读它。 */
   let lastTalkAt = 0;
+  /** 最近几条对话（只用于事件评估的上下文，不进提示词正文）。 */
+  const recentTurns: Array<{ role: "user" | "assistant"; text: string }> = [];
+  const rememberTurn = (role: "user" | "assistant", text: string): void => {
+    const clean = text.trim();
+    if (clean === "") return;
+    recentTurns.push({ role, text: clean.slice(0, 200) });
+    if (recentTurns.length > 6) recentTurns.splice(0, recentTurns.length - 6);
+  };
 
   /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
   let onAgentReady: ((agent: { session: unknown; followup(message: unknown): void }) => void) | undefined;
@@ -983,12 +991,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const appraiseAndFeel = async (text: string): Promise<void> => {
-    const clean = text.trim().slice(0, 300);
+  const appraiseAndFeel = async (payload: {
+    text: string;
+    channel: string;
+    speaker: string;
+  }): Promise<void> => {
+    const clean = payload.text.trim().slice(0, 300);
     if (clean === "") return;
     try {
+      const gap = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+      const gapHours =
+        gap === null || !Number.isFinite(Number(gap))
+          ? null
+          : Math.max(0, (Date.now() - Number(gap)) / 3_600_000);
+      const gapBucket =
+        gapHours === null ? "未知" : gapHours < 1 ? "1 小时内" : gapHours < 3 ? "几小时" : gapHours < 12 ? "半天" : "很久";
+
+      let doing = "";
+      try {
+        const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
+        const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as { doing?: { current?: string } };
+        doing = state.doing?.current ?? "";
+      } catch {
+        doing = "";
+      }
+
+      const contextLines = [
+        "渠道：" + payload.channel,
+        "说话人：" + payload.speaker,
+        "距上次说话：" + gapBucket,
+        ...(doing === "" ? [] : ["她刚才在做：" + doing]),
+        ...recentTurns
+          .slice(-3)
+          .filter((turn) => turn.text !== clean)
+          .map((turn) => (turn.role === "user" ? "对方：" : "我：") + turn.text),
+        "最后一条（要判断的）：" + clean,
+      ];
+      const context = contextLines.join("\n");
+      const key = fingerprint(context);
+
       const cache = await readAppraiseCache(nodeFileSystem, homeDir);
-      const key = fingerprint(clean);
       let result = cache[key] ?? null;
 
       if (result === null) {
@@ -998,7 +1040,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           .complete({
             messages: [
               { role: "system", content: APPRAISE_PROMPT },
-              { role: "user", content: clean },
+              { role: "user", content: context },
             ],
           })
           .catch(() => null);
@@ -1023,6 +1065,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         event: "appraised",
         what: result.event,
         intensity: result.intensity,
+        channel: payload.channel,
       });
     } catch {
       // 评估失败不影响别的
@@ -1768,7 +1811,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           void feelEvent("talked", 1);
         }
-        if (message.kind === "private") void appraiseAndFeel(message.text);
+        if (message.kind === "private") {
+          rememberTurn("user", message.text);
+          void appraiseAndFeel({
+            text: message.text,
+            channel: "私聊",
+            speaker: imageLabelOf(message),
+          });
+        }
         const newest = message.imageSources[0];
         const threadKey =
           message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
@@ -1803,6 +1853,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
             void feelEvent("talked", 1);
+            rememberTurn("user", message.text);
+            void appraiseAndFeel({
+              text: message.text,
+              channel: groupTag(groupId),
+              speaker: senderLabel(message.userId, who),
+            });
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
             const mentionPic = message.imageSources[0];
@@ -2008,7 +2064,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
     };
     void registerHerTools(toolRegistry, homeDir, {
-      ...(bridgeRef === null ? {} : { sendQq: (text: string) => bridgeRef.reply(text) }),
+      ...(bridgeRef === null
+        ? {}
+        : {
+            sendQq: (text: string) => {
+              rememberTurn("assistant", text);
+              return bridgeRef.reply(text);
+            },
+          }),
       listStickers: async () => {
         try {
           const names = (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
