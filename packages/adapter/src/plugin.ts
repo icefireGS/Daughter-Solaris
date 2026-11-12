@@ -718,10 +718,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const info = await stat(reloadFilePath);
       if (info.mtimeMs <= lastReloadSeen) return;
       if (Date.now() - lastReloadAttemptAt < 5 * 60_000) return;
-      lastReloadSeen = info.mtimeMs;
       lastReloadAttemptAt = Date.now();
-      const state = (globalThis as unknown as { __solarisReload?: ReloadState }).__solarisReload;
-      if (state === undefined) return;
 
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
@@ -740,19 +737,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return;
       }
 
-      // 新代码可用，再停旧的
-      for (const stop of state.stops) {
-        try {
-          stop();
-        } catch {
-          // 停不掉的就算了
-        }
-      }
-      state.stops = [];
-      const flags = globalThis as unknown as { __solarisHeartbeat?: boolean; __solarisQq?: boolean };
-      flags.__solarisHeartbeat = false;
-      flags.__solarisQq = false;
+      // 新代码可用：apply 自己的"接管前拆除"会停掉当前实例的心跳/桥/工具
       fresh.apply(ctx, config);
+      lastReloadSeen = info.mtimeMs;
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "plugin-reloaded",
