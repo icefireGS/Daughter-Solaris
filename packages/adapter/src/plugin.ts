@@ -998,8 +998,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 太久没人说话，她会闷。6 小时冷却一次。 */
+  /** 太久没人说话，她会闷。6 小时冷却一次（落盘，重载不重置）。 */
   let lastLeftLongAt = 0;
+  const leftLongFile = joinPath(homeDir, "memory", ".last-left-long");
+  try {
+    const saved = Number(readFileSync(leftLongFile, "utf8").trim());
+    if (Number.isFinite(saved)) lastLeftLongAt = saved;
+  } catch {
+    lastLeftLongAt = 0;
+  }
   const silenceFeel = async (): Promise<void> => {
     const last = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
     if (last === null) return;
@@ -1007,6 +1014,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (quietHours < 8) return;
     if (Date.now() - lastLeftLongAt < 6 * 3_600_000) return;
     lastLeftLongAt = Date.now();
+    void writeFile(leftLongFile, String(lastLeftLongAt), "utf8").catch(() => undefined);
     await feelEvent("left-long", 1);
   };
 
@@ -1584,6 +1592,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         if (!stillCurrent()) return false;
+        void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
         if (message.kind === "private") void wakeFromSleep();
         void feelEvent("talked", message.kind === "group" ? 0.5 : 1);
         if (message.kind === "private") void appraiseAndFeel(message.text);
