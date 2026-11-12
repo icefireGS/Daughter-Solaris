@@ -291,6 +291,13 @@ export {
 } from "./emotion-store.js";
 
 export {
+  advanceCollapse,
+  readCollapse,
+  writeCollapse,
+  type CollapseState,
+} from "./collapse.js";
+
+export {
   APPRAISE_PROMPT,
   fingerprint,
   parseAppraisal,

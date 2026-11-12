@@ -82,6 +82,9 @@ import {
   writeRumination,
   advanceRumination,
   advanceBody,
+  advanceCollapse,
+  readCollapse,
+  writeCollapse,
   decayRelationsDaily,
   rotateLedger,
   extractGraph,
@@ -390,6 +393,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
+    const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (sleeping !== null && sleeping.sleepUntil > Date.now()) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-sleeping-hold",
+        queued: pendingQq.length,
+      });
+      return;
+    }
     const target = await resumeHer();
     if (target === undefined) {
       appendLog(homeDir, "host.ndjson", {
@@ -1240,6 +1252,58 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+
+  /** 崩溃值：负面情绪长期高位会积，满了强制睡一觉。 */
+  const updateCollapse = async (): Promise<void> => {
+    try {
+      const now = Date.now();
+      const state = await readCollapse(nodeFileSystem, homeDir);
+      const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
+
+      // 睡醒了：回落到 0.4，并算一次睡醒
+      if (state.sleepUntil > 0 && now >= state.sleepUntil) {
+        await writeCollapse(nodeFileSystem, homeDir, {
+          value: 0.4,
+          at: now,
+          sleepUntil: 0,
+        });
+        await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, new Date()).catch(
+          () => undefined,
+        );
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "collapse-woke",
+        });
+        void flushQq();
+        return;
+      }
+      if (state.sleepUntil > now) return; // 还在强制睡眠里
+
+      const next = advanceCollapse(state, emotion, now);
+      await writeCollapse(nodeFileSystem, homeDir, next.state);
+      if (next.collapsed) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "collapse-forced",
+          sleepUntil: next.state.sleepUntil,
+        });
+        const target = await resumeHer();
+        target?.followup({
+          id: "collapse-" + now.toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "（撑不住了：负面情绪在高位太久了。先睡两个小时，醒了再说。）",
+            },
+          ],
+          source: { kind: "user" },
+        });
+      }
+    } catch {
+      // 崩溃值失败不影响别的
+    }
+  };
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1385,6 +1449,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const GROUP_COOLDOWN_MS = 120_000;
 
   const flushGroups = async (force = false): Promise<void> => {
+    const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (sleeping !== null && sleeping.sleepUntil > Date.now()) return;
     const now = Date.now();
     for (const [groupId, buf] of groupBuf) {
       const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
@@ -1811,6 +1877,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await updateCollapse().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
@@ -1926,6 +1993,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
         shouldWake: async () => {
           if (config.forceWake === true) return true;
+          const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+          if (collapse !== null && collapse.sleepUntil > Date.now()) return false;
           const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
           return now === null ? false : wakeThreshold(now).wake;
         },
@@ -1937,9 +2006,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             hour: "2-digit",
             minute: "2-digit",
           }).format(new Date());
+          const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
           return [
             `现在 ${at}。`,
             `愉悦 ${now.valence.toFixed(2)}、焦虑 ${now.anxiety.toFixed(2)}、孤独 ${now.loneliness.toFixed(2)}、安心 ${now.security.toFixed(2)}。`,
+            `撑着的程度 ${(collapseState?.value ?? 0).toFixed(2)}（1 = 撑不住）。`,
           ].join("\n");
         },
       },
