@@ -796,19 +796,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
 
-    const changed: string[] = [];
     let maxDelta = 0;
+    let changedAny = false;
+    const parts: string[] = [];
     for (const [key, label] of EMOTION_DIMS) {
       const value = (current as unknown as Record<string, number>)[key];
+      if (typeof value !== "number") continue;
       const before = sent[key];
-      if (typeof value !== "number" || typeof before !== "number") continue;
-      const delta = value - before;
-      if (Math.abs(delta) < 0.12) continue;
-      maxDelta = Math.max(maxDelta, Math.abs(delta));
-      const scale = Math.abs(delta) >= 0.35 ? "" : Math.abs(delta) >= 0.22 ? "明显" : "有点";
-      changed.push(label + scale + (delta > 0 ? "上来" : "下去"));
+      const delta = typeof before === "number" ? value - before : null;
+      if (delta !== null && Math.abs(delta) >= 0.12) {
+        maxDelta = Math.max(maxDelta, Math.abs(delta));
+        changedAny = true;
+      }
+      const sign = delta === null ? "" : (delta >= 0 ? "+" : "") + delta.toFixed(2);
+      parts.push(label + " " + value.toFixed(2) + (sign === "" ? "" : "（" + sign + "）"));
     }
-    if (changed.length === 0) return;
+    if (!changedAny) return;
 
     // 正在说话时她直接感受得到，不用提醒
     if (Date.now() - lastTalkAt < 2 * 60_000) {
@@ -825,7 +828,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     target.followup({
       id: "emotion-" + now.toString(36),
       role: "user",
-      content: [{ type: "text", text: "（身体在变：" + changed.join("，") + "。）" }],
+      content: [{ type: "text", text: "（身体状态：" + parts.join("；") + "。变化大于 0.12 才报。）" }],
       source: { kind: "user" },
     });
     lastEmotionNudgeAt = now;
@@ -835,7 +838,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "emotion-nudged",
-      changed,
+      state: parts,
     });
   };
 
@@ -888,7 +891,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       content: [
         {
           type: "text",
-          text: "（还欠着一件：" + due.what + "。做完了跟爸说一声；不用做了也告诉我。）",
+          text:
+            "（欠着的事：" +
+            due.what +
+            "（" +
+            due.from +
+            " 在 " +
+            new Date(due.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) +
+            " 交代的）。做完了跟爸说一声；不用做了也告诉我。）",
         },
       ],
       source: { kind: "user" },
