@@ -23,6 +23,8 @@ export interface HeartbeatHost {
 }
 
 export interface HeartbeatOptions {
+  /** 初次启动时视为'上次唤醒'的时间（重载/重启后冷却不归零）。 */
+  initialLastWake?: number;
   /** 状态 tick 间隔，默认 60 秒。**不调模型**。 */
   tickMs?: number;
   /** 两次"叫醒"之间至少隔多久，默认 15 分钟。 */
@@ -76,7 +78,7 @@ export function startHeartbeat(host: HeartbeatHost, options: HeartbeatOptions = 
   const cooldown = options.wakeCooldownMs ?? intervalFromEnv("SOLARIS_WAKE_MS", DEFAULT_COOLDOWN);
   const prompt = options.prompt ?? defaultPrompt;
 
-  let lastWake = 0;
+  let lastWake = options.initialLastWake ?? 0;
   let running = false;
 
   const tick = async (): Promise<void> => {

@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
@@ -1749,6 +1749,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const hostsSessions = ctx.sessions;
   if (hostsAgents !== undefined && hostsSessions !== undefined && singletons.__solarisHeartbeat !== true) {
     singletons.__solarisHeartbeat = true;
+    const wakeStore = globalThis as unknown as { __solarisLastWake?: number };
+    if (wakeStore.__solarisLastWake === undefined) {
+      try {
+        const saved = Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
+        wakeStore.__solarisLastWake = Number.isFinite(saved) ? saved : 0;
+      } catch {
+        wakeStore.__solarisLastWake = 0;
+      }
+    }
     const beating = startHeartbeat(
       {
         agents: hostsAgents,
@@ -1768,7 +1777,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           (handle as unknown as { unref?: () => void }).unref?.();
           return () => clearInterval(handle);
         },
+        initialLastWake: wakeStore.__solarisLastWake ?? 0,
         onWake: (ok: boolean, reason: string) => {
+          if (ok) {
+            wakeStore.__solarisLastWake = Date.now();
+            void writeFile(
+              joinPath(homeDir, "memory", ".last-wake"),
+              String(Date.now()),
+              "utf8",
+            ).catch(() => undefined);
+          }
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "heartbeat-wake",
