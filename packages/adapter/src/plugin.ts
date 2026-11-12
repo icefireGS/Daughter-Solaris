@@ -421,10 +421,36 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 每个会话最近一张图：别让别人的图顶掉爸刚发的这张。 */
-  const lastImageByThread = new Map<string, string>();
-  /** 最近一次来信属于哪个会话（她说"刚才那张"指的是这里）。 */
-  let lastImageThread = "";
+  /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
+  const recentImages: Array<{ url: string; thread: string; label: string; at: number }> = [];
+
+  /** 最近一张图的发件人标签。 */
+  const imageLabelOf = (message: {
+    userId: string;
+    kind: "private" | "group";
+    groupId: string | null;
+    card: string | null;
+    nickname: string | null;
+  }): string => {
+    const who = message.card ?? message.nickname ?? message.userId;
+    const person = senderLabel(message.userId, who);
+    return message.kind === "group" ? "群 " + message.groupId + " 里的 " + person : person;
+  };
+
+  const resolveImage = (query: string): string | null => {
+    const wanted = query.trim();
+    if (wanted === "") return recentImages[recentImages.length - 1]?.url ?? null;
+    const bare = wanted.replace(/s+/g, "");
+    for (let i = recentImages.length - 1; i >= 0; i -= 1) {
+      const item = recentImages[i];
+      if (item === undefined) continue;
+      if (item.label.replace(/s+/g, "").includes(bare)) return item.url;
+      if (item.thread.includes(bare)) return item.url;
+    }
+    return null;
+  };
+  const recentImageLabels = (): string[] => recentImages.map((item) => item.label);
+
 
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
   const rememberSender = (userId: string, nickname: string | null): void => {
@@ -1055,13 +1081,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const threadKey =
           message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
         if (newest !== undefined) {
-          // 只有真的收到新图，才把"刚才那张"指向这个会话
-          lastImageThread = threadKey;
-          lastImageByThread.set(threadKey, newest);
-          if (lastImageByThread.size > 20) {
-            const oldest = lastImageByThread.keys().next().value;
-            if (oldest !== undefined) lastImageByThread.delete(oldest);
-          }
+          recentImages.push({
+            url: newest,
+            thread: threadKey,
+            label: imageLabelOf(message),
+            at: Date.now(),
+          });
+          if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
         }
 
         const groups = qqConfig.groups ?? [];
@@ -1299,7 +1325,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
       sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
-      lastImageUrl: () => lastImageByThread.get(lastImageThread) ?? null,
+      lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
+      resolveImage,
+      recentImageLabels,
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {

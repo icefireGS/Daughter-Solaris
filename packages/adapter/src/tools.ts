@@ -241,6 +241,10 @@ export interface ToolExtras {
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
   lastImageUrl?: () => string | null;
+  /** 按发件人找图：爸 / 群友昵称 / 群号。空串=最近一张。 */
+  resolveImage?: (query: string) => string | null;
+  /** 最近收到的图都是谁发的（找不到时给她看）。 */
+  recentImageLabels?: () => string[];
   /** 记一笔工具执行结果（调试用）。 */
   logTool?: (event: string, detail: Record<string, unknown>) => void;
 }
@@ -554,9 +558,18 @@ export async function registerHerTools(
           execute: async (args: Record<string, unknown>) => {
             const name = String(args.name ?? "").trim();
             if (name === "") return { text: "没有起名字。" };
-            const url = lastImageUrl();
-            extras.logTool?.("save-sticker-attempt", { name, hasUrl: url !== null });
-            if (url === null) return { text: "最近没有收到图。" };
+            const from = String(args.from ?? "").trim();
+            const url = (extras.resolveImage?.(from) ?? lastImageUrl()) ?? null;
+            extras.logTool?.("save-sticker-attempt", { name, from, hasUrl: url !== null });
+            if (url === null) {
+              const labels = extras.recentImageLabels?.() ?? [];
+              return {
+                text:
+                  labels.length > 0
+                    ? "没找到那张图。最近收到的图：" + labels.join("、") + "。要把发图的人写在 from 里。"
+                    : "最近没有收到图。",
+              };
+            }
             try {
               const response = await fetch(url);
               if (!response.ok) return { text: `图没下载下来（${response.status}）。` };
