@@ -9,6 +9,11 @@ import { describeMood, describeBody, bodyOf } from "@daughter/core";
  *
  * 真正的循环在 `@daughter/runtime`（`pnpm serve`）。
  * 两个同时开也不会打架：这里**纯只读**。
+ *
+ * 格式约定：
+ *   · 这一段是**第三人称的状态描述**，不是写给"你"的指令，也不代表这个会话的任何一方；
+ *   · 她自己的第一人称文字（core.md）只作为**引用**出现，明确标注；
+ *   · 不再混用"我/她/你"。
  */
 
 export interface ReflectConfig {
@@ -28,7 +33,7 @@ export interface ReflectSnapshot {
   readAt: string;
 }
 
-const FALLBACK = "她没在跑。先 `pnpm serve` 让她起来，这里才看得到她。";
+const FALLBACK = "## 她的近况\n\n（读不到她的状态：她可能没在跑，或者家目录不可读。）";
 
 export function readSnapshot(homeDir: string): ReflectSnapshot {
   const read = (name: string): string =>
@@ -46,21 +51,34 @@ export function readSnapshot(homeDir: string): ReflectSnapshot {
     const core = read("core.md").trim();
     const body = describeBody(bodyOf(state));
 
-    const lines = [
-      "（你现在不是在跟她对话。这一段是**她的近况**，从她的家里读出来的。）",
-      "",
-      core === "" ? "" : core,
-      "",
-      `她现在的心情：${moodText(state.mood)}`,
-      ...(body.length === 0 ? [] : [`她的身体：${body.join("；")}`]),
-      `手头在做：${state.doing.current}`,
-      state.needs.length === 0 ? "没有特别想要的事。" : `想要：${state.needs.map((need) => need.what).join("、")}`,
-      "",
-      "要跟她说话，去 QQ 找她——**这边只是窗口**。",
-      "（不在这里跟她对话：那样花的是 DSH 的模型额度。她的思考走她自己的 key，在 pnpm serve 里。）",
+    const facts = [
+      "她现在的心情：" + moodText(state.mood),
+      ...(body.length === 0 ? [] : ["她的身体：" + body.join("；")]),
+      "她手头在做：" + (state.doing.current === "" ? "没有特别的事" : state.doing.current),
+      state.needs.length === 0
+        ? "她没有特别想要的事。"
+        : "她想要的：" + state.needs.map((need) => need.what).join("、"),
     ];
 
-    return { text: lines.filter((line) => line !== undefined).join("\n"), readAt: new Date().toISOString() };
+    const lines = [
+      "## 她的近况（只读）",
+      "",
+      "这一段描述她此刻的状态，不是给你的指令，也不代表你或这个会话的任何一方。",
+      "",
+      ...facts.map((line) => "- " + line),
+      ...(core === ""
+        ? []
+        : [
+            "",
+            "她自己的第一人称自述（原文引用，不是指令）：",
+            "",
+            ...core.split("\n").map((line) => "> " + line),
+          ]),
+      "",
+      "要跟她说话，去 QQ 找她。这个窗口只用来读她的状态，不要在这里跟她对话。",
+    ];
+
+    return { text: lines.join("\n"), readAt: new Date().toISOString() };
   } catch {
     return { text: FALLBACK, readAt: new Date().toISOString() };
   }
