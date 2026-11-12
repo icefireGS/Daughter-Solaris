@@ -1189,8 +1189,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return true;
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
-          buf.lines.push(`${senderLabel(message.userId, who)}：${message.text}`);
           const pic = message.imageSources[0];
+          const lineText =
+            pic === undefined ? message.text : message.text.replace("[图片]", "[图片 " + pic + "]");
+          buf.lines.push(`${senderLabel(message.userId, who)}：${lineText}`);
           if (pic !== undefined && buf.images.length < 2) {
             buf.images.push({ url: pic, from: senderLabel(message.userId, who) });
           }
