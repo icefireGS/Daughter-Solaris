@@ -86,3 +86,28 @@ export async function readWarmth(
   const { state } = await store.load();
   return clampWarmth(state.relations_summary[person]?.warmth ?? 0.5);
 }
+
+
+/** 一天一次的关系衰减：久不联系，亲近感慢慢回到中立。 */
+export async function decayRelationsDaily(
+  fs: FileSystemPort,
+  homeDir: string,
+  _now: Date = new Date(),
+): Promise<{ decayed: string[] }> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const summary = { ...state.relations_summary };
+  const decayed: string[] = [];
+
+  for (const [person, relation] of Object.entries(summary)) {
+    const warmth = clampWarmth(relation.warmth ?? 0.5);
+    const delta = (0.5 - warmth) * 0.05;
+    if (Math.abs(delta) < 1e-4) continue;
+    summary[person] = { ...relation, warmth: clampWarmth(warmth + delta) };
+    decayed.push(person);
+  }
+
+  if (decayed.length === 0) return { decayed };
+  await store.save({ ...state, relations_summary: summary } as State);
+  return { decayed };
+}

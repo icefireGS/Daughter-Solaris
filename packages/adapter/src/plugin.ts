@@ -82,6 +82,8 @@ import {
   writeRumination,
   advanceRumination,
   advanceBody,
+  decayRelationsDaily,
+  extractGraph,
   applyRuminationEffects,
   APPRAISE_PROMPT,
   REFLECTION_PROMPT,
@@ -1081,6 +1083,71 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 夜里的记忆工作：抽关系图 + 关系衰减。每天一次。 */
+  let memoryNightlyDay = "";
+  const nightlyMemory = async (): Promise<void> => {
+    const now = new Date();
+    if (now.getHours() < 3) return;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+    if (memoryNightlyDay === day) return;
+    memoryNightlyDay = day;
+
+    try {
+      const llm = await buildHerLlm();
+      if (llm !== null) {
+        const result = await extractGraph(nodeFileSystem, homeDir, llm, { days: 3, now }).catch(
+          () => null,
+        );
+        if (result !== null) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "graph-extracted",
+            studied: result.studied,
+            accepted: result.accepted,
+            edges: result.edges,
+          });
+        }
+      }
+      const decay = await decayRelationsDaily(nodeFileSystem, homeDir, now).catch(() => null);
+      if (decay !== null && decay.decayed.length > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "relations-decayed",
+          people: decay.decayed,
+        });
+      }
+    } catch {
+      // 夜里任务失败不影响别的
+    }
+  };
+
+  /** 睡了一觉：隔了很久再有人说话，先当作她刚醒。 */
+  const wakeFromSleep = async (): Promise<void> => {
+    try {
+      const raw = await readFile(joinPath(homeDir, "state.json"), "utf8").catch(() => "");
+      let lastTalk = 0;
+      if (raw !== "") {
+        const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+          runtime?: { last_inbound_at?: string };
+        };
+        lastTalk = Date.parse(state.runtime?.last_inbound_at ?? "");
+      }
+      const last = Number.isFinite(lastTalk) ? lastTalk : await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+      if (last === null || !Number.isFinite(Number(last))) return;
+      const gapHours = (Date.now() - Number(last)) / 3_600_000;
+      if (gapHours < 3) return;
+      const intensity = Math.min(0.8, 0.3 + gapHours * 0.05);
+      await feelEventScaled(nodeFileSystem, homeDir, "slept", intensity, new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "woke-from-sleep",
+        hours: Number(gapHours.toFixed(1)),
+      });
+    } catch {
+      // 睡眠判定失败不影响别的
+    }
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1296,6 +1363,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         if (!stillCurrent()) return false;
+        if (message.kind === "private") void wakeFromSleep();
         void feelEvent("talked", message.kind === "group" ? 0.5 : 1);
         if (message.kind === "private") void appraiseAndFeel(message.text);
         const newest = message.imageSources[0];
@@ -1671,6 +1739,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
 
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
+          await nightlyMemory().catch(() => undefined);
           await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
 
