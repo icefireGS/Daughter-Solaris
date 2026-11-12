@@ -425,6 +425,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const recentImages: Array<{ url: string; thread: string; label: string; at: number }> = [];
 
   /** 最近一张图的发件人标签。 */
+  /** 群的可读标签：有群名用群名，没有用群号。 */
+  const groupTag = (groupId: string): string => `群「${bridge?.groupName(groupId) ?? groupId}」`;
+
   const imageLabelOf = (message: {
     userId: string;
     kind: "private" | "group";
@@ -434,7 +437,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }): string => {
     const who = message.card ?? message.nickname ?? message.userId;
     const person = senderLabel(message.userId, who);
-    return message.kind === "group" ? "群 " + message.groupId + " 里的 " + person : person;
+    return message.kind === "group" ? groupTag(message.groupId ?? "") + " 里的 " + person : person;
   };
 
   const resolveImage = (query: string): string | null => {
@@ -1044,7 +1047,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       bridge?.setTarget({ kind: "group", id: groupId });
       const text = [
-        "（群里刚才这些话：",
+        `（${groupTag(groupId)} 刚才这些话：`,
         ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
         "）",
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",

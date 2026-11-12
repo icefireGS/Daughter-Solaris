@@ -29,6 +29,8 @@ export interface QqBridge {
   lastUser(): string | null;
   /** 最近的对话目标：私聊就是 QQ 号，群聊就是群号。 */
   lastTarget(): { kind: "private" | "group"; id: string } | null;
+  /** 群名（拿不到就 null）。 */
+  groupName(groupId: string): string | null;
   /** 标记"现在该往这里回"（投递群消息时用）。 */
   setTarget(target: { kind: "private" | "group"; id: string }): void;
   stop(): void;
@@ -55,7 +57,31 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     onLog: (entry) => options.onLog?.(entry),
   });
 
+  /** 群名缓存：标签里写"群「Solaris测试」里的 某某"比一串数字好认。 */
+  const groupNames = new Map<string, string>();
+  let groupNamesLoadedAt = 0;
+  const refreshGroupNames = (): void => {
+    if (Date.now() - groupNamesLoadedAt < 60_000) return;
+    groupNamesLoadedAt = Date.now();
+    void client
+      .call("get_group_list", {})
+      .then((result) => {
+        const list = (result as { data?: Array<{ group_id?: number; group_name?: string }> }).data;
+        if (!Array.isArray(list)) return;
+        for (const item of list) {
+          if (item.group_id !== undefined && typeof item.group_name === "string") {
+            groupNames.set(String(item.group_id), item.group_name);
+          }
+        }
+        options.onLog?.({ event: "group-names-loaded", count: groupNames.size });
+      })
+      .catch(() => undefined);
+  };
+  setTimeout(refreshGroupNames, 3000);
+  setInterval(refreshGroupNames, 10 * 60_000);
+
   return {
+    groupName: (groupId) => groupNames.get(groupId) ?? null,
     reply: (text, groupId) => {
       const where =
         groupId === undefined ? target : ({ kind: "group" as const, id: groupId });
