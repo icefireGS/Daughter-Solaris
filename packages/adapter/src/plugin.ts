@@ -813,13 +813,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     if (!changedAny) return;
 
-    // 正在说话时她直接感受得到，不用提醒
-    if (Date.now() - lastTalkAt < 2 * 60_000) {
-      await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
-        () => undefined,
-      );
-      return;
-    }
+    // 正在说话时她直接感受得到，这一拍不提醒。
+    // 但**不更新基线**：没告诉她的事不能算已经说过，
+    // 等她安静下来，把这期间累积的变化一起报给她。
+    if (Date.now() - lastTalkAt < 2 * 60_000) return;
     // 每 8 分钟最多一次；变化特别大时不受限
     if (now - lastEmotionNudgeAt < 8 * 60_000 && maxDelta < 0.35) return;
 
