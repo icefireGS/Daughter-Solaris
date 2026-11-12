@@ -449,6 +449,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 最近一张图的发件人标签。 */
   /** 群的可读标签：有群名用群名，没有用群号。 */
+  /** 上海时区的小时（别用 getHours——进程 TZ 可能是 UTC）。 */
+  const shanghaiHour = (date: Date): number =>
+    Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Shanghai",
+        hour: "2-digit",
+        hour12: false,
+      }).format(date),
+    ) % 24;
+
   const groupTag = (groupId: string): string => `群「${bridge?.groupName(groupId) ?? groupId}」`;
 
   const imageLabelOf = (message: {
@@ -1026,7 +1036,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastReflectDay = "";
   const nightlyReflect = async (): Promise<void> => {
     const now = new Date();
-    if (now.getHours() < 23) return;
+    if (shanghaiHour(now) < 23) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
     if (lastReflectDay === day) return;
 
@@ -1091,7 +1101,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let memoryNightlyDay = "";
   const nightlyMemory = async (): Promise<void> => {
     const now = new Date();
-    if (now.getHours() < 3) return;
+    if (shanghaiHour(now) < 3) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
     if (memoryNightlyDay === day) return;
     memoryNightlyDay = day;
@@ -1136,7 +1146,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 睡了一觉：隔了很久再有人说话，先当作她刚醒。 */
+  let lastSleepEventAt = 0;
   const wakeFromSleep = async (): Promise<void> => {
+    if (Date.now() - lastSleepEventAt < 3 * 3_600_000) return;
     try {
       const raw = await readFile(joinPath(homeDir, "state.json"), "utf8").catch(() => "");
       let lastTalk = 0;
@@ -1150,6 +1162,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (last === null || !Number.isFinite(Number(last))) return;
       const gapHours = (Date.now() - Number(last)) / 3_600_000;
       if (gapHours < 3) return;
+      lastSleepEventAt = Date.now();
       const intensity = Math.min(0.8, 0.3 + gapHours * 0.05);
       await feelEventScaled(nodeFileSystem, homeDir, "slept", intensity, new Date());
       appendLog(homeDir, "host.ndjson", {
@@ -1229,7 +1242,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     const now = new Date();
     const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
-    const hour = now.getHours();
+    const hour = shanghaiHour(now);
     const markPath = joinPath(homeDir, "memory", `.dsh-lifeday-${day}`);
 
     let marked = "";
