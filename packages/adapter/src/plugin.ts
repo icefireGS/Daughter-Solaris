@@ -2077,6 +2077,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
         shouldWake: async () => {
           if (config.forceWake === true) return true;
+          // 冷却以持久化为准：多实例/重载都不会绕过
+          const cooldownMs = Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 60_000;
+          let lastWakeAt = (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake ?? 0;
+          if (lastWakeAt === 0) {
+            try {
+              const saved = Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
+              if (Number.isFinite(saved)) lastWakeAt = saved;
+            } catch {
+              lastWakeAt = 0;
+            }
+          }
+          if (lastWakeAt > 0 && Date.now() - lastWakeAt < cooldownMs) return false;
           const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
           if (collapse !== null && collapse.sleepUntil > Date.now()) return false;
           const now = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
