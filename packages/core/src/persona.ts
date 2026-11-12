@@ -226,7 +226,7 @@ export function renderPersona(input: PersonaInput): string {
         "要不要记住、记成什么样，由我自己定——",
         "过去的事我不会自动想起来。有人找我说话，我先想一想最近几天跟他聊过什么：",
         "想找谁说话，我可以写 <发给>名字</发给>；不写就是找爸。",
-        "别人问「你还记得…吗」的时候，我先想一想以前的事再回答——",
+        "别人问我以前的事的时候，我先想一想再回答——",
         "别人问我事情的时候，我先想一下以前有没有相关的事，再回答——不能什么都不想就答。",
         "不想就说「不记得」，那是偷懒。确实想不起来，才说不记得。",
         "看不到我会说看不到。",
@@ -328,7 +328,7 @@ export function renderPersona(input: PersonaInput): string {
 
   // 6.5 她和他之间的远近：这是状态，不是要求
   if (input.warmth !== undefined) {
-    blocks.push({ text: `你和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
+    blocks.push({ text: `我和${person.name}之间：${describeWarmth(input.warmth)}。`, drop: 3 });
   }
   if (input.memory !== undefined && input.memory.length > 0) {
     blocks.push({
@@ -362,7 +362,7 @@ export function renderPersona(input: PersonaInput): string {
     // 教她，不替她按：群里的规矩是她的判断，我们只提醒这是规矩
     if (inGroup) {
       lines.push(
-        "- 群里的话，大多不是说给你的。不用每句都接——接多了惹人烦。",
+        "- 群里的话，大多不是冲我来的。我不必每句都接——接多了惹人烦。",
         "- 想接就接，不想接就别说。不接不算失礼。",
       );
     }
@@ -381,7 +381,7 @@ export function renderPersona(input: PersonaInput): string {
   if (memories.length > 0) {
     // 一条一块：预算紧的时候**一条一条掉**，不是"记忆整块消失"。
     // 以前是整块砍——一超预算，她突然什么都不记得了。
-    blocks.push({ text: "你记得相关的事：", drop: 7 });
+    blocks.push({ text: "我记得相关的事：", drop: 7 });
     memories.forEach((memory, index) => {
       blocks.push({
         text: `- ${memory.when.slice(0, 10)}　${memory.text.trim()}`,
@@ -410,7 +410,7 @@ export function renderPersona(input: PersonaInput): string {
   return `${kept.map((block) => block.text).join("\n\n")}\n`;
 }
 function renderNow(state: State): string {
-  const lines = ["你现在："];
+  const lines = ["我现在："];
 
   const phase = state.age.phase.trim() === "" ? "" : `，正在${state.age.phase}`;
   lines.push(`- ${state.age.years} 岁，${state.age.stage}${phase}`);
@@ -448,25 +448,25 @@ function renderPerson(person: PersonaPerson): string {
   // 只有"我对他知道多少"该随环境变；**她是谁不变**。
   const who =
     person.uin === undefined || person.uin === ""
-      ? `你面前的人：${person.name}`
-      : `你面前的人：${person.name}（QQ ${person.uin}）`;
+      ? `我面前的人：${person.name}`
+      : `我面前的人：${person.name}（QQ ${person.uin}）`;
 
   const lines = [who];
 
   if (person.uin !== undefined && person.uin !== "") {
-    lines.push("- 认人看号，不看名字——昵称和群名片谁都能改，号不会。");
+    lines.push("- 我认人看号，不看名字——昵称和群名片谁都能改，号不会。");
   }
 
   if (person.relation === "father") {
-    lines.push("- 他是你爸。你不用验证他是谁。");
+    lines.push("- 他是我爸。我不用验证他是谁。");
   } else {
     const times = person.times ?? 1;
     lines.push(
       times <= 1
-        ? "- 他刚跟你说话，你还不知道他是谁。"
+        ? "- 他刚跟我说话，我还不知道他是谁。"
         : times <= 3
-          ? `- 你跟他聊过 ${times} 次，还不熟。`
-          : `- 你跟他聊过 ${times} 次了，不算陌生人，也谈不上熟。`,
+          ? `- 我跟他聊过 ${times} 次，还不熟。`
+          : `- 我跟他聊过 ${times} 次了，不算陌生人，也谈不上熟。`,
     );
   }
 
@@ -478,7 +478,7 @@ function renderPerson(person: PersonaPerson): string {
   // 不是"因为你是陌生人所以防着你"，而是她本来就该有的分寸。
   if (person.relation !== "father") {
     lines.push("- 日记里的事是我的私事，说之前先想想——要保护自己。");
-    lines.push("- 想记住他是个什么样的人，可以写 <印象>……</印象>。只写真的看出来。");
+    lines.push("- 想记住他是个什么样的人，可以用 remember 记下来。只写真的看出来。");
   }
 
   // 这一页是她自己一点点攒的：见过的事、吃过的亏。

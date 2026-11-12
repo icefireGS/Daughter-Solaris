@@ -56,12 +56,12 @@ describe("人格装配（A3）", () => {
       person: { name: "爸", relation: "father" },
     });
 
-    expect(text).toContain("你现在：");
+    expect(text).toContain("我现在：");
     expect(text).toContain("- 5 岁，模仿期，正在恐龙期");
     // "手头在做"是世界的事，由 situation 给，不进"你现在"
     expect(text).not.toContain("手头在做");
-    expect(text).toContain("你面前的人：爸");
-    expect(text).toContain("他是你爸");
+    expect(text).toContain("我面前的人：爸");
+    expect(text).toContain("他是我爸");
   });
 
   it("情绪只给刻度，不给形容词", () => {
@@ -115,7 +115,7 @@ describe("人格装配（A3）", () => {
       memories: [{ id: "ep:1", when: "2026-11-03", text: "家里的私事。" }],
     });
 
-    expect(text).toContain("你还不知道他是谁");
+    expect(text).toContain("我还不知道他是谁");
     expect(text).toContain("保护自己");
     expect(text).toContain("我认下的原则（一直在我心里）：");
     expect(text).toContain("家里的私事");
@@ -218,12 +218,12 @@ describe("聊得越多，她知道得越多", () => {
     });
 
   it("第一次：还不知道他是谁", () => {
-    expect(at(1)).toContain("你还不知道他是谁");
+    expect(at(1)).toContain("我还不知道他是谁");
   });
 
   it("聊过几次：不叫陌生人，但还不熟", () => {
     expect(at(2)).toContain("聊过 2 次");
-    expect(at(2)).not.toContain("你还不知道他是谁");
+    expect(at(2)).not.toContain("我还不知道他是谁");
   });
 
   it("聊得多了：不算陌生人，也谈不上熟", () => {
@@ -256,7 +256,7 @@ describe("主体完整：换环境不动刀", () => {
     const fresh = renderPersona({ ...base, person: { name: "小王", relation: "stranger", times: 1 } });
     const known = renderPersona({ ...base, person: { name: "小王", relation: "acquaintance", times: 6 } });
 
-    expect(fresh).toContain("你还不知道他是谁");
+    expect(fresh).toContain("我还不知道他是谁");
     expect(known).toContain("聊过 6 次");
     // 两边的"她自己"完全一样
     expect(fresh).toContain("我认下的原则（一直在我心里）：");
