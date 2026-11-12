@@ -2312,6 +2312,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let personaCache: string | null = null;
   /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
   const personaLogged = new Set<string>();
+  /** 已经记过一次'没匹配上'的 agent。 */
+  const personaMissLogged = new Set<string>();
   /** 她的能力档。和年龄无关——由 state.capability 决定。 */
   let capabilityTier: CapabilityTier = "none";
   let lastRefresh = 0;
@@ -3243,7 +3245,8 @@ ${hostLine}`;
     }
 
     const summon = decideSummon({ channel: "local" }, new Date());
-    if (!summon.allowed) return;
+    const pinnedSession = config.sessionId !== undefined;
+    if (!pinnedSession && !summon.allowed) return;
 
     const kind = classifyWake({ processJustStarted: false, busy: hers.size > 0 });
     hers.set(agentId, { wokenAt: new Date().toISOString(), kind, detectedBy: detection });
@@ -3298,7 +3301,18 @@ ${hostLine}`;
             config.sessionId !== undefined
               ? bare(agentId) === bare(config.sessionId)
               : hers.has(agentId);
-          if (!isHer) return "";
+          if (!isHer) {
+            if (!personaMissLogged.has(agentId)) {
+              personaMissLogged.add(agentId);
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "persona-miss",
+                agentId,
+                expected: config.sessionId ?? null,
+              });
+            }
+            return "";
+          }
           const text = personaCache ?? "";
           if (text !== "" && !personaLogged.has(agentId)) {
             personaLogged.add(agentId);
