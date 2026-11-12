@@ -82,6 +82,7 @@ import {
   writeRumination,
   advanceRumination,
   advanceBody,
+  writeWeeklyReflection,
   advanceCollapse,
   readCollapse,
   writeCollapse,
@@ -1381,6 +1382,67 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 每周一次：写周记 + 据此微调人格（喜剧性的补偿系数跟着漂）。 */
+  const WEEKLY_INTERVAL_MS = 7 * 24 * 3_600_000;
+  const weeklyReflection = async (): Promise<void> => {
+    const marker = joinPath(homeDir, "memory", ".last-weekly");
+    let last = 0;
+    try {
+      const saved = Number(readFileSync(marker, "utf8").trim());
+      if (Number.isFinite(saved)) last = saved;
+    } catch {
+      last = 0;
+    }
+    if (last > 0 && Date.now() - last < WEEKLY_INTERVAL_MS) return;
+
+    try {
+      const llm = await buildHerLlm();
+      if (llm === null) return;
+      const result = await writeWeeklyReflection(nodeFileSystem, homeDir, llm, {});
+      if (!result.written) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "weekly-skipped",
+          reason: result.reason ?? "unknown",
+        });
+        return;
+      }
+      await writeFile(marker, String(Date.now()), "utf8").catch(() => undefined);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "weekly-written",
+        path: result.path,
+        changes: result.changes ?? {},
+        why: result.why ?? "",
+      });
+
+      const changed = Object.entries(result.changes ?? {});
+      const target = await resumeHer();
+      target?.followup({
+        id: "weekly-" + Date.now().toString(36),
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              "（我写了这周的周记：" +
+              (result.path ?? "memory/weekly/") +
+              "。" +
+              (changed.length === 0
+                ? "这周人格没有调整。"
+                : "据此微调了人格：" +
+                  changed.map(([key, delta]) => key + " " + (delta! > 0 ? "+" : "") + delta).join("，") +
+                  "。") +
+              "）",
+          },
+        ],
+        source: { kind: "user" },
+      });
+    } catch {
+      // 周记失败不影响别的
+    }
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -2026,6 +2088,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
           await nightlyMemory().catch(() => undefined);
+          await weeklyReflection().catch(() => undefined);
           await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
 

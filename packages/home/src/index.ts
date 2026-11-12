@@ -100,6 +100,8 @@ export {
 
 export { appendEventSafe, rotateLedger } from "./event-id.js";
 
+export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
+
 export {
   addPrinciples,
   demotePrinciple,
