@@ -85,10 +85,10 @@ export function readSnapshot(homeDir: string): ReflectSnapshot {
 }
 
 /**
- * 挂进 DSH：一个只读的段。
+ * 只读快照：不再注册 systemPrompt 段。
  *
- * 每 `refreshMs` 重读一次她的 state.json（很便宜：几 KB），
- * 装配时直接给缓存——**不阻塞宿主**。
+ * 状态摘要不注入任何人的提示词（会污染别的 agent，也和她自己的人设冲突）。
+ * 想看她的状态用 `scripts/reflect-preview.mts`，或在网页窗口看。
  */
 export function applyReflect(
   ctx: unknown,
@@ -103,21 +103,7 @@ export function applyReflect(
     }
   };
 
-  const host = ctx as {
-    systemPrompt?: { section?: (definition: unknown) => unknown };
-    effect?: (fn: () => () => void, name?: string) => void;
-  };
-
-  let sectionDispose: (() => void) | undefined;
-  if (typeof host.systemPrompt?.section === "function") {
-    const disposer = host.systemPrompt.section({
-      name: "solaris:reflect",
-      order: 900,
-      text: () => cached.text,
-    });
-    if (typeof disposer === "function") sectionDispose = disposer as () => void;
-  }
-
+  const host = ctx as { effect?: (fn: () => () => void, name?: string) => void };
   const timer = setInterval(refresh, options.refreshMs ?? 30_000);
   timer.unref?.();
   host.effect?.(() => () => clearInterval(timer), "solaris-reflect.timer()");
@@ -126,7 +112,6 @@ export function applyReflect(
     homeDir: options.homeDir,
     snapshot: () => cached,
     dispose: () => {
-      sectionDispose?.();
       clearInterval(timer);
     },
   };
