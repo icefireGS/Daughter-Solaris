@@ -2276,9 +2276,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 备份：每天 03:00 之后跑一次（含她的对话文件）
           {
             const nowDate = new Date();
-            const day = nowDate.toISOString().slice(0, 10);
-            if (nowDate.getHours() >= 3 && lastBackupDay !== day) {
+            const day = isoZoned(nowDate, "Asia/Shanghai").slice(0, 10);
+            const dayMarker = joinPath(homeDir, "memory", ".last-backup-day");
+            let backedDay = "";
+            try {
+              backedDay = (await readFile(dayMarker, "utf8")).trim();
+            } catch {
+              backedDay = "";
+            }
+            if (nowDate.getHours() >= 3 && lastBackupDay !== day && backedDay !== day) {
               lastBackupDay = day;
+              await writeFile(dayMarker, day, "utf8").catch(() => undefined);
               void runBackup(nodeFileSystem, { homeDir, now: nowDate })
                 .then(async () => {
                   await copyConversation();
