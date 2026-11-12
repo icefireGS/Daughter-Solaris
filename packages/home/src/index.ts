@@ -279,11 +279,13 @@ export { cachedFileSystem } from "./cached-fs.js";
 export { indexNewEvents, type IndexResult } from "./memory-index.js";
 
 export {
+  advanceBody,
   drivesOf,
   feelEvent,
   feelEventScaled,
   readEmotion,
   saveEmotion,
+  syncMoodFromEmotion,
   tickEmotion,
 } from "./emotion-store.js";
 

@@ -15,7 +15,11 @@ import {
   type EmotionEvent,
   type EmotionState,
 } from "@daughter/core";
-import { homePath } from "./layout.js";
+import { labelsOf, type EmotionState as EmotionStateCore } from "@daughter/core";
+import { StateStore } from "@daughter/state";
+import { STATE_SCHEMA_VERSION, type BodyState, type State } from "@daughter/contracts";
+import { MigrationRegistry } from "@daughter/contracts";
+import { HOME_PATHS, homePath } from "./layout.js";
 import { readPersonality } from "./personality.js";
 
 const FILE = "emotion.json";
@@ -158,4 +162,82 @@ export function drivesOf(
   context: { openTopics: number; todayDid: number; hoursSinceTalk: number },
 ): { curiosity: number; share: number } {
   return deriveDrives(emotion, context);
+}
+
+const STATE_REGISTRY = new MigrationRegistry(STATE_SCHEMA_VERSION);
+
+/** 身体随时间走：饿、累、体力。心跳调用一次。 */
+export async function advanceBody(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date = new Date(),
+): Promise<{ body: BodyState }> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const body: BodyState = state.body ?? {
+    stamina: 0.5,
+    fullness: 0.7,
+    fatigue: 0.1,
+    since: now.toISOString(),
+  };
+
+  const lastTick = Date.parse(state.runtime?.last_tick ?? "");
+  const hours = Number.isFinite(lastTick)
+    ? Math.max(0, Math.min((now.getTime() - lastTick) / 3_600_000, 12))
+    : 0;
+  if (hours <= 0) return { body };
+
+  const hour = now.getHours();
+  const sleeping = hour < 7 || hour >= 23;
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+
+  const next: BodyState = {
+    fullness: clamp01(body.fullness + (sleeping ? 0.06 : -0.035) * hours),
+    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : 0.05) * hours),
+    stamina: clamp01(body.stamina + (sleeping ? 0.08 : -0.02) * hours),
+    since: now.toISOString(),
+  };
+
+  await store.save({
+    ...state,
+    body: next,
+    runtime: { ...state.runtime, last_tick: now.toISOString() },
+  } as State);
+  return { body: next };
+}
+
+/** 把情绪六维同步进 state.mood，让她在"我正在成为"里看到的是真的。 */
+export async function syncMoodFromEmotion(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date = new Date(),
+): Promise<{ changed: boolean }> {
+  let emotion: EmotionStateCore | null = null;
+  try {
+    emotion = JSON.parse(await fs.readFile(homePath(homeDir, FILE))) as EmotionStateCore;
+  } catch {
+    emotion = null;
+  }
+  if (emotion === null) return { changed: false };
+
+  const labels = labelsOf({ ...emotion, at: now.getTime() } as EmotionStateCore);
+
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+
+  const mood = {
+    valence: emotion.valence,
+    energy: emotion.energy,
+    labels: [...labels],
+    since: state.mood.since,
+  };
+
+  const changed =
+    Math.abs(mood.valence - state.mood.valence) > 1e-4 ||
+    Math.abs(mood.energy - state.mood.energy) > 1e-4 ||
+    mood.labels.join("|") !== state.mood.labels.join("|");
+  if (!changed) return { changed: false };
+
+  await store.save({ ...state, mood, mood_labels_at: now.toISOString() } as State);
+  return { changed: true };
 }

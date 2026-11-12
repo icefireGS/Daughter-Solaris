@@ -81,8 +81,10 @@ import {
   readRumination,
   writeRumination,
   advanceRumination,
+  advanceBody,
   applyRuminationEffects,
   feelEventScaled,
+  syncMoodFromEmotion,
   saveEmotion,
   syncEntitiesToGraph,
   appendEventSafe,
@@ -1458,6 +1460,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
