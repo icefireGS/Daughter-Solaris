@@ -7,6 +7,7 @@ import {
   decideSummon,
   decideToolCall,
   matchWake,
+  principlesForPrompt,
   renderPersona,
   wakeThreshold,
   type PersonaPerson,
@@ -66,6 +67,7 @@ import {
   readWarmth,
   readBindings,
   readPrinciples,
+  readReflections,
   recordNap,
   runBackup,
   addCommitment,
@@ -3354,13 +3356,35 @@ interface HomeSnapshot {
 }
 
 async function loadHome(homeDir: string): Promise<HomeSnapshot> {
-  const [core, rawState] = await Promise.all([
+  const [core, rawState, character, principles, personality, reflections, stickers] = await Promise.all([
     readFile(`${homeDir}/core.md`, "utf8"),
     readFile(`${homeDir}/state.json`, "utf8"),
+    readFile(`${homeDir}/character.md`, "utf8").catch(() => ""),
+    readPrinciples(nodeFileSystem, homeDir).catch(() => []),
+    readPersonality(nodeFileSystem, homeDir).catch(() => null),
+    Promise.resolve(readReflections(`${homeDir}/memory/reflections.jsonl`, 5)).catch(() => []),
+    readdir(`${homeDir}/stickers`).catch(() => []),
   ]);
   const state = JSON.parse(rawState) as State;
   return {
-    persona: renderPersona({ core, state, person: FATHER }),
+    persona: renderPersona({
+      core,
+      state,
+      person: FATHER,
+      ...(character.trim() === "" ? {} : { character: character.trim() }),
+      ...(principles.length === 0 ? {} : { principles: principlesForPrompt(principles) }),
+      ...(personality === null ? {} : { ocean: personality.ocean }),
+      ...(reflections.length === 0
+        ? {}
+        : { reflections: reflections.map((item) => `（${item.day}）${item.text}`) }),
+      ...(stickers.length === 0
+        ? {}
+        : {
+            stickers: stickers.filter(
+              (name) => /\.(gif|png|jpe?g|webp)$/i.test(name) && !name.startsWith("."),
+            ),
+          }),
+    }),
     tier: state.capability?.tier ?? "none",
   };
 }

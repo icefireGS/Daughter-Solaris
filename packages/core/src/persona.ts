@@ -78,6 +78,14 @@ export interface PersonaInput {
   skillLines?: string;
   /** 她是谁（性格、处境、经历）。从剧本里学出来的，不是编的。 */
   character?: string;
+  /** 现在的人格刻度（OCEAN，会随经历慢慢变）。 */
+  ocean?: {
+    openness: number;
+    conscientiousness: number;
+    extraversion: number;
+    agreeableness: number;
+    neuroticism: number;
+  };
   /** 她最近自己归纳出来的认知（"我发现…"）。 */
   reflections?: readonly string[];
   /** 她手上有的表情包名字。 */
@@ -170,6 +178,18 @@ export function renderPersona(input: PersonaInput): string {
   // 1.45 她是什么样的人：性格在内，说话方式在外
   if (input.character !== undefined && input.character.trim() !== "") {
     blocks.push({ text: input.character.trim(), drop: 1 });
+  }
+
+  // 现在的人格刻度：起点是 character.md，这里是她走到哪了
+  if (input.ocean !== undefined) {
+    const o = input.ocean;
+    blocks.push({
+      drop: 1,
+      text: [
+        "我现在的性格刻度（会随经历慢慢变）：",
+        `开放性 ${o.openness.toFixed(2)}、尽责性 ${o.conscientiousness.toFixed(2)}、外向性 ${o.extraversion.toFixed(2)}、宜人性 ${o.agreeableness.toFixed(2)}、神经质 ${o.neuroticism.toFixed(2)}。`,
+      ].join("\n"),
+    });
   }
 
   // 1.47 欠着的事：做完没说、或者说了没做
