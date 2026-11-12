@@ -30,7 +30,6 @@ import {
   mostUrgent,
   proactiveSituation,
   splitMessage,
-  applyScaled,
   type EmotionEvent,
   type Observation,
 } from "@daughter/core";
@@ -83,6 +82,7 @@ import {
   writeRumination,
   advanceRumination,
   applyRuminationEffects,
+  feelEventScaled,
   saveEmotion,
   syncEntitiesToGraph,
   appendEventSafe,
@@ -845,9 +845,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
     try {
-      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
-      const next = applyScaled(current, event, intensity, Date.now());
-      await saveEmotion(nodeFileSystem, homeDir, next);
+      // 走 home 的事件入口：会带人格敏感度（她越敏感，负面事件砸得越重）
+      await feelEventScaled(nodeFileSystem, homeDir, event, intensity, new Date());
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "emotion-event",

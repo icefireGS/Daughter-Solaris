@@ -123,7 +123,14 @@ export async function tickEmotion(
     );
   }
 
-  await saveEmotion(fs, homeDir, next);
+  // 基线漂移（享乐适应）：基线每天朝她现在的状态挪一点点
+  const baseline = await readBaseline(fs, homeDir);
+  const drifted = driftBaseline(baseline, next, 1 / 60);
+
+  await fs.writeFile(
+    homePath(homeDir, FILE),
+    `${JSON.stringify({ ...next, baseline: { ...drifted, at: 0 } }, null, 2)}\n`,
+  );
   return next;
 }
 
