@@ -223,6 +223,11 @@ export interface MindPluginConfig {
     enabled?: boolean;
     /** 两次'自动化任务'唤醒之间至少隔多少分钟（默认 15）。 */
     wakeCooldownMinutes?: number;
+    /** 每日固定睡眠窗口（本地小时，默认 0-7）。 */
+    sleepStartHour?: number;
+    sleepEndHour?: number;
+    /** 设为 false 可关闭每日固定睡眠。 */
+    fixedSleep?: boolean;
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
   observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence" };
@@ -398,13 +403,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return found;
   };
 
+  /** 每日固定睡眠窗口内：不叫醒、不投递。 */
+  const isFixedSleep = (now: Date = new Date()): boolean => {
+    if (config.life?.fixedSleep === false) return false;
+    const start = config.life?.sleepStartHour ?? 0;
+    const end = config.life?.sleepEndHour ?? 7;
+    if (start === end) return false;
+    const hour = shanghaiHour(now);
+    return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+  };
+
   const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
-    if (sleeping !== null && sleeping.sleepUntil > Date.now()) {
+    if ((sleeping !== null && sleeping.sleepUntil > Date.now()) || isFixedSleep()) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
-        event: "qq-sleeping-hold",
+        event: isFixedSleep() ? "qq-daily-sleep-hold" : "qq-sleeping-hold",
         queued: pendingQq.length,
       });
       return;
@@ -1229,6 +1244,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (last === null || !Number.isFinite(Number(last))) return;
       const gapHours = (Date.now() - Number(last)) / 3_600_000;
       if (gapHours < 3) return;
+      try {
+        const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+        await stat(joinPath(homeDir, "memory", ".daily-woke-" + day));
+        return;
+      } catch {
+        // 今天还没结算过固定睡眠，继续
+      }
       lastSleepEventAt = Date.now();
       const intensity = Math.min(0.8, 0.3 + gapHours * 0.05);
       await feelEventScaled(nodeFileSystem, homeDir, "slept", intensity, new Date());
@@ -1492,6 +1514,66 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 每日固定睡眠：醒来时回一点孤独、掉一点崩溃值（每天一次）。 */
+  const dailySleepTick = async (): Promise<void> => {
+    try {
+      const now = new Date();
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+      const marker = joinPath(homeDir, "memory", ".daily-sleeping");
+      let sleepingDay = "";
+      try {
+        sleepingDay = (await readFile(marker, "utf8")).trim();
+      } catch {
+        sleepingDay = "";
+      }
+
+      if (isFixedSleep(now)) {
+        if (sleepingDay !== day) await writeFile(marker, day, "utf8").catch(() => undefined);
+        return;
+      }
+      if (sleepingDay === "") return;
+
+      // 刚睡醒：每天只结算一次
+      const woke = joinPath(homeDir, "memory", ".daily-woke-" + sleepingDay);
+      let done = false;
+      try {
+        await stat(woke);
+        done = true;
+      } catch {
+        done = false;
+      }
+
+      if (!done) {
+        await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
+        const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+        if (emotion !== null && emotion.loneliness > 0.6) {
+          await saveEmotion(nodeFileSystem, homeDir, { ...emotion, loneliness: 0.6 }).catch(
+            () => undefined,
+          );
+        }
+        const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+        if (collapse !== null) {
+          await writeCollapse(nodeFileSystem, homeDir, {
+            ...collapse,
+            value: Math.max(0, collapse.value - 0.25),
+            at: Date.now(),
+          }).catch(() => undefined);
+        }
+        await writeFile(woke, "1", "utf8").catch(() => undefined);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "daily-woke",
+          day: sleepingDay,
+          lonelinessCap: 0.6,
+          collapseDrop: 0.25,
+        });
+      }
+      await writeFile(marker, "", "utf8").catch(() => undefined);
+    } catch {
+      // 睡眠结算失败不影响别的
+    }
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1641,6 +1723,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const GROUP_COOLDOWN_MS = 120_000;
 
   const flushGroups = async (force = false): Promise<void> => {
+    if (isFixedSleep()) return;
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (sleeping !== null && sleeping.sleepUntil > Date.now()) return;
     const now = Date.now();
@@ -2183,6 +2266,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await updateCollapse().catch(() => undefined);
+          await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
@@ -2305,6 +2389,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
         shouldWake: async () => {
           if (config.forceWake === true) return true;
+          if (isFixedSleep()) return false;
           // 冷却以持久化为准：多实例/重载都不会绕过
           const cooldownMs = Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 60_000;
           let lastWakeAt = (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake ?? 0;
