@@ -15,6 +15,8 @@ export interface CollapseState {
   at: number;
   /** 强制睡觉到什么时候（毫秒，0=没在睡）。 */
   sleepUntil: number;
+  /** 崩溃值冻结到什么时候（睡醒后 12 小时内不再涨）。 */
+  frozenUntil?: number;
 }
 
 const FILE = "memory/collapse.json";
@@ -32,7 +34,8 @@ export function advanceCollapse(
   const positive = Math.max(emotion.valence, emotion.security);
 
   let value = state.value;
-  if (hours > 0) {
+  const frozen = (state.frozenUntil ?? 0) > now;
+  if (hours > 0 && !frozen) {
     // 负面高位：涨
     if (negative >= 0.65) value += 0.16 * ((negative - 0.65) / 0.35) * hours;
     // 正面高位：降
@@ -50,7 +53,7 @@ export function advanceCollapse(
     sleepUntil = now + 2 * 3_600_000; // 强制睡 2 小时
   }
 
-  return { state: { value, at: now, sleepUntil }, collapsed };
+  return { state: { value, at: now, sleepUntil, ...(state.frozenUntil === undefined ? {} : { frozenUntil: state.frozenUntil }) }, collapsed };
 }
 
 export async function readCollapse(fs: FileSystemPort, homeDir: string): Promise<CollapseState> {
@@ -60,6 +63,7 @@ export async function readCollapse(fs: FileSystemPort, homeDir: string): Promise
       value: typeof raw.value === "number" ? raw.value : 0,
       at: typeof raw.at === "number" ? raw.at : 0,
       sleepUntil: typeof raw.sleepUntil === "number" ? raw.sleepUntil : 0,
+      frozenUntil: typeof raw.frozenUntil === "number" ? raw.frozenUntil : 0,
     };
   } catch {
     return { ...EMPTY };

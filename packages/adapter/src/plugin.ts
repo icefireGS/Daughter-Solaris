@@ -1285,7 +1285,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           value: 0.4,
           at: now,
           sleepUntil: 0,
+          frozenUntil: now + 12 * 3_600_000,
         });
+        // 睡醒后孤独回落一部分（不是清零：确实一个人待过）
+        const emotionAfter = await readEmotion(nodeFileSystem, homeDir, new Date());
+        if (emotionAfter.loneliness > 0.6) {
+          await saveEmotion(nodeFileSystem, homeDir, { ...emotionAfter, loneliness: 0.6 });
+        }
         await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, new Date()).catch(
           () => undefined,
         );
@@ -1592,9 +1598,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         if (!stillCurrent()) return false;
-        void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-        if (message.kind === "private") void wakeFromSleep();
-        void feelEvent("talked", message.kind === "group" ? 0.6 : 1);
+        if (message.kind === "private") {
+          void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          void wakeFromSleep();
+          void feelEvent("talked", 1);
+        }
         if (message.kind === "private") void appraiseAndFeel(message.text);
         const newest = message.imageSources[0];
         const threadKey =
@@ -1627,6 +1635,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 群里叫她的名字，等同于直接 @她
           const calledMe = message.mentionedSelf || /索拉里斯|小索拉|solaris/i.test(message.text);
           if (calledMe) {
+            // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
+            void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+            void feelEvent("talked", 1);
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
             const mentionPic = message.imageSources[0];
