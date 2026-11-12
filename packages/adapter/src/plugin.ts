@@ -1208,7 +1208,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
-        const incoming = `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${message.text}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
+        // 把消息里的 [图片] 换成真实图片地址：她才能把图和这句话对上
+        const textWithImage =
+          message.imageSources[0] === undefined
+            ? message.text
+            : message.text.replace("[图片]", "[图片 " + message.imageSources[0] + "]");
+        const incoming = `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${textWithImage}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
         const imageUrl = message.imageSources[0];
         const where = herAgent();
         if (imageUrl !== undefined && where !== undefined && attachmentsService !== undefined) {
