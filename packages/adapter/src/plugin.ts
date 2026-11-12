@@ -1125,6 +1125,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     memoryNightlyDay = day;
 
     try {
+      // 标记落盘：热重载/重启都不会把"今天已经跑过"忘掉
+      const markerPath = joinPath(homeDir, "memory", ".memory-nightly-" + day);
+      try {
+        await stat(markerPath);
+        return;
+      } catch {
+        // 今天还没跑
+      }
       const llm = await buildHerLlm();
       if (llm !== null) {
         const result = await extractGraph(nodeFileSystem, homeDir, llm, { days: 3, now }).catch(
@@ -1158,6 +1166,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           people: decay.decayed,
         });
       }
+      await writeFile(joinPath(homeDir, "memory", ".memory-nightly-" + day), "1", "utf8").catch(
+        () => undefined,
+      );
     } catch {
       // 夜里任务失败不影响别的
     }
