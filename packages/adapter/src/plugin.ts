@@ -421,8 +421,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 最近一条来信里的图片（她可以存进表情库）。 */
-  let lastImageUrl: string | null = null;
+  /** 每个会话最近一张图：别让别人的图顶掉爸刚发的这张。 */
+  const lastImageByThread = new Map<string, string>();
+  /** 最近一次来信属于哪个会话（她说"刚才那张"指的是这里）。 */
+  let lastImageThread = "";
 
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
   const rememberSender = (userId: string, nickname: string | null): void => {
@@ -1050,7 +1052,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onInbound: (message) => {
         if (!stillCurrent()) return false;
         const newest = message.imageSources[0];
-        if (newest !== undefined) lastImageUrl = newest;
+        const threadKey =
+          message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
+        if (newest !== undefined) {
+          // 只有真的收到新图，才把"刚才那张"指向这个会话
+          lastImageThread = threadKey;
+          lastImageByThread.set(threadKey, newest);
+          if (lastImageByThread.size > 20) {
+            const oldest = lastImageByThread.keys().next().value;
+            if (oldest !== undefined) lastImageByThread.delete(oldest);
+          }
+        }
 
         const groups = qqConfig.groups ?? [];
         const groupOpen = qqConfig.allowAllGroups === true;
@@ -1287,7 +1299,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
       sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
-      lastImageUrl: () => lastImageUrl,
+      lastImageUrl: () => lastImageByThread.get(lastImageThread) ?? null,
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
