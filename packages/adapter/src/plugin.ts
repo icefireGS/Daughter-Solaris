@@ -1315,6 +1315,58 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       // 崩溃值失败不影响别的
     }
   };
+
+  /** 每 10 分钟一条健康快照：崩溃值/情绪/强制睡眠/排队/唤醒，方便盯隐藏问题。 */
+  let lastHealthAt = 0;
+  const healthSnapshot = async (): Promise<void> => {
+    if (Date.now() - lastHealthAt < 10 * 60_000) return;
+    lastHealthAt = Date.now();
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+      const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+      const lastWake = (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake ?? 0;
+
+      // 最近一小时的异常计数（隐藏 bug 的早期信号）
+      let recentErrors = 0;
+      try {
+        const raw = await readFile(joinPath(homeDir, "log", "host.ndjson"), "utf8");
+        const since = Date.now() - 3_600_000;
+        for (const line of raw.split("\n").slice(-400)) {
+          if (line.trim() === "") continue;
+          try {
+            const row = JSON.parse(line) as { ts?: string; event?: string };
+            if (Date.parse(row.ts ?? "") < since) continue;
+            if (row.event === "error" || String(row.event ?? "").includes("failed") || String(row.event ?? "").includes("skipped")) {
+              recentErrors += 1;
+            }
+          } catch {
+            // 坏行跳过
+          }
+        }
+      } catch {
+        recentErrors = -1;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "health",
+        collapse: Number((collapse?.value ?? 0).toFixed(4)),
+        sleeping: (collapse?.sleepUntil ?? 0) > Date.now(),
+        valence: Number((emotion?.valence ?? 0).toFixed(3)),
+        energy: Number((emotion?.energy ?? 0).toFixed(3)),
+        anxiety: Number((emotion?.anxiety ?? 0).toFixed(3)),
+        loneliness: Number((emotion?.loneliness ?? 0).toFixed(3)),
+        security: Number((emotion?.security ?? 0).toFixed(3)),
+        pendingNudges: pendingEmotions.size,
+        qqConnected: bridge?.connected() ?? false,
+        wakeAgeMin: lastWake === 0 ? null : Math.round((Date.now() - lastWake) / 60_000),
+        pendingQq: pendingQq.length,
+        recentErrors,
+      });
+    } catch {
+      // 健康快照失败不影响别的
+    }
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1893,6 +1945,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
+          await healthSnapshot().catch(() => undefined);
           await silenceFeel().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);

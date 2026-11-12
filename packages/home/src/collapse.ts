@@ -34,9 +34,9 @@ export function advanceCollapse(
   let value = state.value;
   if (hours > 0) {
     // 负面高位：涨
-    if (negative >= 0.65) value += 0.04 * ((negative - 0.65) / 0.35) * hours;
+    if (negative >= 0.65) value += 0.16 * ((negative - 0.65) / 0.35) * hours;
     // 正面高位：降
-    if (positive >= 0.55) value -= 0.04 * ((positive - 0.55) / 0.45) * hours;
+    if (positive >= 0.55) value -= 0.06 * ((positive - 0.55) / 0.45) * hours;
     // 日常缓慢回落
     value -= 0.015 * hours;
   }
