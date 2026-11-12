@@ -110,16 +110,18 @@ export async function tickEmotion(
 ): Promise<EmotionState> {
   const current = await readEmotion(fs, homeDir, now);
 
-  // 身体：饿了、累了、深夜
+  // 随时间衰减 + 耦合反馈（半衰期约 4.6 小时）
+  let next = tick(current, now.getTime());
+
+  // 身体：饿了、累了、深夜（读不到身体数据就只做时间演化）
   const body = await readBody(fs, homeDir);
-  const next =
-    body === null
-      ? current
-      : bodyDrift(
-          current,
-          { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
-          1 / 12, // 心跳约每 5 分钟一次，折成小时
-        );
+  if (body !== null) {
+    next = bodyDrift(
+      next,
+      { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
+      1 / 60, // 心跳每分钟一次，折成小时
+    );
+  }
 
   await saveEmotion(fs, homeDir, next);
   return next;
