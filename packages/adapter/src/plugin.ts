@@ -3260,7 +3260,7 @@ ${hostLine}`;
       event: "wake",
       sessionId: agentId,
       kind,
-      role: summon.role,
+      role: summon.allowed ? summon.role : "father",
       rest,
       mode,
       detectedBy: detection,
