@@ -30,6 +30,8 @@ import {
   mostUrgent,
   proactiveSituation,
   splitMessage,
+  applyScaled,
+  type EmotionEvent,
   type Observation,
 } from "@daughter/core";
 import {
@@ -837,6 +839,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
+  const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+      const next = applyScaled(current, event, intensity, Date.now());
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "emotion-event",
+        what: event,
+        intensity,
+      });
+    } catch {
+      // 情绪写失败不影响别的
+    }
+  };
+
+  /** 太久没人说话，她会闷。6 小时冷却一次。 */
+  let lastLeftLongAt = 0;
+  const silenceFeel = async (): Promise<void> => {
+    const last = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+    if (last === null) return;
+    const quietHours = (Date.now() - last) / 3_600_000;
+    if (quietHours < 8) return;
+    if (Date.now() - lastLeftLongAt < 6 * 3_600_000) return;
+    lastLeftLongAt = Date.now();
+    await feelEvent("left-long", 1);
+  };
+
   /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */
   const commitmentNudge = async (): Promise<void> => {
     const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
@@ -1080,6 +1111,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         if (!stillCurrent()) return false;
+        void feelEvent("talked", message.kind === "group" ? 0.5 : 1);
         const newest = message.imageSources[0];
         const threadKey =
           message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
@@ -1406,6 +1438,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
+          await silenceFeel().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);
           await maybeReload();
