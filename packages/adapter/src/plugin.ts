@@ -85,6 +85,9 @@ import {
   decayRelationsDaily,
   rotateLedger,
   extractGraph,
+  fromJsonl,
+  readPersonality,
+  unresolvedTopics,
   applyRuminationEffects,
   APPRAISE_PROMPT,
   REFLECTION_PROMPT,
@@ -1159,6 +1162,65 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /**
+   * 好奇心：从情绪机 + 人格派生，不新增维度。
+   * 只在高位时把构成它的事实（精力/焦虑/开放性 + 未解话题）递给她。
+   */
+  const CURIOSITY_LIFT = 0.2;
+  let lastCuriosityAt = 0;
+  const curiosityNudge = async (): Promise<void> => {
+    if (Date.now() - lastCuriosityAt < 90 * 60_000) return;
+    if (Date.now() - lastTalkAt < 2 * 60_000) return;
+
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
+      const { ocean } = await readPersonality(nodeFileSystem, homeDir);
+      const valenceN = (emotion.valence + 1) / 2;
+      const lift =
+        emotion.energy * (1 - emotion.anxiety) * (0.5 + 0.5 * valenceN) * (0.5 + 0.5 * ocean.openness);
+      if (lift < CURIOSITY_LIFT) return;
+
+      const graph = fromJsonl(
+        await readFile(joinPath(homeDir, "memory", "graph", "nodes.jsonl"), "utf8").catch(() => ""),
+        await readFile(joinPath(homeDir, "memory", "graph", "edges.jsonl"), "utf8").catch(() => ""),
+      );
+      const topics = unresolvedTopics(graph, 3);
+      if (topics.length === 0) return;
+
+      const target = await resumeHer();
+      if (target === undefined) return;
+      target.followup({
+        id: "curiosity-" + Date.now().toString(36),
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              "（精力 " +
+              emotion.energy.toFixed(2) +
+              "，焦虑 " +
+              emotion.anxiety.toFixed(2) +
+              "，开放性 " +
+              ocean.openness.toFixed(2) +
+              "；最近没弄明白的有：" +
+              topics.map((topic) => "「" + topic + "」").join("") +
+              "。）",
+          },
+        ],
+        source: { kind: "user" },
+      });
+      lastCuriosityAt = Date.now();
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "curiosity-nudged",
+        lift: Number(lift.toFixed(3)),
+        topics,
+      });
+    } catch {
+      // 好奇信号失败不影响别的
+    }
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1713,6 +1775,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
+          await curiosityNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
           await silenceFeel().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
