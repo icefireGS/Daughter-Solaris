@@ -83,6 +83,15 @@ import {
   advanceRumination,
   advanceBody,
   applyRuminationEffects,
+  APPRAISE_PROMPT,
+  REFLECTION_PROMPT,
+  appendReflections,
+  fingerprint,
+  parseReflections,
+  maybeStartRumination,
+  parseAppraisal,
+  readAppraiseCache,
+  writeAppraiseCache,
   feelEventScaled,
   syncMoodFromEmotion,
   saveEmotion,
@@ -97,6 +106,7 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { registerHerTools } from "./tools.js";
+import { createHttpLlm } from "@daughter/llm";
 import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
@@ -844,6 +854,83 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  /**
+   * 事件评估：把一句真实发生的话判成情绪事件（有缓存，重复的话不再问模型）。
+   * 用她自己的 key，不占 DSH 额度。
+   */
+  let herLlm: ReturnType<typeof createHttpLlm> | null = null;
+  let herLlmTried = false;
+  const buildHerLlm = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
+    if (herLlm !== null) return herLlm;
+    if (herLlmTried) return null;
+    herLlmTried = true;
+    try {
+      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+        llm?: { baseUrl?: string; apiKey?: string; model?: string };
+      };
+      if (cfg.llm?.apiKey === undefined || cfg.llm.baseUrl === undefined || cfg.llm.model === undefined) {
+        return null;
+      }
+      herLlm = createHttpLlm({
+        baseUrl: cfg.llm.baseUrl,
+        apiKey: cfg.llm.apiKey,
+        model: cfg.llm.model,
+        reasoningEffort: "low",
+        timeoutMs: 30_000,
+      });
+      return herLlm;
+    } catch {
+      return null;
+    }
+  };
+
+  const appraiseAndFeel = async (text: string): Promise<void> => {
+    const clean = text.trim().slice(0, 300);
+    if (clean === "") return;
+    try {
+      const cache = await readAppraiseCache(nodeFileSystem, homeDir);
+      const key = fingerprint(clean);
+      let result = cache[key] ?? null;
+
+      if (result === null) {
+        const llm = await buildHerLlm();
+        if (llm === null) return;
+        const answer = await llm
+          .complete({
+            messages: [
+              { role: "system", content: APPRAISE_PROMPT },
+              { role: "user", content: clean },
+            ],
+          })
+          .catch(() => null);
+        if (answer === null) return;
+        result = parseAppraisal(answer.text);
+        if (result === null) return;
+        cache[key] = result;
+        await writeAppraiseCache(nodeFileSystem, homeDir, cache).catch(() => undefined);
+      }
+
+      if (result.event === null) return;
+
+      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      const ruminate = await readRumination(nodeFileSystem, homeDir);
+      await writeRumination(
+        nodeFileSystem,
+        homeDir,
+        maybeStartRumination(ruminate, result.event, result.intensity, result.why, Date.now()),
+      ).catch(() => undefined);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "appraised",
+        what: result.event,
+        intensity: result.intensity,
+      });
+    } catch {
+      // 评估失败不影响别的
+    }
+  };
+
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
     try {
@@ -910,6 +997,71 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       event: "commitment-nudged",
       what: due.what,
     });
+  };
+
+  /** 夜里反思：把这一天里真实发生的事，收成一两条她自己的话。 */
+  let lastReflectDay = "";
+  const nightlyReflect = async (): Promise<void> => {
+    const now = new Date();
+    if (now.getHours() < 23) return;
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+    if (lastReflectDay === day) return;
+
+    try {
+      const markerPath = joinPath(homeDir, "memory", ".reflected-" + day);
+      try {
+        await stat(markerPath);
+        lastReflectDay = day;
+        return;
+      } catch {
+        // 还没反思过
+      }
+
+      const llm = await buildHerLlm();
+      if (llm === null) return;
+
+      const raw = await readFile(joinPath(homeDir, "memory", "events.ndjson"), "utf8").catch(() => "");
+      if (raw === "") return;
+      const lines: string[] = [];
+      for (const line of raw.split("\n")) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as { ts?: string; type?: string; data?: { text?: string; what?: string } };
+          const ts = event.ts ?? "";
+          const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date(ts));
+          if (localDay !== day) continue;
+          const body = event.type === "turn" ? (event.data?.text ?? "") : (event.data?.what ?? "");
+          if (body.trim() === "" || body.trim().startsWith("（")) continue;
+          lines.push(body.trim().slice(0, 80));
+        } catch {
+          // 坏行跳过
+        }
+      }
+      if (lines.length < 3) return;
+
+      const answer = await llm
+        .complete({
+          messages: [
+            { role: "system", content: REFLECTION_PROMPT },
+            { role: "user", content: lines.slice(-40).join("\n") },
+          ],
+        })
+        .catch(() => null);
+      if (answer === null || answer.text.trim() === "") return;
+
+      const items = parseReflections(answer.text, day, new Date().toISOString());
+      appendReflections(joinPath(homeDir, "memory", "reflections.jsonl"), items);
+      await writeFile(markerPath, String(items.length), "utf8").catch(() => undefined);
+      lastReflectDay = day;
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "reflected",
+        day,
+        count: items.length,
+      });
+    } catch {
+      // 反思失败不影响别的
+    }
   };
 
   const runDiaryJobs = async (): Promise<void> => {
@@ -1128,6 +1280,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onInbound: (message) => {
         if (!stillCurrent()) return false;
         void feelEvent("talked", message.kind === "group" ? 0.5 : 1);
+        if (message.kind === "private") void appraiseAndFeel(message.text);
         const newest = message.imageSources[0];
         const threadKey =
           message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
@@ -1501,6 +1654,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
 
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
+          await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
 
           // 备份：每天 03:00 之后跑一次（含她的对话文件）
