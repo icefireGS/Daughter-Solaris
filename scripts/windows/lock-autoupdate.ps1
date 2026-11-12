@@ -7,6 +7,7 @@
 # 用法：右键"以管理员身份运行 PowerShell"，然后：
 #   powershell -ExecutionPolicy Bypass -File D:\Daughter-Solaris\scripts\windows\lock-autoupdate.ps1
 
+param([switch]$SkipQq)
 $ErrorActionPreference = 'Continue'
 $user = "$env:USERDOMAIN\$env:USERNAME"
 
@@ -27,6 +28,7 @@ Set-ItemProperty -Path $wu -Name SmartScheduler -Value '0' -Type String
 Write-Host "   NoAutoUpdate=1  AUOptions=2  NoAutoRebootWithLoggedOnUsers=1"
 Write-Host "   活动时间 8:00-23:00"
 
+if ($SkipQq) { Write-Host "== 2) 跳过 QQ 版本锁定（-SkipQq）==" } else {
 Write-Host "== 2) 锁定她的 QQ 版本 =="
 $versions = 'D:\QQ-her\versions'
 if (Test-Path $versions) {
@@ -49,4 +51,5 @@ Write-Host "   写入 D:\NapCat\PINNED.txt"
 Write-Host "== 3) 结果 =="
 Get-ItemProperty -Path $au | Select-Object NoAutoUpdate,AUOptions,NoAutoRebootWithLoggedOnUsers | Format-List
 (icacls $versions 2>$null | Select-String 'DENY|拒绝' | Out-String)
+}
 Write-Host "完成。之后系统更新只会通知，不会自己重启。"
