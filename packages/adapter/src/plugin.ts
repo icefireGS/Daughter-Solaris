@@ -888,6 +888,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let pendingSince = 0;
 
   const emotionNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
     if (current === null) return;
 
@@ -1242,6 +1243,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */
   const commitmentNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
     const now = Date.now();
     const due = pendingCommitments(list).find((item) => {
@@ -1411,6 +1413,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const CURIOSITY_LIFT = 0.2;
   let lastCuriosityAt = 0;
   const curiosityNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     if (Date.now() - lastCuriosityAt < 90 * 60_000) return;
     if (Date.now() - lastTalkAt < 2 * 60_000) return;
 
@@ -1583,6 +1586,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每周一次：写周记 + 据此微调人格（喜剧性的补偿系数跟着漂）。 */
   const WEEKLY_INTERVAL_MS = 7 * 24 * 3_600_000;
   const weeklyPrompt = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     const marker = joinPath(homeDir, "memory", ".last-weekly");
     let last = 0;
     try {
@@ -1995,7 +1999,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
             const mentionPic = message.imageSources[0];
             const mentionTarget = herAgent();
-            if (mentionPic !== undefined && mentionTarget !== undefined) {
+            if (mentionPic !== undefined && mentionTarget !== undefined && !isFixedSleep()) {
               void (async () => {
                 const content = await withImages(mentionedText, [mentionPic]);
                 mentionTarget.followup({
