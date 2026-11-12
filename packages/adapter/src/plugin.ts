@@ -274,6 +274,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const myGen = (registry.__solarisGen = (registry.__solarisGen ?? 0) + 1);
   const stillCurrent = (): boolean => registry.__solarisGen === myGen;
 
+  /** 最近一次有人跟她说话（毫秒）。早声明：reflect 分支里的心跳要读它。 */
+  let lastTalkAt = 0;
+
   /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
   let onAgentReady: ((agent: { session: unknown; followup(message: unknown): void }) => void) | undefined;
   const sessionTitle = config.sessionTitle;
@@ -2287,8 +2290,6 @@ ${hostLine}`;
   const tickMinutes = config.life?.tickMinutes ?? 20;
   const idleSleepHours = config.life?.idleSleepHours ?? 3;
   const clockEnabled = config.life?.enabled !== false;
-
-  let lastTalkAt = 0;
 
   /** 有人说话 = 她醒着。写 last_talk，打盹的判据才对。 */
   const markTalking = (): void => {
