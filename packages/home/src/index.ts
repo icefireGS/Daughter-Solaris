@@ -102,9 +102,11 @@ export { appendEventSafe } from "./event-id.js";
 
 export {
   addPrinciples,
+  demotePrinciple,
   forPrompt,
   readPrinciples,
   type AddPrinciplesResult,
+  type DemoteResult,
 } from "./principles.js";
 
 export {

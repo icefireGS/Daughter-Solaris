@@ -155,6 +155,15 @@ export function renderPersona(input: PersonaInput): string {
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
 
+  // 原则：固定条数、每轮都在，不跟别的记忆抢预算
+  if ((input.principles ?? []).length > 0) {
+    const lines = (input.principles ?? []).slice(0, 10).map((text, index) => `${index + 1}. ${text}`);
+    blocks.push({
+      drop: 0,
+      text: ["我认下的原则（一直在我心里）：", ...lines].join("\n"),
+    });
+  }
+
   // 1.45 她是什么样的人：性格在内，说话方式在外
   if (input.character !== undefined && input.character.trim() !== "") {
     blocks.push({ text: input.character.trim(), drop: 1 });
@@ -266,11 +275,6 @@ export function renderPersona(input: PersonaInput): string {
     ...(input.scars ?? []).map((text, index) => ({
       id: `scar:${index}`,
       kind: "scar" as const,
-      text,
-    })),
-    ...(input.principles ?? []).map((text, index) => ({
-      id: `principle:${index}`,
-      kind: "principle" as const,
       text,
     })),
     ...(input.gap === undefined || input.gap.trim() === ""

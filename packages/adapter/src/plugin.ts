@@ -725,6 +725,84 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  /**
+   * 情绪变化的最小感知：心跳只在她越过阈值时才叫她，
+   * 中间的起伏她感受不到，会觉得"上一秒还是 0，下一秒就 10"。
+   * 所以只要某一维变化超过阈值，就轻轻告诉她一句。
+   */
+  const EMOTION_DIMS: Array<[string, string]> = [
+    ["valence", "愉悦"],
+    ["energy", "精力"],
+    ["anxiety", "焦虑"],
+    ["irritation", "烦躁"],
+    ["loneliness", "孤独"],
+    ["security", "安心"],
+  ];
+  let lastEmotionNudgeAt = 0;
+  const emotionSentFile = joinPath(homeDir, "memory", ".emotion-sent.json");
+
+  const emotionNudge = async (): Promise<void> => {
+    const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+    if (current === null) return;
+
+    let sent: Record<string, number> = {};
+    try {
+      sent = JSON.parse(await readFile(emotionSentFile, "utf8")) as Record<string, number>;
+    } catch {
+      sent = {};
+    }
+
+    const now = Date.now();
+    if (typeof sent["at"] !== "number") {
+      await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+        () => undefined,
+      );
+      return;
+    }
+
+    const changed: string[] = [];
+    let maxDelta = 0;
+    for (const [key, label] of EMOTION_DIMS) {
+      const value = (current as unknown as Record<string, number>)[key];
+      const before = sent[key];
+      if (typeof value !== "number" || typeof before !== "number") continue;
+      const delta = value - before;
+      if (Math.abs(delta) < 0.12) continue;
+      maxDelta = Math.max(maxDelta, Math.abs(delta));
+      const scale = Math.abs(delta) >= 0.35 ? "" : Math.abs(delta) >= 0.22 ? "明显" : "有点";
+      changed.push(label + scale + (delta > 0 ? "上来" : "下去"));
+    }
+    if (changed.length === 0) return;
+
+    // 正在说话时她直接感受得到，不用提醒
+    if (Date.now() - lastTalkAt < 2 * 60_000) {
+      await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+        () => undefined,
+      );
+      return;
+    }
+    // 每 8 分钟最多一次；变化特别大时不受限
+    if (now - lastEmotionNudgeAt < 8 * 60_000 && maxDelta < 0.35) return;
+
+    const target = await resumeHer();
+    if (target === undefined) return;
+    target.followup({
+      id: "emotion-" + now.toString(36),
+      role: "user",
+      content: [{ type: "text", text: "（身体在变：" + changed.join("，") + "。）" }],
+      source: { kind: "user" },
+    });
+    lastEmotionNudgeAt = now;
+    await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+      () => undefined,
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "emotion-nudged",
+      changed,
+    });
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -1235,6 +1313,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
+          await emotionNudge().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);
           await maybeReload();

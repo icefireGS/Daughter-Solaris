@@ -19,6 +19,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
+  demotePrinciple,
+  readPrinciples,
   hybridRecall,
   resolveByName,
   addRelation,
@@ -357,15 +359,62 @@ export async function registerHerTools(
   host.register(
     defineTool({
       name: "remember",
-      description: "把一条想长期记住的事写进原则清单。",
+      description:
+        "把一条想长期记住的事写进原则清单。原则最多十条，永远在眼前；写满了要记新的，得先挑一条不太重要的降级（降级后还能靠 recall 想起）。",
       parameters: {
         text: { type: "string", required: true, description: "要记住的那句话" },
+        demote: {
+          type: "string",
+          description: "原则满十条时必填：要降级的那条（原文/片段/序号）。不填就先别记。",
+        },
       },
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
         const text = String(args.text ?? "").trim().slice(0, 120);
         if (text === "") return { text: "没有要记的内容。" };
-        await addPrinciples(nodeFileSystem, homeDir, [text]);
+
+        const current = await readPrinciples(nodeFileSystem, homeDir);
+        const already = current.some(
+          (line) => line.replace(/（×d+）s*$/, "").replace(/s+/g, "") === text.replace(/s+/g, ""),
+        );
+
+        if (!already && current.length >= 10) {
+          const demote = String(args.demote ?? "").trim();
+          if (demote === "") {
+            return {
+              text: [
+                "原则已经有十条了。",
+                "要记新的，先挑一条不那么重要的降级——降级之后还能想起，只是不总在眼前。",
+                "现在这十条：",
+                ...current.map((line, index) => `${index + 1}. ${line}`),
+                "想好了再调用 remember，把要降级的那条放进 demote。",
+              ].join("\n"),
+            };
+          }
+
+          const result = await demotePrinciple(nodeFileSystem, homeDir, demote);
+          if (result.demoted === null) {
+            return {
+              text: [
+                `没找到「${demote}」这一条。`,
+                "现在这十条：",
+                ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
+              ].join("\n"),
+            };
+          }
+          await addPrinciples(nodeFileSystem, homeDir, [text]);
+          return { text: `记住了：${text}
+（「${result.demoted}」降级了，以后能想起，但不总在眼前。）` };
+        }
+
+        const added = await addPrinciples(nodeFileSystem, homeDir, [text]);
+        const overflow = added.demoted ?? [];
+        if (overflow.length > 0) {
+          return {
+            text: `记住了：${text}
+（原则超过十条，「${overflow.join("」「")}」自动降级了。）`,
+          };
+        }
         return { text: `记住了：${text}` };
       },
     }),

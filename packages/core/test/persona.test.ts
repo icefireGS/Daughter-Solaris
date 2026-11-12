@@ -101,7 +101,7 @@ describe("人格装配（A3）", () => {
       ],
     });
 
-    expect(text).toContain("你相信的事：");
+    expect(text).toContain("我认下的原则（一直在我心里）：");
     expect(text).toContain("帮忙不等于替人做决定。");
     expect(text).toContain("2026-11-03");
   });
@@ -117,7 +117,7 @@ describe("人格装配（A3）", () => {
 
     expect(text).toContain("你还不知道他是谁");
     expect(text).toContain("保护自己");
-    expect(text).toContain("你相信的事：");
+    expect(text).toContain("我认下的原则（一直在我心里）：");
     expect(text).toContain("家里的私事");
   });
 
@@ -247,7 +247,7 @@ describe("主体完整：换环境不动刀", () => {
       { name: "爸", relation: "father" as const },
     ]) {
       const text = renderPersona({ ...base, person });
-      expect(text).toContain("你相信的事：");
+      expect(text).toContain("我认下的原则（一直在我心里）：");
       expect(text).toContain("那天的事");
     }
   });
@@ -259,8 +259,8 @@ describe("主体完整：换环境不动刀", () => {
     expect(fresh).toContain("你还不知道他是谁");
     expect(known).toContain("聊过 6 次");
     // 两边的"她自己"完全一样
-    expect(fresh).toContain("你相信的事：");
-    expect(known).toContain("你相信的事：");
+    expect(fresh).toContain("我认下的原则（一直在我心里）：");
+    expect(known).toContain("我认下的原则（一直在我心里）：");
   });
 });
 
@@ -339,8 +339,8 @@ describe("她知道今天还能想几次", () => {
   });
 });
 
-describe("原则会越来越多，不能无限塞", () => {
-  it("预算紧的时候，原则也会被挤掉——按分数，不按条数", () => {
+describe("原则固定十条", () => {
+  it("预算再紧，原则也在；最多放十条", () => {
     const many = Array.from({ length: 20 }, (_, i) => `第${i + 1}条`);
     const tight = renderPersona({
       core: CORE,
@@ -350,14 +350,9 @@ describe("原则会越来越多，不能无限塞", () => {
       memoryBudget: 90,
     });
 
-    expect(tight.length).toBeLessThan(
-      renderPersona({
-        core: CORE,
-        state: state(),
-        person: { name: "爸", relation: "father" },
-        principles: many,
-        memoryBudget: 5000,
-      }).length,
-    );
+    expect(tight).toContain("我认下的原则（一直在我心里）：");
+    expect(tight).toContain("第1条");
+    expect(tight).not.toContain("第11条");
+    expect(tight).not.toContain("第20条");
   });
 });

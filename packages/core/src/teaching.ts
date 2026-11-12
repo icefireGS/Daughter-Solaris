@@ -17,7 +17,7 @@ export const TEACHING_CLOSE = "</记下>";
 /** 一条原则最长多少字。太长的不是原则，是日记。 */
 export const MAX_PRINCIPLE_LENGTH = 80;
 /** 最多带几条进人设（文件可以更多）。 */
-export const MAX_PRINCIPLES_IN_PROMPT = 4;
+export const MAX_PRINCIPLES_IN_PROMPT = 10;
 
 export interface TeachingExtract {
   /** 去掉标记之后，真正发出去的话。 */

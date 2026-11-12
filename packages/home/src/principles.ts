@@ -5,6 +5,7 @@ import {
   renderPrinciples,
 } from "@daughter/core";
 import { atomicWriteText, type FileSystemPort } from "@daughter/state";
+import { appendEventSafe } from "./event-id.js";
 import { HOME_PATHS, homePath } from "./layout.js";
 
 /**
@@ -30,6 +31,8 @@ export async function readPrinciples(
 export interface AddPrinciplesResult {
   principles: string[];
   added: string[];
+  /** 超上限被降级到账本的旧原则。 */
+  demoted?: string[];
 }
 
 export async function addPrinciples(
@@ -62,7 +65,29 @@ export async function addPrinciples(
     added.push(text);
   }
 
-  if (next.join("\n") === current.join("\n")) return { principles: current, added: [] };
+  const demoted: string[] = [];
+  while (next.length > MAX_PRINCIPLES_IN_PROMPT) {
+    const oldest = next.shift();
+    if (oldest === undefined) break;
+    demoted.push(oldest);
+    await appendEventSafe(
+      fs,
+      homePath(homeDir, HOME_PATHS.events),
+      { now: new Date(), timezone: "Asia/Shanghai" },
+      (id, ts) => ({
+        v: 1,
+        id,
+        ts,
+        type: "note",
+        source: "self",
+        data: { kind: "principle", text: oldest, demoted: true },
+      }),
+    );
+  }
+
+  if (next.join("\n") === current.join("\n") && demoted.length === 0) {
+    return { principles: current, added: [] };
+  }
 
   await atomicWriteText(
     fs,
@@ -70,10 +95,69 @@ export async function addPrinciples(
     renderPrinciples(next),
   );
 
-  return { principles: next, added };
+  return { principles: next, added, ...(demoted.length > 0 ? { demoted } : {}) };
 }
 
 /** 给对话回路用：取最近几条进人设。 */
 export function forPrompt(principles: readonly string[]): string[] {
   return principlesForPrompt(principles, MAX_PRINCIPLES_IN_PROMPT);
+}
+
+
+/**
+ * 她主动降级一条原则：从 principles.md 拿掉，写进账本（以后靠 recall 想起）。
+ * match 支持：原文 / 原文片段 / 序号（从 1 开始）。
+ */
+export interface DemoteResult {
+  demoted: string | null;
+  principles: string[];
+  candidates: string[];
+}
+
+export async function demotePrinciple(
+  fs: FileSystemPort,
+  homeDir: string,
+  match: string,
+): Promise<DemoteResult> {
+  const current = await readPrinciples(fs, homeDir);
+  const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+  const wanted = match.trim();
+  let index = -1;
+
+  if (/^\d+$/.test(wanted)) {
+    const at = Number(wanted) - 1;
+    if (at >= 0 && at < current.length) index = at;
+  }
+  if (index < 0) {
+    index = current.findIndex((line) => bare(line) === bare(wanted));
+  }
+  if (index < 0) {
+    index = current.findIndex((line) => bare(line).includes(bare(wanted)));
+  }
+  if (index < 0) {
+    return { demoted: null, principles: current, candidates: current };
+  }
+
+  const removed = current[index] ?? "";
+  const next = current.filter((_, i) => i !== index);
+  await atomicWriteText(
+    fs,
+    homePath(homeDir, HOME_PATHS.principles),
+    renderPrinciples(next),
+  );
+  await appendEventSafe(
+    fs,
+    homePath(homeDir, HOME_PATHS.events),
+    { now: new Date(), timezone: "Asia/Shanghai" },
+    (id, ts) => ({
+      v: 1,
+      id,
+      ts,
+      type: "note",
+      source: "self",
+      data: { kind: "principle", text: removed, demoted: true },
+    }),
+  );
+
+  return { demoted: removed, principles: next, candidates: next };
 }
