@@ -287,6 +287,8 @@ export interface ToolExtras {
   recentImageLabels?: () => string[];
   /** 记一笔工具执行结果（调试用）。 */
   logTool?: (event: string, detail: Record<string, unknown>) => void;
+  /** 看了 B 站：分心会降烦躁/焦虑，但不降孤独。 */
+  onLook?: () => void;
 }
 
 export async function registerHerTools(
@@ -505,6 +507,7 @@ export async function registerHerTools(
         try {
           const look = isFeed ? await fetchFeed({ count: 8 }) : await fetchRanking();
           if (!look.ok) return { text: "B站这会儿打不开。" };
+          extras.onLook?.();
           const lines = look.videos.slice(0, 8).map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}`);
           return { text: [isFeed ? "B站首页：" : "B站热榜：", ...lines].join("\n") };
         } catch (error) {

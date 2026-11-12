@@ -1864,6 +1864,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
       sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
+      onLook: () => {
+        void (async () => {
+          try {
+            const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+            const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+            const next = {
+              ...current,
+              irritation: clamp01(current.irritation - 0.03),
+              anxiety: clamp01(current.anxiety - 0.02),
+              at: Date.now(),
+            };
+            await saveEmotion(nodeFileSystem, homeDir, next);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "look-effect",
+              irritation: [current.irritation, next.irritation],
+              anxiety: [current.anxiety, next.anxiety],
+            });
+          } catch {
+            // 分心效果失败不影响她看
+          }
+        })();
+      },
       lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
       resolveImage,
       recentImageLabels,
