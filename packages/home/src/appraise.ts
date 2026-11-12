@@ -42,6 +42,23 @@ export const APPRAISE_PROMPT = [
   "先读上下文再判断最后一条；上下文里没有明确指向的，按最后一条的字面冲击判断。",
 ].join("\n");
 
+/** 评估她自己的动作：做成了 / 没做成。 */
+export const ACTION_APPRAISE_PROMPT = [
+  "你在评估她自己的一个动作。只输出 JSON，不要解释。",
+  "",
+  "可选事件（只能选一个，或 null）：",
+  "- acted：做成了她本来想做的事（把表情发出去、把没说出口的话说出去）",
+  "- action-failed：没做成，或者结果不好（图没存下来、QQ 没发出去、办砸了）",
+  "- null：这个动作对她没什么分量（routine）",
+  "",
+  "字段：",
+  '  "event": 上面某一个，或 null',
+  '  "intensity": 0..1，这件事对她有多重',
+  '  "why": 一句不超过 20 字的依据',
+  "",
+  "注意：只判断这个动作本身的分量，不要评价她做得对不对。",
+].join("\n");
+
 /** 把模型输出解析成评估结果，顺便把不合格的丢掉。 */
 export function parseAppraisal(text: string): Appraisal | null {
   const matched = /\{[\s\S]*\}/.exec(text);

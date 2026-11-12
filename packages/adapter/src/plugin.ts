@@ -96,6 +96,7 @@ import {
   unresolvedTopics,
   applyRuminationEffects,
   APPRAISE_PROMPT,
+  ACTION_APPRAISE_PROMPT,
   REFLECTION_PROMPT,
   appendReflections,
   fingerprint,
@@ -1070,6 +1071,137 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     } catch {
       // 评估失败不影响别的
     }
+  };
+
+  /** 她自己的动作结果：规则打底 + 少量动作走评估模型。 */
+  let lastActionAppraiseAt = 0;
+  let lastFailNudgeAt = 0;
+  const actionFailures: number[] = [];
+
+  const applyEmotionDeltas = async (deltas: Record<string, number>): Promise<void> => {
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+      const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+      const next = { ...current, at: Date.now() } as typeof current;
+      for (const [key, delta] of Object.entries(deltas)) {
+        const dimension = key as keyof typeof current;
+        const before = Number(current[dimension]);
+        if (!Number.isFinite(before)) continue;
+        next[dimension] = clamp01(before + delta) as never;
+      }
+      await saveEmotion(nodeFileSystem, homeDir, next);
+    } catch {
+      // 动作情绪失败不影响工具
+    }
+  };
+
+  const appraiseAction = async (
+    tool: string,
+    outcome: "ok" | "failed",
+    detail: Record<string, unknown>,
+  ): Promise<boolean> => {
+    try {
+      const lines = [
+        "她做了什么：" + tool,
+        "结果：" + (outcome === "ok" ? "成功" : "失败"),
+        ...(typeof detail["name"] === "string" ? ["对象：" + detail["name"]] : []),
+        ...(typeof detail["chars"] === "number" ? ["说了多少字：" + detail["chars"]] : []),
+        ...(typeof detail["error"] === "string" ? ["错误：" + String(detail["error"]).slice(0, 80)] : []),
+        ...recentTurns
+          .slice(-2)
+          .map((turn) => (turn.role === "user" ? "对方：" : "我：") + turn.text),
+      ];
+      const context = lines.join("\n");
+      const key = fingerprint(context);
+      const cache = await readAppraiseCache(nodeFileSystem, homeDir);
+      let result = cache[key] ?? null;
+
+      if (result === null) {
+        const llm = await buildHerLlm();
+        if (llm === null) return false;
+        const answer = await llm
+          .complete({
+            messages: [
+              { role: "system", content: ACTION_APPRAISE_PROMPT },
+              { role: "user", content: context },
+            ],
+          })
+          .catch(() => null);
+        if (answer === null) return false;
+        result = parseAppraisal(answer.text);
+        if (result === null) return false;
+        cache[key] = result;
+        await writeAppraiseCache(nodeFileSystem, homeDir, cache).catch(() => undefined);
+      }
+
+      if (result.event === null) return false;
+      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "action-appraised",
+        tool,
+        what: result.event,
+        intensity: result.intensity,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const onActionOutcome = (
+    tool: string,
+    outcome: "ok" | "failed",
+    detail: Record<string, unknown>,
+  ): void => {
+    void (async () => {
+      const now = Date.now();
+      try {
+        // 连续失败：十分钟内第二次失败，算一次"没做成"的重事件
+        if (outcome === "failed") {
+          actionFailures.push(now);
+          while (actionFailures.length > 0 && now - (actionFailures[0] ?? now) > 10 * 60_000) {
+            actionFailures.shift();
+          }
+          if (actionFailures.length >= 2 && now - lastFailNudgeAt > 30 * 60_000) {
+            lastFailNudgeAt = now;
+            await feelEventScaled(nodeFileSystem, homeDir, "action-failed", 0.7, new Date());
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "consecutive-action-failed",
+              tool,
+            });
+          }
+        }
+
+        const meaningful =
+          tool === "send_sticker" ||
+          (tool === "save_sticker" && outcome === "failed") ||
+          (tool === "qq_reply" &&
+            outcome === "ok" &&
+            Number(detail["chars"] ?? 0) >= 20 &&
+            now - lastActionAppraiseAt > 15 * 60_000);
+
+        let handled = false;
+        if (meaningful) {
+          lastActionAppraiseAt = now;
+          handled = await appraiseAction(tool, outcome, detail);
+        }
+
+        // 规则打底：没走评估的动作也有很小的后果
+        if (!handled && outcome === "failed") {
+          await applyEmotionDeltas({ irritation: 0.03, anxiety: 0.02 });
+        }
+        if (!handled && outcome === "ok") {
+          const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
+          if (rewarded.includes(tool)) {
+            await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
+          }
+        }
+      } catch {
+        // 动作情绪失败不影响工具
+      }
+    })();
   };
 
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
@@ -2118,6 +2250,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
       resolveImage,
       recentImageLabels,
+      onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
+        onActionOutcome(tool, outcome, detail),
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {

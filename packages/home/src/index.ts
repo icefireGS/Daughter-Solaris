@@ -301,6 +301,7 @@ export {
 } from "./collapse.js";
 
 export {
+  ACTION_APPRAISE_PROMPT,
   APPRAISE_PROMPT,
   fingerprint,
   parseAppraisal,

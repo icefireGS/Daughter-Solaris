@@ -288,6 +288,8 @@ export interface ToolExtras {
   recentImageLabels?: () => string[];
   /** 记一笔工具执行结果（调试用）。 */
   logTool?: (event: string, detail: Record<string, unknown>) => void;
+  /** 她自己的动作结果（成功/失败），用来喂情绪。 */
+  onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
   /** 看了 B 站：分心会降烦躁/焦虑，但不降孤独。 */
   onLook?: () => void;
 }
@@ -610,6 +612,7 @@ export async function registerHerTools(
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
           const ok = sendQq(text);
+          extras.onActionOutcome?.("qq_reply", ok ? "ok" : "failed", { chars: text.length });
           return { text: ok ? "发出去了。" : "没发出去（QQ 没连着或没人可发）。" };
         },
       }),
@@ -666,9 +669,11 @@ export async function registerHerTools(
               const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
               const file = await saveSticker(name, base64);
               extras.logTool?.("save-sticker-ok", { name, file, bytes: base64.length });
+              extras.onActionOutcome?.("save_sticker", "ok", { name });
               return { text: `存好了：${file}` };
             } catch (error) {
               extras.logTool?.("save-sticker-failed", { name, error: String(error).slice(0, 120) });
+              extras.onActionOutcome?.("save_sticker", "failed", { name, error: String(error).slice(0, 80) });
               return { text: `存图失败：${String(error).slice(0, 60)}` };
             }
           },
@@ -696,6 +701,7 @@ export async function registerHerTools(
           try {
             const bytes = await readFile(file);
             const ok = sendSticker(bytes.toString("base64"));
+            extras.onActionOutcome?.("send_sticker", ok ? "ok" : "failed", { name: hit });
             return { text: ok ? `发了「${hit}」` : "没发出去（QQ 没连着或不知道发给谁）。" };
           } catch (error) {
             return { text: `读不到那张图：${String(error).slice(0, 60)}` };

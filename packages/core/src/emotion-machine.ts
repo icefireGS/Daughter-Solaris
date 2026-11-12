@@ -46,7 +46,9 @@ export type EmotionEvent =
   | "failed" // 想做的事没做成
   | "understood" // 自己看懂了什么
   | "slept" // 睡了一觉
-  | "withheld"; // 想说什么，憋着没说
+  | "withheld" // 想说什么，憋着没说
+  | "acted" // 做成了想做的事
+  | "action-failed"; // 自己的动作没做成/结果不好
 
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
@@ -59,6 +61,8 @@ export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, nu
   understood: { valence: 0.12, anxiety: -0.08, security: 0.05 },
   slept: { valence: 0.05, anxiety: -0.2, irritation: -0.15, energy: 0.15, loneliness: 0.05 },
   // 憋着：一点点焦虑，但不至于掀桌
+  acted: { valence: 0.03, security: 0.04, anxiety: -0.03, irritation: -0.02 },
+  "action-failed": { valence: -0.02, security: -0.03, irritation: 0.04, anxiety: 0.03 },
   withheld: { anxiety: 0.05, irritation: 0.02, valence: -0.02 },
 };
 
