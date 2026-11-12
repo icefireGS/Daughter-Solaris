@@ -95,14 +95,28 @@ async function collectMaterial(
   return { diaries: diaries.slice(-7), lines: lines.slice(-120) };
 }
 
+const FENCE = /\u0060{3}(?:json)?\s*([\s\S]*?)\u0060{3}/i;
+const FENCE_OPEN = /\u0060{3}(?:json)?/i;
+
 /** 从模型输出里拆出「周记正文」和「JSON」。 */
 function splitAnswer(raw: string): { weekly: string; jsonText: string | null } {
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+  const fence = FENCE.exec(raw);
   if (fence !== null) {
     return { weekly: raw.slice(0, fence.index).trim(), jsonText: fence[1] ?? null };
   }
+
+  // 没有闭合的代码块：从开标签起全部当 JSON 区（正文到此为止）
+  const openAt = raw.search(FENCE_OPEN);
+  if (openAt >= 0) {
+    return { weekly: raw.slice(0, openAt).trim(), jsonText: null };
+  }
+
   const at = raw.lastIndexOf("{");
   if (at >= 0) return { weekly: raw.slice(0, at).trim(), jsonText: raw.slice(at) };
+
+  // 再兜底：正文尾部挂着半个 JSON 片段就切掉
+  const tail = raw.search(/\n\{/);
+  if (tail >= 0) return { weekly: raw.slice(0, tail).trim(), jsonText: raw.slice(tail).trim() };
   return { weekly: raw.trim(), jsonText: null };
 }
 
