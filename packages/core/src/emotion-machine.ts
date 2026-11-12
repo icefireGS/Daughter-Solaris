@@ -317,3 +317,31 @@ export function labelsOf(state: EmotionState): string[] {
   if (picked.length === 0) picked.push("说不上来");
   return picked.slice(0, 3);
 }
+
+/**
+ * 晕厥两小时醒来：按心理学上的"应激后恢复"处理，而不是只动孤独。
+ *
+ * - 焦虑 −0.40：交感兴奋在意识中断后大幅消散
+ * - 烦躁 −0.30：持续张力被释放
+ * - 孤独 −0.15：不是社交满足，只是痛苦显著性暂时变钝
+ * - 愉悦 +0.10 / 安心 +0.10：身体重新稳定后的轻微松弛
+ * - 精力 +0.30：两小时休息
+ */
+export const FAINT_RECOVERY: Partial<Record<keyof EmotionState, number>> = {
+  valence: 0.1,
+  energy: 0.3,
+  anxiety: -0.4,
+  irritation: -0.3,
+  loneliness: -0.15,
+  security: 0.1,
+};
+
+export function recoverFromFaint(emotion: EmotionState): EmotionState {
+  const next: EmotionState = { ...emotion };
+  for (const [key, delta] of Object.entries(FAINT_RECOVERY)) {
+    const dimension = key as keyof EmotionState;
+    const limit = dimension === "valence" ? 1 : 1;
+    next[dimension] = Math.max(dimension === "valence" ? -limit : 0, Math.min(limit, next[dimension] + (delta ?? 0)));
+  }
+  return next;
+}

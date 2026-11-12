@@ -422,6 +422,8 @@ export {
   wakeThreshold,
   type EmotionEvent,
   type EmotionState,
+  recoverFromFaint,
+  FAINT_RECOVERY,
 } from "./emotion-machine.js";
 
 export {

@@ -33,6 +33,7 @@ import {
   splitMessage,
   type EmotionEvent,
   type Observation,
+  recoverFromFaint,
 } from "@daughter/core";
 import {
   auditHome,
@@ -110,6 +111,7 @@ import {
   appendEventSafe,
   tickEmotion,
   readEmotion,
+  recoverBodyFromFaint,
   touchTalk,
   whoIs,
   writeDiary,
@@ -1302,14 +1304,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sleepUntil: 0,
           frozenUntil: now + 12 * 3_600_000,
         });
-        // 晕过去醒来，孤独回落到 0.45（不是清零：确实一个人待过）
+        // 晕过去醒来：所有情绪维度按心理学上的应激后恢复，一起回落；身体三项也回
         const emotionAfter = await readEmotion(nodeFileSystem, homeDir, new Date());
-        if (emotionAfter.loneliness > 0.45) {
-          await saveEmotion(nodeFileSystem, homeDir, { ...emotionAfter, loneliness: 0.45 });
-        }
+        const recovered = recoverFromFaint(emotionAfter);
+        await saveEmotion(nodeFileSystem, homeDir, recovered);
+        await recoverBodyFromFaint(nodeFileSystem, homeDir).catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "fainted-woke",
+          before: {
+            anxiety: Number(emotionAfter.anxiety.toFixed(2)),
+            irritation: Number(emotionAfter.irritation.toFixed(2)),
+            loneliness: Number(emotionAfter.loneliness.toFixed(2)),
+          },
+          after: {
+            anxiety: Number(recovered.anxiety.toFixed(2)),
+            irritation: Number(recovered.irritation.toFixed(2)),
+            loneliness: Number(recovered.loneliness.toFixed(2)),
+          },
         });
         void flushQq();
         return;

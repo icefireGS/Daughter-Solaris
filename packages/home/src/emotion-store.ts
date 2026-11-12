@@ -252,3 +252,32 @@ export async function syncMoodFromEmotion(
   await store.save({ ...state, mood, mood_labels_at: now.toISOString() } as State);
   return { changed: true };
 }
+
+/** 晕厥醒来：体力回来、疲劳退掉、两小时没吃东西肚子空一点。 */
+export async function recoverBodyFromFaint(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date = new Date(),
+): Promise<{ body: BodyState }> {
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const body: BodyState = state.body ?? {
+    stamina: 0.5,
+    fullness: 0.7,
+    fatigue: 0.1,
+    since: now.toISOString(),
+  };
+  const next: BodyState = {
+    stamina: clamp01(body.stamina + 0.35),
+    fullness: clamp01(body.fullness - 0.1),
+    fatigue: clamp01(body.fatigue - 0.35),
+    since: now.toISOString(),
+  };
+  await store.save({
+    ...state,
+    body: next,
+    runtime: { ...state.runtime, last_tick: now.toISOString() },
+  } as State);
+  return { body: next };
+}
