@@ -73,3 +73,33 @@ NapCat 二〇二六-一〇-三〇 版（与 9.9.37 不匹配，待更新）
 ```
 
 **NapCat 需要升级到支持 9.9.37 的版本才能重新上线。**
+
+
+---
+
+## 六、版本锁定的最终做法（ACL 方案已放弃）
+
+试过对 `versions` 目录 ACL 拒写，结果 QQ 启动时报"文件已损坏"——
+QQ 运行时要往 versions 写东西，拒写等于破坏完整性校验。已回滚。
+
+改用 **备份 + 版本漂移守卫**：
+
+```
+备份    D:SnowCat.Portableackupshell-9.9.37-54395（1.17GB，可用运行时）
+守卫    scripts/windows/guard-solaris-qq.ps1
+        每 5 分钟由 DaughterSolaris-QQ-Watchdog 调用：
+        3001 通 → 直接退出
+        版本目录变了（QQ 自我升级）→ 从备份 /MIR 还原 → 再启动
+        版本没变 → 直接启动
+```
+
+**Windows 更新已改为通知模式（不自动重启）：**
+
+```
+HKLMSOFTWAREPoliciesMicrosoftWindowsWindowsUpdateAU
+  NoAutoUpdate=1  AUOptions=2  NoAutoRebootWithLoggedOnUsers=1
+活动时间 8:00-23:00
+```
+
+**剩余风险：** 若 QQ 反复自我升级，守卫会反复还原（形成拉锯）。
+真遇到时再考虑阻断 QQ 更新通道。
