@@ -811,8 +811,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         maxDelta = Math.max(maxDelta, Math.abs(delta));
         changedAny = true;
       }
-      const sign = delta === null ? "" : (delta >= 0 ? "+" : "") + delta.toFixed(2);
-      parts.push(label + " " + value.toFixed(2) + (sign === "" ? "" : "（" + sign + "）"));
+      const sign = delta === null ? "" : "（较上次 " + (delta >= 0 ? "+" : "") + delta.toFixed(2) + "）";
+      parts.push(label + " " + value.toFixed(2) + sign);
     }
     if (!changedAny) return;
 
@@ -828,7 +828,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     target.followup({
       id: "emotion-" + now.toString(36),
       role: "user",
-      content: [{ type: "text", text: "（身体状态：" + parts.join("；") + "。变化大于 0.12 才报。）" }],
+      content: [{ type: "text", text: "（身体状态：" + parts.join("；") + "。）" }],
       source: { kind: "user" },
     });
     lastEmotionNudgeAt = now;
