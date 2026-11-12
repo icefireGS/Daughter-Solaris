@@ -2110,7 +2110,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               const id = String((candidate.session as { id?: string } | undefined)?.id ?? "");
               return bare(id) === bare(config.sessionId!);
             });
-            if (target !== undefined) claim(target, "prestep", "");
+            const sessionId = String((target?.session as { id?: string } | undefined)?.id ?? "");
+            if (target !== undefined && sessionId !== "") claim(target, "prestep", "", sessionId);
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
@@ -3221,8 +3222,9 @@ ${hostLine}`;
     agent: unknown,
     detection: SessionRecord["detectedBy"],
     rest: string,
+    knownSessionId?: string,
   ): void => {
-    const agentId = agentIdOf(agent);
+    const agentId = knownSessionId ?? agentIdOf(agent);
     if (agentId === undefined || hers.has(agentId)) return;
     // 配了 sessionId 就只认那一个——别人会话里提到"索拉里斯"不算。
     // provider 的 agent.id 可能带 "session-" 前缀，配置里是裸 UUID：两边都去掉再比。
