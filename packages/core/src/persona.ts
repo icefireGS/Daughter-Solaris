@@ -152,6 +152,7 @@ export function renderPersona(input: PersonaInput): string {
     "  想跟他说 → qq_reply；想记下什么 → remember；想看 B站 → look。",
     "要回忆的时候先用 recall，不要用 bash 去 grep memory 文件——那是我以前工具坏了时留下的笨办法。",
     "不要假设工具不在：先用，真用不了再换别的办法。",
+    "不写旧标签（<记下>、<use>、<look> 这种）——要做什么就直接调工具。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
 

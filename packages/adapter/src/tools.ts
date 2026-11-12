@@ -511,7 +511,9 @@ export async function registerHerTools(
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
-          const text = String(args.text ?? "").trim().slice(0, 2000);
+          const raw = String(args.text ?? "").trim().slice(0, 2000);
+          // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
+          const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
           const ok = sendQq(text);
           return { text: ok ? "发出去了。" : "没发出去（QQ 没连着或没人可发）。" };
