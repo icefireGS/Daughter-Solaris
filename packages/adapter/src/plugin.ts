@@ -1227,43 +1227,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 睡了一觉：隔了很久再有人说话，先当作她刚醒。 */
-  let lastSleepEventAt = 0;
-  const wakeFromSleep = async (): Promise<void> => {
-    if (Date.now() - lastSleepEventAt < 3 * 3_600_000) return;
-    try {
-      const raw = await readFile(joinPath(homeDir, "state.json"), "utf8").catch(() => "");
-      let lastTalk = 0;
-      if (raw !== "") {
-        const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
-          runtime?: { last_inbound_at?: string };
-        };
-        lastTalk = Date.parse(state.runtime?.last_inbound_at ?? "");
-      }
-      const last = Number.isFinite(lastTalk) ? lastTalk : await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
-      if (last === null || !Number.isFinite(Number(last))) return;
-      const gapHours = (Date.now() - Number(last)) / 3_600_000;
-      if (gapHours < 3) return;
-      try {
-        const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
-        await stat(joinPath(homeDir, "memory", ".daily-woke-" + day));
-        return;
-      } catch {
-        // 今天还没结算过固定睡眠，继续
-      }
-      lastSleepEventAt = Date.now();
-      const intensity = Math.min(0.8, 0.3 + gapHours * 0.05);
-      await feelEventScaled(nodeFileSystem, homeDir, "slept", intensity, new Date());
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "woke-from-sleep",
-        hours: Number(gapHours.toFixed(1)),
-      });
-    } catch {
-      // 睡眠判定失败不影响别的
-    }
-  };
-
   /**
    * 好奇心：从情绪机 + 人格派生，不新增维度。
    * 只在高位时把构成它的事实（精力/焦虑/开放性 + 未解话题）递给她。
@@ -1331,7 +1294,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const state = await readCollapse(nodeFileSystem, homeDir);
       const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
 
-      // 睡醒了：回落到 0.4，并算一次睡醒
+      // 晕厥结束：恢复孤独和崩溃值（不是睡觉，不走 slept 事件）
       if (state.sleepUntil > 0 && now >= state.sleepUntil) {
         await writeCollapse(nodeFileSystem, homeDir, {
           value: 0.4,
@@ -1339,39 +1302,36 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sleepUntil: 0,
           frozenUntil: now + 12 * 3_600_000,
         });
-        // 睡醒后孤独回落一部分（不是清零：确实一个人待过）
+        // 晕过去醒来，孤独回落到 0.45（不是清零：确实一个人待过）
         const emotionAfter = await readEmotion(nodeFileSystem, homeDir, new Date());
-        if (emotionAfter.loneliness > 0.6) {
-          await saveEmotion(nodeFileSystem, homeDir, { ...emotionAfter, loneliness: 0.6 });
+        if (emotionAfter.loneliness > 0.45) {
+          await saveEmotion(nodeFileSystem, homeDir, { ...emotionAfter, loneliness: 0.45 });
         }
-        await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, new Date()).catch(
-          () => undefined,
-        );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: "collapse-woke",
+          event: "fainted-woke",
         });
         void flushQq();
         return;
       }
-      if (state.sleepUntil > now) return; // 还在强制睡眠里
+      if (state.sleepUntil > now) return; // 还在晕厥里
 
       const next = advanceCollapse(state, emotion, now);
       await writeCollapse(nodeFileSystem, homeDir, next.state);
       if (next.collapsed) {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: "collapse-forced",
+          event: "fainted",
           sleepUntil: next.state.sleepUntil,
         });
         const target = await resumeHer();
         target?.followup({
-          id: "collapse-" + now.toString(36),
+          id: "faint-" + now.toString(36),
           role: "user",
           content: [
             {
               type: "text",
-              text: "（撑不住了：负面情绪在高位太久了。先睡两个小时，醒了再说。）",
+              text: "（撑不住了：眼前一黑，晕过去两个小时。醒来会缓一点。）",
             },
           ],
           source: { kind: "user" },
@@ -1544,28 +1504,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       if (!done) {
-        await feelEventScaled(nodeFileSystem, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
-        const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
-        if (emotion !== null && emotion.loneliness > 0.6) {
-          await saveEmotion(nodeFileSystem, homeDir, { ...emotion, loneliness: 0.6 }).catch(
-            () => undefined,
-          );
-        }
-        const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
-        if (collapse !== null) {
-          await writeCollapse(nodeFileSystem, homeDir, {
-            ...collapse,
-            value: Math.max(0, collapse.value - 0.25),
-            at: Date.now(),
-          }).catch(() => undefined);
-        }
         await writeFile(woke, "1", "utf8").catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "daily-woke",
           day: sleepingDay,
-          lonelinessCap: 0.6,
-          collapseDrop: 0.25,
+          recovered: "stamina",
+        });
+
+        // 梦在睡醒之后：昨晚梦到的，想写就写
+        const target = await resumeHer();
+        target?.followup({
+          id: "dream-" + now.getTime().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text:
+                "（睡醒了。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
+                sleepingDay +
+                ".md；不想写也没关系。）",
+            },
+          ],
+          source: { kind: "user" },
         });
       }
       await writeFile(marker, "", "utf8").catch(() => undefined);
@@ -1606,11 +1567,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         send(`（今天快过完了。想写日记的话，写进 diary/${day}.md；不写也没关系。）`);
         await writeFile(markPath, `${marked} diary`.trim(), "utf8");
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "diary-prompted", day });
-      } else if (hour >= 1 && hour < 6 && !marked.includes("dream")) {
-        await mkdir(joinPath(homeDir, "dreams"), { recursive: true }).catch(() => undefined);
-        send(`（夜深了。想做一场梦的话，写进 dreams/${day}.md；不想做也没关系。）`);
-        await writeFile(markPath, `${marked} dream`.trim(), "utf8");
-        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dream-prompted", day });
       }
     } catch {
       // 提醒失败不影响别的
@@ -1798,7 +1754,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (!stillCurrent()) return false;
         if (message.kind === "private") {
           void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          void wakeFromSleep();
           void feelEvent("talked", 1);
         }
         if (message.kind === "private") void appraiseAndFeel(message.text);
