@@ -223,7 +223,7 @@ export interface MindPluginConfig {
     enabled?: boolean;
     /** 两次'自动化任务'唤醒之间至少隔多少分钟（默认 15）。 */
     wakeCooldownMinutes?: number;
-    /** 每日固定睡眠窗口（本地小时，默认 0-7）。 */
+    /** 每日固定睡眠窗口（本地小时，默认 2-6）。 */
     sleepStartHour?: number;
     sleepEndHour?: number;
     /** 设为 false 可关闭每日固定睡眠。 */
@@ -406,8 +406,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每日固定睡眠窗口内：不叫醒、不投递。 */
   const isFixedSleep = (now: Date = new Date()): boolean => {
     if (config.life?.fixedSleep === false) return false;
-    const start = config.life?.sleepStartHour ?? 0;
-    const end = config.life?.sleepEndHour ?? 7;
+    const start = config.life?.sleepStartHour ?? 2;
+    const end = config.life?.sleepEndHour ?? 6;
     if (start === end) return false;
     const hour = shanghaiHour(now);
     return start < end ? hour >= start && hour < end : hour >= start || hour < end;
