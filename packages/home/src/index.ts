@@ -327,6 +327,7 @@ export {
 export {
   addCommitment,
   markDone,
+  markNudged,
   markReported,
   pending as pendingCommitments,
   readCommitments,

@@ -25,6 +25,8 @@ export interface Commitment {
   doneAt?: string;
   /** 建的时间。 */
   at: string;
+  /** 上次提醒她是什么时候。 */
+  nudgedAt?: string;
 }
 
 const FILE = "commitments.json";
@@ -84,6 +86,18 @@ export async function markDone(
   const next = list.map((item) =>
     item.what === what && item.doneAt === undefined ? { ...item, doneAt: now.toISOString() } : item,
   );
+  await writeCommitments(fs, homeDir, next);
+}
+
+/** 提醒过了：记一笔，避免反复念。 */
+export async function markNudged(
+  fs: FileSystemPort,
+  homeDir: string,
+  id: string,
+  now: Date,
+): Promise<void> {
+  const list = await readCommitments(fs, homeDir);
+  const next = list.map((item) => (item.id === id ? { ...item, nudgedAt: now.toISOString() } : item));
   await writeCommitments(fs, homeDir, next);
 }
 

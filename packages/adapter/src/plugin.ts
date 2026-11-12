@@ -68,6 +68,9 @@ import {
   recordNap,
   runBackup,
   addCommitment,
+  markNudged,
+  pendingCommitments,
+  readCommitments,
   markReported,
   settleMood,
   stickerPath,
@@ -803,6 +806,39 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */
+  const commitmentNudge = async (): Promise<void> => {
+    const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
+    const now = Date.now();
+    const due = pendingCommitments(list).find((item) => {
+      const born = Date.parse(item.at);
+      if (!Number.isFinite(born) || now - born < 15 * 60_000) return false;
+      const nudged = item.nudgedAt === undefined ? 0 : Date.parse(item.nudgedAt);
+      return !Number.isFinite(nudged) || now - nudged > 45 * 60_000;
+    });
+    if (due === undefined) return;
+
+    const target = await resumeHer();
+    if (target === undefined) return;
+    target.followup({
+      id: "commitment-" + now.toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "（还欠着一件：" + due.what + "。做完了跟爸说一声；不用做了也告诉我。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    await markNudged(nodeFileSystem, homeDir, due.id, new Date()).catch(() => undefined);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "commitment-nudged",
+      what: due.what,
+    });
+  };
+
   const runDiaryJobs = async (): Promise<void> => {
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
@@ -836,7 +872,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         await writeFile(markPath, `${marked} diary`.trim(), "utf8");
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "diary-prompted", day });
       } else if (hour >= 1 && hour < 6 && !marked.includes("dream")) {
-        send("（夜深了。想做一场梦就做吧，醒来可以不记得。）");
+        await mkdir(joinPath(homeDir, "dreams"), { recursive: true }).catch(() => undefined);
+        send(`（夜深了。想做一场梦的话，写进 dreams/${day}.md；不想做也没关系。）`);
         await writeFile(markPath, `${marked} dream`.trim(), "utf8");
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dream-prompted", day });
       }
@@ -1012,7 +1049,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
       onInbound: (message) => {
         if (!stillCurrent()) return false;
-        lastImageUrl = message.imageSources[0] ?? null;
+        const newest = message.imageSources[0];
+        if (newest !== undefined) lastImageUrl = newest;
 
         const groups = qqConfig.groups ?? [];
         const groupOpen = qqConfig.allowAllGroups === true;
@@ -1231,9 +1269,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null ? {} : { sendQq: (text: string) => bridgeRef.reply(text) }),
       listStickers: async () => {
         try {
-          return (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
-            /.(gif|png|jpe?g|webp)$/i.test(name),
+          const names = (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
+            /.(gif|png|jpe?g|webp)$/i.test(name) && !name.startsWith("."),
           );
+          const alive: string[] = [];
+          for (const name of names) {
+            try {
+              const info = await stat(joinPath(homeDir, "stickers", name));
+              if (info.size > 1024) alive.push(name);
+            } catch {
+              // 读不到就跳过
+            }
+          }
+          return alive;
         } catch {
           return [];
         }
@@ -1314,6 +1362,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
+          await commitmentNudge().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           await recordSessionTurns().catch(() => undefined);
           await maybeReload();
