@@ -8,6 +8,8 @@
  * 图是可重建的：删了重新跑一遍就行，原始记录才是家底。
  */
 
+import { homePath } from "./layout.js";
+
 export type EntityType = "person" | "work" | "topic" | "event" | "place";
 
 export interface GraphNode {
@@ -424,4 +426,84 @@ export function unresolvedTopics(graph: Graph, limit = 5): string[] {
   }
 
   return out;
+}
+
+
+/** 她自己决定想弄明白什么：写一条「想知道」关系。 */
+export async function wonderAbout(
+  fs: { exists(path: string): Promise<boolean>; readFile(path: string): Promise<string>; writeFile(path: string, text: string): Promise<void>; mkdirp(path: string): Promise<void> },
+  homeDir: string,
+  topic: string,
+  now: Date = new Date(),
+): Promise<{ added: boolean; topic: string }> {
+  const name = topic.trim().slice(0, 60);
+  if (name === "") return { added: false, topic: "" };
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  const graph =
+    (await fs.exists(nodesPath)) && (await fs.exists(edgesPath))
+      ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath))
+      : { nodes: [], edges: [] };
+  const id = topicId(name);
+  const at = now.toISOString();
+
+  if (!graph.nodes.some((node) => node.id === id)) {
+    graph.nodes.push({ id, type: "topic", name, first_seen: at, last_seen: at, attrs: { status: "未解" } });
+  }
+  const existing = graph.edges.find(
+    (edge) => edge.from === SELF && edge.rel === "想知道" && edge.to === id && (edge.valid_to === null || edge.valid_to === undefined),
+  );
+  if (existing !== undefined) return { added: false, topic: name };
+
+  graph.edges.push({ from: SELF, rel: "想知道", to: id, when: at, valid_to: null, provenance: "hers", source: "wonder" });
+  const { nodes, edges } = toJsonl(graph);
+  await fs.mkdirp(homePath(homeDir, "memory/graph"));
+  await fs.writeFile(nodesPath, nodes);
+  await fs.writeFile(edgesPath, edges);
+  return { added: true, topic: name };
+}
+
+/** 她觉得弄明白了：把「想知道」关系结掉，答案留在 resolved-questions.ndjson。 */
+export async function resolveQuestion(
+  fs: { exists(path: string): Promise<boolean>; readFile(path: string): Promise<string>; writeFile(path: string, text: string): Promise<void> },
+  homeDir: string,
+  query: string,
+  answer: string,
+  now: Date = new Date(),
+): Promise<{ resolved: boolean; topic?: string }> {
+  const wanted = query.trim();
+  if (wanted === "") return { resolved: false };
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  const graph =
+    (await fs.exists(nodesPath)) && (await fs.exists(edgesPath))
+      ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath))
+      : { nodes: [], edges: [] };
+
+  const target = graph.nodes.find(
+    (node) => node.type === "topic" && (node.name === wanted || node.name.includes(wanted) || wanted.includes(node.name)),
+  );
+  if (target === undefined) return { resolved: false };
+
+  const at = now.toISOString();
+  let resolved = false;
+  for (const edge of graph.edges) {
+    if (edge.from !== SELF || edge.rel !== "想知道" || edge.to !== target.id) continue;
+    if (edge.valid_to !== null && edge.valid_to !== undefined) continue;
+    edge.valid_to = at;
+    resolved = true;
+  }
+  target.attrs = { ...(target.attrs ?? {}), status: "已解" };
+
+  if (resolved) {
+    const { nodes, edges } = toJsonl(graph);
+    await fs.writeFile(nodesPath, nodes);
+    await fs.writeFile(edgesPath, edges);
+  }
+
+  const record = JSON.stringify({ topic: target.name, ...(answer.trim() === "" ? {} : { answer: answer.trim() }), at }) + "\n";
+  const resolvedPath = homePath(homeDir, "memory/resolved-questions.ndjson");
+  const prior = (await fs.exists(resolvedPath)) ? await fs.readFile(resolvedPath) : "";
+  await fs.writeFile(resolvedPath, prior + record);
+  return { resolved, topic: target.name };
 }

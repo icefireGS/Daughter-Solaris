@@ -292,6 +292,10 @@ export interface ToolExtras {
   onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
   /** 她自己的事后情绪评估（事件结束后由她自己决定）。 */
   onFeel?: (event: string, intensity: number, why: string) => Promise<string>;
+  /** 她自己决定想弄明白什么。 */
+  onWonder?: (topic: string) => Promise<{ added: boolean; topic: string }>;
+  /** 她自己判定弄明白了，结掉一条未解话题。 */
+  onResolveQuestion?: (topic: string, answer: string) => Promise<{ resolved: boolean; topic?: string }>;
   /** 看了 B 站：分心会降烦躁/焦虑，但不降孤独。 */
   onLook?: () => void;
 }
@@ -480,6 +484,48 @@ export async function registerHerTools(
       },
     }),
   );
+
+  if (extras.onWonder !== undefined) {
+    const onWonder = extras.onWonder;
+    host.register(
+      defineTool({
+        name: "wonder",
+        description: "自己决定想弄明白一件事。写进「想知道」，之后会作为未解话题提醒我。",
+        parameters: {
+          topic: { type: "string", required: true, description: "想弄明白什么（一句话）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const topic = String(args.topic ?? "").trim().slice(0, 60);
+          if (topic === "") return { text: "没有说想弄明白什么。" };
+          const result = await onWonder(topic);
+          return { text: result.added ? `记下了：想弄明白「${result.topic}」。` : `这个已经在未解清单里了：${result.topic}` };
+        },
+      }),
+    );
+  }
+
+  if (extras.onResolveQuestion !== undefined) {
+    const onResolveQuestion = extras.onResolveQuestion;
+    host.register(
+      defineTool({
+        name: "resolve_question",
+        description: "自己判定一件事弄明白了。结掉这条未解话题，可以顺手记下答案。想不通就别结。",
+        parameters: {
+          topic: { type: "string", required: true, description: "哪件事弄明白了" },
+          answer: { type: "string", description: "弄明白了什么（可选）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const topic = String(args.topic ?? "").trim();
+          const answer = String(args.answer ?? "").trim();
+          if (topic === "") return { text: "没有说哪件事。" };
+          const result = await onResolveQuestion(topic, answer);
+          return { text: result.resolved ? `结掉了：「${result.topic}」` : "没找到这条未解话题。" };
+        },
+      }),
+    );
+  }
 
   if (extras.onFeel !== undefined) {
     const onFeel = extras.onFeel;

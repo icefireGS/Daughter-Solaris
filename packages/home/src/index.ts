@@ -230,6 +230,8 @@ export {
   provenanceRank,
   toJsonl,
   unresolvedTopics,
+  wonderAbout,
+  resolveQuestion,
   topicId,
   workId,
   type EntityType,

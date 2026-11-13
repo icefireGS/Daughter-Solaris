@@ -94,6 +94,8 @@ import {
   fromJsonl,
   readPersonality,
   unresolvedTopics,
+  wonderAbout,
+  resolveQuestion,
   applyRuminationEffects,
   REFLECTION_PROMPT,
   appendReflections,
@@ -2087,6 +2089,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       recentImageLabels,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
+      onWonder: async (topic: string) => {
+        const result = await wonderAbout(nodeFileSystem, homeDir, topic);
+        if (result.added) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "wondered",
+            topic: result.topic,
+          });
+        }
+        return result;
+      },
+      onResolveQuestion: async (topic: string, answer: string) => {
+        const result = await resolveQuestion(nodeFileSystem, homeDir, topic, answer);
+        if (result.resolved) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "question-resolved",
+            topic: result.topic,
+            answer: answer.slice(0, 80),
+          });
+        }
+        return result;
+      },
       onFeel: async (event: string, intensity: number, why: string) => {
         await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
         appendLog(homeDir, "host.ndjson", {
