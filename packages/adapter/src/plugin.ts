@@ -232,6 +232,8 @@ export interface MindPluginConfig {
     fixedSleep?: boolean;
     /** 状态页端口（默认 7788）。 */
     statusPort?: number;
+    /** 状态页访问 token（公网暴露时必填）。 */
+    dashboardToken?: string;
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
   observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence" };
@@ -2864,6 +2866,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const dashboard = startDashboard({
       homeDir,
       port: config.life?.statusPort ?? 7788,
+      token:
+        config.life?.dashboardToken ??
+        (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
       runtime: () => ({
         qqConnected: bridge?.connected() ?? false,
         pendingQq: pendingQq.length,

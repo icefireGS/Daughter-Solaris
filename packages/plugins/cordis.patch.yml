@@ -16,6 +16,9 @@
           url: ws://127.0.0.1:3001
           token: REDACTED
           selfId: "700014"
+        life:
+          statusPort: 7788
+          dashboardToken: "REDACTED"
         model:
           provider: deepseek
           model: deepseek-flash

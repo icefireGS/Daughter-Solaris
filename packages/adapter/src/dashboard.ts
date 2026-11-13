@@ -20,6 +20,8 @@ export interface DashboardRuntime {
 export interface DashboardOptions {
   homeDir: string;
   port: number;
+  /** 设了就要带 token（?token= 或 cookie），公网暴露时必须设。 */
+  token?: string;
   runtime: () => DashboardRuntime;
 }
 
@@ -132,6 +134,95 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   };
 };
 
+interface HistoryCache {
+  at: number;
+  data: Record<string, unknown>;
+}
+let historyCache: HistoryCache = { at: 0, data: {} };
+
+/** 24 小时趋势 + 今日计数，直接从账本的 health 事件聚合。 */
+const historyOf = (homeDir: string): Record<string, unknown> => {
+  if (Date.now() - historyCache.at < 30_000 && historyCache.data["samples"] !== undefined) {
+    return historyCache.data;
+  }
+  const path = join(homeDir, "log", "host.ndjson");
+  const now = Date.now();
+  const cutoff = now - 24 * 3_600_000;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const samples: Array<Record<string, number>> = [];
+  const counts = { feel: 0, talked: 0, wake: 0, group: 0, bored: 0 };
+
+  try {
+    const raw = readFileSync(path, "utf8");
+    for (const line of raw.split("\n")) {
+      if (line.trim() === "") continue;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const ts = Date.parse(String(event["ts"] ?? ""));
+      if (!Number.isFinite(ts)) continue;
+      if (event["event"] === "health" && ts >= cutoff) {
+        samples.push({
+          ts,
+          valence: Number(event["valence"] ?? 0),
+          energy: Number(event["energy"] ?? 0),
+          anxiety: Number(event["anxiety"] ?? 0),
+          irritation: Number(event["irritation"] ?? 0),
+          loneliness: Number(event["loneliness"] ?? 0),
+          security: Number(event["security"] ?? 0),
+          collapse: Number(event["collapse"] ?? 0),
+        });
+      }
+      if (ts >= midnight.getTime()) {
+        if (event["event"] === "self-feel") counts.feel += 1;
+        else if (event["event"] === "emotion-event" && event["what"] === "talked") counts.talked += 1;
+        else if (event["event"] === "heartbeat-wake" && event["ok"] === true) counts.wake += 1;
+        else if (event["event"] === "group-delivered") counts.group += 1;
+        else if (event["event"] === "boredom-nudged") counts.bored += 1;
+      }
+    }
+  } catch {
+    // 没有日志就空着
+  }
+
+  const dims = [
+    ["valence", "愉悦"],
+    ["energy", "精力"],
+    ["anxiety", "焦虑"],
+    ["irritation", "烦躁"],
+    ["loneliness", "孤独"],
+    ["security", "安心"],
+    ["collapse", "崩溃"],
+  ] as const;
+  const stats = dims.map(([key, label]) => {
+    const values = samples.map((sample) => sample[key] ?? 0);
+    const first = values[0] ?? 0;
+    const last = values[values.length - 1] ?? 0;
+    return {
+      key,
+      label,
+      min: values.length === 0 ? 0 : Math.min(...values),
+      max: values.length === 0 ? 0 : Math.max(...values),
+      avg: values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length,
+      change: last - first,
+      count: values.length,
+    };
+  });
+
+  const data = {
+    samples: samples.slice(-600),
+    stats,
+    counts,
+    generatedAt: now,
+  };
+  historyCache = { at: now, data };
+  return data;
+};
+
 const PAGE = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -162,6 +253,11 @@ const PAGE = `<!DOCTYPE html>
   .events b { color:var(--text); font-weight:500; }
   .meter { font-size:28px; font-weight:600; }
   .muted { color:var(--dim); font-size:12px; }
+  .hist .hrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
+  .hist .hb { width:44px; color:var(--dim); font-size:12px; }
+  .hist .spark { flex:1; height:26px; }
+  .hist .hstat { width:200px; text-align:right; font-size:12px; color:var(--text); font-variant-numeric:tabular-nums; }
+  .hist .hcounts { margin-top:10px; color:var(--dim); font-size:12px; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
@@ -222,35 +318,117 @@ function render(s) {
       s.events.map(ev => '<div>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) + ' <b>' + (ev.event || '?') + '</b> ' +
         (ev.what ? ev.what + ' ' : '') + (ev.topic ? '「' + ev.topic + '」 ' : '') + (ev.query ? '「' + ev.query + '」 ' : '') + '</div>').join('') +
       '</div></div>',
+
+    '<div class="card" style="grid-column:span 3"><h2>24 小时变化</h2><div id="hist" class="hist">统计加载中…</div></div>',
   ].join('');
 
   $('clock').textContent = new Date(s.now).toLocaleTimeString('zh-CN', { hour12: false });
 }
 
+const TOKEN = new URLSearchParams(location.search).get('token');
+const withToken = (path) => TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
+
 async function tick() {
   try {
-    const res = await fetch('/api/status', { cache: 'no-store' });
+    const res = await fetch(withToken('/api/status'), { cache: 'no-store' });
     render(await res.json());
   } catch (error) {
     $('root').innerHTML = '<div class="card">连不上她家里的状态服务。</div>';
   }
 }
+
+function spark(samples, key, color, min, max) {
+  if (!samples || samples.length < 2) return '<div class="muted">样本还不够</div>';
+  const W = 100, H = 26;
+  const span = max - min || 1;
+  const points = samples.map((sample, i) => {
+    const x = (i / (samples.length - 1)) * W;
+    const y = H - ((sample[key] - min) / span) * H;
+    return x.toFixed(2) + ',' + y.toFixed(2);
+  }).join(' ');
+  return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
+}
+
+function renderHistory(h) {
+  const stats = h.stats || [];
+  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)' };
+  const rows = stats.filter(x => ['valence','anxiety','loneliness','security','collapse'].includes(x.key)).map(x => {
+    const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
+    return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
+      spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
+      '<span class="hstat">' + fixed(x.min) + '~' + fixed(x.max) + ' · 均 ' + fixed(x.avg) + ' · <span style="color:' + (x.change >= 0 ? 'var(--green)' : 'var(--red)') + '">' + change + '</span></span></div>';
+  }).join('');
+  const c = h.counts || {};
+  $('hist').innerHTML = rows +
+    '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
+}
+
+let lastHistory = 0;
+async function historyTick() {
+  if (Date.now() - lastHistory < 30_000) return;
+  lastHistory = Date.now();
+  try {
+    const res = await fetch(withToken('/api/history'), { cache: 'no-store' });
+    renderHistory(await res.json());
+  } catch (error) {
+    // 下次再试
+  }
+}
+historyTick();
 tick();
 setInterval(tick, 2000);
+setInterval(historyTick, 5000);
 </script>
 </body></html>`;
 
 export function startDashboard(options: DashboardOptions): { stop: () => void; port: number } {
+  const token = options.token ?? "";
+  const cookieName = "solaris_dash";
+  const cookiesOf = (header: string | undefined): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const part of (header ?? "").split(";")) {
+      const index = part.indexOf("=");
+      if (index > 0) out[part.slice(0, index).trim()] = part.slice(index + 1).trim();
+    }
+    return out;
+  };
+  const authorized = (req: { headers: Record<string, string | string[] | undefined> }, url: URL): boolean => {
+    if (token === "") return true;
+    if (url.searchParams.get("token") === token) return true;
+    const cookie = req.headers.cookie;
+    const header = Array.isArray(cookie) ? cookie.join(";") : cookie;
+    return cookiesOf(header)[cookieName] === token;
+  };
+
   const server: Server = createServer((req, res) => {
-    const url = req.url ?? "/";
-    if (url === "/" || url.startsWith("/?")) {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (!authorized(req, url)) {
+      res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
+      res.end("需要 token：在地址后加 ?token=...");
+      return;
+    }
+    if (url.searchParams.get("token") === token && token !== "") {
+      res.setHeader("set-cookie", `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax`);
+    }
+    if (url.pathname === "/" || url.pathname === "") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(PAGE);
       return;
     }
-    if (url === "/api/status") {
+    if (url.pathname === "/api/status") {
       try {
         const body = JSON.stringify(snapshot(options));
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(body);
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      }
+      return;
+    }
+    if (url.pathname === "/api/history") {
+      try {
+        const body = JSON.stringify(historyOf(options.homeDir));
         res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
         res.end(body);
       } catch (error) {
