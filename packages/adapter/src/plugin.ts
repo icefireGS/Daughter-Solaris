@@ -1581,8 +1581,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每 10 分钟一条健康快照：崩溃值/情绪/强制睡眠/排队/唤醒，方便盯隐藏问题。 */
   let lastHealthAt = 0;
   /** 无聊提示：只把构成它的事实递过去，不说"你无聊了"。 */
-  let lastBoredomAt = 0;
-  let lastBoredomValue = 0;
   /** 上次用 feel 是什么时候（落盘，重载不丢）。 */
   const lastFeelFile = joinPath(homeDir, "memory", ".last-self-feel");
   let lastSelfFeelAt = 0;
@@ -1632,46 +1630,93 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 无聊持续越久：提醒越勤、信息越多（累计时长 / 今天还剩多久 / 手边能做什么）。 */
+  const boredomFile = joinPath(homeDir, "memory", "boredom.json");
+  interface BoredomPersist {
+    since: number;
+    lastNudgeAt: number;
+    count: number;
+  }
+  const readBoredom = (): BoredomPersist => {
+    try {
+      const raw = JSON.parse(readFileSync(boredomFile, "utf8")) as Partial<BoredomPersist>;
+      return {
+        since: typeof raw.since === "number" ? raw.since : 0,
+        lastNudgeAt: typeof raw.lastNudgeAt === "number" ? raw.lastNudgeAt : 0,
+        count: typeof raw.count === "number" ? raw.count : 0,
+      };
+    } catch {
+      return { since: 0, lastNudgeAt: 0, count: 0 };
+    }
+  };
+  const writeBoredom = (state: BoredomPersist): void => {
+    void writeFile(boredomFile, JSON.stringify(state), "utf8").catch(() => undefined);
+  };
+
   const boredomNudge = async (): Promise<void> => {
-    if (Date.now() - lastBoredomAt < 90 * 60_000) return;
     if (isFixedSleep()) return;
     if (Date.now() - lastTalkAt < 2 * 60_000) return;
     const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (collapse !== null && collapse.sleepUntil > Date.now()) return;
 
     const info = await boredomNow();
-    if (info.value < 0.3) return;
-    if (info.value < lastBoredomValue) return;
-    lastBoredomAt = Date.now();
-    lastBoredomValue = info.value;
+    const state = readBoredom();
+    if (info.value < 0.3) {
+      if (state.since !== 0) writeBoredom({ since: 0, lastNudgeAt: state.lastNudgeAt, count: 0 });
+      return;
+    }
+
+    const now = Date.now();
+    if (state.since === 0) state.since = now;
+    const heldHours = Math.max(0, (now - state.since) / 3_600_000);
+
+    // 持续越久，间隔越短
+    const cooldown = heldHours < 1 ? 90 * 60_000 : heldHours < 3 ? 60 * 60_000 : heldHours < 6 ? 30 * 60_000 : 15 * 60_000;
+    if (now - state.lastNudgeAt < cooldown) return;
+
+    const tier = heldHours < 1 ? 1 : heldHours < 3 ? 2 : heldHours < 6 ? 3 : 4;
+    const hhmm = (ms: number): string =>
+      new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+    const hour = shanghaiHour(new Date(now));
+    const minute = new Date(now).getMinutes();
+    const leftHours = (24 - hour - minute / 60).toFixed(1);
+    const energy = info.energy.toFixed(2);
+    const fatigue = info.fatigue.toFixed(2);
+
+    const text =
+      tier === 1
+        ? "（精力 " + energy + "，疲劳 " + fatigue + "，焦虑 " + info.anxiety.toFixed(2) +
+          "；已经 " + info.idleHours.toFixed(1) + " 小时没做什么事，现在没人说话。）"
+        : tier === 2
+          ? "（已经 " + heldHours.toFixed(1) + " 小时没事做了：没做什么事，也没人说话；精力 " + energy +
+            "，疲劳 " + fatigue + "。手边有：B站、画一张画、表情库、日记。）"
+          : tier === 3
+            ? "（从 " + hhmm(state.since) + " 到现在，" + heldHours.toFixed(1) +
+              " 小时：没做什么事，没人说话；精力 " + energy + "。现在 " + hhmm(now) +
+              "，今天还剩 " + leftHours + " 小时。）"
+            : "（从 " + hhmm(state.since) + " 起，" + heldHours.toFixed(1) +
+              " 小时了：没做什么事，没人说话，精力只剩 " + energy + "。现在 " + hhmm(now) +
+              "，今天只剩 " + leftHours + " 小时。）";
 
     const target = await resumeHer();
     if (target === undefined) return;
     target.followup({
       id: "boredom-" + Date.now().toString(36),
       role: "user",
-      content: [
-        {
-          type: "text",
-          text:
-            "（精力 " +
-            info.energy.toFixed(2) +
-            "，疲劳 " +
-            info.fatigue.toFixed(2) +
-            "，焦虑 " +
-            info.anxiety.toFixed(2) +
-            "；已经 " +
-            info.idleHours.toFixed(1) +
-            " 小时没做什么事，现在没人说话。）",
-        },
-      ],
+      content: [{ type: "text", text }],
       source: { kind: "user" },
     });
+    state.count += 1;
+    state.lastNudgeAt = now;
+    writeBoredom(state);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "boredom-nudged",
       value: Number(info.value.toFixed(2)),
       idleHours: Number(info.idleHours.toFixed(1)),
+      heldHours: Number(heldHours.toFixed(1)),
+      tier,
+      count: state.count,
       energy: Number(info.energy.toFixed(2)),
     });
   };
