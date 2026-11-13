@@ -2673,7 +2673,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
-            const content = await withImages(incoming, described.refs.slice(0, 1).map((ref) => ({ url: ref.url, file: ref.file })));
+            const content = await withImages(incoming, described.refs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
             where.followup({
               id: `qq-image-${Date.now().toString(36)}`,
               role: "user",
