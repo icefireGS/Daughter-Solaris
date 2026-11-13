@@ -319,19 +319,28 @@ const PAGE = `<!DOCTYPE html>
         <option value="72">3 天</option>
         <option value="168">7 天</option>
       </select>
-      <span class="filters" id="dims">
-        <button data-key="all" class="active">全部</button>
-        <button data-key="valence">愉悦</button>
-        <button data-key="energy">精力</button>
-        <button data-key="anxiety">焦虑</button>
-        <button data-key="irritation">烦躁</button>
-        <button data-key="loneliness">孤独</button>
-        <button data-key="security">安心</button>
-        <button data-key="collapse">崩溃</button>
-        <button data-key="stamina">体力</button>
-        <button data-key="fullness">饱腹</button>
-        <button data-key="fatigue">疲劳</button>
+      <span class="filters" id="groups">
+        <button data-filter="all" class="active">全部</button>
+        <button data-filter="emotion">情绪</button>
+        <button data-filter="body">身体</button>
       </span>
+      <select id="hdim" title="单条维度">
+        <option value="">单条维度…</option>
+        <optgroup label="情绪">
+          <option value="valence">愉悦</option>
+          <option value="energy">精力</option>
+          <option value="anxiety">焦虑</option>
+          <option value="irritation">烦躁</option>
+          <option value="loneliness">孤独</option>
+          <option value="security">安心</option>
+          <option value="collapse">崩溃</option>
+        </optgroup>
+        <optgroup label="身体">
+          <option value="stamina">体力</option>
+          <option value="fullness">饱腹</option>
+          <option value="fatigue">疲劳</option>
+        </optgroup>
+      </select>
     </div>
   </div>
   <div id="hist" class="hist">统计加载中…</div>
@@ -435,7 +444,7 @@ const BODY_KEYS = ['stamina', 'fullness', 'fatigue'];
 function renderHistory(h) {
   const stats = h.stats || [];
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
-  const rows = stats.filter(x => selectedDims.has(x.key)).map(x => {
+  const rows = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key))).map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
@@ -449,8 +458,8 @@ function renderHistory(h) {
 const HISTORY = __HISTORY__;
 const RANGE_NAMES = { '1': '1 小时', '6': '6 小时', '24': '24 小时', '72': '3 天', '168': '7 天' };
 let historyRange = '24';
-const ALL_DIMS = ['valence','energy','anxiety','irritation','loneliness','security','collapse','stamina','fullness','fatigue'];
-let selectedDims = new Set(ALL_DIMS);
+let historyGroup = 'all';
+let historyDim = '';
 
 function paintHistory() {
   const box = $('hist');
@@ -465,21 +474,23 @@ $('hrange').addEventListener('change', (event) => {
   historyRange = event.target.value;
   paintHistory();
 });
-document.querySelectorAll('#dims button').forEach((button) => {
+document.querySelectorAll('#groups button').forEach((button) => {
   button.addEventListener('click', () => {
-    const key = button.dataset.key;
-    if (key === 'all') {
-      selectedDims = new Set(ALL_DIMS);
-    } else if (selectedDims.has(key)) {
-      selectedDims.delete(key);
-    } else {
-      selectedDims.add(key);
-    }
-    document.querySelectorAll('#dims button').forEach((item) => {
-      item.classList.toggle('active', item.dataset.key === 'all' ? selectedDims.size === ALL_DIMS.length : selectedDims.has(item.dataset.key));
-    });
+    historyGroup = button.dataset.filter;
+    historyDim = '';
+    $('hdim').value = '';
+    document.querySelectorAll('#groups button').forEach((item) => item.classList.toggle('active', item === button));
     paintHistory();
   });
+});
+$('hdim').addEventListener('change', (event) => {
+  historyDim = event.target.value;
+  if (historyDim !== '') {
+    document.querySelectorAll('#groups button').forEach((item) => item.classList.remove('active'));
+  } else {
+    document.querySelectorAll('#groups button').forEach((item) => item.classList.toggle('active', item.dataset.filter === historyGroup));
+  }
+  paintHistory();
 });
 tick();
 setInterval(tick, 2000);
