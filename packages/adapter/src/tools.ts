@@ -274,11 +274,11 @@ async function loadDefineTool(): Promise<DefineTool> {
 
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
-  sendQq?: (text: string) => Promise<{ ok: boolean; reason?: string }>;
+  sendQq?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
-  sendSticker?: (base64: string, name?: string) => Promise<{ ok: boolean; reason?: string }>;
+  sendSticker?: (base64: string, name?: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 存一张图进表情库。 */
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
@@ -747,6 +747,7 @@ export async function registerHerTools(
         description: "把话发回 QQ。爸在 QQ 上跟她说话时，回答用这个发出去。",
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
+          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就回最近跟她说话的地方" },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -757,7 +758,8 @@ export async function registerHerTools(
           if (extras.hasPendingFeel?.() === true) {
             return { text: "先把刚才那一下用 feel 记下来（强度你自己定，0.1 也算），再回话。" };
           }
-          const result = await sendQq(text);
+          const to = String(args.to ?? "").trim();
+          const result = await sendQq(text, to === "" ? undefined : to);
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length });
           return {
             text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
@@ -836,6 +838,7 @@ export async function registerHerTools(
         description: "发一张表情。名字要跟库里的对得上（先用 list_stickers 看一眼）。",
         parameters: {
           name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
+          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -852,7 +855,8 @@ export async function registerHerTools(
           const file = join(homeDir, "stickers", hit);
           try {
             const bytes = await readFile(file);
-            const result = await sendSticker(bytes.toString("base64"), hit);
+            const to = String(args.to ?? "").trim();
+            const result = await sendSticker(bytes.toString("base64"), hit, to === "" ? undefined : to);
             extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });
             return {
               text: result.ok ? `发了「${hit}」` : "没发出去（" + (result.reason ?? "QQ 没连着或不知道发给谁") + "）。",

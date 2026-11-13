@@ -24,6 +24,10 @@ export interface QqBridge {
   reply(text: string, groupId?: string): Promise<{ ok: boolean; reason?: string }>;
   /** 发一张图（base64）。 */
   replyImage(base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
+  /** 指定发给谁：群号或 QQ 号。 */
+  replyTo(kind: "private" | "group", id: string, text: string): Promise<{ ok: boolean; reason?: string }>;
+  /** 指定发给谁（图片）。 */
+  replyImageTo(kind: "private" | "group", id: string, base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
   connected(): boolean;
   /** 最近跟她说话的人。 */
   lastUser(): string | null;
@@ -101,56 +105,76 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
   setTimeout(refreshGroupNames, 3000);
   setInterval(refreshGroupNames, 10 * 60_000);
 
+  const sendTextTo = async (
+    kind: "private" | "group",
+    id: string,
+    text: string,
+  ): Promise<{ ok: boolean; reason?: string }> => {
+    if (kind === "group") {
+      try {
+        const response = (await client.call("send_group_msg", {
+          group_id: Number(id),
+          message: text,
+        })) as { status?: string; retcode?: number; message?: string } | null;
+        if (response?.status === "ok") return { ok: true };
+        options.onLog?.({
+          event: "qq-group-send-failed",
+          retcode: response?.retcode ?? null,
+          message: String(response?.message ?? "").slice(0, 160),
+        });
+        const muted = await mutedUntil(client, Number(id));
+        return {
+          ok: false,
+          reason:
+            muted === null
+              ? "群发送失败（" + String(response?.retcode ?? "?") + "）"
+              : "我在这个群里被禁言到 " + muted,
+        };
+      } catch (error) {
+        return { ok: false, reason: String(error).slice(0, 80) };
+      }
+    }
+    return client.sendPrivate(id, text) ? { ok: true } : { ok: false, reason: "QQ 没连着" };
+  };
+
+  const sendImageTo = async (
+    kind: "private" | "group",
+    id: string,
+    base64: string,
+    name?: string,
+  ): Promise<{ ok: boolean; reason?: string }> => {
+    if (kind === "group") {
+      const result = await client.sendGroupImage(id, base64, name);
+      if (!result.ok) {
+        const muted = await mutedUntil(client, Number(id));
+        return {
+          ok: false,
+          reason: muted === null ? (result.reason ?? "群发送失败") : "我在这个群里被禁言到 " + muted,
+        };
+      }
+      return { ok: true };
+    }
+    return client.sendImage(id, base64, name) ? { ok: true } : { ok: false, reason: "QQ 没连着" };
+  };
+
   return {
-    groupName: (groupId) => groupNames.get(groupId) ?? null,
-    reply: async (text, groupId) => {
-      const where =
-        groupId === undefined ? target : ({ kind: "group" as const, id: groupId });
+    groupName: (groupId: string) => groupNames.get(groupId) ?? null,
+    reply: async (text: string, groupId?: string) => {
+      const where = groupId === undefined ? target : ({ kind: "group" as const, id: groupId });
       if (where === null) return { ok: false, reason: "不知道发给谁" };
-      if (where.kind === "group") {
-        try {
-          const response = (await client.call("send_group_msg", {
-            group_id: Number(where.id),
-            message: text,
-          })) as { status?: string; retcode?: number; message?: string } | null;
-          if (response?.status === "ok") return { ok: true };
-          options.onLog?.({
-            event: "qq-group-send-failed",
-            retcode: response?.retcode ?? null,
-            message: String(response?.message ?? "").slice(0, 160),
-          });
-          const muted = await mutedUntil(client, Number(where.id));
-          return {
-            ok: false,
-            reason:
-              muted === null
-                ? "群发送失败（" + String(response?.retcode ?? "?") + "）"
-                : "我在这个群里被禁言到 " + muted,
-          };
-        } catch (error) {
-          return { ok: false, reason: String(error).slice(0, 80) };
-        }
-      }
-      return client.sendPrivate(where.id, text) ? { ok: true } : { ok: false, reason: "QQ 没连着" };
+      return sendTextTo(where.kind, where.id, text);
     },
-    replyImage: async (base64, name) => {
+    replyTo: async (kind: "private" | "group", id: string, text: string) => sendTextTo(kind, id, text),
+    replyImage: async (base64: string, name?: string) => {
       if (target === null) return { ok: false, reason: "不知道发给谁" };
-      if (target.kind === "group") {
-        const result = await client.sendGroupImage(target.id, base64, name);
-        if (!result.ok) {
-          const muted = await mutedUntil(client, Number(target.id));
-          return { ok: false, reason: muted === null ? (result.reason ?? "群发送失败") : "我在这个群里被禁言到 " + muted };
-        }
-        return { ok: true };
-      }
-      return client.sendImage(target.id, base64, name)
-        ? { ok: true }
-        : { ok: false, reason: "QQ 没连着" };
+      return sendImageTo(target.kind, target.id, base64, name);
     },
+    replyImageTo: async (kind: "private" | "group", id: string, base64: string, name?: string) =>
+      sendImageTo(kind, id, base64, name),
     connected: () => client.connected(),
     lastUser: () => lastUser,
     lastTarget: () => target,
-    setTarget: (next) => {
+    setTarget: (next: { kind: "private" | "group"; id: string }) => {
       target = next;
     },
     stop: () => client.stop(),

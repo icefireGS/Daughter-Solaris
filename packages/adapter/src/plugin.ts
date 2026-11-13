@@ -2246,9 +2246,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null
         ? {}
         : {
-            sendQq: (text: string) => {
+            sendQq: (text: string, to?: string) => {
               rememberTurn("assistant", text);
-              return bridgeRef.reply(text);
+              const targetId = (to ?? "").trim();
+              if (targetId === "") return bridgeRef.reply(text);
+              const groups = config.qq?.groups ?? [];
+              const kind = groups.includes(targetId) ? "group" : "private";
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "qq-explicit-target",
+                kind,
+                id: targetId,
+              });
+              return bridgeRef.replyTo(kind, targetId, text);
             },
           }),
       listStickers: async () => {
@@ -2270,8 +2280,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return [];
         }
       },
-      sendSticker: async (base64: string, name?: string) =>
-        bridgeRef === null ? { ok: false, reason: "QQ 没连着" } : bridgeRef.replyImage(base64, name),
+      sendSticker: async (base64: string, name?: string, to?: string) => {
+        if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
+        const targetId = (to ?? "").trim();
+        if (targetId === "") return bridgeRef.replyImage(base64, name);
+        const groups = config.qq?.groups ?? [];
+        const kind = groups.includes(targetId) ? "group" : "private";
+        return bridgeRef.replyImageTo(kind, targetId, base64, name);
+      },
       onLook: () => {
         markAction();
         void (async () => {
