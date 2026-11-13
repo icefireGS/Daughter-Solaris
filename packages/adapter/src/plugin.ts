@@ -121,6 +121,7 @@ import { registerHerTools } from "./tools.js";
 import { createHttpLlm } from "@daughter/llm";
 import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { webFetch } from "./web.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
   MouthQueue,
@@ -2532,6 +2533,87 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   }
 
+  /** 她的技能库：~/daughter/skills。 */
+  const skillsRoot = joinPath(homeDir, "skills");
+  const listSkills = async (): Promise<Array<{ name: string; description: string; path: string }>> => {
+    const out: Array<{ name: string; description: string; path: string }> = [];
+    try {
+      await mkdir(skillsRoot, { recursive: true });
+      const entries = await readdir(skillsRoot, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith(".")) continue;
+        if (entry.isDirectory()) {
+          const file = joinPath(skillsRoot, entry.name, "SKILL.md");
+          try {
+            const text = await readFile(file, "utf8");
+            out.push({ name: entry.name, description: describeSkill(text), path: file });
+          } catch {
+            // 没有 SKILL.md 就不是技能
+          }
+        } else if (entry.isFile() && entry.name.endsWith(".md")) {
+          const file = joinPath(skillsRoot, entry.name);
+          const text = await readFile(file, "utf8").catch(() => "");
+          out.push({ name: entry.name.slice(0, -3), description: describeSkill(text), path: file });
+        }
+      }
+    } catch {
+      // 空库
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const describeSkill = (text: string): string => {
+    const match = text.match(/^---[\s\S]*?description:\s*(.+)$/m);
+    if (match !== null && match[1] !== undefined) return match[1].trim().replace(/^["']|["']$/g, "").slice(0, 80);
+    const first = text.split("\n").find((line) => line.trim() !== "" && !line.startsWith("---"));
+    return (first ?? "").replace(/^#+\s*/, "").slice(0, 80);
+  };
+  const readSkill = async (name: string): Promise<{ ok: boolean; text?: string; error?: string }> => {
+    const safe = name.replace(/[^\w\u4e00-\u9fa5-]/g, "").slice(0, 60);
+    if (safe === "") return { ok: false, error: "技能名不对" };
+    for (const candidate of [joinPath(skillsRoot, safe, "SKILL.md"), joinPath(skillsRoot, safe + ".md")]) {
+      try {
+        const text = await readFile(candidate, "utf8");
+        return { ok: true, text: text.slice(0, 20_000) };
+      } catch {
+        // 试下一个
+      }
+    }
+    return { ok: false, error: "没有这个技能" };
+  };
+  const installSkill = async (
+    name: string,
+    source: { url?: string; content?: string },
+  ): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    const safe = name.trim().replace(/[^\w\u4e00-\u9fa5-]/g, "-").replace(/-+/g, "-").slice(0, 60);
+    if (safe === "") return { ok: false, error: "技能名不对" };
+    let body = source.content ?? "";
+    if (body.trim() === "" && source.url !== undefined) {
+      const fetched = await webFetch(source.url).catch((error: unknown) => ({ ok: false, text: String(error) }));
+      if (fetched.ok !== true) return { ok: false, error: "抓取失败" };
+      body = fetched.text;
+    }
+    if (body.trim() === "") return { ok: false, error: "内容是空的" };
+    if (!body.startsWith("---")) {
+      body = "---\nname: " + safe + "\ndescription: " + safe + "\n---\n\n" + body;
+    }
+    const dir = joinPath(skillsRoot, safe);
+    const file = joinPath(dir, "SKILL.md");
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(file, body.slice(0, 200_000), "utf8");
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "skill-installed",
+        name: safe,
+        chars: body.length,
+        source: source.url === undefined ? "text" : "url",
+      });
+      return { ok: true, path: file };
+    } catch (error) {
+      return { ok: false, error: String(error).slice(0, 120) };
+    }
+  };
+
   // 她的工具面：只注册到「她自己」那个 agent 的工具面上。
   // 全局注册会让所有会话都看得见她的工具（含别人的会话），这是不允许的。
   const toolsRegistered = new WeakSet<object>();
@@ -2608,6 +2690,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       renderMermaid,
       renderChildDrawing,
+      listSkills,
+      readSkill,
+      installSkill,
       renderCode,
       sendImageFile: async (path: string, to?: string) => {
         try {

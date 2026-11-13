@@ -297,6 +297,12 @@ export interface ToolExtras {
   hasPendingFeel?: () => boolean;
   /** 把她写的 mermaid 渲染成 PNG。 */
   renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** 看她自己的技能库。 */
+  listSkills?: () => Promise<Array<{ name: string; description: string; path: string }>>;
+  /** 读一个技能的 SKILL.md。 */
+  readSkill?: (name: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  /** 装一个技能：给 URL 或正文。 */
+  installSkill?: (name: string, source: { url?: string; content?: string }) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 生成五岁小孩那种蜡笔画。 */
   renderChildDrawing?: (scene: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 执行她自己写的画图代码（HTML/JS）并截图。 */
@@ -564,6 +570,67 @@ export async function registerHerTools(
           const result = await renderCode(code.slice(0, 200_000), name === "" ? "code-" + Date.now().toString(36) : name);
           if (!result.ok) return { text: "没画成：" + (result.error ?? "渲染失败") };
           return { text: "画好了：" + result.path };
+        },
+      }),
+    );
+  }
+
+  if (extras.listSkills !== undefined && extras.readSkill !== undefined && extras.installSkill !== undefined) {
+    const listSkills = extras.listSkills;
+    const readSkill = extras.readSkill;
+    const installSkill = extras.installSkill;
+
+    host.register(
+      defineTool({
+        name: "list_skills",
+        description: "看她自己现在装了哪些技能（名字、一句话说明、路径）。",
+        parameters: {},
+        output: textOut,
+        execute: async () => {
+          const skills = await listSkills();
+          if (skills.length === 0) return { text: "技能库是空的。" };
+          return {
+            text: skills.map((item) => "- " + item.name + "：" + item.description + "（" + item.path + "）").join("\n"),
+          };
+        },
+      }),
+    );
+
+    host.register(
+      defineTool({
+        name: "use_skill",
+        description: "读一个技能的完整说明（SKILL.md），照着做。",
+        parameters: { name: { type: "string", required: true, description: "技能名" } },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const result = await readSkill(String(args.name ?? "").trim());
+          return { text: result.ok ? (result.text ?? "") : "没读到：" + (result.error ?? "没有这个技能") };
+        },
+      }),
+    );
+
+    host.register(
+      defineTool({
+        name: "install_skill",
+        description:
+          "给她自己装一个技能：写一个 SKILL.md 到技能库。source 可以是 URL（会抓取正文），也可以直接给 markdown 正文。",
+        parameters: {
+          name: { type: "string", required: true, description: "技能名（英文/数字/-_）" },
+          url: { type: "string", description: "SKILL.md 的网址（可选）" },
+          content: { type: "string", description: "SKILL.md 正文（可选；和 url 二选一）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const name = String(args.name ?? "").trim();
+          const url = String(args.url ?? "").trim();
+          const content = String(args.content ?? "");
+          if (name === "") return { text: "没有说技能叫什么。" };
+          if (url === "" && content.trim() === "") return { text: "没有给内容，也没有给网址。" };
+          const result = await installSkill(name, {
+            ...(url === "" ? {} : { url }),
+            ...(content.trim() === "" ? {} : { content }),
+          });
+          return { text: result.ok ? "装好了：" + result.path : "没装成：" + (result.error ?? "写入失败") };
         },
       }),
     );
