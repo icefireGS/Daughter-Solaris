@@ -595,7 +595,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         { timeout: 60_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
       );
       const info = await stat(out);
-      if (info.size < 5000) return { ok: false, error: "画出来是空的（可能代码报错）" };
+      if (info.size < 800) return { ok: false, error: "画出来几乎是空的（可能代码报错）" };
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "code-drawing",
