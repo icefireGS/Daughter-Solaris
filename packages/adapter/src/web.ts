@@ -4,6 +4,10 @@
  * 不依赖额外 key；失败就明确返回失败，不编结果。
  */
 
+import { execFile } from "node:child_process";
+import { createConnection } from "node:net";
+import { promisify } from "node:util";
+
 export interface SearchHit {
   title: string;
   url: string;
@@ -121,16 +125,136 @@ export function parseDuckDuckGoLite(html: string, limit: number): SearchHit[] {
   return hits;
 }
 
-async function get(url: string): Promise<Response> {
-  return fetch(url, {
-    headers: {
-      "user-agent": UA,
-      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
-      referer: "https://www.bing.com/",
-    },
+const execFileAsync = promisify(execFile);
+const PROXY = process.env.SOLARIS_HTTP_PROXY ?? "http://127.0.0.1:7890";
+let proxyCheckedAt = 0;
+let proxyUp = false;
+
+/** 本机代理（cloudss 之类）开着没有？30 秒缓存一次。 */
+async function proxyAvailable(): Promise<boolean> {
+  if (Date.now() - proxyCheckedAt < 30_000) return proxyUp;
+  proxyCheckedAt = Date.now();
+  const port = Number(new URL(PROXY).port || "7890");
+  proxyUp = await new Promise<boolean>((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+    socket.setTimeout(600, () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+  return proxyUp;
+}
+
+const BROWSER_HEADERS = {
+  "user-agent": UA,
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+  referer: "https://www.bing.com/",
+};
+
+interface HttpResult {
+  ok: boolean;
+  status: number;
+  body: string;
+  contentType: string;
+  viaProxy: boolean;
+  error?: string;
+}
+
+async function directGet(url: string): Promise<HttpResult> {
+  const response = await fetch(url, {
+    headers: BROWSER_HEADERS,
     signal: AbortSignal.timeout(15_000),
   });
+  let body = "";
+  try {
+    body = await response.text();
+  } catch {
+    body = "";
+  }
+  return {
+    ok: response.ok,
+    status: response.status,
+    body,
+    contentType: response.headers.get("content-type") ?? "",
+    viaProxy: false,
+  };
+}
+
+/** 走本机代理抓（系统 curl，失败返回 error）。 */
+async function proxyGet(url: string): Promise<HttpResult> {
+  const marker = "\n__SOLARIS_STATUS__";
+  try {
+    const { stdout } = await execFileAsync(
+      "curl.exe",
+      [
+        "-s",
+        "--max-time",
+        "25",
+        "-L",
+        "-A",
+        UA,
+        "-H",
+        "accept-language: zh-CN,zh;q=0.9,en;q=0.8",
+        "-x",
+        PROXY,
+        "-w",
+        marker + "%{http_code}\\n",
+        url,
+      ],
+      { maxBuffer: 6 * 1024 * 1024, timeout: 30_000, windowsHide: true },
+    );
+    const at = stdout.lastIndexOf(marker);
+    if (at < 0) return { ok: false, status: 0, body: "", contentType: "", viaProxy: true, error: "代理请求失败" };
+    const status = Number(stdout.slice(at + marker.length).trim());
+    const body = stdout.slice(0, at);
+    return {
+      ok: status >= 200 && status < 400,
+      status,
+      body,
+      contentType: body.includes("<html") || body.includes("<!DOCTYPE") ? "text/html" : "text/plain",
+      viaProxy: true,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      body: "",
+      contentType: "",
+      viaProxy: true,
+      error: String(error).slice(0, 120),
+    };
+  }
+}
+
+/** 先直连；直连失败/被挡/空壳时，若本机代理开着就走代理重试。 */
+async function get(url: string): Promise<HttpResult> {
+  let direct: HttpResult | null = null;
+  try {
+    direct = await directGet(url);
+    if (direct.ok && direct.body.length >= 200) return direct;
+  } catch (error) {
+    direct = {
+      ok: false,
+      status: 0,
+      body: "",
+      contentType: "",
+      viaProxy: false,
+      error: String(error).slice(0, 120),
+    };
+  }
+
+  if (await proxyAvailable()) {
+    const proxied = await proxyGet(url);
+    if (proxied.ok && proxied.body.length >= 200) return proxied;
+    if (direct === null || direct.body.length < 200) return proxied;
+  }
+  return direct ?? { ok: false, status: 0, body: "", contentType: "", viaProxy: false, error: "请求失败" };
 }
 
 /** 最近搜索结果的摘要：页面抓不到时，至少还能把摘要给她。 */
@@ -164,7 +288,7 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
         lastError = "搜索服务返回 " + response.status;
         continue;
       }
-      const html = await response.text();
+      const html = response.body;
       const hits = source.parse(html, limit);
       if (hits.length > 0) {
         rememberSnippets(hits);
@@ -201,11 +325,11 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
       }
       return { ok: false, title: "", text: "", error };
     }
-    const type = response.headers.get("content-type") ?? "";
+    const type = response.contentType;
     if (!type.includes("html") && !type.includes("text")) {
       return { ok: false, title: "", text: "", error: "不是网页（" + type.slice(0, 40) + "）" };
     }
-    const html = (await response.text()).slice(0, 400_000);
+    const html = response.body.slice(0, 400_000);
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3000);
