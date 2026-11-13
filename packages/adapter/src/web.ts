@@ -123,7 +123,12 @@ export function parseDuckDuckGoLite(html: string, limit: number): SearchHit[] {
 
 async function get(url: string): Promise<Response> {
   return fetch(url, {
-    headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml" },
+    headers: {
+      "user-agent": UA,
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+      referer: "https://www.bing.com/",
+    },
     signal: AbortSignal.timeout(15_000),
   });
 }
@@ -161,7 +166,16 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
   if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "不是 http(s) 地址。" };
   try {
     const response = await get(target);
-    if (!response.ok) return { ok: false, title: "", text: "", error: "页面返回 " + response.status };
+    if (!response.ok) {
+      const status = response.status;
+      const error =
+        status === 403 || status === 401
+          ? "站点拒绝抓取（" + status + "，反爬）；可以改用 web_search 看摘要"
+          : status === 429
+            ? "被限流了（429）"
+            : "页面返回 " + status;
+      return { ok: false, title: "", text: "", error };
+    }
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("html") && !type.includes("text")) {
       return { ok: false, title: "", text: "", error: "不是网页（" + type.slice(0, 40) + "）" };
@@ -170,6 +184,9 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3000);
+    if (text.length < 200) {
+      return { ok: false, title, text: "", error: "页面是脚本渲染的空壳，抓不到正文；可以用搜索结果里的摘要" };
+    }
     return { ok: true, title, text };
   } catch (error) {
     return { ok: false, title: "", text: "", error: String(error).slice(0, 120) };
