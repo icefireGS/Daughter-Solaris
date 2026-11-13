@@ -2338,14 +2338,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const emotion = await readEmotion(nodeFileSystem, homeDir, now);
           await saveEmotion(nodeFileSystem, homeDir, {
             ...emotion,
-            loneliness: Math.min(1, emotion.loneliness + 0.15),
+            loneliness: Math.min(1, emotion.loneliness + 0.2),
             at: now.getTime(),
           });
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "emotion-event",
             what: "woke-alone",
-            intensity: 0.15,
+            intensity: 0.2,
           });
         } catch {
           // 情绪写失败也照常叫她
