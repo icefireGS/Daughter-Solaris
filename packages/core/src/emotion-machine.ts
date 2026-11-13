@@ -212,7 +212,7 @@ export function applyScaled(
  */
 export function bodyDrift(
   state: EmotionState,
-  body: { fullness: number; fatigue: number; hour: number },
+  body: { fullness: number; fatigue: number; hour: number; stamina?: number },
   hours: number,
 ): EmotionState {
   if (hours <= 0) return state;
@@ -227,6 +227,15 @@ export function bodyDrift(
     valence -= 0.05 * hours;
     anxiety += 0.03 * hours;
   }
+
+  // 精力跟着身体走：体力高、疲劳低时回得快，反之被拖下去
+  const stamina = body.stamina ?? 0.5;
+  const target = clamp(
+    0.15 + 0.85 * stamina * (1 - 0.55 * body.fatigue) * (0.6 + 0.4 * body.fullness),
+    0,
+    1,
+  );
+  energy += (target - energy) * Math.min(0.5, 0.35 * hours);
 
   // 深夜（23 点到凌晨 5 点）：精力往下掉
   if (body.hour >= 23 || body.hour < 5) energy -= 0.04 * hours;

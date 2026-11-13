@@ -133,7 +133,7 @@ export async function tickEmotion(
   if (body !== null) {
     next = bodyDrift(
       next,
-      { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours() },
+      { fullness: body.fullness, fatigue: body.fatigue, hour: now.getHours(), stamina: body.stamina },
       1 / 60, // 心跳每分钟一次，折成小时
     );
   }
@@ -153,15 +153,16 @@ export async function tickEmotion(
 async function readBody(
   fs: FileSystemPort,
   homeDir: string,
-): Promise<{ fullness: number; fatigue: number } | null> {
+): Promise<{ fullness: number; fatigue: number; stamina: number } | null> {
   try {
     const raw = JSON.parse(await fs.readFile(homePath(homeDir, "state.json"))) as {
-      body?: { fullness?: number; fatigue?: number };
+      body?: { fullness?: number; fatigue?: number; stamina?: number };
     };
     const fullness = raw.body?.fullness;
     const fatigue = raw.body?.fatigue;
+    const stamina = raw.body?.stamina;
     if (typeof fullness !== "number" || typeof fatigue !== "number") return null;
-    return { fullness, fatigue };
+    return { fullness, fatigue, stamina: typeof stamina === "number" ? stamina : 0.5 };
   } catch {
     return null;
   }

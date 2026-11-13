@@ -91,6 +91,18 @@ describe("身体拖着情绪", () => {
     expect(tired.anxiety).toBeGreaterThan(calm.anxiety);
   });
 
+  it("体力低、疲劳高会把精力拖下去", () => {
+    const calm = { ...EMOTION_BASELINE, energy: 0.8 };
+    const low = bodyDrift(calm, { fullness: 1, fatigue: 0.8, hour: 12, stamina: 0.2 }, 2);
+    expect(low.energy).toBeLessThan(0.8);
+  });
+
+  it("体力高时精力往回走", () => {
+    const calm = { ...EMOTION_BASELINE, energy: 0.3 };
+    const rested = bodyDrift(calm, { fullness: 1, fatigue: 0, hour: 12, stamina: 0.9 }, 2);
+    expect(rested.energy).toBeGreaterThan(0.3);
+  });
+
   it("深夜精力往下掉", () => {
     const calm = { ...EMOTION_BASELINE, energy: 0.8 };
     const late = bodyDrift(calm, { fullness: 1, fatigue: 0, hour: 1 }, 3);

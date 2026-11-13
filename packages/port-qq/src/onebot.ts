@@ -47,6 +47,8 @@ export interface InboundMessage {
   images: number;
   /** 图在哪（file:// 或 http(s)://）。取不到的为空。 */
   imageSources: string[];
+  /** NapCat 的图片文件名，用来走 get_image 取回本地图。 */
+  imageFiles: string[];
 }
 
 const PLACEHOLDER: Record<string, string> = {
@@ -157,6 +159,10 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     .map((segment) => segment.data?.["url"] ?? segment.data?.["file"])
     .filter((value): value is string => typeof value === "string" && value !== "");
 
+  const imageFiles = imageSegments
+    .map((segment) => segment.data?.["file"])
+    .filter((value): value is string => typeof value === "string" && value !== "");
+
   const parsed = Array.isArray(event.message)
     ? segmentsToText(event.message, ownId)
     : stripCqCodes(event.raw_message ?? (typeof event.message === "string" ? event.message : ""), ownId);
@@ -176,6 +182,7 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     forwardIds,
     images,
     imageSources,
+    imageFiles,
   };
 }
 

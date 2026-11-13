@@ -33,6 +33,8 @@ export interface QqBridge {
   lastUser(): string | null;
   /** 最近的对话目标：私聊就是 QQ 号，群聊就是群号。 */
   lastTarget(): { kind: "private" | "group"; id: string } | null;
+  /** 用 NapCat 的 get_image 取回图片（base64 或本地路径）。 */
+  imageBase64(file: string): Promise<{ ok: boolean; base64?: string; path?: string; raw?: string; error?: string }>;
   /** 群名（拿不到就 null）。 */
   groupName(groupId: string): string | null;
   /** 标记"现在该往这里回"（投递群消息时用）。 */
@@ -158,6 +160,24 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
   };
 
   return {
+    imageBase64: async (file: string) => {
+      try {
+        const response = (await client.call("get_image", { file }, 8_000)) as {
+          data?: { base64?: string; file?: string };
+        };
+        const data = response?.data;
+        const base64 =
+          typeof data?.base64 === "string"
+            ? data.base64.replace(/^base64:\/\//, "")
+            : typeof data?.file === "string" && data.file.startsWith("base64://")
+              ? data.file.slice("base64://".length)
+              : "";
+        const path = typeof data?.file === "string" && !data.file.startsWith("base64://") ? data.file : undefined;
+        return { ok: base64 !== "" || path !== undefined, base64, path, raw: JSON.stringify(response).slice(0, 200) };
+      } catch (error) {
+        return { ok: false, error: String(error).slice(0, 120) };
+      }
+    },
     groupName: (groupId: string) => groupNames.get(groupId) ?? null,
     reply: async (text: string, groupId?: string) => {
       const where = groupId === undefined ? target : ({ kind: "group" as const, id: groupId });

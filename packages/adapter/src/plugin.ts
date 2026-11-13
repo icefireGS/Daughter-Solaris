@@ -515,25 +515,180 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 一条消息最多带几张图给她看（群/私聊一致）。 */
   const MAX_MESSAGE_IMAGES = 2;
 
-  const withImages = async (text: string, urls: string[]): Promise<unknown[]> => {
-    const plain = [{ type: "text", text }];
-    if (urls.length === 0 || attachmentsService === undefined) return plain;
-    const parts: unknown[] = [{ type: "text", text }];
-    for (const url of urls.slice(0, MAX_MESSAGE_IMAGES)) {
+  /** 在 NTQQ 本地缓存里按文件 hash 找图（NapCat 的 file 名就是 hash）。 */
+  const findCachedImage = async (file: string): Promise<Buffer | null> => {
+    const base = file.replace(/\.[^.]+$/, "").toLowerCase();
+    if (base.length < 16) return null;
+    const root = joinPath(process.env.USERPROFILE ?? "", "Documents", "Tencent Files");
+    const matches = async (dir: string): Promise<Buffer | null> => {
       try {
-        const response = await fetch(url);
-        if (!response.ok) continue;
-        const bytes = Buffer.from(await response.arrayBuffer());
-        const mediaType = response.headers.get("content-type") ?? "image/jpeg";
-        parts.push({ type: "image", data: bytes.toString("base64"), mediaType });
+        const entries = await readdir(dir);
+        for (const name of entries) {
+          const bare = name.replace(/\.[^.]+$/, "").toLowerCase();
+          if (bare === base || bare.startsWith(base + "_")) {
+            return await readFile(joinPath(dir, name)).catch(() => null);
+          }
+        }
       } catch {
-        // 下载失败就只发文字
+        // 目录不存在
       }
+      return null;
+    };
+    try {
+      const accounts = await readdir(root, { withFileTypes: true });
+      for (const account of accounts) {
+        if (!account.isDirectory()) continue;
+        const nt = joinPath(root, account.name, "nt_qq", "nt_data");
+        const months = await readdir(joinPath(nt, "Pic")).catch(() => [] as string[]);
+        for (const month of months.slice(-4)) {
+          for (const kind of ["Ori", "Thumb"]) {
+            const found = await matches(joinPath(nt, "Pic", month, kind));
+            if (found !== null) return found;
+          }
+        }
+        const emojiMonths = await readdir(joinPath(nt, "Emoji", "emoji-recv")).catch(() => [] as string[]);
+        for (const month of emojiMonths.slice(-4)) {
+          const found = await matches(joinPath(nt, "Emoji", "emoji-recv", month, "Ori"));
+          if (found !== null) return found;
+        }
+        for (const kind of ["Ori", "Thumb"]) {
+          const found = await matches(joinPath(nt, "Emoji", "personal_emoji", kind));
+          if (found !== null) return found;
+        }
+      }
+    } catch {
+      // 没有本地缓存
     }
+    return null;
+  };
+
+  const isImageBytes = (bytes: Buffer): boolean =>
+    (bytes[0] === 0x89 && bytes[1] === 0x50) ||
+    (bytes[0] === 0xff && bytes[1] === 0xd8) ||
+    (bytes[0] === 0x47 && bytes[1] === 0x49) ||
+    (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45);
+
+  const withImages = async (text: string, refs: Array<{ url: string; file?: string }>): Promise<unknown[]> => {
+    const plain = [{ type: "text", text }];
+    if (refs.length === 0 || attachmentsService === undefined) return plain;
+    const parts: unknown[] = [{ type: "text", text }];
+    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
+    for (const ref of refs.slice(0, MAX_MESSAGE_IMAGES)) {
+      const url = ref.url.replace(/&amp;/g, "&");
+      let bytes: Buffer | null = null;
+      let mediaType = "image/jpeg";
+      try {
+        const response = await fetch(url, {
+          headers: { "user-agent": ua, referer: "https://q.qq.com/" },
+        });
+        if (response.ok) {
+          bytes = Buffer.from(await response.arrayBuffer());
+          mediaType = response.headers.get("content-type") ?? mediaType;
+        } else {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "image-fetch-http",
+            status: response.status,
+          });
+        }
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "image-fetch-error",
+          error: String(error).slice(0, 120),
+        });
+      }
+
+      if (bytes === null || bytes.length === 0) {
+        // Node fetch 被 QQ 图床挡时，退回本机 curl（带 UA/Referer）
+        try {
+          const tmp = joinPath(homeDir, "made", ".incoming-image.bin");
+          await mkdir(joinPath(homeDir, "made"), { recursive: true });
+          await execFileAsync(
+            "curl.exe",
+            ["-sS", "-L", "-A", ua, "-e", "https://q.qq.com/", "--max-time", "20", "-o", tmp, url],
+            { timeout: 25_000, windowsHide: true, maxBuffer: 1024 * 1024 },
+          );
+          const info = await stat(tmp);
+          if (info.size > 0) {
+            bytes = await readFile(tmp);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "image-fetch-curl",
+              bytes: info.size,
+            });
+          }
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "image-fetch-curl-failed",
+            error: String(error).slice(0, 120),
+          });
+        }
+      }
+
+      if (bytes !== null && bytes.length > 0 && !isImageBytes(bytes)) {
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "image-bad-bytes", bytes: bytes.length });
+        bytes = null;
+      }
+
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "image-ref",
+        hasFile: ref.file !== undefined,
+      });
+      if ((bytes === null || bytes.length === 0) && ref.file !== undefined && bridge !== null) {
+        const got = (await bridge.imageBase64(ref.file).catch(() => ({ ok: false }))) as { ok: boolean; base64?: string; path?: string; raw?: string; error?: string };
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "image-getapi",
+          ok: got.ok === true,
+          raw: got.raw ?? got.error ?? "",
+        });
+        if (got.base64 !== undefined && got.base64 !== "") {
+          bytes = Buffer.from(got.base64, "base64");
+        } else if (got.path !== undefined) {
+          bytes = await readFile(got.path).catch(() => null);
+        }
+      }
+
+      if ((bytes === null || bytes.length === 0) && ref.file !== undefined) {
+        const cached = await findCachedImage(ref.file);
+        if (cached !== null && isImageBytes(cached)) {
+          bytes = cached;
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "image-local-cache",
+            bytes: cached.length,
+          });
+        }
+      }
+
+      if (bytes === null || bytes.length === 0) continue;
+      if (!isImageBytes(bytes)) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "image-bad-bytes",
+          bytes: bytes.length,
+        });
+        continue;
+      }
+      parts.push({ type: "image", data: bytes.toString("base64"), mediaType });
+    }
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "image-parts",
+      images: parts.length - 1,
+    });
     if (parts.length === 1) return plain;
     try {
       return await attachmentsService.admitPromptContent(parts);
-    } catch {
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "image-admit-failed",
+        error: String(error).slice(0, 120),
+      });
       return plain;
     }
   };
@@ -698,16 +853,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const describeImages = (message: {
     text: string;
     imageSources: string[];
+    imageFiles?: string[];
     userId: string;
     kind: "private" | "group";
     groupId: string | null;
     card: string | null;
     nickname: string | null;
-  }): { text: string; refs: Array<{ token: string; url: string; label: string }>; note: string } => {
+  }): { text: string; refs: Array<{ token: string; url: string; label: string; file?: string }>; note: string } => {
     const urls = message.imageSources ?? [];
     if (urls.length === 0) return { text: message.text, refs: [], note: "" };
     const label = imageLabelOf(message);
-    const refs = urls.map((url, index) => ({ token: imageToken(index), url, label }));
+    const refs = urls.map((url, index) => ({ token: imageToken(index), url, label, file: message.imageFiles?.[index] }));
     let used = 0;
     const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? "[" + refs[used++]!.token + "]" : "[图片]"));
     const tail = refs.slice(used).map((ref) => "[" + ref.token + "]").join(" ");
@@ -2310,7 +2466,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     string,
     {
       lines: string[];
-      images: Array<{ url: string; from: string; token?: string }>;
+      images: Array<{ url: string; from: string; token?: string; file?: string }>;
       extra: Array<{ token: string; url: string }>;
       firstAt: number;
     }
@@ -2359,7 +2515,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
       if (buf.lines.some((line) => line.startsWith("【叫我】"))) setPendingFeel();
-      const content = await withImages(text, buf.images.map((img) => img.url));
+      const content = await withImages(text, buf.images.map((img) => ({ url: img.url, file: img.file })));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -2434,7 +2590,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             buf.lines.push("【叫我】" + senderLabel(message.userId, who) + "：" + mentionDesc.text);
             for (const ref of mentionDesc.refs) {
               if (buf.images.length < MAX_MESSAGE_IMAGES) {
-                buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
+                buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
               } else {
                 buf.extra.push({ token: ref.token, url: ref.url });
               }
@@ -2457,7 +2613,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           buf.lines.push(`${senderLabel(message.userId, who)}：${groupDesc.text}`);
           for (const ref of groupDesc.refs) {
             if (buf.images.length < MAX_MESSAGE_IMAGES) {
-              buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
+              buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
             } else {
               buf.extra.push({ token: ref.token, url: ref.url });
             }
@@ -2495,7 +2651,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
-            const content = await withImages(incoming, described.refs.slice(0, 1).map((ref) => ref.url));
+            const content = await withImages(incoming, described.refs.slice(0, 1).map((ref) => ({ url: ref.url, file: ref.file })));
             where.followup({
               id: `qq-image-${Date.now().toString(36)}`,
               role: "user",
