@@ -551,8 +551,8 @@ export async function registerHerTools(
     }),
   );
 
-  if (extras.renderCode !== undefined) {
-    const renderCode = extras.renderCode;
+  if (false && extras.renderCode !== undefined) {
+    const renderCode = extras.renderCode as NonNullable<typeof extras.renderCode>;
     host.register(
       defineTool({
         name: "draw_code",
@@ -575,10 +575,10 @@ export async function registerHerTools(
     );
   }
 
-  if (extras.listSkills !== undefined && extras.readSkill !== undefined && extras.installSkill !== undefined) {
-    const listSkills = extras.listSkills;
-    const readSkill = extras.readSkill;
-    const installSkill = extras.installSkill;
+  if (false && extras.listSkills !== undefined && extras.readSkill !== undefined && extras.installSkill !== undefined) {
+    const listSkills = extras.listSkills as NonNullable<typeof extras.listSkills>;
+    const readSkill = extras.readSkill as NonNullable<typeof extras.readSkill>;
+    const installSkill = extras.installSkill as NonNullable<typeof extras.installSkill>;
 
     host.register(
       defineTool({
@@ -636,8 +636,8 @@ export async function registerHerTools(
     );
   }
 
-  if (extras.renderChildDrawing !== undefined) {
-    const renderChildDrawing = extras.renderChildDrawing;
+  if (false && extras.renderChildDrawing !== undefined) {
+    const renderChildDrawing = extras.renderChildDrawing as NonNullable<typeof extras.renderChildDrawing>;
     host.register(
       defineTool({
         name: "draw_child",
@@ -660,8 +660,8 @@ export async function registerHerTools(
     );
   }
 
-  if (extras.renderMermaid !== undefined) {
-    const renderMermaid = extras.renderMermaid;
+  if (false && extras.renderMermaid !== undefined) {
+    const renderMermaid = extras.renderMermaid as NonNullable<typeof extras.renderMermaid>;
     host.register(
       defineTool({
         name: "draw_mermaid",
