@@ -849,6 +849,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const IMAGE_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
   const imageToken = (index: number): string => "图" + (IMAGE_NUMS[index] ?? String(index + 1));
 
+  /** 把一条消息里的图号改成群批次里的连续编号（图一、图二、图三…）。 */
+  const rebindImageTokens = (
+    text: string,
+    refs: Array<{ token: string }>,
+    start: number,
+  ): string => {
+    let out = text;
+    refs.forEach((ref, index) => {
+      out = out.split(ref.token).join("\u0000" + index + "\u0000");
+    });
+    refs.forEach((ref, index) => {
+      const next = imageToken(start + index);
+      out = out.split("\u0000" + index + "\u0000").join(next);
+      ref.token = next;
+    });
+    return out;
+  };
+
   /** 把正文里的 [图片] 换成 图一/图二，并给出"图一来自谁"的说明。 */
   const describeImages = (message: {
     text: string;
@@ -2587,7 +2605,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             rememberTurn("user", message.text);
             const mentionDesc = describeImages(message);
             const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
-            buf.lines.push("【叫我】" + senderLabel(message.userId, who) + "：" + mentionDesc.text);
+            const mentionStart = buf.images.length + buf.extra.length;
+            const mentionText = rebindImageTokens(mentionDesc.text, mentionDesc.refs, mentionStart);
+            buf.lines.push("【叫我】" + senderLabel(message.userId, who) + "：" + mentionText);
             for (const ref of mentionDesc.refs) {
               if (buf.images.length < MAX_MESSAGE_IMAGES) {
                 buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
@@ -2610,7 +2630,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
           const groupDesc = describeImages(message);
-          buf.lines.push(`${senderLabel(message.userId, who)}：${groupDesc.text}`);
+          const groupStart = buf.images.length + buf.extra.length;
+          const groupText = rebindImageTokens(groupDesc.text, groupDesc.refs, groupStart);
+          buf.lines.push(`${senderLabel(message.userId, who)}：${groupText}`);
           for (const ref of groupDesc.refs) {
             if (buf.images.length < MAX_MESSAGE_IMAGES) {
               buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
