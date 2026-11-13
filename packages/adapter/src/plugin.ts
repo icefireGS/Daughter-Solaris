@@ -131,6 +131,7 @@ import {
   type ClientHandle,
 } from "@daughter/port-qq";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
+import { startDashboard } from "./dashboard.js";
 import { applyReflect } from "./reflect.js";
 import { lastUserText, messageText } from "./messages.js";
 import type { Mind } from "./mind.js";
@@ -229,6 +230,8 @@ export interface MindPluginConfig {
     sleepEndHour?: number;
     /** 设为 false 可关闭每日固定睡眠。 */
     fixedSleep?: boolean;
+    /** 状态页端口（默认 7788）。 */
+    statusPort?: number;
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
   observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence" };
@@ -2858,6 +2861,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } as unknown as HostContextLike;
 
   const mind = registerMind(recordingCtx, { homeDir });
+    const dashboard = startDashboard({
+      homeDir,
+      port: config.life?.statusPort ?? 7788,
+      runtime: () => ({
+        qqConnected: bridge?.connected() ?? false,
+        pendingQq: pendingQq.length,
+        pendingFeel: pendingFeelAt > 0,
+        lastWake: (() => { try { return Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0; } catch { return 0; } })(),
+        groups: [...groupBuf.entries()].map(([id, buf]) => ({ id, lines: buf.lines.length, images: buf.images.length })),
+      }),
+    });
+    stops.push(dashboard.stop);
+    appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dashboard-started", port: dashboard.port });
     const reflectHandle = applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
     if (typeof reflectHandle.dispose === "function") stops.push(reflectHandle.dispose);
     return mind;
