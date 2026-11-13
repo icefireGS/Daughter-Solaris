@@ -786,7 +786,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     const session = agent.session as {
       seq?: number;
-      snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown }>;
+      snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown; time?: number }>;
     };
     const seq = typeof session.seq === "number" ? session.seq : undefined;
     if (seq === undefined || typeof session.snapshotEvents !== "function") {
@@ -818,8 +818,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const now = new Date();
 
     const textOf = (payload: unknown): string => {
-      const data = payload as { message?: { content?: unknown } } | undefined;
-      const content = data?.message?.content;
+      const data = payload as { content?: unknown; message?: { content?: unknown } } | undefined;
+      const content = data?.message?.content ?? data?.content;
       if (!Array.isArray(content)) return "";
       const parts: string[] = [];
       for (const part of content) {
@@ -835,6 +835,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     for (const [offset, event] of events.entries()) {
       const eventSeq = cursor + offset;
       const type = event.type ?? "";
+      const eventNow = typeof event.time === "number" ? new Date(event.time) : now;
 
       // 压缩事件从她的会话流里直接检测（ctx.on 收不到 turn/end，压缩多半也一样）
       if (type === "compaction/start") {
@@ -888,7 +889,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await appendEventSafe(
         nodeFileSystem,
         ledger,
-        { now, timezone: "Asia/Shanghai" },
+        { now: eventNow, timezone: "Asia/Shanghai" },
         (id: string, ts: string) => ({
           v: 1,
           id,
@@ -1218,8 +1219,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
 
     const textOfEvent = (data: unknown): string => {
-      const message = (data as { message?: { content?: unknown } } | undefined)?.message;
-      const content = message?.content;
+      const flat = data as { content?: unknown; message?: { content?: unknown } } | undefined;
+      const content = flat?.message?.content ?? flat?.content;
       if (!Array.isArray(content)) return "";
       const parts: string[] = [];
       for (const part of content) {
@@ -3367,6 +3368,60 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       })();
     }, 5000);
     stops.push(() => clearInterval(mountWatch));
+
+    // 一次性回填：补记会话里的 user/message（扁平 content），不重复记 assistant。
+    const backfillWatch = setInterval(() => {
+      const request = joinPath(homeDir, "memory", ".ledger-backfill.request");
+      if (!existsSync(request)) return;
+      void (async () => {
+        try {
+          await unlink(request);
+        } catch {
+          // 已经拿走了
+        }
+        const agent = herAgent();
+        const session = agent?.session as
+          | { seq?: number; snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown }> }
+          | undefined;
+        if (session?.snapshotEvents === undefined || typeof session.seq !== "number") {
+          appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "ledger-backfill-failed", why: "no-session" });
+          return;
+        }
+        const events = session.snapshotEvents(0, session.seq);
+        const ledger = joinPath(homeDir, "memory", "events.ndjson");
+        let count = 0;
+        for (const [seq, event] of events.entries()) {
+          if (event.type !== "user/message") continue;
+          const data = event.data as { content?: unknown; message?: { content?: unknown } } | undefined;
+          const content = data?.message?.content ?? data?.content;
+          if (!Array.isArray(content)) continue;
+          const text = content
+            .map((part) => {
+              const item = part as { type?: string; text?: string };
+              return item.type === "text" && typeof item.text === "string" ? item.text.trim() : "";
+            })
+            .filter(Boolean)
+            .join("\n")
+            .trim();
+          if (text === "") continue;
+          await appendEventSafe(
+            nodeFileSystem,
+            ledger,
+            { now: new Date(), timezone: "Asia/Shanghai" },
+            (id: string, ts: string) => ({
+              v: 1,
+              id,
+              ts,
+              type: "turn",
+              data: { role: "user", text, source: "dsh", seq },
+            }),
+          ).catch(() => undefined);
+          count += 1;
+        }
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "ledger-backfilled", count });
+      })();
+    }, 5000);
+    stops.push(() => clearInterval(backfillWatch));
 
     const dashboard = startDashboard({
       homeDir,
