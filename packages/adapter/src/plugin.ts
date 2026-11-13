@@ -535,8 +535,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           windowsHide: true,
         },
       );
-      const line = stdout.trim().split("
-").filter(Boolean).pop() ?? "";
+      const line = stdout.trim().split("\n").filter(Boolean).pop() ?? "";
       const parsed = JSON.parse(line) as { ok?: boolean; path?: string; error?: string };
       if (parsed.ok !== true || typeof parsed.path !== "string") {
         return { ok: false, error: parsed.error ?? "绘制失败" };
