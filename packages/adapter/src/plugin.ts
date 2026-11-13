@@ -467,11 +467,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     | undefined;
 
   /** 把文字和最多两张图组成一条能投递的消息。 */
+  /** 一条消息最多带几张图给她看（群/私聊一致）。 */
+  const MAX_MESSAGE_IMAGES = 4;
+
   const withImages = async (text: string, urls: string[]): Promise<unknown[]> => {
     const plain = [{ type: "text", text }];
     if (urls.length === 0 || attachmentsService === undefined) return plain;
     const parts: unknown[] = [{ type: "text", text }];
-    for (const url of urls.slice(0, 2)) {
+    for (const url of urls.slice(0, MAX_MESSAGE_IMAGES)) {
       try {
         const response = await fetch(url);
         if (!response.ok) continue;
@@ -1729,7 +1732,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<
     string,
-    { lines: string[]; images: Array<{ url: string; from: string }>; firstAt: number }
+    { lines: string[]; images: Array<{ url: string; from: string; token?: string }>; firstAt: number }
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
   const groupLastDelivered = new Map<string, number>();
@@ -1776,7 +1779,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
-      const notes = buf.images.map((img, index) => "图" + (index + 1) + " 来自 " + img.from);
+      const notes = buf.images.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
       const text = [
         `（${groupTag(groupId)} 刚才这些话：`,
         ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
@@ -1860,11 +1863,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               `（群里 ${senderLabel(message.userId, who)} 在叫我：${mentionDesc.text}）` +
               (mentionDesc.note === "" ? "" : "\n" + mentionDesc.note) +
               "\n（要回就 qq_reply，发到群里。）";
-            const mentionPic = message.imageSources[0];
             const mentionTarget = herAgent();
-            if (mentionPic !== undefined && mentionTarget !== undefined && !isFixedSleep()) {
+            if (mentionDesc.refs.length > 0 && mentionTarget !== undefined && !isFixedSleep()) {
               void (async () => {
-                const content = await withImages(mentionedText, [mentionPic]);
+                const content = await withImages(mentionedText, mentionDesc.refs.map((ref) => ref.url));
                 mentionTarget.followup({
                   id: `qq-mention-${Date.now().toString(36)}`,
                   role: "user",
@@ -1890,11 +1892,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return true;
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
-          const pic = message.imageSources[0];
-          const lineText = describeImages(message).text;
-          buf.lines.push(`${senderLabel(message.userId, who)}：${lineText}`);
-          if (pic !== undefined && buf.images.length < 2) {
-            buf.images.push({ url: pic, from: senderLabel(message.userId, who) });
+          const groupDesc = describeImages(message);
+          buf.lines.push(`${senderLabel(message.userId, who)}：${groupDesc.text}`);
+          for (const ref of groupDesc.refs) {
+            if (buf.images.length >= MAX_MESSAGE_IMAGES) break;
+            buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
           }
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
@@ -1914,40 +1916,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
           (described.note === "" ? "" : "\n" + described.note) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
-        const imageUrl = message.imageSources[0];
         const where = herAgent();
-        if (imageUrl !== undefined && where !== undefined && attachmentsService !== undefined) {
-          // 有图：下载后和文字一起投，她真的能看见
+        if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
+          // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
-            try {
-              const response = await fetch(imageUrl);
-              if (!response.ok) throw new Error(`下载失败 ${response.status}`);
-              const bytes = Buffer.from(await response.arrayBuffer());
-              const mediaType = response.headers.get("content-type") ?? "image/jpeg";
-              const admitted = await attachmentsService.admitPromptContent([
-                { type: "text", text: incoming },
-                { type: "image", data: bytes.toString("base64"), mediaType },
-              ]);
-              where.followup({
-                id: `qq-image-${Date.now().toString(36)}`,
-                role: "user",
-                content: admitted,
-                source: { kind: "user" },
-              });
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "qq-delivered-image",
-                bytes: bytes.length,
-              });
-            } catch (error) {
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "qq-image-failed",
-                error: String(error).slice(0, 120),
-              });
-              pendingQq.push({ text: incoming, at: Date.now() });
-              void flushQq();
-            }
+            const content = await withImages(incoming, described.refs.map((ref) => ref.url));
+            where.followup({
+              id: `qq-image-${Date.now().toString(36)}`,
+              role: "user",
+              content,
+              source: { kind: "user" },
+            });
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "qq-delivered-image",
+              images: described.refs.length,
+            });
           })();
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
