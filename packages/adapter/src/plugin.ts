@@ -540,8 +540,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const label = imageLabelOf(message);
     const refs = urls.map((url, index) => ({ token: imageToken(index), url, label }));
     let used = 0;
-    const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? refs[used++]!.token : "[图片]"));
-    const tail = refs.slice(used).map((ref) => ref.token).join(" ");
+    const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? "[" + refs[used++]!.token + "]" : "[图片]"));
+    const tail = refs.slice(used).map((ref) => "[" + ref.token + "]").join(" ");
     const note = "（图片：" + refs.map((ref) => ref.token + " 来自 " + ref.label).join("；") + "）";
     return { text: tail === "" ? text : text + " " + tail, refs, note };
   };
