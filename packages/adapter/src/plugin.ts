@@ -515,7 +515,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const HOSTILE_WORDS = /(滚|傻[逼比]|笨蛋|废物|垃圾|闭嘴|去死|烦死|恶心|讨厌你|蠢|白痴|神经病)/;
   const hostileNote = (text: string): string =>
     HOSTILE_WORDS.test(text)
-      ? "\n（这条消息里有骂人的词。要不要为此 feel，由我自己决定。）"
+      ? "\n（这条消息里有骂人的词。按我的习惯，这种事我会用 feel 记一下此刻的反应；记不记由我。）"
       : "";
 
   const imageLabelOf = (message: {
@@ -1474,6 +1474,55 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 无聊提示：只把构成它的事实递过去，不说"你无聊了"。 */
   let lastBoredomAt = 0;
   let lastBoredomValue = 0;
+  /** 上次用 feel 是什么时候（落盘，重载不丢）。 */
+  const lastFeelFile = joinPath(homeDir, "memory", ".last-self-feel");
+  let lastSelfFeelAt = 0;
+  try {
+    const saved = Number(readFileSync(lastFeelFile, "utf8").trim());
+    lastSelfFeelAt = Number.isFinite(saved) ? saved : 0;
+  } catch {
+    lastSelfFeelAt = 0;
+  }
+
+  /** 一天没用 feel，就按习惯问一句（不替她决定记不记）。 */
+  const feelHabitNudge = async (): Promise<void> => {
+    try {
+      const now = new Date();
+      if (shanghaiHour(now) < 21) return;
+      if (Date.now() - lastSelfFeelAt < 24 * 3_600_000) return;
+      const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+      const marker = joinPath(homeDir, "memory", ".feel-reminded-" + day);
+      try {
+        await stat(marker);
+        return;
+      } catch {
+        // 今天还没提醒过
+      }
+      const lastTalk = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+      if (lastTalk === null || Date.now() - Number(lastTalk) > 24 * 3_600_000) return;
+      await writeFile(marker, "1", "utf8").catch(() => undefined);
+      const target = await resumeHer();
+      if (target === undefined) return;
+      target.followup({
+        id: "feel-habit-" + Date.now().toString(36),
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "（今天还没用 feel 记过。有没有哪一下还在心里？有就记，没有就算了。）",
+          },
+        ],
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "feel-habit-nudged",
+      });
+    } catch {
+      // 提醒失败不影响别的
+    }
+  };
+
   const boredomNudge = async (): Promise<void> => {
     if (Date.now() - lastBoredomAt < 90 * 60_000) return;
     if (isFixedSleep()) return;
@@ -2277,6 +2326,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       onFeel: async (event: string, intensity: number, why: string) => {
         await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
+        lastSelfFeelAt = Date.now();
+        void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "self-feel",
@@ -2501,6 +2552,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
+          await feelHabitNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
           await healthSnapshot().catch(() => undefined);
           // 索引：每 15 分钟把新事件推进向量库（之前 DSH 里没人调用，停在 11-11）
