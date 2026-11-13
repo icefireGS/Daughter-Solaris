@@ -1,7 +1,7 @@
-import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
@@ -355,6 +355,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
   const agentsService = ctx.agents;
+  // 手动压缩服务（DSH compaction）：长会话快撑爆上下文时用。
+  const compactionService = (ctx as unknown as { get?: (name: string) => unknown }).get?.("compaction") as
+    | { compactNow?: (agent: unknown, signal: AbortSignal, commandId?: string) => Promise<unknown> }
+    | undefined;
 
   /** 她不在内存里就 resume 回来（dsh-qqbot 的做法：只需 resumeSessionId）。 */
   const resumeHer = async (): Promise<
@@ -2960,6 +2964,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } as unknown as HostContextLike;
 
   const mind = registerMind(recordingCtx, { homeDir });
+    // 家里放一个 compact.request，就替她把这段历史压缩一次（救急用）。
+    const compactWatch = setInterval(() => {
+      const request = joinPath(homeDir, "compact.request");
+      if (!existsSync(request)) return;
+      void (async () => {
+        try {
+          await unlink(request);
+        } catch {
+          // 已经被人拿走了
+        }
+        const agent = herAgent();
+        if (agent === undefined || compactionService?.compactNow === undefined) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "compact-failed",
+            reason: agent === undefined ? "agent 不在" : "没有 compaction 服务",
+          });
+          return;
+        }
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "compact-start" });
+        try {
+          const result = await compactionService.compactNow(agent, AbortSignal.timeout(300_000), "solaris-manual");
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "compact-done",
+            result: JSON.stringify(result).slice(0, 300),
+          });
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "compact-failed",
+            error: String(error).slice(0, 300),
+          });
+        }
+      })();
+    }, 5000);
+    stops.push(() => clearInterval(compactWatch));
+
     const dashboard = startDashboard({
       homeDir,
       port: config.life?.statusPort ?? 7788,
