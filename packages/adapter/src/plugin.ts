@@ -2333,6 +2333,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           recovered: "stamina",
         });
 
+        // 睡醒：旁边没有人，固定加一点孤独（这是事实，不是替她决定感受）
+        try {
+          const emotion = await readEmotion(nodeFileSystem, homeDir, now);
+          await saveEmotion(nodeFileSystem, homeDir, {
+            ...emotion,
+            loneliness: Math.min(1, emotion.loneliness + 0.15),
+            at: now.getTime(),
+          });
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "emotion-event",
+            what: "woke-alone",
+            intensity: 0.15,
+          });
+        } catch {
+          // 情绪写失败也照常叫她
+        }
+
         // 梦在睡醒之后：昨晚梦到的，想写就写
         const target = await resumeHer();
         target?.followup({
@@ -2342,7 +2360,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             {
               type: "text",
               text:
-                "（睡醒了。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
+                "（睡醒了。旁边一个人也没有。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
                 sleepingDay +
                 ".md；不想写也没关系。）",
             },
