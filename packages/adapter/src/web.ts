@@ -131,8 +131,8 @@ let proxyCheckedAt = 0;
 let proxyUp = false;
 
 /** 本机代理（cloudss 之类）开着没有？30 秒缓存一次。 */
-async function proxyAvailable(): Promise<boolean> {
-  if (Date.now() - proxyCheckedAt < 30_000) return proxyUp;
+async function proxyAvailable(force = false): Promise<boolean> {
+  if (!force && Date.now() - proxyCheckedAt < 30_000) return proxyUp;
   proxyCheckedAt = Date.now();
   const port = Number(new URL(PROXY).port || "7890");
   proxyUp = await new Promise<boolean>((resolve) => {
@@ -184,6 +184,33 @@ async function directGet(url: string): Promise<HttpResult> {
     contentType: response.headers.get("content-type") ?? "",
     viaProxy: false,
   };
+}
+
+const MIHOMO_EXE = "D:/Daughter-Solaris/tools/mihomo/mihomo-windows-amd64-compatible.exe";
+const MIHOMO_DIR = "D:/Daughter-Solaris/tools/mihomo/config";
+let proxyStartAt = 0;
+
+/** 代理没开就拉起 cloudss，最多等 25 秒；60 秒内只试一次。 */
+async function ensureProxy(): Promise<boolean> {
+  if (await proxyAvailable()) return true;
+  if (Date.now() - proxyStartAt < 60_000) return false;
+  proxyStartAt = Date.now();
+  try {
+    const { spawn } = await import("node:child_process");
+    const child = spawn(
+      MIHOMO_EXE,
+      ["-d", MIHOMO_DIR, "-f", MIHOMO_DIR + "/config.yaml"],
+      { stdio: "ignore", windowsHide: true, detached: true },
+    );
+    child.unref();
+  } catch {
+    return false;
+  }
+  for (let i = 0; i < 25; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (await proxyAvailable(true)) return true;
+  }
+  return false;
 }
 
 /** 走本机代理抓（系统 curl，失败返回 error）。 */
@@ -249,7 +276,7 @@ async function get(url: string): Promise<HttpResult> {
     };
   }
 
-  if (await proxyAvailable()) {
+  if (await ensureProxy()) {
     const proxied = await proxyGet(url);
     if (proxied.ok && proxied.body.length >= 200) return proxied;
     if (direct === null || direct.body.length < 200) return proxied;
@@ -304,7 +331,7 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
 
 /** 被墙/反爬时，用阅读器代理取正文（走本机代理才能到 r.jina.ai）。 */
 async function readViaReader(target: string): Promise<string | null> {
-  if (!(await proxyAvailable())) return null;
+  if (!(await ensureProxy())) return null;
   const reader = await get("https://r.jina.ai/" + target);
   if (!reader.ok) return null;
   const text = reader.body.trim();
