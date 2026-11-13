@@ -1941,8 +1941,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const groupLastDelivered = new Map<string, number>();
   const GROUP_FLUSH_COUNT = 10;
   const GROUP_FLUSH_MS = 180_000;
-  /** 同一个群两次投递之间至少隔这么久。 */
-  const GROUP_COOLDOWN_MS = 300_000;
 
   const flushGroups = async (force = false): Promise<void> => {
     if (isFixedSleep()) return;
@@ -1954,17 +1952,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const aged = now - buf.firstAt >= GROUP_FLUSH_MS;
       if (!force && !enough && !aged) continue;
       if (buf.lines.length === 0) continue;
-      // 同一个群别追着说：冷却期内不投
-      const lastAt = groupLastDelivered.get(groupId) ?? 0;
-      if (!force && now - lastAt < GROUP_COOLDOWN_MS) {
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "group-cooling",
-          groupId,
-          waitMs: GROUP_COOLDOWN_MS - (now - lastAt),
-        });
-        continue;
-      }
       groupBuf.delete(groupId);
       const target = await resumeHer();
       if (target === undefined) {
