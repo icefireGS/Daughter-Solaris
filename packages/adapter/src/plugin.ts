@@ -1041,10 +1041,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 最近有分量动作的时间点（无聊派生的投入信号）。 */
   const actionTimes: number[] = [];
-  let lastActionAt = Date.now();
+  /** 上次有分量动作的时间；落盘，重载不重置，否则无聊永远从头算。 */
+  const lastActionFile = joinPath(homeDir, "memory", ".last-action-at");
+  let lastActionAt = 0;
+  try {
+    const saved = Number(readFileSync(lastActionFile, "utf8").trim());
+    lastActionAt = Number.isFinite(saved) && saved > 0 ? saved : Date.now();
+  } catch {
+    lastActionAt = Date.now();
+  }
   const markAction = (): void => {
     const now = Date.now();
     lastActionAt = now;
+    void writeFile(lastActionFile, String(now), "utf8").catch(() => undefined);
     actionTimes.push(now);
     while (actionTimes.length > 0 && now - (actionTimes[0] ?? now) > 2 * 3_600_000) actionTimes.shift();
   };
@@ -1067,7 +1076,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       openness = 0.5;
     }
     const now = Date.now();
-    const social = now - lastTalkAt < 30 * 60_000 ? 0.3 : 0;
+    const inbound = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
+    const social = inbound !== null && now - Number(inbound) < 30 * 60_000 ? 0.3 : 0;
     const engagement = Math.min(1, actionTimes.length / 3 + social);
     const idleHours = Math.max(0, (now - lastActionAt) / 3_600_000);
     const { value } = boredomOf({
@@ -1538,6 +1548,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         loneliness: Number((emotion?.loneliness ?? 0).toFixed(3)),
         security: Number((emotion?.security ?? 0).toFixed(3)),
         pendingNudges: pendingEmotions.size,
+        boredom: Number((await boredomNow().catch(() => ({ value: 0 }))).value.toFixed(2)),
         qqConnected: bridge?.connected() ?? false,
         wakeAgeMin: lastWake === 0 ? null : Math.round((Date.now() - lastWake) / 60_000),
         pendingQq: pendingQq.length,
