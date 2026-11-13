@@ -10,6 +10,7 @@ import {
   principlesForPrompt,
   renderPersona,
   wakeThreshold,
+  boredomOf,
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
@@ -1038,6 +1039,50 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 最近有分量动作的时间点（无聊派生的投入信号）。 */
+  const actionTimes: number[] = [];
+  let lastActionAt = Date.now();
+  const markAction = (): void => {
+    const now = Date.now();
+    lastActionAt = now;
+    actionTimes.push(now);
+    while (actionTimes.length > 0 && now - (actionTimes[0] ?? now) > 2 * 3_600_000) actionTimes.shift();
+  };
+
+  const boredomNow = async (): Promise<{ value: number; energy: number; fatigue: number; anxiety: number; idleHours: number }> => {
+    const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
+    let fatigue = 0;
+    try {
+      const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
+      const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as { body?: { fatigue?: number } };
+      fatigue = state.body?.fatigue ?? 0;
+    } catch {
+      fatigue = 0;
+    }
+    let openness = 0.5;
+    try {
+      const personality = await readPersonality(nodeFileSystem, homeDir);
+      openness = personality.ocean.openness;
+    } catch {
+      openness = 0.5;
+    }
+    const now = Date.now();
+    const social = now - lastTalkAt < 30 * 60_000 ? 0.3 : 0;
+    const engagement = Math.min(1, actionTimes.length / 3 + social);
+    const idleHours = Math.max(0, (now - lastActionAt) / 3_600_000);
+    const { value } = boredomOf({
+      energy: emotion.energy,
+      anxiety: emotion.anxiety,
+      irritation: emotion.irritation,
+      loneliness: emotion.loneliness,
+      fatigue,
+      openness,
+      engagement,
+      idleHours,
+    });
+    return { value, energy: emotion.energy, fatigue, anxiety: emotion.anxiety, idleHours };
+  };
+
   const onActionOutcome = (
     tool: string,
     outcome: "ok" | "failed",
@@ -1067,6 +1112,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await applyEmotionDeltas({ irritation: 0.03, anxiety: 0.02 });
           return;
         }
+        markAction();
         const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
         if (rewarded.includes(tool)) {
           await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
@@ -1406,6 +1452,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 每 10 分钟一条健康快照：崩溃值/情绪/强制睡眠/排队/唤醒，方便盯隐藏问题。 */
   let lastHealthAt = 0;
+  /** 无聊提示：只把构成它的事实递过去，不说"你无聊了"。 */
+  let lastBoredomAt = 0;
+  let lastBoredomValue = 0;
+  const boredomNudge = async (): Promise<void> => {
+    if (Date.now() - lastBoredomAt < 90 * 60_000) return;
+    if (isFixedSleep()) return;
+    if (Date.now() - lastTalkAt < 2 * 60_000) return;
+    const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (collapse !== null && collapse.sleepUntil > Date.now()) return;
+
+    const info = await boredomNow();
+    if (info.value < 0.35) return;
+    if (info.value < lastBoredomValue) return;
+    lastBoredomAt = Date.now();
+    lastBoredomValue = info.value;
+
+    const target = await resumeHer();
+    if (target === undefined) return;
+    target.followup({
+      id: "boredom-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            "（精力 " +
+            info.energy.toFixed(2) +
+            "，疲劳 " +
+            info.fatigue.toFixed(2) +
+            "，焦虑 " +
+            info.anxiety.toFixed(2) +
+            "；已经 " +
+            info.idleHours.toFixed(1) +
+            " 小时没做什么事，现在没人说话。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "boredom-nudged",
+      value: Number(info.value.toFixed(2)),
+      idleHours: Number(info.idleHours.toFixed(1)),
+      energy: Number(info.energy.toFixed(2)),
+    });
+  };
+
   const healthSnapshot = async (): Promise<void> => {
     if (Date.now() - lastHealthAt < 10 * 60_000) return;
     lastHealthAt = Date.now();
@@ -2109,6 +2202,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       sendSticker: (base64: string, name?: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64, name)),
       onLook: () => {
+        markAction();
         void (async () => {
           try {
             const current = await readEmotion(nodeFileSystem, homeDir, new Date());
@@ -2384,6 +2478,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
+          await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
           await healthSnapshot().catch(() => undefined);
           // 索引：每 15 分钟把新事件推进向量库（之前 DSH 里没人调用，停在 11-11）

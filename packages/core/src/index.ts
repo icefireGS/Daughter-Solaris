@@ -435,3 +435,5 @@ export {
   REPORT_CLOSE,
   REPORT_OPEN,
 } from "./markers.js";
+
+export { boredomOf, type BoredomInput, type BoredomResult } from "./boredom.js";
