@@ -2888,6 +2888,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
     };
     void registerHerTools(toolRegistry, homeDir, {
+      onToolCall: (name) =>
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "tool-call",
+          name,
+        }),
       ...(bridgeRef === null
         ? {}
         : {

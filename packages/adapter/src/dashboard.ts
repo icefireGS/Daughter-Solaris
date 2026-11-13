@@ -136,6 +136,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
 
   return {
     now,
+    tools: toolStatsOf(home),
     home: {
       ledgerKB,
       lastLedgerAt,
@@ -200,6 +201,46 @@ interface HistoryCache {
   data: Record<string, unknown>;
 }
 let historyCache: HistoryCache = { at: 0, data: {} };
+
+interface ToolStatsCache {
+  at: number;
+  data: { today: number; total: number; byTool: Record<string, number> };
+}
+let toolStatsCache: ToolStatsCache = { at: 0, data: { today: 0, total: 0, byTool: {} } };
+
+const toolStatsOf = (homeDir: string): ToolStatsCache["data"] => {
+  if (Date.now() - toolStatsCache.at < 10_000) return toolStatsCache.data;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  let today = 0;
+  let total = 0;
+  const byTool: Record<string, number> = {};
+  try {
+    const raw = readFileSync(join(homeDir, "log", "host.ndjson"), "utf8");
+    for (const line of raw.split("\n")) {
+      if (!line.includes('"tool-call"')) continue;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (event["event"] !== "tool-call") continue;
+      total += 1;
+      const ts = Date.parse(String(event["ts"] ?? ""));
+      if (Number.isFinite(ts) && ts >= midnight.getTime()) {
+        today += 1;
+        const name = String(event["name"] ?? "?");
+        byTool[name] = (byTool[name] ?? 0) + 1;
+      }
+    }
+  } catch {
+    // 没有日志
+  }
+  const data = { today, total, byTool };
+  toolStatsCache = { at: Date.now(), data };
+  return data;
+};
 
 /** 多时间范围趋势 + 今日计数，直接从账本的 health 事件聚合。 */
 const RANGES = [1, 6, 24, 72, 168] as const;
@@ -443,6 +484,8 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
+      row('工具调用', '今日 ' + s.tools.today + ' 次 · 累计 ' + s.tools.total + ' 次') +
+      row('常用工具', Object.entries(s.tools.byTool).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, count]) => name + ' ' + count).join(' · ') || '—') +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +

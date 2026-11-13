@@ -315,6 +315,8 @@ export interface ToolExtras {
   onResolveQuestion?: (topic: string, answer: string) => Promise<{ resolved: boolean; topic?: string }>;
   /** 看了 B 站：分心会降烦躁/焦虑，但不降孤独。 */
   onLook?: () => void;
+  /** 她的工具被调用一次（只统计插件注册的工具）。 */
+  onToolCall?: (name: string) => void;
 }
 
 export async function registerHerTools(
