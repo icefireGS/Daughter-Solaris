@@ -126,7 +126,7 @@ export function parseDuckDuckGoLite(html: string, limit: number): SearchHit[] {
 }
 
 const execFileAsync = promisify(execFile);
-const PROXY = process.env.SOLARIS_HTTP_PROXY ?? "http://127.0.0.1:7890";
+const PROXY = process.env.SOLARIS_HTTP_PROXY ?? "http://127.0.0.1:7891";
 let proxyCheckedAt = 0;
 let proxyUp = false;
 
