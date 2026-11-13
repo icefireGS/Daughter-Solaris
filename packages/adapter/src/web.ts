@@ -133,6 +133,20 @@ async function get(url: string): Promise<Response> {
   });
 }
 
+/** 最近搜索结果的摘要：页面抓不到时，至少还能把摘要给她。 */
+const snippetCache = new Map<string, { title: string; snippet: string }>();
+const rememberSnippets = (hits: readonly SearchHit[]): void => {
+  for (const hit of hits) {
+    if (hit.snippet.trim() === "") continue;
+    snippetCache.set(hit.url, { title: hit.title, snippet: hit.snippet });
+  }
+  while (snippetCache.size > 300) {
+    const first = snippetCache.keys().next().value;
+    if (first === undefined) break;
+    snippetCache.delete(first);
+  }
+};
+
 export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean; hits: SearchHit[]; error?: string }> {
   const q = query.trim();
   if (q === "") return { ok: false, hits: [], error: "没有搜索词。" };
@@ -152,7 +166,10 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
       }
       const html = await response.text();
       const hits = source.parse(html, limit);
-      if (hits.length > 0) return { ok: true, hits };
+      if (hits.length > 0) {
+        rememberSnippets(hits);
+        return { ok: true, hits };
+      }
       lastError = "没有解析到结果";
     } catch (error) {
       lastError = String(error).slice(0, 120);
@@ -164,6 +181,7 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
 export async function webFetch(url: string): Promise<{ ok: boolean; title: string; text: string; error?: string }> {
   const target = url.trim();
   if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "不是 http(s) 地址。" };
+  const fallback = snippetCache.get(target);
   try {
     const response = await get(target);
     if (!response.ok) {
@@ -174,6 +192,13 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
           : status === 429
             ? "被限流了（429）"
             : "页面返回 " + status;
+      if (fallback !== undefined) {
+        return {
+          ok: true,
+          title: fallback.title,
+          text: "（原页打不开，以下只有搜索摘要）\n" + fallback.snippet,
+        };
+      }
       return { ok: false, title: "", text: "", error };
     }
     const type = response.headers.get("content-type") ?? "";
@@ -185,6 +210,13 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3000);
     if (text.length < 200) {
+      if (fallback !== undefined) {
+        return {
+          ok: true,
+          title: fallback.title,
+          text: "（原页是空壳，以下只有搜索摘要）\n" + fallback.snippet,
+        };
+      }
       return { ok: false, title, text: "", error: "页面是脚本渲染的空壳，抓不到正文；可以用搜索结果里的摘要" };
     }
     return { ok: true, title, text };
