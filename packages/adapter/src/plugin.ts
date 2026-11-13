@@ -295,6 +295,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 它不该起心跳、不该连 QQ、不该碰任何会话。
   if (Object.keys(config).length === 0) return {} as Mind;
   const homeDir = resolveHomeDir(config);
+  // 会话迁移：~/daughter/session-id 可以覆盖配置里的 sessionId，不用重启宿主。
+  try {
+    const override = readFileSync(joinPath(homeDir, "session-id"), "utf8").trim();
+    if (override !== "" && override !== config.sessionId) {
+      config.sessionId = override;
+    }
+  } catch {
+    // 没有覆盖文件就用配置
+  }
   const mode: WakeMode = config.wake?.mode ?? "observe";
 
   // 接管前先把上一个实例拆掉：反复热重载时别留下多个心跳/桥
