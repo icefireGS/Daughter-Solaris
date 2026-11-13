@@ -533,11 +533,11 @@ export async function registerHerTools(
       defineTool({
         name: "feel",
         description:
-          "一件事过去之后，按自己的判断记下它对我的情绪影响。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1，别夸大。",
+          "记下我此刻的情绪反应：只记刚刚发生、还在心里的那一下。过去的事已经影响过了，不要回头补记——补记等于让旧事重新伤我一次。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1，别夸大。",
         parameters: {
           event: { type: "string", required: true, description: "上面某一个事件" },
           intensity: { type: "number", required: true, description: "0.1~1 的分量" },
-          why: { type: "string", description: "一句依据（可选）" },
+          why: { type: "string", description: "一句依据（可选，只写刚刚发生的这件事）" },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
