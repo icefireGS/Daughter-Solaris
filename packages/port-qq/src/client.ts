@@ -1,3 +1,6 @@
+import { writeFileSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   buildReply,
   parseInbound,
@@ -54,7 +57,9 @@ export interface ClientHandle {
   /** 主动发一条私聊。没连上就返回 false，不排队。 */
   sendPrivate: (userId: string, text: string) => boolean;
   /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
-  sendImage: (userId: string, base64: string) => boolean;
+  sendImage: (userId: string, base64: string, name?: string) => boolean;
+  /** 往群里发一张图（base64，不带 data: 前缀）。没连上就 false。 */
+  sendGroupImage: (groupId: string, base64: string, name?: string) => boolean;
   listFriends: () => Promise<Array<{ userId: string; name: string }>>;
   /** 发一个 OneBot 请求并等回应。 */
   call: (action: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
@@ -68,6 +73,41 @@ export function withToken(url: string, token?: string): string {
 
 /** 默认传输：Node 22+ 的全局 WebSocket。 */
 const defaultTransport: Transport = (url) => new WebSocket(url) as unknown as WebSocketLike;
+
+/** 按文件头判断真实格式：QQ 只认对扩展名/格式，动图存成 .jpg 会被当静图。 */
+function imageExtOf(bytes: Buffer): string {
+  if (bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a") return "gif";
+  if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP") return "webp";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return "png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "jpg";
+  return "img";
+}
+
+/** 优先用临时文件（保留扩展名与动图），失败才退回 base64。 */
+function imageSegment(base64: string): { type: "image"; data: { file: string } } {
+  try {
+    const bytes = Buffer.from(base64, "base64");
+    const ext = imageExtOf(bytes);
+    if (ext !== "img" && bytes.length > 0) {
+      const file = join(
+        tmpdir(),
+        "solaris-sticker-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6) + "." + ext,
+      );
+      writeFileSync(file, bytes);
+      setTimeout(() => {
+        try {
+          unlinkSync(file);
+        } catch {
+          // 已经删了
+        }
+      }, 60_000).unref?.();
+      return { type: "image", data: { file: "file:///" + file.replace(/\\/g, "/") } };
+    }
+  } catch {
+    // 退回 base64
+  }
+  return { type: "image", data: { file: "base64://" + base64 } };
+}
 
 export function connect(options: ClientOptions): ClientHandle {
   const transport = options.transport ?? defaultTransport;
@@ -256,19 +296,32 @@ export function connect(options: ClientOptions): ClientHandle {
     },
     connected: () => socket !== null,
     call,
-    sendImage: (userId, base64) => {
+    sendImage: (userId, base64, name) => {
       if (socket === null || base64 === "") return false;
       try {
         socket.send(
           JSON.stringify({
             action: "send_private_msg",
-            params: {
-              user_id: Number(userId),
-              message: [{ type: "image", data: { file: "base64://" + base64 } }],
-            },
+            params: { user_id: Number(userId), message: [imageSegment(base64)] },
           }),
         );
-        log({ ts: new Date().toISOString(), event: "sent-image", userId });
+        log({ ts: new Date().toISOString(), event: "sent-image", userId, ...(name === undefined ? {} : { name }) });
+        return true;
+      } catch (error) {
+        log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
+        return false;
+      }
+    },
+    sendGroupImage: (groupId, base64, name) => {
+      if (socket === null || base64 === "") return false;
+      try {
+        socket.send(
+          JSON.stringify({
+            action: "send_group_msg",
+            params: { group_id: Number(groupId), message: [imageSegment(base64)] },
+          }),
+        );
+        log({ ts: new Date().toISOString(), event: "sent-group-image", groupId, ...(name === undefined ? {} : { name }) });
         return true;
       } catch (error) {
         log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });

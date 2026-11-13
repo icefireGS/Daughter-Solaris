@@ -277,7 +277,7 @@ export interface ToolExtras {
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
-  sendSticker?: (base64: string) => boolean;
+  sendSticker?: (base64: string, name?: string) => boolean;
   /** 存一张图进表情库。 */
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
@@ -792,7 +792,7 @@ export async function registerHerTools(
           const file = join(homeDir, "stickers", hit);
           try {
             const bytes = await readFile(file);
-            const ok = sendSticker(bytes.toString("base64"));
+            const ok = sendSticker(bytes.toString("base64"), hit);
             extras.onActionOutcome?.("send_sticker", ok ? "ok" : "failed", { name: hit });
             return { text: ok ? `发了「${hit}」` : "没发出去（QQ 没连着或不知道发给谁）。" };
           } catch (error) {

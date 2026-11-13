@@ -2107,7 +2107,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return [];
         }
       },
-      sendSticker: (base64: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64)),
+      sendSticker: (base64: string, name?: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64, name)),
       onLook: () => {
         void (async () => {
           try {
