@@ -825,6 +825,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         };
         const range = data.shadowedRange;
         if (range?.start !== undefined && range.end !== undefined) {
+          const compactionId = String((event.data as { compactionId?: unknown } | undefined)?.compactionId ?? "");
+          const owner = herAgent();
+          if (owner !== undefined && compactionId !== "") {
+            await characterDeltaOf(owner, Number(range.start), Number(range.end), compactionId).catch(() => undefined);
+          }
           const shadowFile = joinPath(homeDir, "memory", ".dsh-shadowed.json");
           let runs: Array<[number, number]> = [];
           try {
@@ -1158,6 +1163,147 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     } catch {
       return null;
     }
+  };
+
+
+  /**
+   * 压缩前的人格记账：只抽「表达/态度/习惯的变化」，不写事实，
+   * 不交给摘要器，结果只落盘，永不进上下文。
+   */
+  const characterDeltaOf = async (
+    agent: { session: unknown },
+    start: number,
+    end: number,
+    compactionId: string,
+  ): Promise<void> => {
+    const session = agent.session as {
+      snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; data?: unknown }>;
+    };
+    if (typeof session.snapshotEvents !== "function") {
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "character-delta-skipped", why: "no-snapshot" });
+      return;
+    }
+
+    const textOfEvent = (data: unknown): string => {
+      const message = (data as { message?: { content?: unknown } } | undefined)?.message;
+      const content = message?.content;
+      if (!Array.isArray(content)) return "";
+      const parts: string[] = [];
+      for (const part of content) {
+        const item = part as { type?: string; text?: string };
+        if (item.type === "text" && typeof item.text === "string" && item.text.trim() !== "") {
+          parts.push(item.text.trim());
+        }
+      }
+      return parts.join("\n").trim();
+    };
+
+    let events: ReadonlyArray<{ type?: string; data?: unknown }> = [];
+    try {
+      events = session.snapshotEvents(start, end + 1);
+    } catch {
+      return;
+    }
+    const lines: string[] = [];
+    for (const event of events) {
+      if (event.type !== "user/message" && event.type !== "assistant/message") continue;
+      const text = textOfEvent(event.data);
+      if (text === "") continue;
+      lines.push((event.type === "assistant/message" ? "她：" : "对方：") + text.slice(0, 400));
+    }
+    if (lines.length < 4) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "character-delta-skipped",
+        why: "too-few-messages",
+        range: [start, end],
+        lines: lines.length,
+      });
+      return;
+    }
+    appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "character-delta-start", range: [start, end], lines: lines.length });
+
+    // 大段历史均匀抽样，控制在 ~80 条以内
+    const pick: string[] = [];
+    const step = Math.max(1, Math.ceil(lines.length / 80));
+    for (let i = 0; i < lines.length; i += step) pick.push(lines[i] ?? "");
+    const transcript = pick.join("\n").slice(0, 18_000);
+    appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "character-delta-sampled", picked: pick.length, chars: transcript.length });
+
+    const llm = await buildHerLlm();
+    if (llm === null) {
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "character-delta-skipped", why: "no-llm" });
+      return;
+    }
+
+    const instruction =
+      "你是人格变化记录员，不是摘要员。只记录她在这段对话里表达方式、语气、习惯、态度的变化：" +
+      "用词变了、句子变短、开始或不再主动、对某类话题的耐心变了、口头禅、说话节奏。" +
+      "不写事实、事件、任务、结论、别人的事；不评价好坏，不解释原因；每条不超过 30 字，最多 6 条；" +
+      "没有变化就输出 []。只输出 JSON 数组，不要任何别的话。";
+
+    let raw = "";
+    try {
+      const result = await llm.complete({
+        messages: [
+          { role: "system", content: instruction },
+          { role: "user", content: transcript },
+        ],
+        maxTokens: 1500,
+        temperature: 0.2,
+        abortSignal: AbortSignal.timeout(60_000),
+      });
+      raw = result.text.trim();
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "character-delta-failed",
+        error: String(error).slice(0, 200),
+      });
+      return;
+    }
+
+    let deltas: string[] = [];
+    try {
+      const match = raw.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match === null ? "[]" : match[0]) as unknown;
+      if (Array.isArray(parsed)) {
+        deltas = parsed
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 6);
+      }
+    } catch {
+      deltas = [];
+    }
+
+    const now = new Date();
+    const stamp = now.toLocaleString("zh-CN", { hour12: false });
+    const dir = joinPath(homeDir, "memory", "views");
+    await mkdir(dir, { recursive: true }).catch(() => undefined);
+    if (deltas.length > 0) {
+      const md = "\n## " + stamp + "（seq " + start + "–" + end + "，compaction " + compactionId + "）\n" +
+        deltas.map((item) => "- " + item).join("\n") + "\n";
+      await appendFile(joinPath(dir, "character-delta.md"), md, "utf8").catch(() => undefined);
+    }
+    await appendFile(
+      joinPath(homeDir, "memory", "character-delta.ndjson"),
+      JSON.stringify({
+        ts: now.toISOString(),
+        compactionId,
+        range: [start, end],
+        delta: deltas,
+      }) + "\n",
+      "utf8",
+    ).catch(() => undefined);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "character-delta",
+      compactionId,
+      range: [start, end],
+      count: deltas.length,
+    });
   };
 
   /** 她自己的动作结果：规则打底 + 少量动作走评估模型。 */
@@ -3008,6 +3154,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       })();
     }, 5000);
     stops.push(() => clearInterval(compactWatch));
+
+    // 调试/回填：放 character-delta.request，就对最近一段对话抽一次人格变化。
+    const deltaWatch = setInterval(() => {
+      const request = joinPath(homeDir, "character-delta.request");
+      if (!existsSync(request)) return;
+      void (async () => {
+        try {
+          await unlink(request);
+        } catch {
+          // 已经拿走了
+        }
+        const agent = herAgent();
+        if (agent === undefined) return;
+        const session = agent.session as { seq?: number };
+        const seq = typeof session.seq === "number" ? session.seq : 0;
+        if (seq <= 0) return;
+        const start = Math.max(0, seq - 600);
+        await characterDeltaOf(agent, start, seq - 1, "manual-backfill").catch(() => undefined);
+      })();
+    }, 5000);
+    stops.push(() => clearInterval(deltaWatch));
 
     const dashboard = startDashboard({
       homeDir,
