@@ -1142,6 +1142,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     })();
   };
 
+  /** "有人说话"的自动底噪：30 分钟内只记一次，否则一直聊天会把情绪顶满。 */
+  const lastTalkedFile = joinPath(homeDir, "memory", ".last-talked-event");
+  let lastTalkedAt = 0;
+  try {
+    const saved = Number(readFileSync(lastTalkedFile, "utf8").trim());
+    lastTalkedAt = Number.isFinite(saved) ? saved : 0;
+  } catch {
+    lastTalkedAt = 0;
+  }
+  const feelTalked = async (): Promise<void> => {
+    const now = Date.now();
+    if (now - lastTalkedAt < 30 * 60_000) return;
+    lastTalkedAt = now;
+    void writeFile(lastTalkedFile, String(now), "utf8").catch(() => undefined);
+    await feelEvent("talked", 1);
+  };
+
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
     try {
@@ -1987,7 +2004,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (!stillCurrent()) return false;
         if (message.kind === "private") {
           void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          void feelEvent("talked", 1);
+          void feelTalked();
         }
         if (message.kind === "private") {
           rememberTurn("user", message.text);
@@ -2025,7 +2042,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (calledMe) {
             // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-            void feelEvent("talked", 1);
+            void feelTalked();
             rememberTurn("user", message.text);
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionDesc = describeImages(message);
