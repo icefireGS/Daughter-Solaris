@@ -1939,10 +1939,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
   const groupLastDelivered = new Map<string, number>();
-  const GROUP_FLUSH_COUNT = 6;
-  const GROUP_FLUSH_MS = 90_000;
+  const GROUP_FLUSH_COUNT = 10;
+  const GROUP_FLUSH_MS = 180_000;
   /** 同一个群两次投递之间至少隔这么久。 */
-  const GROUP_COOLDOWN_MS = 120_000;
+  const GROUP_COOLDOWN_MS = 300_000;
 
   const flushGroups = async (force = false): Promise<void> => {
     if (isFixedSleep()) return;
@@ -2064,53 +2064,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
             void feelTalked();
             rememberTurn("user", message.text);
-            bridge?.setTarget({ kind: "group", id: groupId });
-            setPendingFeel();
             const mentionDesc = describeImages(message);
-            const mentionExtras = mentionDesc.refs.slice(1);
-            const mentionedText =
-              `（群里 ${senderLabel(message.userId, who)} 在叫我：${mentionDesc.text}）` +
-              (mentionDesc.note === "" ? "" : "\n" + mentionDesc.note) +
-              (mentionExtras.length === 0
-                ? ""
-                : "\n" +
-                  mentionExtras.map((ref) => "（" + ref.token + " 没有直接发给我；地址：" + ref.url + "）").join("\n")) +
-              "\n（要回就 qq_reply，发到群里。）";
-            const mentionTarget = herAgent();
-            if (mentionDesc.refs.length > 0 && mentionTarget !== undefined && !isFixedSleep()) {
-              void (async () => {
-                const content = await withImages(mentionedText, mentionDesc.refs.slice(0, 1).map((ref) => ref.url));
-                mentionTarget.followup({
-                  id: `qq-mention-${Date.now().toString(36)}`,
-                  role: "user",
-                  content,
-                  source: { kind: "user" },
-                });
-                appendLog(homeDir, "host.ndjson", {
-                  ts: new Date().toISOString(),
-                  event: "group-mentioned-image",
-                  groupId,
-                });
-              })();
-            } else {
-              // 排队只发文字：所有图都附地址，她回头能自己下
-              const queuedText =
-                mentionedText +
-                (mentionDesc.refs.length === 0
-                  ? ""
-                  : "\n" +
-                    mentionDesc.refs
-                      .map((ref) => "（" + ref.token + " 地址：" + ref.url + "）")
-                      .join("\n"));
-              pendingQq.push({ text: queuedText, at: Date.now() });
-              void flushQq();
+            const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
+            buf.lines.push("【叫我】" + senderLabel(message.userId, who) + "：" + mentionDesc.text);
+            for (const ref of mentionDesc.refs) {
+              if (buf.images.length < MAX_MESSAGE_IMAGES) {
+                buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
+              } else {
+                buf.extra.push({ token: ref.token, url: ref.url });
+              }
             }
+            if (buf.lines.length > 12) buf.lines.shift();
+            groupBuf.set(groupId, buf);
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
               event: "group-mentioned",
               groupId,
               from: who,
+              buffered: buf.lines.length,
             });
+            // 立刻把整个池子投出去（睡眠/晕厥时会留在池里等醒）
+            void flushGroups(true);
             return true;
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
