@@ -299,6 +299,8 @@ export interface ToolExtras {
   renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 生成五岁小孩那种蜡笔画。 */
   renderChildDrawing?: (scene: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** 执行她自己写的画图代码（HTML/JS）并截图。 */
+  renderCode?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 把本地图片发到 QQ。 */
   sendImageFile?: (path: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 她自己决定想弄明白什么。 */
@@ -542,6 +544,30 @@ export async function registerHerTools(
       },
     }),
   );
+
+  if (extras.renderCode !== undefined) {
+    const renderCode = extras.renderCode;
+    host.register(
+      defineTool({
+        name: "draw_code",
+        description:
+          "自己写代码画图：给一段 HTML（建议 900x680 的 canvas + JS），无头浏览器截图成 PNG。想画成什么样由我写，不是模板。",
+        parameters: {
+          code: { type: "string", required: true, description: "完整的 HTML 或者一段 <script> 里的 JS（会自动套 canvas）" },
+          name: { type: "string", description: "文件名（可选）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const code = String(args.code ?? "").trim();
+          if (code === "") return { text: "没有画的内容。" };
+          const name = String(args.name ?? "").trim().slice(0, 40);
+          const result = await renderCode(code.slice(0, 200_000), name === "" ? "code-" + Date.now().toString(36) : name);
+          if (!result.ok) return { text: "没画成：" + (result.error ?? "渲染失败") };
+          return { text: "画好了：" + result.path };
+        },
+      }),
+    );
+  }
 
   if (extras.renderChildDrawing !== undefined) {
     const renderChildDrawing = extras.renderChildDrawing;
