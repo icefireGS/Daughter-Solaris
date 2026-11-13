@@ -558,6 +558,56 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 她自己写 HTML/JS 画图：无头 Edge 执行并截图。 */
+  const renderCode = async (
+    code: string,
+    name: string,
+  ): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    const safe = name.replace(/[^\w\u4e00-\u9fa5-]/g, "_").slice(0, 40) || "code";
+    const madeDir = joinPath(homeDir, "made");
+    const out = joinPath(madeDir, safe + ".png");
+    const work = joinPath(madeDir, "." + safe + "-code.html");
+    const edge = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+    const wrapper =
+      '<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#f6f1e5;overflow:hidden}canvas{display:block}</style></head><body>' +
+      '<canvas id="c" width="900" height="680"></canvas>' +
+      '<script>const W=900,H=680;const canvas=document.getElementById("c");const ctx=canvas.getContext("2d");' +
+      code +
+      '</scr' + 'ipt></body></html>';
+    const html = /<html[\s>]/i.test(code) ? code : wrapper;
+    try {
+      await mkdir(madeDir, { recursive: true });
+      await writeFile(work, html, "utf8");
+      await execFileAsync(
+        edge,
+        [
+          "--headless=new",
+          "--disable-gpu",
+          "--hide-scrollbars",
+          "--no-first-run",
+          "--force-device-scale-factor=1",
+          "--window-size=900,680",
+          "--user-data-dir=" + joinPath(homeDir, "made", ".edge-code-profile"),
+          "--virtual-time-budget=6000",
+          "--screenshot=" + out,
+          "file:///" + work.replace(/\\/g, "/"),
+        ],
+        { timeout: 60_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      );
+      const info = await stat(out);
+      if (info.size < 5000) return { ok: false, error: "画出来是空的（可能代码报错）" };
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "code-drawing",
+        file: out,
+        bytes: info.size,
+      });
+      return { ok: true, path: out };
+    } catch (error) {
+      return { ok: false, error: String(error).slice(0, 200) };
+    }
+  };
+
   const renderMermaid = async (code: string, name: string): Promise<{ ok: boolean; path?: string; error?: string }> => {
     const safe = name.replace(/[^\w\u4e00-\u9fa5-]/g, "_").slice(0, 40) || "diagram";
     const madeDir = joinPath(homeDir, "made");
@@ -2400,6 +2450,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       renderMermaid,
       renderChildDrawing,
+      renderCode,
       sendImageFile: async (path: string, to?: string) => {
         try {
           const full = path.startsWith(homeDir) || path.includes(":") || path.startsWith("/")
