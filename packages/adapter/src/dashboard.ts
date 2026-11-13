@@ -303,6 +303,12 @@ const PAGE = `<!DOCTYPE html>
   .history-controls select { background:#0a0f18; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:3px 8px; font-size:12px; }
   .filters button { background:transparent; color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:2px 10px; font-size:12px; cursor:pointer; }
   .filters button.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
+  .detail-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:8px; }
+  .detail-label { color:var(--dim); font-size:12px; margin-right:8px; }
+  .detail-value { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .detail-stats { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
+  .detail-chart { width:100%; }
+  .detail-chart svg { width:100%; height:280px; display:block; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
@@ -441,8 +447,80 @@ function spark(samples, key, color, min, max) {
 }
 
 const BODY_KEYS = ['stamina', 'fullness', 'fatigue'];
+
+function timeLabel(ts) {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const date = (d.getMonth() + 1) + '/' + d.getDate();
+  return (Number(historyRange) >= 72 ? date + ' ' : '') + hh + ':' + mm;
+}
+
+function countsLine(c) {
+  return '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
+}
+
+function renderDetail(stat, h) {
+  const W = 900, H = 280, L = 54, R = 24, T = 18, B = 40;
+  const min = stat.key === 'valence' ? -1 : 0;
+  const max = 1;
+  const samples = h.samples || [];
+  if (samples.length < 2) return '<div class="muted">样本还不够</div>' + countsLine(h.counts || {});
+  const n = samples.length;
+  const x = (i) => L + (i / (n - 1)) * (W - L - R);
+  const y = (v) => T + (1 - (Number(v) - min) / (max - min)) * (H - T - B);
+
+  let grid = '';
+  let yLabels = '';
+  for (const ratio of [0, 0.25, 0.5, 0.75, 1]) {
+    const value = min + (max - min) * ratio;
+    const yy = y(value);
+    grid += '<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) + '" stroke="#2a3a55" stroke-width="1" stroke-dasharray="2 4"/>';
+    yLabels += '<text x="' + (L - 8) + '" y="' + (yy + 4).toFixed(1) + '" fill="#7f93b3" font-size="11" text-anchor="end">' + fixed(value) + '</text>';
+  }
+
+  let xLabels = '';
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  for (const ratio of ticks) {
+    const index = Math.round(ratio * (n - 1));
+    const sample = samples[index];
+    if (!sample) continue;
+    xLabels += '<text x="' + x(index).toFixed(1) + '" y="' + (H - 14) + '" fill="#7f93b3" font-size="11" text-anchor="middle">' + timeLabel(sample.ts) + '</text>';
+  }
+
+  const points = samples.map((sample, i) => x(i).toFixed(1) + ',' + y(sample[stat.key]).toFixed(1)).join(' ');
+  const baseY = (H - B).toFixed(1);
+  const area = 'M ' + x(0).toFixed(1) + ',' + baseY + ' L ' + points.replace(/ /g, ' L ') + ' L ' + x(n - 1).toFixed(1) + ',' + baseY + ' Z';
+  const last = samples[n - 1][stat.key];
+  const lastX = x(n - 1);
+  const lastY = y(last);
+
+  const color = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' }[stat.key] || 'var(--blue)';
+  const change = stat.change >= 0 ? '+' + fixed(stat.change) : fixed(stat.change);
+
+  const svg =
+    '<div class="detail-chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
+    grid + yLabels + xLabels +
+    '<path d="' + area + '" fill="' + color + '" opacity="0.12"/>' +
+    '<polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/>' +
+    '<circle cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="4" fill="' + color + '"/>' +
+    '<text x="' + (lastX - 8) + '" y="' + (lastY - 10) + '" fill="' + color + '" font-size="12" text-anchor="end">' + fixed(last) + '</text>' +
+    '</svg></div>';
+
+  return '<div class="detail-head"><div><span class="detail-label">' + stat.label + '</span><span class="detail-value">' + fixed(last) + '</span></div>' +
+    '<div class="detail-stats">最低 ' + fixed(stat.min) + ' · 最高 ' + fixed(stat.max) + ' · 均值 ' + fixed(stat.avg) + ' · 变化 ' + change + '</div></div>' +
+    svg + countsLine(h.counts || {});
+}
+
 function renderHistory(h) {
   const stats = h.stats || [];
+  if (historyDim !== '') {
+    const stat = stats.find((item) => item.key === historyDim);
+    if (stat) {
+      $('hist').innerHTML = renderDetail(stat, h);
+      return;
+    }
+  }
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
   const rows = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key))).map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
@@ -450,9 +528,7 @@ function renderHistory(h) {
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
       '<span class="hstat">' + fixed(x.min) + '~' + fixed(x.max) + ' · 均 ' + fixed(x.avg) + ' · <span style="color:' + (x.change >= 0 ? 'var(--green)' : 'var(--red)') + '">' + change + '</span></span></div>';
   }).join('');
-  const c = h.counts || {};
-  $('hist').innerHTML = rows +
-    '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
+  $('hist').innerHTML = rows + countsLine(h.counts || {});
 }
 
 const HISTORY = __HISTORY__;
@@ -492,6 +568,15 @@ $('hdim').addEventListener('change', (event) => {
   }
   paintHistory();
 });
+const initialDim = new URLSearchParams(location.search).get('dim');
+if (initialDim) {
+  historyDim = initialDim;
+  const select = document.getElementById('hdim');
+  if (select) select.value = initialDim;
+  document.querySelectorAll('#groups button').forEach((item) => item.classList.remove('active'));
+  paintHistory();
+}
+
 tick();
 setInterval(tick, 2000);
 
