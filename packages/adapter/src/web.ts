@@ -1,0 +1,167 @@
+/**
+ * 给她用的网页工具：搜索 + 取页面正文。
+ *
+ * 不依赖额外 key；失败就明确返回失败，不编结果。
+ */
+
+export interface SearchHit {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+const UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  ldquo: "“",
+  rdquo: "”",
+  lsquo: "‘",
+  rsquo: "’",
+};
+
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&([a-z]+);/gi, (match, name: string) => ENTITIES[name.toLowerCase()] ?? match);
+}
+
+export function stripTags(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** DuckDuckGo 的跳转链接还原成真实地址。 */
+export function unwrapDdgUrl(url: string): string {
+  const trimmed = url.trim();
+  const marker = trimmed.indexOf("uddg=");
+  if (marker >= 0) {
+    const rest = trimmed.slice(marker + 5).split("&")[0] ?? "";
+    try {
+      return decodeURIComponent(rest);
+    } catch {
+      return rest;
+    }
+  }
+  if (trimmed.startsWith("//")) return "https:" + trimmed;
+  return trimmed;
+}
+
+/** 解析 DuckDuckGo HTML 结果页。 */
+export function parseDuckDuckGo(html: string, limit: number): SearchHit[] {
+  const hits: SearchHit[] = [];
+  const block = /<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]{0,800}?)(?=<a[^>]+class="result__a"|<\/body>)/gi;
+  let match = block.exec(html);
+  while (match !== null && hits.length < limit) {
+    const url = unwrapDdgUrl(match[1] ?? "");
+    const title = stripTags(match[2] ?? "");
+    const snippetMatch = /class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|td|div)>/i.exec(match[3] ?? "");
+    const snippet = snippetMatch === null ? "" : stripTags(snippetMatch[1] ?? "");
+    if (url.startsWith("http") && title !== "") hits.push({ title, url, snippet });
+    match = block.exec(html);
+  }
+  return hits;
+}
+
+/** 解析 Bing 结果页（国内网络通常可达）。 */
+export function parseBing(html: string, limit: number): SearchHit[] {
+  const hits: SearchHit[] = [];
+  const block = /class="b_algo"[\s\S]*?<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=class="b_algo"|<\/ol>)/gi;
+  let match = block.exec(html);
+  while (match !== null && hits.length < limit) {
+    const url = unwrapDdgUrl(match[1] ?? "");
+    const title = stripTags(match[2] ?? "");
+    const snippetMatch = /<p[^>]*>([\s\S]*?)<\/p>/i.exec(match[3] ?? "");
+    const snippet = snippetMatch === null ? "" : stripTags(snippetMatch[1] ?? "");
+    if (url.startsWith("http") && title !== "") hits.push({ title, url, snippet });
+    match = block.exec(html);
+  }
+  return hits;
+}
+
+/** 解析 DuckDuckGo Lite 结果页（更朴素，反爬更少）。 */
+export function parseDuckDuckGoLite(html: string, limit: number): SearchHit[] {
+  const hits: SearchHit[] = [];
+  const link = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let match = link.exec(html);
+  while (match !== null && hits.length < limit) {
+    const url = unwrapDdgUrl(match[1] ?? "");
+    const title = stripTags(match[2] ?? "");
+    if (url.startsWith("http") && title !== "" && !url.includes("duckduckgo.com")) {
+      hits.push({ title, url, snippet: "" });
+    }
+    match = link.exec(html);
+  }
+  return hits;
+}
+
+async function get(url: string): Promise<Response> {
+  return fetch(url, {
+    headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml" },
+    signal: AbortSignal.timeout(15_000),
+  });
+}
+
+export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean; hits: SearchHit[]; error?: string }> {
+  const q = query.trim();
+  if (q === "") return { ok: false, hits: [], error: "没有搜索词。" };
+  const encoded = encodeURIComponent(q);
+  const sources = [
+    { url: `https://www.bing.com/search?q=${encoded}&setlang=zh-Hans`, parse: parseBing },
+    { url: `https://html.duckduckgo.com/html/?q=${encoded}`, parse: parseDuckDuckGo },
+    { url: `https://lite.duckduckgo.com/lite/?q=${encoded}`, parse: parseDuckDuckGoLite },
+  ];
+  let lastError = "";
+  for (const source of sources) {
+    try {
+      const response = await get(source.url);
+      if (!response.ok) {
+        lastError = "搜索服务返回 " + response.status;
+        continue;
+      }
+      const html = await response.text();
+      const hits = source.parse(html, limit);
+      if (hits.length > 0) return { ok: true, hits };
+      lastError = "没有解析到结果";
+    } catch (error) {
+      lastError = String(error).slice(0, 120);
+    }
+  }
+  return { ok: false, hits: [], error: lastError };
+}
+
+export async function webFetch(url: string): Promise<{ ok: boolean; title: string; text: string; error?: string }> {
+  const target = url.trim();
+  if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "不是 http(s) 地址。" };
+  try {
+    const response = await get(target);
+    if (!response.ok) return { ok: false, title: "", text: "", error: "页面返回 " + response.status };
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.includes("html") && !type.includes("text")) {
+      return { ok: false, title: "", text: "", error: "不是网页（" + type.slice(0, 40) + "）" };
+    }
+    const html = (await response.text()).slice(0, 400_000);
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+    const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
+    const text = stripTags(html).slice(0, 3000);
+    return { ok: true, title, text };
+  } catch (error) {
+    return { ok: false, title: "", text: "", error: String(error).slice(0, 120) };
+  }
+}
