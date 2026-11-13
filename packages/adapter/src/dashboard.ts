@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -84,8 +84,36 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   const runtime = options.runtime();
   const now = Date.now();
 
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
+  let ledgerKB = 0;
+  let lastLedgerAt = "";
+  try {
+    const ledgerPath = join(home, "memory", "events.ndjson");
+    ledgerKB = Math.max(1, Math.round(statSync(ledgerPath).size / 1024));
+    const raw = readFileSync(ledgerPath, "utf8").trimEnd();
+    const last = raw.slice(Math.max(0, raw.lastIndexOf("\n") + 1));
+    lastLedgerAt = String((JSON.parse(last) as { ts?: string }).ts ?? "");
+  } catch {
+    // 没有账本
+  }
+  const diaryToday = existsSync(join(home, "diary", today + ".md"));
+  let skills = 0;
+  try {
+    skills = readdirSync(join(home, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
+  } catch {
+    skills = 0;
+  }
+  const indexEvent = tailEvents(home, 400).reverse().find((event) => event["event"] === "memory-indexed");
+
   return {
     now,
+    home: {
+      ledgerKB,
+      lastLedgerAt,
+      diaryToday,
+      skills,
+      indexTotal: Number(indexEvent?.["total"] ?? 0),
+    },
     emotion: {
       valence: emotion["valence"] ?? 0,
       energy: emotion["energy"] ?? 0,
@@ -291,10 +319,18 @@ const PAGE = `<!DOCTYPE html>
         <option value="72">3 天</option>
         <option value="168">7 天</option>
       </select>
-      <span class="filters">
-        <button data-filter="all" class="active">全部</button>
-        <button data-filter="emotion">情绪</button>
-        <button data-filter="body">身体</button>
+      <span class="filters" id="dims">
+        <button data-key="all" class="active">全部</button>
+        <button data-key="valence">愉悦</button>
+        <button data-key="energy">精力</button>
+        <button data-key="anxiety">焦虑</button>
+        <button data-key="irritation">烦躁</button>
+        <button data-key="loneliness">孤独</button>
+        <button data-key="security">安心</button>
+        <button data-key="collapse">崩溃</button>
+        <button data-key="stamina">体力</button>
+        <button data-key="fullness">饱腹</button>
+        <button data-key="fatigue">疲劳</button>
       </span>
     </div>
   </div>
@@ -351,6 +387,13 @@ function render(s) {
       (s.derived && Object.keys(s.derived).length ? row('派生', Object.entries(s.derived).map(([k, v]) => k + ' ' + fixed(v)).join(' · ')) : '') +
       '</div>',
 
+    '<div class="card" style="grid-column:span 2"><h2>家底</h2>' +
+      row('账本', s.home.ledgerKB + ' KB' + (s.home.lastLedgerAt ? ' · 最近 ' + new Date(s.home.lastLedgerAt).toLocaleTimeString('zh-CN', { hour12: false }) : '')) +
+      row('今日日记', s.home.diaryToday ? '写了' : '还没写') +
+      row('技能', s.home.skills + ' 个') +
+      row('记忆索引', s.home.indexTotal > 0 ? s.home.indexTotal + ' 条' : '还没建') +
+      '</div>',
+
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
       s.events.map(ev => '<div>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) + ' <b>' + (ev.event || '?') + '</b> ' +
         (ev.what ? ev.what + ' ' : '') + (ev.topic ? '「' + ev.topic + '」 ' : '') + (ev.query ? '「' + ev.query + '」 ' : '') + '</div>').join('') +
@@ -392,7 +435,7 @@ const BODY_KEYS = ['stamina', 'fullness', 'fatigue'];
 function renderHistory(h) {
   const stats = h.stats || [];
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
-  const rows = stats.filter(x => historyFilter === 'all' || (historyFilter === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key))).map(x => {
+  const rows = stats.filter(x => selectedDims.has(x.key)).map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
@@ -406,7 +449,8 @@ function renderHistory(h) {
 const HISTORY = __HISTORY__;
 const RANGE_NAMES = { '1': '1 小时', '6': '6 小时', '24': '24 小时', '72': '3 天', '168': '7 天' };
 let historyRange = '24';
-let historyFilter = 'all';
+const ALL_DIMS = ['valence','energy','anxiety','irritation','loneliness','security','collapse','stamina','fullness','fatigue'];
+let selectedDims = new Set(ALL_DIMS);
 
 function paintHistory() {
   const box = $('hist');
@@ -421,10 +465,19 @@ $('hrange').addEventListener('change', (event) => {
   historyRange = event.target.value;
   paintHistory();
 });
-document.querySelectorAll('.filters button').forEach((button) => {
+document.querySelectorAll('#dims button').forEach((button) => {
   button.addEventListener('click', () => {
-    historyFilter = button.dataset.filter;
-    document.querySelectorAll('.filters button').forEach((item) => item.classList.toggle('active', item === button));
+    const key = button.dataset.key;
+    if (key === 'all') {
+      selectedDims = new Set(ALL_DIMS);
+    } else if (selectedDims.has(key)) {
+      selectedDims.delete(key);
+    } else {
+      selectedDims.add(key);
+    }
+    document.querySelectorAll('#dims button').forEach((item) => {
+      item.classList.toggle('active', item.dataset.key === 'all' ? selectedDims.size === ALL_DIMS.length : selectedDims.has(item.dataset.key));
+    });
     paintHistory();
   });
 });
