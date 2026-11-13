@@ -140,17 +140,18 @@ interface HistoryCache {
 }
 let historyCache: HistoryCache = { at: 0, data: {} };
 
-/** 24 小时趋势 + 今日计数，直接从账本的 health 事件聚合。 */
+/** 多时间范围趋势 + 今日计数，直接从账本的 health 事件聚合。 */
+const RANGES = [1, 6, 24, 72, 168] as const;
 const historyOf = (homeDir: string): Record<string, unknown> => {
-  if (Date.now() - historyCache.at < 30_000 && historyCache.data["samples"] !== undefined) {
+  if (Date.now() - historyCache.at < 30_000 && historyCache.data["ranges"] !== undefined) {
     return historyCache.data;
   }
   const path = join(homeDir, "log", "host.ndjson");
   const now = Date.now();
-  const cutoff = now - 24 * 3_600_000;
+  const cutoff7d = now - 7 * 24 * 3_600_000;
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
-  const samples: Array<Record<string, number>> = [];
+  const allSamples: Array<Record<string, number>> = [];
   const counts = { feel: 0, talked: 0, wake: 0, group: 0, bored: 0 };
 
   try {
@@ -165,8 +166,8 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
       }
       const ts = Date.parse(String(event["ts"] ?? ""));
       if (!Number.isFinite(ts)) continue;
-      if (event["event"] === "health" && ts >= cutoff) {
-        samples.push({
+      if (event["event"] === "health" && ts >= cutoff7d) {
+        allSamples.push({
           ts,
           valence: Number(event["valence"] ?? 0),
           energy: Number(event["energy"] ?? 0),
@@ -204,27 +205,30 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
     ["fullness", "饱腹"],
     ["fatigue", "疲劳"],
   ] as const;
-  const stats = dims.map(([key, label]) => {
-    const values = samples.map((sample) => sample[key] ?? 0);
-    const first = values[0] ?? 0;
-    const last = values[values.length - 1] ?? 0;
-    return {
-      key,
-      label,
-      min: values.length === 0 ? 0 : Math.min(...values),
-      max: values.length === 0 ? 0 : Math.max(...values),
-      avg: values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length,
-      change: last - first,
-      count: values.length,
-    };
-  });
 
-  const data = {
-    samples: samples.slice(-600),
-    stats,
-    counts,
-    generatedAt: now,
+  const build = (hours: number): Record<string, unknown> => {
+    const cutoff = now - hours * 3_600_000;
+    const samples = allSamples.filter((sample) => (sample["ts"] ?? 0) >= cutoff);
+    const stats = dims.map(([key, label]) => {
+      const values = samples.map((sample) => sample[key] ?? 0);
+      const first = values[0] ?? 0;
+      const last = values[values.length - 1] ?? 0;
+      return {
+        key,
+        label,
+        min: values.length === 0 ? 0 : Math.min(...values),
+        max: values.length === 0 ? 0 : Math.max(...values),
+        avg: values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length,
+        change: last - first,
+        count: values.length,
+      };
+    });
+    return { hours, samples: samples.slice(-1000), stats, counts, generatedAt: now };
   };
+
+  const ranges: Record<string, unknown> = {};
+  for (const hours of RANGES) ranges[String(hours)] = build(hours);
+  const data = { ranges, counts, generatedAt: now };
   historyCache = { at: now, data };
   return data;
 };
@@ -264,11 +268,38 @@ const PAGE = `<!DOCTYPE html>
   .hist .spark { flex:1; height:26px; }
   .hist .hstat { width:200px; text-align:right; font-size:12px; color:var(--text); font-variant-numeric:tabular-nums; }
   .hist .hcounts { margin-top:10px; color:var(--dim); font-size:12px; }
+  .history-card { margin-top:14px; }
+  .history-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+  .history-head h2 { margin:0; }
+  .history-controls { display:flex; align-items:center; gap:8px; }
+  .history-controls select { background:#0a0f18; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:3px 8px; font-size:12px; }
+  .filters button { background:transparent; color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:2px 10px; font-size:12px; cursor:pointer; }
+  .filters button.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="grid" id="root"></div>
+<div class="card history-card">
+  <div class="history-head">
+    <h2 id="history-title">状态变化 · 24 小时</h2>
+    <div class="history-controls">
+      <select id="hrange">
+        <option value="1">1 小时</option>
+        <option value="6">6 小时</option>
+        <option value="24" selected>24 小时</option>
+        <option value="72">3 天</option>
+        <option value="168">7 天</option>
+      </select>
+      <span class="filters">
+        <button data-filter="all" class="active">全部</button>
+        <button data-filter="emotion">情绪</button>
+        <button data-filter="body">身体</button>
+      </span>
+    </div>
+  </div>
+  <div id="hist" class="hist">统计加载中…</div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const pct = (v) => Math.max(0, Math.min(100, Number(v) * 100));
@@ -325,7 +356,6 @@ function render(s) {
         (ev.what ? ev.what + ' ' : '') + (ev.topic ? '「' + ev.topic + '」 ' : '') + (ev.query ? '「' + ev.query + '」 ' : '') + '</div>').join('') +
       '</div></div>',
 
-    '<div class="card" style="grid-column:span 3"><h2>24 小时变化</h2><div id="hist" class="hist">统计加载中…</div></div>',
   ].join('');
 
   $('clock').textContent = new Date(s.now).toLocaleTimeString('zh-CN', { hour12: false });
@@ -358,10 +388,11 @@ function spark(samples, key, color, min, max) {
   return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
 }
 
+const BODY_KEYS = ['stamina', 'fullness', 'fatigue'];
 function renderHistory(h) {
   const stats = h.stats || [];
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
-  const rows = stats.map(x => {
+  const rows = stats.filter(x => historyFilter === 'all' || (historyFilter === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key))).map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
@@ -373,10 +404,30 @@ function renderHistory(h) {
 }
 
 const HISTORY = __HISTORY__;
+const RANGE_NAMES = { '1': '1 小时', '6': '6 小时', '24': '24 小时', '72': '3 天', '168': '7 天' };
+let historyRange = '24';
+let historyFilter = 'all';
+
 function paintHistory() {
   const box = $('hist');
-  if (box) renderHistory(HISTORY);
+  if (!box) return;
+  const h = (HISTORY.ranges || {})[historyRange] || { samples: [], stats: [], counts: {} };
+  const title = $('history-title');
+  if (title) title.textContent = '状态变化 · ' + (RANGE_NAMES[historyRange] || historyRange);
+  renderHistory(h);
 }
+
+$('hrange').addEventListener('change', (event) => {
+  historyRange = event.target.value;
+  paintHistory();
+});
+document.querySelectorAll('.filters button').forEach((button) => {
+  button.addEventListener('click', () => {
+    historyFilter = button.dataset.filter;
+    document.querySelectorAll('.filters button').forEach((item) => item.classList.toggle('active', item === button));
+    paintHistory();
+  });
+});
 tick();
 setInterval(tick, 2000);
 
