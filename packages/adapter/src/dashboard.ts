@@ -105,6 +105,35 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   }
   const indexEvent = tailEvents(home, 400).reverse().find((event) => event["event"] === "memory-indexed");
 
+  let backupAt = 0;
+  for (const candidate of [join(home, "backups"), join(home, "backups", "conversations")]) {
+    try {
+      backupAt = Math.max(backupAt, statSync(candidate).mtimeMs);
+    } catch {
+      // 没有备份
+    }
+  }
+  let indexAt = indexEvent === undefined ? 0 : Date.parse(String(indexEvent["ts"] ?? ""));
+  try {
+    indexAt = Math.max(indexAt, statSync(join(home, "memory", ".index-done")).mtimeMs);
+  } catch {
+    // 还没建索引
+  }
+  let weeklyAt = 0;
+  let weeklyDate = "";
+  try {
+    const files = readdirSync(join(home, "memory", "weekly"))
+      .filter((name) => name.endsWith(".md"))
+      .sort();
+    const latest = files[files.length - 1];
+    if (latest !== undefined) {
+      weeklyDate = latest.slice(0, -3);
+      weeklyAt = statSync(join(home, "memory", "weekly", latest)).mtimeMs;
+    }
+  } catch {
+    // 还没写周记
+  }
+
   return {
     now,
     home: {
@@ -113,6 +142,10 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       diaryToday,
       skills,
       indexTotal: Number(indexEvent?.["total"] ?? 0),
+      backupAt,
+      indexAt,
+      weeklyAt,
+      weeklyDate,
     },
     emotion: {
       valence: emotion["valence"] ?? 0,
@@ -407,6 +440,9 @@ function render(s) {
       row('今日日记', s.home.diaryToday ? '写了' : '还没写') +
       row('技能', s.home.skills + ' 个') +
       row('记忆索引', s.home.indexTotal > 0 ? s.home.indexTotal + ' 条' : '还没建') +
+      row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
+      row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
+      row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
@@ -454,6 +490,19 @@ function timeLabel(ts) {
   const mm = String(d.getMinutes()).padStart(2, '0');
   const date = (d.getMonth() + 1) + '/' + d.getDate();
   return (Number(historyRange) >= 72 ? date + ' ' : '') + hh + ':' + mm;
+}
+
+function relativeTime(ms) {
+  if (!ms) return '—';
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return Math.round(diff / 60_000) + ' 分钟前';
+  if (diff < 86_400_000) return Math.round(diff / 3_600_000) + ' 小时前';
+  return new Date(ms).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+}
+
+function clockTime(ms) {
+  return ms ? new Date(ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
 }
 
 function countsLine(c) {
