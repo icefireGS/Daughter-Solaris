@@ -468,7 +468,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 把文字和最多两张图组成一条能投递的消息。 */
   /** 一条消息最多带几张图给她看（群/私聊一致）。 */
-  const MAX_MESSAGE_IMAGES = 4;
+  const MAX_MESSAGE_IMAGES = 2;
 
   const withImages = async (text: string, urls: string[]): Promise<unknown[]> => {
     const plain = [{ type: "text", text }];
@@ -1866,7 +1866,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             rememberTurn("user", message.text);
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionDesc = describeImages(message);
-            const mentionExtras = mentionDesc.refs.slice(MAX_MESSAGE_IMAGES);
+            const mentionExtras = mentionDesc.refs.slice(1);
             const mentionedText =
               `（群里 ${senderLabel(message.userId, who)} 在叫我：${mentionDesc.text}）` +
               (mentionDesc.note === "" ? "" : "\n" + mentionDesc.note) +
@@ -1878,7 +1878,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             const mentionTarget = herAgent();
             if (mentionDesc.refs.length > 0 && mentionTarget !== undefined && !isFixedSleep()) {
               void (async () => {
-                const content = await withImages(mentionedText, mentionDesc.refs.map((ref) => ref.url));
+                const content = await withImages(mentionedText, mentionDesc.refs.slice(0, 1).map((ref) => ref.url));
                 mentionTarget.followup({
                   id: `qq-mention-${Date.now().toString(36)}`,
                   role: "user",
@@ -1936,7 +1936,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         bridge?.setTarget({ kind: "private", id: message.userId });
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
-        const imageExtras = described.refs.slice(MAX_MESSAGE_IMAGES);
+        const imageExtras = described.refs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : described.refs)
           .map((ref) =>
@@ -1954,7 +1954,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
-            const content = await withImages(incoming, described.refs.map((ref) => ref.url));
+            const content = await withImages(incoming, described.refs.slice(0, 1).map((ref) => ref.url));
             where.followup({
               id: `qq-image-${Date.now().toString(36)}`,
               role: "user",
