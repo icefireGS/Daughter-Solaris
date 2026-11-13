@@ -446,16 +446,19 @@ export async function wonderAbout(
       : { nodes: [], edges: [] };
   const id = topicId(name);
   const at = now.toISOString();
+  const selfId =
+    graph.nodes.find((node) => node.id === "entity:self" || node.name === "我" || node.attrs?.["relation"] === "self")?.id ??
+    "entity:self";
 
   if (!graph.nodes.some((node) => node.id === id)) {
     graph.nodes.push({ id, type: "topic", name, first_seen: at, last_seen: at, attrs: { status: "未解" } });
   }
   const existing = graph.edges.find(
-    (edge) => edge.from === SELF && edge.rel === "想知道" && edge.to === id && (edge.valid_to === null || edge.valid_to === undefined),
+    (edge) => edge.from === selfId && edge.rel === "想知道" && edge.to === id && (edge.valid_to === null || edge.valid_to === undefined),
   );
   if (existing !== undefined) return { added: false, topic: name };
 
-  graph.edges.push({ from: SELF, rel: "想知道", to: id, when: at, valid_to: null, provenance: "hers", source: "wonder" });
+  graph.edges.push({ from: selfId, rel: "想知道", to: id, when: at, valid_to: null, provenance: "hers", source: "wonder" });
   const { nodes, edges } = toJsonl(graph);
   await fs.mkdirp(homePath(homeDir, "memory/graph"));
   await fs.writeFile(nodesPath, nodes);
@@ -480,15 +483,19 @@ export async function resolveQuestion(
       ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath))
       : { nodes: [], edges: [] };
 
-  const target = graph.nodes.find(
-    (node) => node.type === "topic" && (node.name === wanted || node.name.includes(wanted) || wanted.includes(node.name)),
-  );
+  const normalize = (text: string): string => text.replace(/[s，。？！、：；「」（）,.?!:;]/g, "");
+  const key = normalize(wanted);
+  const target = graph.nodes.find((node) => {
+    if (node.type !== "topic") return false;
+    const name = normalize(node.name);
+    return name === key || name.includes(key) || key.includes(name);
+  });
   if (target === undefined) return { resolved: false };
 
   const at = now.toISOString();
   let resolved = false;
   for (const edge of graph.edges) {
-    if (edge.from !== SELF || edge.rel !== "想知道" || edge.to !== target.id) continue;
+    if (edge.rel !== "想知道" || edge.to !== target.id) continue;
     if (edge.valid_to !== null && edge.valid_to !== undefined) continue;
     edge.valid_to = at;
     resolved = true;
