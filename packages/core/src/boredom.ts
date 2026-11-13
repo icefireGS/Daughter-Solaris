@@ -31,7 +31,7 @@ export function boredomOf(input: BoredomInput): BoredomResult {
   if (input.energy < 0.15) return { value: 0, reason: "sleepy" };
 
   const engagement = clamp01(input.engagement);
-  const novelty = Math.exp(-Math.max(0, input.idleHours) / 6);
+  const novelty = Math.exp(-Math.max(0, input.idleHours) / 1.5);
   const value =
     clamp01(input.energy) *
     (1 - engagement) *

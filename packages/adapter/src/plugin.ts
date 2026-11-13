@@ -1473,7 +1473,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (collapse !== null && collapse.sleepUntil > Date.now()) return;
 
     const info = await boredomNow();
-    if (info.value < 0.35) return;
+    if (info.value < 0.3) return;
     if (info.value < lastBoredomValue) return;
     lastBoredomAt = Date.now();
     lastBoredomValue = info.value;

@@ -19,6 +19,11 @@ describe("无聊派生", () => {
     expect(result.reason).toBe("ok");
   });
 
+  it("一小时没事做就该明显了", () => {
+    const result = boredomOf({ ...base, engagement: 0, idleHours: 1 });
+    expect(result.value).toBeGreaterThan(0.3);
+  });
+
   it("正在投入：掉到很低", () => {
     const result = boredomOf({ ...base, engagement: 1, idleHours: 0 });
     expect(result.value).toBeLessThan(0.05);
