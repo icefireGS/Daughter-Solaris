@@ -511,6 +511,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const groupTag = (groupId: string): string => `群「${bridge?.groupName(groupId) ?? groupId}」`;
 
+  /** 消息里有没有骂人的词——只报事实，不替她决定感受。 */
+  const HOSTILE_WORDS = /(滚|傻[逼比]|笨蛋|废物|垃圾|闭嘴|去死|烦死|恶心|讨厌你|蠢|白痴|神经病)/;
+  const hostileNote = (text: string): string =>
+    HOSTILE_WORDS.test(text)
+      ? "\n（这条消息里有骂人的词。要不要为此 feel，由我自己决定。）"
+      : "";
+
   const imageLabelOf = (message: {
     userId: string;
     kind: "private" | "group";
@@ -1898,6 +1905,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "）",
         ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
         ...extraNotes,
+        ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
       const content = await withImages(text, buf.images.map((img) => img.url));
