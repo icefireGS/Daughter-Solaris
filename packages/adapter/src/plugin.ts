@@ -2365,7 +2365,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return result;
       },
       onFeel: async (event: string, intensity: number, why: string) => {
-        await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
+        const after = await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
         lastSelfFeelAt = Date.now();
         void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
         clearPendingFeel();
@@ -2376,7 +2376,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           intensity,
           ...(why === "" ? {} : { why: why.slice(0, 40) }),
         });
-        return "记下了：" + event + "（强度 " + intensity.toFixed(2) + "）。";
+        const n = (value: number): string => value.toFixed(2);
+        return (
+          "记下了：" +
+          event +
+          "（强度 " +
+          intensity.toFixed(2) +
+          "）。现在：愉悦 " +
+          n(after.valence) +
+          " / 精力 " +
+          n(after.energy) +
+          " / 焦虑 " +
+          n(after.anxiety) +
+          " / 烦躁 " +
+          n(after.irritation) +
+          " / 孤独 " +
+          n(after.loneliness) +
+          " / 安心 " +
+          n(after.security)
+        );
       },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
