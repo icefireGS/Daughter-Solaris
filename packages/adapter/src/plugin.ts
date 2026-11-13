@@ -571,7 +571,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const wrapper =
       '<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#f6f1e5;overflow:hidden}canvas{display:block}</style></head><body>' +
       '<canvas id="c" width="900" height="680"></canvas>' +
-      '<script>const W=900,H=680;const canvas=document.getElementById("c");const ctx=canvas.getContext("2d");' +
+      '<script>window.W=900;window.H=680;window.canvas=document.getElementById("c");window.ctx=window.canvas.getContext("2d");</script>' +
+      '<script>' +
       code +
       '</scr' + 'ipt></body></html>';
     const html = /<html[\s>]/i.test(code) ? code : wrapper;
