@@ -234,7 +234,7 @@ const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>索拉里斯 · 状态</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; }
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --orange:#e8a45f; --red:#e06c6c; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
@@ -346,11 +346,13 @@ async function tick() {
 
 function spark(samples, key, color, min, max) {
   if (!samples || samples.length < 2) return '<div class="muted">样本还不够</div>';
-  const W = 100, H = 26;
+  const W = 100, H = 26, pad = 3;
   const span = max - min || 1;
   const points = samples.map((sample, i) => {
     const x = (i / (samples.length - 1)) * W;
-    const y = H - ((sample[key] - min) / span) * H;
+    const value = Number(sample[key]);
+    const ratio = Number.isFinite(value) ? (value - min) / span : 0;
+    const y = H - pad - Math.max(0, Math.min(1, ratio)) * (H - pad * 2);
     return x.toFixed(2) + ',' + y.toFixed(2);
   }).join(' ');
   return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
@@ -358,7 +360,7 @@ function spark(samples, key, color, min, max) {
 
 function renderHistory(h) {
   const stats = h.stats || [];
-  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)' };
+  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
   const rows = stats.map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
