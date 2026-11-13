@@ -1142,6 +1142,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     })();
   };
 
+  /** 有没有"收到了还没 feel"的事件。有的话不许回话，先 felt。 */
+  const pendingFeelFile = joinPath(homeDir, "memory", ".pending-feel");
+  let pendingFeelAt = 0;
+  try {
+    const saved = Number(readFileSync(pendingFeelFile, "utf8").trim());
+    // 超过 6 小时的就作废，避免永远卡住
+    if (Number.isFinite(saved) && Date.now() - saved < 6 * 3_600_000) pendingFeelAt = saved;
+  } catch {
+    pendingFeelAt = 0;
+  }
+  const setPendingFeel = (): void => {
+    pendingFeelAt = Date.now();
+    void writeFile(pendingFeelFile, String(pendingFeelAt), "utf8").catch(() => undefined);
+  };
+  const clearPendingFeel = (): void => {
+    pendingFeelAt = 0;
+    void writeFile(pendingFeelFile, "", "utf8").catch(() => undefined);
+  };
+
   /** "有人说话"的自动底噪：30 分钟内只记一次，否则一直聊天会把情绪顶满。 */
   const lastTalkedFile = joinPath(homeDir, "memory", ".last-talked-event");
   let lastTalkedAt = 0;
@@ -1974,6 +1993,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
+      setPendingFeel();
       const content = await withImages(text, buf.images.map((img) => img.url));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2045,6 +2065,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             void feelTalked();
             rememberTurn("user", message.text);
             bridge?.setTarget({ kind: "group", id: groupId });
+            setPendingFeel();
             const mentionDesc = describeImages(message);
             const mentionExtras = mentionDesc.refs.slice(1);
             const mentionedText =
@@ -2114,6 +2135,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
+        setPendingFeel();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
         const imageExtras = described.refs.slice(1);
@@ -2316,6 +2338,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
       resolveImage,
       recentImageLabels,
+      hasPendingFeel: () => pendingFeelAt > 0,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
       onWonder: async (topic: string) => {
@@ -2345,6 +2368,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
         lastSelfFeelAt = Date.now();
         void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
+        clearPendingFeel();
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "self-feel",

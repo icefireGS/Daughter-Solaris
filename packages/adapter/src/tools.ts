@@ -291,8 +291,10 @@ export interface ToolExtras {
   logTool?: (event: string, detail: Record<string, unknown>) => void;
   /** 她自己的动作结果（成功/失败），用来喂情绪。 */
   onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
-  /** 她自己的事后情绪评估（事件结束后由她自己决定）。 */
+  /** 她自己的事后情绪评估（每条消息后必须先记一次）。 */
   onFeel?: (event: string, intensity: number, why: string) => Promise<string>;
+  /** 有没有"还没 feel"的事件；有就先不许回话。 */
+  hasPendingFeel?: () => boolean;
   /** 她自己决定想弄明白什么。 */
   onWonder?: (topic: string) => Promise<{ added: boolean; topic: string }>;
   /** 她自己判定弄明白了，结掉一条未解话题。 */
@@ -583,7 +585,7 @@ export async function registerHerTools(
       defineTool({
         name: "feel",
         description:
-          "记下我此刻的情绪反应。此刻可以是刚发生的事，也可以是突然想起的旧事——想起来这件事本身就发生在现在，所以现在被影响是真实的。但记的是现在这一阵：不要把旧事当时的强度重新加一遍。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1。",
+          "记下我此刻的情绪反应。每条消息/每件事之后先调这个再回话；记的是现在这一阵，不把旧事当时的强度重加一遍。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1，自己定。",
         parameters: {
           event: { type: "string", required: true, description: "上面某一个事件" },
           intensity: { type: "number", required: true, description: "0.1~1 的分量" },
@@ -752,6 +754,9 @@ export async function registerHerTools(
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
+          if (extras.hasPendingFeel?.() === true) {
+            return { text: "先把刚才那一下用 feel 记下来（强度你自己定，0.1 也算），再回话。" };
+          }
           const result = await sendQq(text);
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length });
           return {
@@ -836,6 +841,9 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
+          if (extras.hasPendingFeel?.() === true) {
+            return { text: "先把刚才那一下用 feel 记下来（强度你自己定，0.1 也算），再发表情。" };
+          }
           const names = await listStickers();
           const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
           if (hit === undefined) {
