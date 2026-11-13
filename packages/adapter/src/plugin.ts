@@ -367,7 +367,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   > => {
     const live = herAgent();
     if (live !== undefined) return live;
-    if (config.sessionId === undefined || agentsService === undefined) return undefined;
+    if (config.sessionId === undefined) return undefined;
+
+    // 优先走 DSH 官方入口：它会按 session 记录的 agentPreset 挂 composition。
+    nodeFileSystem;
+    const controller = (ctx as unknown as {
+      get?: (name: string) => { resume?: (sessionId: string) => Promise<unknown> } | undefined;
+    }).get?.("sessionController");
+    if (typeof controller?.resume === "function") {
+      try {
+        await controller.resume(config.sessionId);
+        const resumed = herAgent();
+        if (resumed !== undefined) return resumed;
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "session-controller-resume-failed",
+          error: String(error).slice(0, 160),
+        });
+      }
+      // controller 存在但还没就绪：这一拍先失败，让外层重试；
+      // 不能退回 raw，否则会抢在 agent factory 就绪前把她创建成 bare agent。
+      return undefined;
+    }
+    if (agentsService === undefined) return undefined;
     try {
       const resumable = agentsService as unknown as {
         resume?: (options: { resumeSessionId: string }) => Promise<{
@@ -3213,7 +3236,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 已经被人拿走了
         }
         const agent = herAgent();
-        if (agent === undefined || compactionService?.compactNow === undefined) {
+        const scoped = (agent as { ctx?: { get?: (name: string) => unknown } } | undefined)?.ctx?.get?.("compaction") as
+          | { compactNow?: (agent: unknown, signal: AbortSignal, commandId?: string) => Promise<unknown> }
+          | undefined;
+        const engine = compactionService?.compactNow !== undefined ? compactionService : scoped;
+        if (agent === undefined || engine?.compactNow === undefined) {
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "compact-failed",
@@ -3223,7 +3250,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "compact-start" });
         try {
-          const result = await compactionService.compactNow(agent, AbortSignal.timeout(300_000), "solaris-manual");
+          const result = await engine.compactNow(agent, AbortSignal.timeout(300_000), "solaris-manual");
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "compact-done",
@@ -3260,6 +3287,77 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       })();
     }, 5000);
     stops.push(() => clearInterval(deltaWatch));
+
+    // 运行时把 standard preset 挂到当前 agent 上（救已经存在的 bare agent）。
+    const mountWatch = setInterval(() => {
+      const request = joinPath(homeDir, "mount-standard.request");
+      if (!existsSync(request)) return;
+      void (async () => {
+        try {
+          await unlink(request);
+        } catch {
+          // 已经拿走了
+        }
+        const agent = herAgent() as { ctx?: unknown; session?: { append?: (type: string, data: unknown) => void } } | undefined;
+        if (agent?.ctx === undefined) {
+          appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "standard-mount-failed", why: "no-agent-ctx" });
+          return;
+        }
+        const presets = (ctx as unknown as {
+          get?: (name: string) => { mount?: (agentCtx: unknown, id: string) => Promise<unknown> } | undefined;
+        }).get?.("agentPresets");
+        if (typeof presets?.mount !== "function") {
+          appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "standard-mount-failed", why: "no-agent-presets" });
+          return;
+        }
+        try {
+          const controller = (ctx as unknown as {
+            get?: (name: string) => { resume?: (sessionId: string) => Promise<unknown> } | undefined;
+          }).get?.("sessionController");
+          if (typeof controller?.resume === "function" && config.sessionId !== undefined) {
+            try {
+              await controller.resume(config.sessionId);
+              appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "controller-mounted" });
+            } catch (error) {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "controller-mount-failed",
+                error: String(error).slice(0, 200),
+              });
+            }
+          }
+          const diagnose = await (presets as unknown as {
+            resolve?: (id: string) => Promise<unknown>;
+            list?: () => Promise<unknown>;
+          }).resolve?.("standard");
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "standard-diagnose",
+            info: JSON.stringify(diagnose).slice(0, 1200),
+          });
+          const result = await presets.mount(agent.ctx, "standard");
+          agent.session?.append?.("agent-preset/selected", { agentPreset: "standard" });
+          const tools = (agent.ctx as { get?: (name: string) => unknown }).get?.("tools") as
+            | { definitions?: (scope: unknown) => Array<{ name?: string }> }
+            | undefined;
+          const names = typeof tools?.definitions === "function" ? tools.definitions(agent.ctx).map((d) => d.name ?? "") : [];
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "standard-mounted",
+            result: JSON.stringify(result).slice(0, 200),
+            tools: names.length,
+            names: names.slice(0, 60),
+          });
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "standard-mount-failed",
+            error: String(error).slice(0, 240),
+          });
+        }
+      })();
+    }, 5000);
+    stops.push(() => clearInterval(mountWatch));
 
     const dashboard = startDashboard({
       homeDir,
