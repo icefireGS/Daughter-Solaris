@@ -1732,7 +1732,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<
     string,
-    { lines: string[]; images: Array<{ url: string; from: string; token?: string }>; firstAt: number }
+    {
+      lines: string[];
+      images: Array<{ url: string; from: string; token?: string }>;
+      extra: Array<{ token: string; url: string }>;
+      firstAt: number;
+    }
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
   const groupLastDelivered = new Map<string, number>();
@@ -1780,11 +1785,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       bridge?.setTarget({ kind: "group", id: groupId });
       const notes = buf.images.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
+      const extraNotes = buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）");
       const text = [
         `（${groupTag(groupId)} 刚才这些话：`,
         ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
         "）",
         ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
+        ...extraNotes,
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
       const content = await withImages(text, buf.images.map((img) => img.url));
@@ -1859,9 +1866,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             rememberTurn("user", message.text);
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionDesc = describeImages(message);
+            const mentionExtras = mentionDesc.refs.slice(MAX_MESSAGE_IMAGES);
             const mentionedText =
               `（群里 ${senderLabel(message.userId, who)} 在叫我：${mentionDesc.text}）` +
               (mentionDesc.note === "" ? "" : "\n" + mentionDesc.note) +
+              (mentionExtras.length === 0
+                ? ""
+                : "\n" +
+                  mentionExtras.map((ref) => "（" + ref.token + " 没有直接发给我；地址：" + ref.url + "）").join("\n")) +
               "\n（要回就 qq_reply，发到群里。）";
             const mentionTarget = herAgent();
             if (mentionDesc.refs.length > 0 && mentionTarget !== undefined && !isFixedSleep()) {
@@ -1880,7 +1892,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 });
               })();
             } else {
-              pendingQq.push({ text: mentionedText, at: Date.now() });
+              // 排队只发文字：所有图都附地址，她回头能自己下
+              const queuedText =
+                mentionedText +
+                (mentionDesc.refs.length === 0
+                  ? ""
+                  : "\n" +
+                    mentionDesc.refs
+                      .map((ref) => "（" + ref.token + " 地址：" + ref.url + "）")
+                      .join("\n"));
+              pendingQq.push({ text: queuedText, at: Date.now() });
               void flushQq();
             }
             appendLog(homeDir, "host.ndjson", {
@@ -1891,12 +1912,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             });
             return true;
           }
-          const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
+          const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
           const groupDesc = describeImages(message);
           buf.lines.push(`${senderLabel(message.userId, who)}：${groupDesc.text}`);
           for (const ref of groupDesc.refs) {
-            if (buf.images.length >= MAX_MESSAGE_IMAGES) break;
-            buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
+            if (buf.images.length < MAX_MESSAGE_IMAGES) {
+              buf.images.push({ url: ref.url, from: ref.label, token: ref.token });
+            } else {
+              buf.extra.push({ token: ref.token, url: ref.url });
+            }
           }
           if (buf.lines.length > 12) buf.lines.shift();
           groupBuf.set(groupId, buf);
@@ -1912,9 +1936,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         bridge?.setTarget({ kind: "private", id: message.userId });
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
+        const imageExtras = described.refs.slice(MAX_MESSAGE_IMAGES);
+        const canSee = herAgent() !== undefined && attachmentsService !== undefined;
+        const urlNote = (canSee ? imageExtras : described.refs)
+          .map((ref) =>
+            canSee
+              ? "（" + ref.token + " 没有直接发给我；地址：" + ref.url + "）"
+              : "（" + ref.token + " 地址：" + ref.url + "）",
+          )
+          .join("\n");
         const incoming =
           `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
           (described.note === "" ? "" : "\n" + described.note) +
+          (urlNote === "" ? "" : "\n" + urlNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const where = herAgent();
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
