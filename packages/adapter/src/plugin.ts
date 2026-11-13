@@ -2340,7 +2340,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
-      setPendingFeel();
+      if (buf.lines.some((line) => line.startsWith("【叫我】"))) setPendingFeel();
       const content = await withImages(text, buf.images.map((img) => img.url));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,

@@ -353,7 +353,7 @@ function spark(samples, key, color, min, max) {
 function renderHistory(h) {
   const stats = h.stats || [];
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)' };
-  const rows = stats.filter(x => ['valence','anxiety','loneliness','security','collapse'].includes(x.key)).map(x => {
+  const rows = stats.map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
