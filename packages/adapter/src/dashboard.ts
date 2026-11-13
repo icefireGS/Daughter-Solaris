@@ -332,6 +332,7 @@ async function tick() {
   try {
     const res = await fetch(withToken('/api/status'), { cache: 'no-store' });
     render(await res.json());
+    paintHistory();
   } catch (error) {
     $('root').innerHTML = '<div class="card">连不上她家里的状态服务。</div>';
   }
@@ -363,21 +364,14 @@ function renderHistory(h) {
     '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
 }
 
-let lastHistory = 0;
-async function historyTick() {
-  if (Date.now() - lastHistory < 30_000) return;
-  lastHistory = Date.now();
-  try {
-    const res = await fetch(withToken('/api/history'), { cache: 'no-store' });
-    renderHistory(await res.json());
-  } catch (error) {
-    // 下次再试
-  }
+const HISTORY = __HISTORY__;
+function paintHistory() {
+  const box = $('hist');
+  if (box) renderHistory(HISTORY);
 }
-historyTick();
 tick();
 setInterval(tick, 2000);
-setInterval(historyTick, 5000);
+
 </script>
 </body></html>`;
 
@@ -412,7 +406,7 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     if (url.pathname === "/" || url.pathname === "") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(PAGE);
+      res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
       return;
     }
     if (url.pathname === "/api/status") {
