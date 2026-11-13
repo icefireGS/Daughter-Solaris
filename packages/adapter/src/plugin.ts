@@ -1050,6 +1050,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } catch {
     lastActionAt = Date.now();
   }
+  // 首次启动就落盘，否则每次重载都会把"空闲"清零
+  void writeFile(lastActionFile, String(lastActionAt), "utf8").catch(() => undefined);
   const markAction = (): void => {
     const now = Date.now();
     lastActionAt = now;
