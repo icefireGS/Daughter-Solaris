@@ -515,7 +515,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const HOSTILE_WORDS = /(滚|傻[逼比]|笨蛋|废物|垃圾|闭嘴|去死|烦死|恶心|讨厌你|蠢|白痴|神经病)/;
   const hostileNote = (text: string): string =>
     HOSTILE_WORDS.test(text)
-      ? "\n（这条消息里有骂人的词。按我的习惯，这种事我会用 feel 记一下此刻的反应；记不记由我。）"
+      ? "\n（这条消息里有骂人的词。先 feel 记一下此刻的反应，再回；强度我自己定。）"
       : "";
 
   const imageLabelOf = (message: {
