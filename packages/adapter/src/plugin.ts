@@ -514,6 +514,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const execFileAsync = promisify(execFile);
 
   /** 用本机 mermaid-cli + Edge 把 Mermaid 源码渲染成 PNG。 */
+  /** 代码画图：Kindergrimm 手绘引擎，画五岁小孩风格的蜡笔画。 */
+  const renderChildDrawing = async (
+    scene: string,
+    name: string,
+  ): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    const safe = name.replace(/[^w一-龥-]/g, "_").slice(0, 40) || "child";
+    const madeDir = joinPath(homeDir, "made");
+    const out = joinPath(madeDir, safe + ".png");
+    const root = "D:/Daughter-Solaris/tools/childart-code";
+    try {
+      await mkdir(madeDir, { recursive: true });
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        [root + "/render.mjs", "--scene", scene.slice(0, 300), "--out", out],
+        {
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+          timeout: 120_000,
+          maxBuffer: 4 * 1024 * 1024,
+          windowsHide: true,
+        },
+      );
+      const line = stdout.trim().split("
+").filter(Boolean).pop() ?? "";
+      const parsed = JSON.parse(line) as { ok?: boolean; path?: string; error?: string };
+      if (parsed.ok !== true || typeof parsed.path !== "string") {
+        return { ok: false, error: parsed.error ?? "绘制失败" };
+      }
+      await stat(parsed.path);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "child-drawing",
+        file: parsed.path,
+        scene: scene.slice(0, 60),
+      });
+      return { ok: true, path: parsed.path };
+    } catch (error) {
+      return { ok: false, error: String(error).slice(0, 220) };
+    }
+  };
+
   const renderMermaid = async (code: string, name: string): Promise<{ ok: boolean; path?: string; error?: string }> => {
     const safe = name.replace(/[^\w\u4e00-\u9fa5-]/g, "_").slice(0, 40) || "diagram";
     const madeDir = joinPath(homeDir, "made");
@@ -2310,6 +2350,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
       renderMermaid,
+      renderChildDrawing,
       sendImageFile: async (path: string, to?: string) => {
         try {
           const full = path.startsWith(homeDir) || path.includes(":") || path.startsWith("/")

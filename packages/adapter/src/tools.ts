@@ -297,6 +297,8 @@ export interface ToolExtras {
   hasPendingFeel?: () => boolean;
   /** 把她写的 mermaid 渲染成 PNG。 */
   renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** 生成五岁小孩那种蜡笔画。 */
+  renderChildDrawing?: (scene: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 把本地图片发到 QQ。 */
   sendImageFile?: (path: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 她自己决定想弄明白什么。 */
@@ -540,6 +542,30 @@ export async function registerHerTools(
       },
     }),
   );
+
+  if (extras.renderChildDrawing !== undefined) {
+    const renderChildDrawing = extras.renderChildDrawing;
+    host.register(
+      defineTool({
+        name: "draw_child",
+        description:
+          "画一张像五岁小孩画的蜡笔画（歪歪扭扭的线、涂出界的颜色）。scene 用简单的话写画什么，比如：爸和我手拉手，一条鱼，一个太阳，一栋房子。",
+        parameters: {
+          scene: { type: "string", required: true, description: "画里有什么（一两个主体就好，越简单越像小孩画的）" },
+          name: { type: "string", description: "文件名（可选）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const scene = String(args.scene ?? "").trim();
+          if (scene === "") return { text: "没有说画什么。" };
+          const name = String(args.name ?? "").trim().slice(0, 40);
+          const result = await renderChildDrawing(scene, name === "" ? "child-" + Date.now().toString(36) : name);
+          if (!result.ok) return { text: "没画成：" + (result.error ?? "生成失败") };
+          return { text: "画好了：" + result.path };
+        },
+      }),
+    );
+  }
 
   if (extras.renderMermaid !== undefined) {
     const renderMermaid = extras.renderMermaid;
