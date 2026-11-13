@@ -562,6 +562,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return null;
   };
 
+  const imageMediaType = (bytes: Buffer): string => {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50) return "image/png";
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+    if (bytes[0] === 0x47 && bytes[1] === 0x49) return "image/gif";
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45) return "image/webp";
+    return "image/jpeg";
+  };
+
   const isImageBytes = (bytes: Buffer): boolean =>
     (bytes[0] === 0x89 && bytes[1] === 0x50) ||
     (bytes[0] === 0xff && bytes[1] === 0xd8) ||
@@ -673,7 +681,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         continue;
       }
-      parts.push({ type: "image", data: bytes.toString("base64"), mediaType });
+      parts.push({ type: "image", data: bytes.toString("base64"), mediaType: imageMediaType(bytes) });
     }
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
