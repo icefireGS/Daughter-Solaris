@@ -136,7 +136,6 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
 
   return {
     now,
-    tools: toolStatsOf(home),
     home: {
       ledgerKB,
       lastLedgerAt,
@@ -202,47 +201,6 @@ interface HistoryCache {
 }
 let historyCache: HistoryCache = { at: 0, data: {} };
 
-interface ToolStatsCache {
-  at: number;
-  data: { today: number; total: number; byTool: Record<string, number> };
-}
-let toolStatsCache: ToolStatsCache = { at: 0, data: { today: 0, total: 0, byTool: {} } };
-
-const toolStatsOf = (homeDir: string): ToolStatsCache["data"] => {
-  if (Date.now() - toolStatsCache.at < 10_000) return toolStatsCache.data;
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  let today = 0;
-  let total = 0;
-  const byTool: Record<string, number> = {};
-  try {
-    const raw = readFileSync(join(homeDir, "log", "host.ndjson"), "utf8");
-    for (const line of raw.split("\n")) {
-      if (!line.includes('"tool-call"')) continue;
-      let event: Record<string, unknown>;
-      try {
-        event = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      if (event["event"] !== "tool-call") continue;
-      total += 1;
-      const ts = Date.parse(String(event["ts"] ?? ""));
-      if (Number.isFinite(ts) && ts >= midnight.getTime()) {
-        today += 1;
-        const name = String(event["name"] ?? "?");
-        byTool[name] = (byTool[name] ?? 0) + 1;
-      }
-    }
-  } catch {
-    // 没有日志
-  }
-  const data = { today, total, byTool };
-  toolStatsCache = { at: Date.now(), data };
-  return data;
-};
-
-/** 多时间范围趋势 + 今日计数，直接从账本的 health 事件聚合。 */
 const RANGES = [1, 6, 24, 72, 168] as const;
 const historyOf = (homeDir: string): Record<string, unknown> => {
   if (Date.now() - historyCache.at < 30_000 && historyCache.data["ranges"] !== undefined) {
@@ -335,6 +293,83 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
   return data;
 };
 
+
+const PLUGIN_TOOL_NAMES = [
+  "recall",
+  "remember",
+  "web_search",
+  "web_fetch",
+  "send_image",
+  "wonder",
+  "resolve_question",
+  "feel",
+  "adjust_personality",
+  "want",
+  "look",
+  "solaris_peek",
+  "qq_reply",
+  "list_stickers",
+  "save_sticker",
+  "send_sticker",
+  "set_call",
+  "set_relation",
+] as const;
+
+interface ToolUsageCache {
+  at: number;
+  data: Record<string, unknown>;
+}
+let toolUsageCache: ToolUsageCache = { at: 0, data: {} };
+
+/** 插件工具调用统计（只认 tool-call 事件；原生工具不记）。 */
+const toolUsageOf = (homeDir: string): Record<string, unknown> => {
+  if (Date.now() - toolUsageCache.at < 10_000) return toolUsageCache.data;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const stats = new Map<string, { name: string; today: number; total: number; lastAt: number }>();
+  for (const name of PLUGIN_TOOL_NAMES) stats.set(name, { name, today: 0, total: 0, lastAt: 0 });
+  let firstAt = 0;
+  try {
+    const raw = readFileSync(join(homeDir, "log", "host.ndjson"), "utf8");
+    for (const line of raw.split("\n")) {
+      if (!line.includes('"tool-call"')) continue;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (event["event"] !== "tool-call") continue;
+      const name = String(event["name"] ?? "");
+      if (name === "") continue;
+      const entry = stats.get(name) ?? { name, today: 0, total: 0, lastAt: 0 };
+      entry.total += 1;
+      const ts = Date.parse(String(event["ts"] ?? ""));
+      if (Number.isFinite(ts)) {
+        entry.lastAt = Math.max(entry.lastAt, ts);
+        if (firstAt === 0 || ts < firstAt) firstAt = ts;
+        if (ts >= midnight.getTime()) entry.today += 1;
+      }
+      stats.set(name, entry);
+    }
+  } catch {
+    // 没有日志
+  }
+  const tools = [...stats.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  const totals = tools.reduce(
+    (acc, item) => ({ today: acc.today + item.today, total: acc.total + item.total }),
+    { today: 0, total: 0 },
+  );
+  const data = {
+    generatedAt: Date.now(),
+    firstAt,
+    tools,
+    totals,
+  };
+  toolUsageCache = { at: Date.now(), data };
+  return data;
+};
+
 const PAGE = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -387,6 +422,7 @@ const PAGE = `<!DOCTYPE html>
 <body>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
+<div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a></div>
 <div class="grid" id="root"></div>
 <div class="card history-card">
   <div class="history-head">
@@ -484,8 +520,6 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
-      row('工具调用', '今日 ' + s.tools.today + ' 次 · 累计 ' + s.tools.total + ' 次') +
-      row('常用工具', Object.entries(s.tools.byTool).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, count]) => name + ' ' + count).join(' · ') || '—') +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
@@ -675,6 +709,107 @@ setInterval(tick, 2000);
 </script>
 </body></html>`;
 
+const TOOLS_PAGE = `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>索拉里斯 · 工具</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
+  h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:14px; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; }
+  .tabs a { color:var(--dim); text-decoration:none; border:1px solid var(--line); border-radius:8px; padding:4px 14px; font-size:13px; }
+  .tabs a.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
+  .card .k { color:var(--dim); font-size:12px; }
+  .card .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .panel-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
+  .panel-head h2 { font-size:12px; color:var(--dim); font-weight:500; margin:0; letter-spacing:1px; text-transform:uppercase; }
+  .panel-head button { background:transparent; color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:2px 10px; font-size:12px; cursor:pointer; }
+  .panel-head button.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
+  .toolrow { display:grid; grid-template-columns:170px 1fr 120px 110px; gap:10px; align-items:center; padding:5px 0; border-bottom:1px dashed #22314a; font-size:13px; }
+  .toolrow:last-child { border-bottom:0; }
+  .tname { font-family:Consolas,monospace; color:var(--text); }
+  .tname.unused { color:var(--dim); }
+  .track { height:8px; border-radius:5px; background:#0a0f18; overflow:hidden; }
+  .fill { height:100%; border-radius:5px; background:var(--green); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; color:var(--dim); }
+  .num b { color:var(--text); font-weight:500; }
+  .last { text-align:right; font-size:12px; color:var(--dim); }
+  .tag { display:inline-block; font-size:11px; color:var(--yellow); border:1px solid #e8c25f55; border-radius:99px; padding:0 7px; margin-left:6px; }
+  .foot { color:var(--dim); font-size:12px; margin-top:10px; }
+</style></head>
+<body>
+<h1>索拉里斯 · 工具</h1>
+<div class="sub" id="gen">插件工具调用统计（不含 read/write/pwsh 等原生工具）</div>
+<div class="tabs"><a href="/">状态</a><a class="active" href="/tools">工具</a></div>
+<div class="cards" id="summary"></div>
+<div class="panel">
+  <div class="panel-head"><h2>全部插件工具</h2><button id="unused">只看没用过</button></div>
+  <div id="table"></div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get('token');
+const withToken = (path) => TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
+const fixed = (v) => Number(v).toFixed(0);
+const ago = (ms) => {
+  if (!ms) return '—';
+  const diff = Date.now() - ms;
+  if (diff < 60000) return '刚刚';
+  if (diff < 3600000) return Math.round(diff / 60000) + ' 分钟前';
+  if (diff < 86400000) return Math.round(diff / 3600000) + ' 小时前';
+  return new Date(ms).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+};
+let onlyUnused = false;
+
+function render(data) {
+  const tools = data.tools || [];
+  const totals = data.totals || { today: 0, total: 0 };
+  const used = tools.filter((tool) => tool.total > 0).length;
+  const max = Math.max(1, ...tools.map((tool) => tool.total));
+  $('summary').innerHTML =
+    '<div class="card"><div class="k">今日调用</div><div class="v">' + fixed(totals.today) + '</div></div>' +
+    '<div class="card"><div class="k">累计调用</div><div class="v">' + fixed(totals.total) + '</div></div>' +
+    '<div class="card"><div class="k">用过的工具</div><div class="v">' + used + ' / ' + tools.length + '</div></div>' +
+    '<div class="card"><div class="k">从未用过</div><div class="v">' + (tools.length - used) + '</div></div>';
+  const rows = tools.filter((tool) => !onlyUnused || tool.total === 0).map((tool) => {
+    const width = tool.total === 0 ? 0 : Math.max(2, (tool.total / max) * 100);
+    const tag = tool.total === 0 ? '<span class="tag">未用过</span>' : '';
+    return '<div class="toolrow"><span class="tname' + (tool.total === 0 ? ' unused' : '') + '">' + tool.name + tag + '</span>' +
+      '<span class="track"><span class="fill" style="width:' + width.toFixed(1) + '%"></span></span>' +
+      '<span class="num">今日 <b>' + fixed(tool.today) + '</b> · 共 <b>' + fixed(tool.total) + '</b></span>' +
+      '<span class="last">' + ago(tool.lastAt) + '</span></div>';
+  }).join('');
+  $('table').innerHTML = rows || '<div style="color:var(--dim)">没有符合条件的工具</div>';
+  const first = data.firstAt ? new Date(data.firstAt).toLocaleString('zh-CN', { hour12: false }) : '—';
+  $('foot').textContent = '统计起点：' + first + ' · 只记录插件注册的工具调用';
+  $('gen').textContent = '插件工具调用统计（不含 read/write/pwsh 等原生工具）· ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+async function tick() {
+  try {
+    const res = await fetch(withToken('/api/tools'), { cache: 'no-store' });
+    render(await res.json());
+  } catch (error) {
+    $('table').innerHTML = '<div style="color:var(--red)">连不上工具统计服务</div>';
+  }
+}
+$('unused').addEventListener('click', () => {
+  onlyUnused = !onlyUnused;
+  $('unused').classList.toggle('active', onlyUnused);
+  tick();
+});
+tick();
+setInterval(tick, 5000);
+</script>
+</body></html>`;
+
 export function startDashboard(options: DashboardOptions): { stop: () => void; port: number } {
   const token = options.token ?? "";
   const cookieName = "solaris_dash";
@@ -707,6 +842,22 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     if (url.pathname === "/" || url.pathname === "") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
+      return;
+    }
+    if (url.pathname === "/tools") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(TOOLS_PAGE);
+      return;
+    }
+    if (url.pathname === "/api/tools") {
+      try {
+        const body = JSON.stringify(toolUsageOf(options.homeDir));
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(body);
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      }
       return;
     }
     if (url.pathname === "/api/status") {
