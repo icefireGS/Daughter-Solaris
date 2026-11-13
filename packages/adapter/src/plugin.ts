@@ -805,6 +805,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       // 压缩事件从她的会话流里直接检测（ctx.on 收不到 turn/end，压缩多半也一样）
       if (type === "compaction/start") {
+        // 压缩前记账：先把她还没入账的话写进 ledger，再重建索引，最后留时间点。
+        // 会话事件走轮询，ctx.on("compaction/start") 收不到，所以这里必须自己做。
+        await recordSessionTurns().catch(() => undefined);
+        await indexNow().catch(() => undefined);
+        await writeFile(joinPath(homeDir, "memory", ".dsh-compacted-at"), new Date().toISOString(), "utf8").catch(
+          () => undefined,
+        );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "pre-compaction-flush",
