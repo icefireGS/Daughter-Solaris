@@ -66,15 +66,25 @@ export function unwrapDdgUrl(url: string): string {
 /** 解析 DuckDuckGo HTML 结果页。 */
 export function parseDuckDuckGo(html: string, limit: number): SearchHit[] {
   const hits: SearchHit[] = [];
-  const block = /<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]{0,800}?)(?=<a[^>]+class="result__a"|<\/body>)/gi;
-  let match = block.exec(html);
+  const anchor = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let match = anchor.exec(html);
   while (match !== null && hits.length < limit) {
-    const url = unwrapDdgUrl(match[1] ?? "");
+    const attrs = match[1] ?? "";
+    if (!attrs.includes("result__a")) {
+      match = anchor.exec(html);
+      continue;
+    }
+    const href = /href="([^"]+)"/i.exec(attrs);
+    const url = href === null ? "" : unwrapDdgUrl(href[1] ?? "");
     const title = stripTags(match[2] ?? "");
-    const snippetMatch = /class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|td|div)>/i.exec(match[3] ?? "");
-    const snippet = snippetMatch === null ? "" : stripTags(snippetMatch[1] ?? "");
-    if (url.startsWith("http") && title !== "") hits.push({ title, url, snippet });
-    match = block.exec(html);
+    if (!url.startsWith("http") || title === "") {
+      match = anchor.exec(html);
+      continue;
+    }
+    const tail = html.slice(anchor.lastIndex, anchor.lastIndex + 600);
+    const snippetMatch = /class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|td|div)>/i.exec(tail);
+    hits.push({ title, url, snippet: snippetMatch === null ? "" : stripTags(snippetMatch[1] ?? "") });
+    match = anchor.exec(html);
   }
   return hits;
 }

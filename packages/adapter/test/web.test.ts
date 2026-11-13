@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeEntities, parseBing, parseDuckDuckGo, stripTags, unwrapDdgUrl } from "../src/web.js";
+import { decodeEntities, parseBing, parseDuckDuckGo, stripTags } from "../src/web.js";
 
 const BING_HTML = `
 <ol id="b_results">
