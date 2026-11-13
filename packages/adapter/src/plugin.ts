@@ -95,16 +95,9 @@ import {
   readPersonality,
   unresolvedTopics,
   applyRuminationEffects,
-  APPRAISE_PROMPT,
-  ACTION_APPRAISE_PROMPT,
   REFLECTION_PROMPT,
   appendReflections,
-  fingerprint,
   parseReflections,
-  maybeStartRumination,
-  parseAppraisal,
-  readAppraiseCache,
-  writeAppraiseCache,
   feelEventScaled,
   syncMoodFromEmotion,
   saveEmotion,
@@ -993,89 +986,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const appraiseAndFeel = async (payload: {
-    text: string;
-    channel: string;
-    speaker: string;
-  }): Promise<void> => {
-    const clean = payload.text.trim().slice(0, 300);
-    if (clean === "") return;
-    try {
-      const gap = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
-      const gapHours =
-        gap === null || !Number.isFinite(Number(gap))
-          ? null
-          : Math.max(0, (Date.now() - Number(gap)) / 3_600_000);
-      const gapBucket =
-        gapHours === null ? "未知" : gapHours < 1 ? "1 小时内" : gapHours < 3 ? "几小时" : gapHours < 12 ? "半天" : "很久";
-
-      let doing = "";
-      try {
-        const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
-        const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as { doing?: { current?: string } };
-        doing = state.doing?.current ?? "";
-      } catch {
-        doing = "";
-      }
-
-      const contextLines = [
-        "渠道：" + payload.channel,
-        "说话人：" + payload.speaker,
-        "距上次说话：" + gapBucket,
-        ...(doing === "" ? [] : ["她刚才在做：" + doing]),
-        ...recentTurns
-          .slice(-3)
-          .filter((turn) => turn.text !== clean)
-          .map((turn) => (turn.role === "user" ? "对方：" : "我：") + turn.text),
-        "最后一条（要判断的）：" + clean,
-      ];
-      const context = contextLines.join("\n");
-      const key = fingerprint(context);
-
-      const cache = await readAppraiseCache(nodeFileSystem, homeDir);
-      let result = cache[key] ?? null;
-
-      if (result === null) {
-        const llm = await buildHerLlm();
-        if (llm === null) return;
-        const answer = await llm
-          .complete({
-            messages: [
-              { role: "system", content: APPRAISE_PROMPT },
-              { role: "user", content: context },
-            ],
-          })
-          .catch(() => null);
-        if (answer === null) return;
-        result = parseAppraisal(answer.text);
-        if (result === null) return;
-        cache[key] = result;
-        await writeAppraiseCache(nodeFileSystem, homeDir, cache).catch(() => undefined);
-      }
-
-      if (result.event === null) return;
-
-      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
-      const ruminate = await readRumination(nodeFileSystem, homeDir);
-      await writeRumination(
-        nodeFileSystem,
-        homeDir,
-        maybeStartRumination(ruminate, result.event, result.intensity, result.why, Date.now()),
-      ).catch(() => undefined);
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "appraised",
-        what: result.event,
-        intensity: result.intensity,
-        channel: payload.channel,
-      });
-    } catch {
-      // 评估失败不影响别的
-    }
-  };
-
   /** 她自己的动作结果：规则打底 + 少量动作走评估模型。 */
-  let lastActionAppraiseAt = 0;
   let lastFailNudgeAt = 0;
   const actionFailures: number[] = [];
 
@@ -1096,64 +1007,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const appraiseAction = async (
-    tool: string,
-    outcome: "ok" | "failed",
-    detail: Record<string, unknown>,
-  ): Promise<boolean> => {
-    try {
-      const lines = [
-        "她做了什么：" + tool,
-        "结果：" + (outcome === "ok" ? "成功" : "失败"),
-        ...(typeof detail["name"] === "string" ? ["对象：" + detail["name"]] : []),
-        ...(typeof detail["chars"] === "number" ? ["说了多少字：" + detail["chars"]] : []),
-        ...(typeof detail["error"] === "string" ? ["错误：" + String(detail["error"]).slice(0, 80)] : []),
-        ...recentTurns
-          .slice(-2)
-          .map((turn) => (turn.role === "user" ? "对方：" : "我：") + turn.text),
-      ];
-      const context = lines.join("\n");
-      const key = fingerprint(context);
-      const cache = await readAppraiseCache(nodeFileSystem, homeDir);
-      let result = cache[key] ?? null;
-
-      if (result === null) {
-        const llm = await buildHerLlm();
-        if (llm === null) return false;
-        const answer = await llm
-          .complete({
-            messages: [
-              { role: "system", content: ACTION_APPRAISE_PROMPT },
-              { role: "user", content: context },
-            ],
-          })
-          .catch(() => null);
-        if (answer === null) return false;
-        result = parseAppraisal(answer.text);
-        if (result === null) return false;
-        cache[key] = result;
-        await writeAppraiseCache(nodeFileSystem, homeDir, cache).catch(() => undefined);
-      }
-
-      if (result.event === null) return false;
-      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "action-appraised",
-        tool,
-        what: result.event,
-        intensity: result.intensity,
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   const onActionOutcome = (
     tool: string,
     outcome: "ok" | "failed",
-    detail: Record<string, unknown>,
+    _detail: Record<string, unknown>,
   ): void => {
     void (async () => {
       const now = Date.now();
@@ -1175,29 +1032,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
         }
 
-        const meaningful =
-          tool === "send_sticker" ||
-          (tool === "save_sticker" && outcome === "failed") ||
-          (tool === "qq_reply" &&
-            outcome === "ok" &&
-            Number(detail["chars"] ?? 0) >= 20 &&
-            now - lastActionAppraiseAt > 15 * 60_000);
-
-        let handled = false;
-        if (meaningful) {
-          lastActionAppraiseAt = now;
-          handled = await appraiseAction(tool, outcome, detail);
-        }
-
-        // 规则打底：没走评估的动作也有很小的后果
-        if (!handled && outcome === "failed") {
+        if (outcome === "failed") {
           await applyEmotionDeltas({ irritation: 0.03, anxiety: 0.02 });
+          return;
         }
-        if (!handled && outcome === "ok") {
-          const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
-          if (rewarded.includes(tool)) {
-            await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
-          }
+        const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
+        if (rewarded.includes(tool)) {
+          await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
         }
       } catch {
         // 动作情绪失败不影响工具
@@ -1949,11 +1790,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         if (message.kind === "private") {
           rememberTurn("user", message.text);
-          void appraiseAndFeel({
-            text: message.text,
-            channel: "私聊",
-            speaker: imageLabelOf(message),
-          });
         }
         const newest = message.imageSources[0];
         const threadKey =
@@ -1990,11 +1826,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
             void feelEvent("talked", 1);
             rememberTurn("user", message.text);
-            void appraiseAndFeel({
-              text: message.text,
-              channel: groupTag(groupId),
-              speaker: senderLabel(message.userId, who),
-            });
             bridge?.setTarget({ kind: "group", id: groupId });
             const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
             const mentionPic = message.imageSources[0];
@@ -2256,6 +2087,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       recentImageLabels,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
+      onFeel: async (event: string, intensity: number, why: string) => {
+        await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "self-feel",
+          what: event,
+          intensity,
+          ...(why === "" ? {} : { why: why.slice(0, 40) }),
+        });
+        return "记下了：" + event + "（强度 " + intensity.toFixed(2) + "）。";
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {

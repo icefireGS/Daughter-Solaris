@@ -290,6 +290,8 @@ export interface ToolExtras {
   logTool?: (event: string, detail: Record<string, unknown>) => void;
   /** 她自己的动作结果（成功/失败），用来喂情绪。 */
   onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
+  /** 她自己的事后情绪评估（事件结束后由她自己决定）。 */
+  onFeel?: (event: string, intensity: number, why: string) => Promise<string>;
   /** 看了 B 站：分心会降烦躁/焦虑，但不降孤独。 */
   onLook?: () => void;
 }
@@ -478,6 +480,49 @@ export async function registerHerTools(
       },
     }),
   );
+
+  if (extras.onFeel !== undefined) {
+    const onFeel = extras.onFeel;
+    host.register(
+      defineTool({
+        name: "feel",
+        description:
+          "一件事过去之后，按自己的判断记下它对我的情绪影响。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1，别夸大。",
+        parameters: {
+          event: { type: "string", required: true, description: "上面某一个事件" },
+          intensity: { type: "number", required: true, description: "0.1~1 的分量" },
+          why: { type: "string", description: "一句依据（可选）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const event = String(args.event ?? "").trim();
+          const intensity = Number(args.intensity ?? 0);
+          const why = String(args.why ?? "").trim().slice(0, 40);
+          const allowed = [
+            "talked",
+            "ignored",
+            "left-long",
+            "praised",
+            "scolded",
+            "failed",
+            "understood",
+            "slept",
+            "withheld",
+            "acted",
+            "action-failed",
+          ];
+          if (!allowed.includes(event)) {
+            return { text: "没有这个事件。可用的：" + allowed.join("、") };
+          }
+          if (!Number.isFinite(intensity) || intensity < 0.1 || intensity > 1) {
+            return { text: "强度要在 0.1 到 1 之间。" };
+          }
+          const text = await onFeel(event, intensity, why);
+          return { text };
+        },
+      }),
+    );
+  }
 
   host.register(
     defineTool({
