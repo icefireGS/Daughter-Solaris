@@ -737,6 +737,7 @@ export async function registerHerTools(
           description: "把刚收到的那张图存进表情库。留不留由你定——有意思的、以后用得上的才值得占地方。",
           parameters: {
             name: { type: "string", required: true, description: "给这张图起个名字（带扩展名，比如 小猫.jpg）" },
+            from: { type: "string", description: "哪张图：写 图一/图二，或发图的人（不写就是最近一张）" },
           },
           output: textOut,
           execute: async (args: Record<string, unknown>) => {

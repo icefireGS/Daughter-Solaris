@@ -491,7 +491,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
-  const recentImages: Array<{ url: string; thread: string; label: string; at: number }> = [];
+  const recentImages: Array<{ url: string; thread: string; label: string; token?: string; at: number }> = [];
 
   /** 最近一张图的发件人标签。 */
   /** 群的可读标签：有群名用群名，没有用群号。 */
@@ -519,19 +519,45 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return message.kind === "group" ? groupTag(message.groupId ?? "") + " 里的 " + person : person;
   };
 
+  const IMAGE_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
+  const imageToken = (index: number): string => "图" + (IMAGE_NUMS[index] ?? String(index + 1));
+
+  /** 把正文里的 [图片] 换成 图一/图二，并给出"图一来自谁"的说明。 */
+  const describeImages = (message: {
+    text: string;
+    imageSources: string[];
+    userId: string;
+    kind: "private" | "group";
+    groupId: string | null;
+    card: string | null;
+    nickname: string | null;
+  }): { text: string; refs: Array<{ token: string; url: string; label: string }>; note: string } => {
+    const urls = message.imageSources ?? [];
+    if (urls.length === 0) return { text: message.text, refs: [], note: "" };
+    const label = imageLabelOf(message);
+    const refs = urls.map((url, index) => ({ token: imageToken(index), url, label }));
+    let used = 0;
+    const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? refs[used++]!.token : "[图片]"));
+    const tail = refs.slice(used).map((ref) => ref.token).join(" ");
+    const note = "（图片：" + refs.map((ref) => ref.token + " 来自 " + ref.label).join("；") + "）";
+    return { text: tail === "" ? text : text + " " + tail, refs, note };
+  };
+
   const resolveImage = (query: string): string | null => {
     const wanted = query.trim();
     if (wanted === "") return recentImages[recentImages.length - 1]?.url ?? null;
-    const bare = wanted.replace(/s+/g, "");
+    const bare = wanted.replace(/\s+/g, "");
     for (let i = recentImages.length - 1; i >= 0; i -= 1) {
       const item = recentImages[i];
       if (item === undefined) continue;
-      if (item.label.replace(/s+/g, "").includes(bare)) return item.url;
+      if (item.token !== undefined && item.token === wanted) return item.url;
+      if (item.label.replace(/\s+/g, "").includes(bare)) return item.url;
       if (item.thread.includes(bare)) return item.url;
     }
     return null;
   };
-  const recentImageLabels = (): string[] => recentImages.map((item) => item.label);
+  const recentImageLabels = (): string[] =>
+    recentImages.map((item) => (item.token === undefined ? item.label : item.token + "（" + item.label + "）"));
 
 
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
@@ -1793,18 +1819,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (message.kind === "private") {
           rememberTurn("user", message.text);
         }
-        const newest = message.imageSources[0];
         const threadKey =
           message.kind === "group" ? "qq:group:" + message.groupId : "qq:" + message.userId;
-        if (newest !== undefined) {
+        for (const ref of describeImages(message).refs) {
           recentImages.push({
-            url: newest,
+            url: ref.url,
             thread: threadKey,
-            label: imageLabelOf(message),
+            label: ref.label,
+            token: ref.token,
             at: Date.now(),
           });
-          if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
         }
+        if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
 
         const groups = qqConfig.groups ?? [];
         const groupOpen = qqConfig.allowAllGroups === true;
@@ -1829,7 +1855,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             void feelEvent("talked", 1);
             rememberTurn("user", message.text);
             bridge?.setTarget({ kind: "group", id: groupId });
-            const mentionedText = `（群里 ${senderLabel(message.userId, who)} 在叫我：${message.text}）\n（要回就 qq_reply，发到群里。）`;
+            const mentionDesc = describeImages(message);
+            const mentionedText =
+              `（群里 ${senderLabel(message.userId, who)} 在叫我：${mentionDesc.text}）` +
+              (mentionDesc.note === "" ? "" : "\n" + mentionDesc.note) +
+              "\n（要回就 qq_reply，发到群里。）";
             const mentionPic = message.imageSources[0];
             const mentionTarget = herAgent();
             if (mentionPic !== undefined && mentionTarget !== undefined && !isFixedSleep()) {
@@ -1861,8 +1891,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], firstAt: Date.now() };
           const pic = message.imageSources[0];
-          const lineText =
-            pic === undefined ? message.text : message.text.replace("[图片]", "[图片 " + pic + "]");
+          const lineText = describeImages(message).text;
           buf.lines.push(`${senderLabel(message.userId, who)}：${lineText}`);
           if (pic !== undefined && buf.images.length < 2) {
             buf.images.push({ url: pic, from: senderLabel(message.userId, who) });
@@ -1879,12 +1908,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
-        // 把消息里的 [图片] 换成真实图片地址：她才能把图和这句话对上
-        const textWithImage =
-          message.imageSources[0] === undefined
-            ? message.text
-            : message.text.replace("[图片]", "[图片 " + message.imageSources[0] + "]");
-        const incoming = `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${textWithImage}）\n（要回他，就用 qq_reply 把话发到 QQ。）`;
+        // 图片只给编号和来源：她要对上号，不需要看那串地址
+        const described = describeImages(message);
+        const incoming =
+          `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
+          (described.note === "" ? "" : "\n" + described.note) +
+          "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const imageUrl = message.imageSources[0];
         const where = herAgent();
         if (imageUrl !== undefined && where !== undefined && attachmentsService !== undefined) {
