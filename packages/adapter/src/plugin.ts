@@ -1970,6 +1970,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
       const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
       const lastWake = (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake ?? 0;
+      let body = { stamina: 0, fullness: 0, fatigue: 0 };
+      try {
+        const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
+        const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+          body?: { stamina?: number; fullness?: number; fatigue?: number };
+        };
+        body = {
+          stamina: state.body?.stamina ?? 0,
+          fullness: state.body?.fullness ?? 0,
+          fatigue: state.body?.fatigue ?? 0,
+        };
+      } catch {
+        body = { stamina: 0, fullness: 0, fatigue: 0 };
+      }
 
       // 最近一小时的异常计数（隐藏 bug 的早期信号）
       let recentErrors = 0;
@@ -1999,6 +2013,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         valence: Number((emotion?.valence ?? 0).toFixed(3)),
         energy: Number((emotion?.energy ?? 0).toFixed(3)),
         anxiety: Number((emotion?.anxiety ?? 0).toFixed(3)),
+        irritation: Number((emotion?.irritation ?? 0).toFixed(3)),
         loneliness: Number((emotion?.loneliness ?? 0).toFixed(3)),
         security: Number((emotion?.security ?? 0).toFixed(3)),
         pendingNudges: pendingEmotions.size,
@@ -2006,6 +2021,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         qqConnected: bridge?.connected() ?? false,
         wakeAgeMin: lastWake === 0 ? null : Math.round((Date.now() - lastWake) / 60_000),
         pendingQq: pendingQq.length,
+        stamina: Number(body.stamina.toFixed(3)),
+        fullness: Number(body.fullness.toFixed(3)),
+        fatigue: Number(body.fatigue.toFixed(3)),
         recentErrors,
       });
     } catch {

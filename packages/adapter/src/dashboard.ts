@@ -175,6 +175,9 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
           loneliness: Number(event["loneliness"] ?? 0),
           security: Number(event["security"] ?? 0),
           collapse: Number(event["collapse"] ?? 0),
+          stamina: Number(event["stamina"] ?? 0),
+          fullness: Number(event["fullness"] ?? 0),
+          fatigue: Number(event["fatigue"] ?? 0),
         });
       }
       if (ts >= midnight.getTime()) {
@@ -197,6 +200,9 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
     ["loneliness", "孤独"],
     ["security", "安心"],
     ["collapse", "崩溃"],
+    ["stamina", "体力"],
+    ["fullness", "饱腹"],
+    ["fatigue", "疲劳"],
   ] as const;
   const stats = dims.map(([key, label]) => {
     const values = samples.map((sample) => sample[key] ?? 0);
