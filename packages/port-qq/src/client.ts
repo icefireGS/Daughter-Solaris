@@ -58,8 +58,12 @@ export interface ClientHandle {
   sendPrivate: (userId: string, text: string) => boolean;
   /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
   sendImage: (userId: string, base64: string, name?: string) => boolean;
-  /** 往群里发一张图（base64，不带 data: 前缀）。没连上就 false。 */
-  sendGroupImage: (groupId: string, base64: string, name?: string) => boolean;
+  /** 往群里发一张图（base64，不带 data: 前缀）。返回是否成功。 */
+  sendGroupImage: (
+    groupId: string,
+    base64: string,
+    name?: string,
+  ) => Promise<{ ok: boolean; reason?: string }>;
   listFriends: () => Promise<Array<{ userId: string; name: string }>>;
   /** 发一个 OneBot 请求并等回应。 */
   call: (action: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
@@ -312,20 +316,27 @@ export function connect(options: ClientOptions): ClientHandle {
         return false;
       }
     },
-    sendGroupImage: (groupId, base64, name) => {
-      if (socket === null || base64 === "") return false;
+    sendGroupImage: async (groupId, base64, name) => {
+      if (socket === null || base64 === "") return { ok: false, reason: "QQ 没连着" };
       try {
-        socket.send(
-          JSON.stringify({
-            action: "send_group_msg",
-            params: { group_id: Number(groupId), message: [imageSegment(base64)] },
-          }),
-        );
-        log({ ts: new Date().toISOString(), event: "sent-group-image", groupId, ...(name === undefined ? {} : { name }) });
-        return true;
+        const response = (await call("send_group_msg", {
+          group_id: Number(groupId),
+          message: [imageSegment(base64)],
+        })) as { status?: string; retcode?: number; message?: string; wording?: string } | null;
+        const ok = response?.status === "ok";
+        log({
+          ts: new Date().toISOString(),
+          event: ok ? "sent-group-image" : "group-image-failed",
+          groupId,
+          ...(name === undefined ? {} : { name }),
+          ...(ok ? {} : { retcode: response?.retcode ?? null, message: String(response?.message ?? "").slice(0, 160) }),
+        });
+        return ok
+          ? { ok: true }
+          : { ok: false, reason: "群发送失败" + (response?.retcode === undefined ? "" : "（" + response.retcode + "）") };
       } catch (error) {
-        log({ ts: new Date().toISOString(), event: "send-failed", message: String(error) });
-        return false;
+        log({ ts: new Date().toISOString(), event: "group-image-failed", message: String(error).slice(0, 160) });
+        return { ok: false, reason: String(error).slice(0, 80) };
       }
     },
     /** 好友列表：她"知道有谁"的来源（不知道存在的人，她不会想起）。 */

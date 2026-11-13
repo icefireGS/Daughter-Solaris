@@ -2213,7 +2213,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return [];
         }
       },
-      sendSticker: (base64: string, name?: string) => (bridgeRef === null ? false : bridgeRef.replyImage(base64, name)),
+      sendSticker: async (base64: string, name?: string) =>
+        bridgeRef === null ? { ok: false, reason: "QQ 没连着" } : bridgeRef.replyImage(base64, name),
       onLook: () => {
         markAction();
         void (async () => {

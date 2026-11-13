@@ -21,9 +21,9 @@ export interface QqBridgeOptions {
 
 export interface QqBridge {
   /** 发回最近跟她说话的地方（私聊或群）。groupId 指定时发群。 */
-  reply(text: string, groupId?: string): boolean;
+  reply(text: string, groupId?: string): Promise<{ ok: boolean; reason?: string }>;
   /** 发一张图（base64）。 */
-  replyImage(base64: string, name?: string): boolean;
+  replyImage(base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
   connected(): boolean;
   /** 最近跟她说话的人。 */
   lastUser(): string | null;
@@ -34,6 +34,27 @@ export interface QqBridge {
   /** 标记"现在该往这里回"（投递群消息时用）。 */
   setTarget(target: { kind: "private" | "group"; id: string }): void;
   stop(): void;
+}
+
+/** 群发送失败时查一下是不是被禁言；不是就返回 null。 */
+async function mutedUntil(
+  client: { call(action: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> },
+  groupId: number,
+): Promise<string | null> {
+  try {
+    const login = (await client.call("get_login_info", {})) as { data?: { user_id?: number } } | null;
+    const selfId = Number(login?.data?.user_id ?? 0);
+    if (selfId <= 0) return null;
+    const info = (await client.call("get_group_member_info", {
+      group_id: groupId,
+      user_id: selfId,
+    })) as { data?: { shut_up_timestamp?: number } } | null;
+    const until = Number(info?.data?.shut_up_timestamp ?? 0);
+    if (!Number.isFinite(until) || until <= Math.floor(Date.now() / 1000)) return null;
+    return new Date(until * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+  } catch {
+    return null;
+  }
 }
 
 export function startQqBridge(options: QqBridgeOptions): QqBridge {
@@ -82,24 +103,49 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
 
   return {
     groupName: (groupId) => groupNames.get(groupId) ?? null,
-    reply: (text, groupId) => {
+    reply: async (text, groupId) => {
       const where =
         groupId === undefined ? target : ({ kind: "group" as const, id: groupId });
-      if (where === null) return false;
+      if (where === null) return { ok: false, reason: "不知道发给谁" };
       if (where.kind === "group") {
-        void client
-          .call("send_group_msg", { group_id: Number(where.id), message: text })
-          .catch((error: unknown) =>
-            options.onLog?.({ event: "qq-group-send-failed", error: String(error).slice(0, 120) }),
-          );
-        return true;
+        try {
+          const response = (await client.call("send_group_msg", {
+            group_id: Number(where.id),
+            message: text,
+          })) as { status?: string; retcode?: number; message?: string } | null;
+          if (response?.status === "ok") return { ok: true };
+          options.onLog?.({
+            event: "qq-group-send-failed",
+            retcode: response?.retcode ?? null,
+            message: String(response?.message ?? "").slice(0, 160),
+          });
+          const muted = await mutedUntil(client, Number(where.id));
+          return {
+            ok: false,
+            reason:
+              muted === null
+                ? "群发送失败（" + String(response?.retcode ?? "?") + "）"
+                : "我在这个群里被禁言到 " + muted,
+          };
+        } catch (error) {
+          return { ok: false, reason: String(error).slice(0, 80) };
+        }
       }
-      return client.sendPrivate(where.id, text);
+      return client.sendPrivate(where.id, text) ? { ok: true } : { ok: false, reason: "QQ 没连着" };
     },
-    replyImage: (base64, name) => {
-      if (target === null) return false;
-      if (target.kind === "group") return client.sendGroupImage(target.id, base64, name);
-      return client.sendImage(target.id, base64, name);
+    replyImage: async (base64, name) => {
+      if (target === null) return { ok: false, reason: "不知道发给谁" };
+      if (target.kind === "group") {
+        const result = await client.sendGroupImage(target.id, base64, name);
+        if (!result.ok) {
+          const muted = await mutedUntil(client, Number(target.id));
+          return { ok: false, reason: muted === null ? (result.reason ?? "群发送失败") : "我在这个群里被禁言到 " + muted };
+        }
+        return { ok: true };
+      }
+      return client.sendImage(target.id, base64, name)
+        ? { ok: true }
+        : { ok: false, reason: "QQ 没连着" };
     },
     connected: () => client.connected(),
     lastUser: () => lastUser,

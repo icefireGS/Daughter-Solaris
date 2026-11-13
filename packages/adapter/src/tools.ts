@@ -274,11 +274,11 @@ async function loadDefineTool(): Promise<DefineTool> {
 
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
-  sendQq?: (text: string) => boolean;
+  sendQq?: (text: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
-  sendSticker?: (base64: string, name?: string) => boolean;
+  sendSticker?: (base64: string, name?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 存一张图进表情库。 */
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
@@ -751,9 +751,11 @@ export async function registerHerTools(
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
-          const ok = sendQq(text);
-          extras.onActionOutcome?.("qq_reply", ok ? "ok" : "failed", { chars: text.length });
-          return { text: ok ? "发出去了。" : "没发出去（QQ 没连着或没人可发）。" };
+          const result = await sendQq(text);
+          extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length });
+          return {
+            text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
+          };
         },
       }),
     );
@@ -841,9 +843,11 @@ export async function registerHerTools(
           const file = join(homeDir, "stickers", hit);
           try {
             const bytes = await readFile(file);
-            const ok = sendSticker(bytes.toString("base64"), hit);
-            extras.onActionOutcome?.("send_sticker", ok ? "ok" : "failed", { name: hit });
-            return { text: ok ? `发了「${hit}」` : "没发出去（QQ 没连着或不知道发给谁）。" };
+            const result = await sendSticker(bytes.toString("base64"), hit);
+            extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });
+            return {
+              text: result.ok ? `发了「${hit}」` : "没发出去（" + (result.reason ?? "QQ 没连着或不知道发给谁") + "）。",
+            };
           } catch (error) {
             return { text: `读不到那张图：${String(error).slice(0, 60)}` };
           }
