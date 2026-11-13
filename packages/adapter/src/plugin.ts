@@ -1,4 +1,6 @@
 import { appendFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFileSync, statSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
@@ -508,6 +510,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         hour12: false,
       }).format(date),
     ) % 24;
+
+  const execFileAsync = promisify(execFile);
+
+  /** 用本机 mermaid-cli + Edge 把 Mermaid 源码渲染成 PNG。 */
+  const renderMermaid = async (code: string, name: string): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    const safe = name.replace(/[^\w\u4e00-\u9fa5-]/g, "_").slice(0, 40) || "diagram";
+    const madeDir = joinPath(homeDir, "made");
+    const mmd = joinPath(madeDir, safe + ".mmd");
+    const png = joinPath(madeDir, safe + ".png");
+    const cli = "D:/Daughter-Solaris/tools/mermaid/node_modules/@mermaid-js/mermaid-cli/src/cli.js";
+    const puppeteer = "D:/Daughter-Solaris/tools/mermaid/puppeteer.json";
+    try {
+      await mkdir(madeDir, { recursive: true });
+      await writeFile(mmd, code, "utf8");
+      await execFileAsync(process.execPath, [cli, "-i", mmd, "-o", png, "-p", puppeteer, "-b", "white"], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        timeout: 60_000,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+      });
+      await stat(png);
+      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "mermaid-rendered", file: png });
+      return { ok: true, path: png };
+    } catch (error) {
+      return { ok: false, error: String(error).slice(0, 200) };
+    }
+  };
 
   const groupTag = (groupId: string): string => `群「${bridge?.groupName(groupId) ?? groupId}」`;
 
@@ -2278,6 +2307,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return alive;
         } catch {
           return [];
+        }
+      },
+      renderMermaid,
+      sendImageFile: async (path: string, to?: string) => {
+        try {
+          const full = path.startsWith(homeDir) || path.includes(":") || path.startsWith("/")
+            ? path
+            : joinPath(homeDir, "made", path);
+          const bytes = await readFile(full);
+          if (bytes.length === 0) return { ok: false, reason: "图是空的" };
+          if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
+          const targetId = (to ?? "").trim();
+          if (targetId === "") return bridgeRef.replyImage(bytes.toString("base64"), full);
+          const groups = config.qq?.groups ?? [];
+          const kind = groups.includes(targetId) ? "group" : "private";
+          return bridgeRef.replyImageTo(kind, targetId, bytes.toString("base64"), full);
+        } catch (error) {
+          return { ok: false, reason: String(error).slice(0, 80) };
         }
       },
       sendSticker: async (base64: string, name?: string, to?: string) => {

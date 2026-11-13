@@ -295,6 +295,10 @@ export interface ToolExtras {
   onFeel?: (event: string, intensity: number, why: string) => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
+  /** 把她写的 mermaid 渲染成 PNG。 */
+  renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  /** 把本地图片发到 QQ。 */
+  sendImageFile?: (path: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 她自己决定想弄明白什么。 */
   onWonder?: (topic: string) => Promise<{ added: boolean; topic: string }>;
   /** 她自己判定弄明白了，结掉一条未解话题。 */
@@ -536,6 +540,55 @@ export async function registerHerTools(
       },
     }),
   );
+
+  if (extras.renderMermaid !== undefined) {
+    const renderMermaid = extras.renderMermaid;
+    host.register(
+      defineTool({
+        name: "draw_mermaid",
+        description:
+          "用 Mermaid 画流程图/时序图/思维导图/饼图等，渲染成 PNG 存到家里。画完可以用 send_image 发给爸。",
+        parameters: {
+          code: { type: "string", required: true, description: "Mermaid 源码（不要带代码块围栏）" },
+          name: { type: "string", description: "文件名（可选，比如 小鱼流程）" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const code = String(args.code ?? "").trim();
+          if (code === "") return { text: "没有画的内容。" };
+          const name = String(args.name ?? "").trim().slice(0, 40);
+          const result = await renderMermaid(code, name === "" ? "mermaid-" + Date.now().toString(36) : name);
+          if (!result.ok) return { text: "没画成：" + (result.error ?? "渲染失败") };
+          return { text: "画好了：" + result.path };
+        },
+      }),
+    );
+  }
+
+  if (extras.sendImageFile !== undefined) {
+    const sendImageFile = extras.sendImageFile;
+    host.register(
+      defineTool({
+        name: "send_image",
+        description: "把家里的一张图（比如 draw_mermaid 画好的 PNG）发到 QQ。",
+        parameters: {
+          path: { type: "string", required: true, description: "图片路径" },
+          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const path = String(args.path ?? "").trim();
+          if (path === "") return { text: "没有说发哪张图。" };
+          if (extras.hasPendingFeel?.() === true) {
+            return { text: "先把刚才那一下用 feel 记下来，再发图。" };
+          }
+          const to = String(args.to ?? "").trim();
+          const result = await sendImageFile(path, to === "" ? undefined : to);
+          return { text: result.ok ? "图发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着") + "）。" };
+        },
+      }),
+    );
+  }
 
   if (extras.onWonder !== undefined) {
     const onWonder = extras.onWonder;
