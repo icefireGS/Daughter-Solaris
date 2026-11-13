@@ -302,6 +302,15 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
   return { ok: false, hits: [], error: lastError };
 }
 
+/** 被墙/反爬时，用阅读器代理取正文（走本机代理才能到 r.jina.ai）。 */
+async function readViaReader(target: string): Promise<string | null> {
+  if (!(await proxyAvailable())) return null;
+  const reader = await get("https://r.jina.ai/" + target);
+  if (!reader.ok) return null;
+  const text = reader.body.trim();
+  return text.length > 200 ? text.slice(0, 3000) : null;
+}
+
 export async function webFetch(url: string): Promise<{ ok: boolean; title: string; text: string; error?: string }> {
   const target = url.trim();
   if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "不是 http(s) 地址。" };
@@ -310,6 +319,10 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const response = await get(target);
     if (!response.ok) {
       const status = response.status;
+      const reader = await readViaReader(target);
+      if (reader !== null) {
+        return { ok: true, title: "", text: "（原页被挡，以下来自阅读器代理）\n" + reader };
+      }
       const error =
         status === 403 || status === 401
           ? "站点拒绝抓取（" + status + "，反爬）；可以改用 web_search 看摘要"
@@ -334,6 +347,10 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3000);
     if (text.length < 200) {
+      const reader = await readViaReader(target);
+      if (reader !== null) {
+        return { ok: true, title, text: "（原页是空壳，以下来自阅读器代理）\n" + reader };
+      }
       if (fallback !== undefined) {
         return {
           ok: true,
