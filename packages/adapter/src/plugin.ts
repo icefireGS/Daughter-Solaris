@@ -635,6 +635,34 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return null;
   };
 
+  /** 把 QQ 的图片文件名解析成本机可读文件（NapCat get_image / NTQQ 缓存）。 */
+  const resolveLocalImageFile = async (file?: string): Promise<string | null> => {
+    if (file === undefined || file === "") return null;
+    if (existsSync(file)) return file;
+    const madeDir = joinPath(homeDir, "made");
+    await mkdir(madeDir, { recursive: true }).catch(() => undefined);
+    const safe = file.replace(/[^\w.-]/g, "_").slice(-80);
+    const writeTemp = async (bytes: Buffer, ext: string): Promise<string> => {
+      const target = joinPath(madeDir, ".qq-image-" + safe + ext);
+      await writeFile(target, bytes);
+      return target;
+    };
+    if (bridge !== null) {
+      const got = (await bridge.imageBase64(file).catch(() => ({ ok: false }))) as {
+        ok: boolean;
+        base64?: string;
+        path?: string;
+      };
+      if (got.path !== undefined && existsSync(got.path)) return got.path;
+      if (got.base64 !== undefined && got.base64 !== "") {
+        return writeTemp(Buffer.from(got.base64, "base64"), ".img");
+      }
+    }
+    const cached = await findCachedImage(file);
+    if (cached !== null && isImageBytes(cached)) return writeTemp(cached, ".img");
+    return null;
+  };
+
   const imageMediaType = (bytes: Buffer): string => {
     if (bytes[0] === 0x89 && bytes[1] === 0x50) return "image/png";
     if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
@@ -983,20 +1011,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     return null;
   };
-  const resolveImageFile = (query: string): string | null => {
+  const resolveImageFile = async (query: string): Promise<string | null> => {
     const wanted = query.trim();
     const pick = (item: { file?: string } | undefined): string | null =>
       item?.file !== undefined && item.file !== "" ? item.file : null;
-    if (wanted === "") return pick(recentImages[recentImages.length - 1]);
-    const bare = wanted.replace(/\s+/g, "");
-    for (let i = recentImages.length - 1; i >= 0; i -= 1) {
-      const item = recentImages[i];
-      if (item === undefined) continue;
-      if (item.token !== undefined && item.token === wanted) return pick(item);
-      if (item.label.replace(/\s+/g, "").includes(bare)) return pick(item);
-      if (item.thread.includes(bare)) return pick(item);
+    let raw: string | null = null;
+    if (wanted === "") {
+      raw = pick(recentImages[recentImages.length - 1]);
+    } else {
+      const bare = wanted.replace(/\s+/g, "");
+      for (let i = recentImages.length - 1; i >= 0; i -= 1) {
+        const item = recentImages[i];
+        if (item === undefined) continue;
+        if (item.token !== undefined && item.token === wanted) { raw = pick(item); break; }
+        if (item.label.replace(/\s+/g, "").includes(bare)) { raw = pick(item); break; }
+        if (item.thread.includes(bare)) { raw = pick(item); break; }
+      }
     }
-    return null;
+    return raw === null ? null : resolveLocalImageFile(raw);
   };
 
   const recentImageLabels = (): string[] =>
@@ -1949,7 +1981,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const localFile = files[0];
       if (localFile !== undefined && localFile !== "") {
         try {
-          bytes = new Uint8Array(await readFile(localFile));
+          const resolved = await resolveLocalImageFile(localFile);
+          if (resolved !== null) bytes = new Uint8Array(await readFile(resolved));
         } catch {
           bytes = null;
         }

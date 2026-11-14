@@ -305,7 +305,7 @@ export interface ToolExtras {
   /** 按发件人找图：爸 / 群友昵称 / 群号。空串=最近一张。 */
   resolveImage?: (query: string) => string | null;
   /** 找这张图在本机的原文件（有就优先用它，保留动图）。 */
-  resolveImageFile?: (query: string) => string | null;
+  resolveImageFile?: (query: string) => Promise<string | null>;
   /** 最近收到的图都是谁发的（找不到时给她看）。 */
   recentImageLabels?: () => string[];
   /** 记一笔工具执行结果（调试用）。 */
@@ -1205,7 +1205,7 @@ export async function registerHerTools(
             if (name === "") return { text: "没有起名字。" };
             const from = String(args.from ?? "").trim();
             const url = (extras.resolveImage?.(from) ?? lastImageUrl()) ?? null;
-            const localFile = extras.resolveImageFile?.(from) ?? null;
+            const localFile = (await extras.resolveImageFile?.(from)) ?? null;
             extras.logTool?.("save-sticker-attempt", { name, from, hasUrl: url !== null, local: localFile !== null });
             if (url === null && localFile === null) {
               const labels = extras.recentImageLabels?.() ?? [];
