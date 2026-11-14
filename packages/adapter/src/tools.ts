@@ -9,7 +9,7 @@
  *   recall   翻以前的账本
  *   remember 记下一条原则
  *   want     记下一个想要
- *   look     B站此刻有什么
+ *   look_bili B站此刻有什么
  *   set_call 给爸换个称呼
  *   set_relation 认下一段关系
  *
@@ -905,7 +905,7 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
-      name: "look",
+      name: "look_bili",
       description:
         "看 B站：传 首页 / 热榜 看列表；传标题、序号或 BV 号看一条视频的详情（简介、字幕开头）。",
       parameters: {

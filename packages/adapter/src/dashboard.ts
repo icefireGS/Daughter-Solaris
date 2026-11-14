@@ -350,7 +350,7 @@ const PLUGIN_TOOL_NAMES = [
   "resolve_question",
   "adjust_personality",
   "want",
-  "look",
+  "look_bili",
   "solaris_peek",
   "group_appraise",
   "observe",
