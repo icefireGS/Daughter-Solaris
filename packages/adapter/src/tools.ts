@@ -15,7 +15,7 @@
  *
  * 发表情/存图需要 QQ 通道，等 QQ 接进 DSH 再注册。
  */
-import { readFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   addPrinciples,
@@ -36,6 +36,11 @@ import {
   describeVideo,
   fetchVideo,
   fetchSubtitle,
+  fetchCover,
+  fetchFrames,
+  stitchImages,
+  fetchDanmaku,
+  fetchComments,
   findByIndex,
   findInRanking,
   searchVideos,
@@ -953,6 +958,42 @@ export async function registerHerTools(
             lines.push("字幕开头：", ...subtitle.lines.slice(0, 8));
           } else {
             lines.push("没有字幕（" + (subtitle.why ?? "拿不到") + "）。");
+          }
+
+          const shots: Array<{ data: string; mediaType: string }> = [];
+          const cover = await fetchCover(detail.bvid);
+          if (cover !== null) shots.push(cover);
+          const frames = await fetchFrames(detail.bvid, { count: 3 });
+          shots.push(...frames);
+          if (shots.length === 0) {
+            lines.push("封面和画面都取不到。");
+          } else {
+            const stitched = await stitchImages(shots);
+            if (stitched !== null) {
+              const lookDir = join(homeDir, "look");
+              await mkdir(lookDir, { recursive: true });
+              const ext = stitched.mediaType === "image/png" ? "png" : "jpg";
+              const file = join(lookDir, detail.bvid + "-shots." + ext);
+              await writeFile(file, Buffer.from(stitched.data, "base64"));
+              lines.push("画面：" + file + "（用 read_image 看）");
+            } else {
+              lines.push("画面拼不起来。");
+            }
+          }
+
+          const danmaku = await fetchDanmaku(detail.bvid, { limit: 8 });
+          if (danmaku.ok && danmaku.lines.length > 0) {
+            lines.push("弹幕（共 " + (danmaku.total ?? danmaku.lines.length) + " 条）：");
+            lines.push(...danmaku.lines.slice(0, 8).map((line) => "· " + line));
+          } else {
+            lines.push("弹幕：" + (danmaku.why ?? "没有"));
+          }
+
+          const comments = await fetchComments(detail.bvid, { limit: 6 });
+          if (comments.ok && comments.lines.length > 0) {
+            lines.push("评论：", ...comments.lines.slice(0, 6).map((line) => "· " + line));
+          } else {
+            lines.push("评论：" + (comments.why ?? "没有"));
           }
           extras.onLook?.();
           return { text: lines.join("\n") };
