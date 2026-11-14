@@ -2993,7 +2993,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const who = message.card ?? message.nickname ?? message.userId;
           rememberSender(message.userId, who);
           // 群里叫她的名字，等同于直接 @她
-          const calledMe = message.mentionedSelf || /索拉里斯|小索拉|solaris/i.test(message.text);
+          const calledMe =
+            message.mentionedSelf ||
+            /索拉里斯|小索拉|solaris/i.test(message.text) ||
+            (message.replyToId !== null && bridge?.isOwnMessageId(message.replyToId) === true);
           if (calledMe) {
             // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);

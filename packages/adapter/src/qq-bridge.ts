@@ -29,6 +29,8 @@ export interface QqBridge {
   /** 指定发给谁（图片）。 */
   replyImageTo(kind: "private" | "group", id: string, base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
   connected(): boolean;
+  /** 这条消息 id 是不是她刚发出去的（群里回复她、但没 @ 时用）。 */
+  isOwnMessageId(id: string): boolean;
   /** 最近跟她说话的人。 */
   lastUser(): string | null;
   /** 最近的对话目标：私聊就是 QQ 号，群聊就是群号。 */
@@ -85,6 +87,15 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
   });
 
   /** 群名缓存：标签里写"群「Solaris测试」里的 某某"比一串数字好认。 */
+  const ownMessageIds = new Set<string>();
+  const rememberOwnMessage = (id: unknown): void => {
+    if (typeof id !== "string" && typeof id !== "number") return;
+    ownMessageIds.add(String(id));
+    if (ownMessageIds.size > 500) {
+      const first = ownMessageIds.values().next().value;
+      if (first !== undefined) ownMessageIds.delete(first);
+    }
+  };
   const groupNames = new Map<string, string>();
   let groupNamesLoadedAt = 0;
   const refreshGroupNames = (): void => {
@@ -117,8 +128,16 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
         const response = (await client.call("send_group_msg", {
           group_id: Number(id),
           message: text,
-        })) as { status?: string; retcode?: number; message?: string } | null;
-        if (response?.status === "ok") return { ok: true };
+        })) as {
+          status?: string;
+          retcode?: number;
+          message?: string;
+          data?: { message_id?: number | string };
+        } | null;
+        if (response?.status === "ok") {
+          rememberOwnMessage(response.data?.message_id);
+          return { ok: true };
+        }
         options.onLog?.({
           event: "qq-group-send-failed",
           retcode: response?.retcode ?? null,
@@ -160,6 +179,7 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
   };
 
   return {
+    isOwnMessageId: (id: string) => ownMessageIds.has(id),
     imageBase64: async (file: string) => {
       try {
         const response = (await client.call("get_image", { file }, 8_000)) as {

@@ -41,6 +41,10 @@ export interface InboundMessage {
   card: string | null;
   /** 这条消息里有没有 @她。 */
   mentionedSelf: boolean;
+  /** 这条消息回复的是哪条消息（OneBot reply 段）。 */
+  replyToId: string | null;
+  /** 被回复消息的原发送者（NapCat 若提供）。 */
+  replyToUserId: string | null;
   /** 合并转发的 id（NapCat 的 forward 段）。 */
   forwardIds: string[];
   /** 有几张图。她看不见图，但得知道有。 */
@@ -147,6 +151,19 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
   const imageSegments = Array.isArray(event.message)
     ? event.message.filter((segment) => segment.type === "image")
     : [];
+  const replySegments = Array.isArray(event.message)
+    ? event.message.filter((segment) => segment.type === "reply")
+    : [];
+  const replyData = replySegments[0]?.data ?? {};
+  const replyToId =
+    typeof replyData["id"] === "string" || typeof replyData["id"] === "number"
+      ? String(replyData["id"])
+      : null;
+  const replySender =
+    replyData["user_id"] ?? replyData["sender_id"] ?? (replyData["sender"] as { user_id?: unknown } | undefined)?.user_id;
+  const replyToUserId =
+    typeof replySender === "string" || typeof replySender === "number" ? String(replySender) : null;
+
   const images = Array.isArray(event.message)
     ? imageSegments.length
     : (event.raw_message ?? "").includes("[CQ:image") ? 1 : 0;
@@ -178,7 +195,9 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     groupId: kind === "group" ? String(event.group_id ?? "") : null,
     nickname: event.sender?.nickname ?? null,
     card: typeof event.sender?.card === "string" && event.sender.card.trim() !== "" ? event.sender.card.trim() : null,
-    mentionedSelf: parsed.mentionedSelf,
+    mentionedSelf: parsed.mentionedSelf || replyToUserId === ownId,
+    replyToId,
+    replyToUserId,
     forwardIds,
     images,
     imageSources,
