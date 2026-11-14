@@ -226,7 +226,7 @@ export interface MindPluginConfig {
   /** 她的每日额度：默认 10 元；cnyPerMTokens 用来把她的 token 折算成钱。 */
   allowance?: { dailyYuan?: number; cnyPerMTokens?: number };
   /** 独立情绪评估器：默认走硅基流动的 GLM-4.5-Air（代金券可用）。 */
-  appraisal?: { baseUrl?: string; model?: string; apiKeyEnv?: string };
+  appraisal?: { baseUrl?: string; model?: string; visionModel?: string; apiKeyEnv?: string };
   /**
    * 慢时钟。
    * - `tickMinutes`：多久跳一次，默认 20。
@@ -1812,6 +1812,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     prior: Array<{ speaker: string; text: string; at: number }>;
     addressed: boolean;
     gapMinutes: number | null;
+    /** 这条消息附带的图片地址；评估器会尝试看一眼。 */
+    images?: readonly string[];
   }
   const threadUserHistory = new Map<string, Array<{ speaker: string; text: string; at: number }>>();
   const rememberThreadUser = (thread: string, speaker: string, text: string, at: number): void => {
@@ -1890,6 +1892,96 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  let visionLlm: ReturnType<typeof createHttpLlm> | null = null;
+  let visionTried = false;
+  const buildVision = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
+    if (visionLlm !== null) return visionLlm;
+    if (visionTried) return null;
+    visionTried = true;
+    try {
+      const envName = config.appraisal?.apiKeyEnv ?? "SILICONFLOW_API_KEY";
+      const apiKey = await readCredential(envName);
+      if (apiKey === null) return null;
+      visionLlm = createHttpLlm({
+        baseUrl: config.appraisal?.baseUrl ?? "https://api.siliconflow.cn/v1",
+        apiKey,
+        model: config.appraisal?.visionModel ?? "Qwen/Qwen3-VL-8B-Instruct",
+        reasoningEffort: "low",
+        timeoutMs: 30_000,
+        maxTokens: 160,
+      });
+      return visionLlm;
+    } catch {
+      return null;
+    }
+  };
+
+  const imageCaptionCache = new Map<string, string>();
+  const captionImages = async (urls: readonly string[]): Promise<string> => {
+    const url = urls[0];
+    if (url === undefined) return "";
+    const cached = imageCaptionCache.get(url);
+    if (cached !== undefined) return cached;
+    const llm = await buildVision();
+    if (llm === null) return "";
+    try {
+      const cleanUrl = url.replace(/&amp;/g, "&");
+      let bytes = await readImageBytes(cleanUrl);
+      if (bytes === null || bytes.length === 0) {
+        try {
+          const tmp = joinPath(homeDir, "made", ".appraise-image.bin");
+          await mkdir(joinPath(homeDir, "made"), { recursive: true });
+          await execFileAsync(
+            "curl.exe",
+            ["-sS", "-L", "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36", "-e", "https://q.qq.com/", "--max-time", "15", "-o", tmp, cleanUrl],
+            { timeout: 20_000, windowsHide: true, maxBuffer: 1024 * 1024 },
+          );
+          const info = await stat(tmp);
+          if (info.size > 0) bytes = new Uint8Array(await readFile(tmp));
+        } catch {
+          // 取不到就不硬编
+        }
+      }
+      if (bytes === null || bytes.length === 0) return "";
+      const data = Buffer.from(bytes).toString("base64");
+      const mediaType =
+        bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" :
+        bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" :
+        bytes[0] === 0x47 && bytes[1] === 0x49 ? "image/gif" :
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45 ? "image/webp" :
+        "image/jpeg";
+      const answer = await llm.complete({
+        messages: [
+          {
+            role: "system",
+            content: "只描述图片里实际发生的事或表情，30 字内，不评价、不猜关系。",
+          },
+          {
+            role: "user",
+            content: "这张图里是什么？",
+            images: [{ data, mediaType }],
+          },
+        ],
+      });
+      const caption = answer.text.trim().replace(/\s+/g, " ").slice(0, 120);
+      if (caption === "") return "";
+      imageCaptionCache.set(url, caption);
+      while (imageCaptionCache.size > 100) {
+        const first = imageCaptionCache.keys().next().value;
+        if (first === undefined) break;
+        imageCaptionCache.delete(first);
+      }
+      return caption;
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "vision-caption-failed",
+        error: String(error).slice(0, 120),
+      });
+      return "";
+    }
+  };
+
   type EmotionSnapshot = {
     valence: number;
     energy: number;
@@ -1909,6 +2001,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } | null> => {
     if (context === null) return null;
 
+    const imageCaption = context.images !== undefined && context.images.length > 0
+      ? await captionImages(context.images)
+      : "";
     const lines = [
       "渠道：" + context.channel,
       "说话人：" + context.speaker,
@@ -1920,6 +2015,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             "同一线程里对方之前说的话：",
             ...context.prior.map((turn, index) => index + 1 + ". " + turn.speaker + "：" + turn.text),
           ]),
+      ...(context.images !== undefined && context.images.length > 0
+        ? ["图片内容：" + (imageCaption === "" ? context.images.length + " 张（内容没识别）" : imageCaption)]
+        : []),
       "这次要判断的事件：",
       context.text.slice(0, 800),
     ];
@@ -3151,6 +3249,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         prior: groupPrior,
         addressed: groupAddressed,
         gapMinutes: gapOf(groupPrior),
+        images: groupImages.map((img) => img.url),
       });
       for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
       const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
@@ -3315,6 +3414,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prior: privatePrior,
           addressed: true,
           gapMinutes: gapOf(privatePrior),
+          images: privateRefs.map((ref) => ref.url),
         });
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), privateText, Date.now());
         await appraisePending();
