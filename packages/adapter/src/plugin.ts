@@ -2026,6 +2026,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       const caption = answer.text.trim().replace(/\s+/g, " ").slice(0, 120);
       if (caption === "") return "";
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "vision-caption-ok",
+        chars: caption.length,
+      });
       imageCaptionCache.set(cacheKey, caption);
       while (imageCaptionCache.size > 100) {
         const first = imageCaptionCache.keys().next().value;
