@@ -37,7 +37,6 @@ import {
   splitMessage,
   type EmotionEvent,
   type Observation,
-  recoverFromFaint,
 } from "@daughter/core";
 import {
   auditHome,
@@ -119,7 +118,7 @@ import {
   appendEventSafe,
   tickEmotion,
   readEmotion,
-  recoverBodyFromFaint,
+  adjustBody,
   touchTalk,
   whoIs,
   writeDiary,
@@ -550,9 +549,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
   const isResting = (): boolean => readRest() !== null;
 
-  /** 每日固定睡眠窗口内，或她自己在小憩：不叫醒、不投递。 */
-  const isFixedSleep = (now: Date = new Date()): boolean => {
-    if (isResting()) return true;
+  /** 真正的每日固定睡眠窗口。 */
+  const isNightSleep = (now: Date = new Date()): boolean => {
     if (config.life?.fixedSleep === false) return false;
     const start = config.life?.sleepStartHour ?? 2;
     const end = config.life?.sleepEndHour ?? 6;
@@ -561,13 +559,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return start < end ? hour >= start && hour < end : hour >= start || hour < end;
   };
 
-  /** 睡眠/休息/晕厥期间：只把情绪时间戳推到当前，暂停醒着的时间漂移。 */
-  const holdEmotionTime = async (now: Date): Promise<void> => {
+  /** 每日固定睡眠窗口内，或她自己在小憩：不叫醒、不投递。 */
+  const isFixedSleep = (now: Date = new Date()): boolean => isResting() || isNightSleep(now);
+
+  /** 每拍（约 1 分钟）的睡眠恢复量；不同事件不同设计。 */
+  const SLEEP_PER_TICK = {
+    night: {
+      emotion: { valence: 0.05 / 240, anxiety: -0.20 / 240, irritation: -0.15 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
+      body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
+    },
+    rest: {
+      emotion: { valence: 0.05 / 240, anxiety: -0.20 / 240, irritation: -0.15 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
+      body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
+    },
+    faint: {
+      emotion: { anxiety: -0.40 / 120, irritation: -0.30 / 120, security: 0.10 / 120, energy: 0.10 / 120, loneliness: 0.10 / 120 },
+      body: { stamina: 0.35 / 120, fatigue: -0.35 / 120 },
+    },
+  } as const;
+
+  const sleepKindNow = async (now: Date): Promise<keyof typeof SLEEP_PER_TICK | null> => {
+    const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (collapse !== null && collapse.sleepUntil > now.getTime()) return "faint";
+    if (isResting()) return "rest";
+    if (isNightSleep(now)) return "night";
+    return null;
+  };
+
+  const applySleepTick = async (kind: keyof typeof SLEEP_PER_TICK, now: Date): Promise<void> => {
+    const profile = SLEEP_PER_TICK[kind];
     try {
-      const emotion = await readEmotion(nodeFileSystem, homeDir, now);
-      await saveEmotion(nodeFileSystem, homeDir, { ...emotion, at: now.getTime() });
+      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      const next = { ...current, at: now.getTime() } as typeof current;
+      for (const [key, delta] of Object.entries(profile.emotion) as Array<[keyof typeof current, number]>) {
+        const value = Number(current[key]);
+        if (!Number.isFinite(value)) continue;
+        next[key] = (key === "valence" ? Math.max(-1, Math.min(1, value + delta)) : Math.max(0, Math.min(1, value + delta))) as never;
+      }
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      await adjustBody(nodeFileSystem, homeDir, profile.body, now).catch(() => undefined);
     } catch {
-      // 读不到就跳过
+      // 睡眠恢复失败不影响别的
     }
   };
 
@@ -601,16 +633,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (raw === null || typeof raw.until !== "number") return;
     const now = Date.now();
     const startedAt = typeof raw.startedAt === "number" ? raw.startedAt : now;
-    const appliedAt = typeof raw.appliedAt === "number" && raw.appliedAt > 0 ? raw.appliedAt : startedAt;
     const until = raw.until;
-    const to = Math.min(now, until);
-    if (to > appliedAt) {
-      const minutes = Math.max(0, (to - appliedAt) / 60_000);
-      const factor = minutes / 240; // 以一次完整大睡眠 4 小时为 1
-      if (factor > 0) {
-        await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
-      }
-    }
     if (now >= until) {
       const totalMinutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
       await unlink(restFile).catch(() => undefined);
@@ -622,9 +645,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       return;
     }
-    await writeFile(restFile, JSON.stringify({ ...raw, appliedAt: to }, null, 2), "utf8").catch(
-      () => undefined,
-    );
   };
 
   const flushQq = async (): Promise<void> => {
@@ -2592,24 +2612,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sleepUntil: 0,
           frozenUntil: now + 12 * 3_600_000,
         });
-        // 晕过去醒来：所有情绪维度按心理学上的应激后恢复，一起回落；身体三项也回
-        const emotionAfter = await readEmotion(nodeFileSystem, homeDir, new Date());
-        const recovered = recoverFromFaint(emotionAfter);
-        await saveEmotion(nodeFileSystem, homeDir, recovered);
-        await recoverBodyFromFaint(nodeFileSystem, homeDir).catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "fainted-woke",
-          before: {
-            anxiety: Number(emotionAfter.anxiety.toFixed(2)),
-            irritation: Number(emotionAfter.irritation.toFixed(2)),
-            loneliness: Number(emotionAfter.loneliness.toFixed(2)),
-          },
-          after: {
-            anxiety: Number(recovered.anxiety.toFixed(2)),
-            irritation: Number(recovered.irritation.toFixed(2)),
-            loneliness: Number(recovered.loneliness.toFixed(2)),
-          },
         });
         void flushQq();
         return;
@@ -3170,24 +3175,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           day: sleepingDay,
           recovered: "stamina",
         });
-
-        // 睡醒：旁边没有人，固定加一点孤独（这是事实，不是替她决定感受）
-        try {
-          const emotion = await readEmotion(nodeFileSystem, homeDir, now);
-          await saveEmotion(nodeFileSystem, homeDir, {
-            ...emotion,
-            loneliness: Math.min(1, emotion.loneliness + 0.2),
-            at: now.getTime(),
-          });
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "emotion-event",
-            what: "woke-alone",
-            intensity: 0.2,
-          });
-        } catch {
-          // 情绪写失败也照常叫她
-        }
 
         // 梦在睡醒之后：昨晚梦到的，想写就写
         const target = await resumeHer();
@@ -4281,14 +4268,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           const now = new Date();
-          const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
-          const sleepLike =
-            isFixedSleep(now) ||
-            (collapseState !== null && collapseState.sleepUntil > now.getTime());
-          if (sleepLike) {
-            // 睡着/休息/晕厥时不结算醒着的时间漂移；时间戳推进，醒来不补算。
-            await holdEmotionTime(now);
-            await advanceBody(nodeFileSystem, homeDir, now, true).catch(() => undefined);
+          const sleepKind = await sleepKindNow(now);
+          if (sleepKind !== null) {
+            // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
+            await applySleepTick(sleepKind, now);
           } else {
             await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
             await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);

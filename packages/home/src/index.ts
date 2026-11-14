@@ -301,6 +301,7 @@ export {
   readEmotion,
   recoverBodyFromFaint,
   recoverBodyFromRest,
+  adjustBody,
   saveEmotion,
   syncMoodFromEmotion,
   tickEmotion,

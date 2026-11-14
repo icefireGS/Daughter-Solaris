@@ -282,6 +282,36 @@ export async function syncMoodFromEmotion(
   return { changed: true };
 }
 
+/** 按固定增量更新身体（睡眠每拍用）。 */
+export async function adjustBody(
+  fs: FileSystemPort,
+  homeDir: string,
+  deltas: { stamina?: number; fatigue?: number },
+  now: Date = new Date(),
+): Promise<{ body: BodyState }> {
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const body: BodyState = state.body ?? {
+    stamina: 0.5,
+    fullness: 0.7,
+    fatigue: 0.1,
+    since: now.toISOString(),
+  };
+  const next: BodyState = {
+    ...body,
+    stamina: clamp01(body.stamina + (deltas.stamina ?? 0)),
+    fatigue: clamp01(body.fatigue + (deltas.fatigue ?? 0)),
+    since: now.toISOString(),
+  };
+  await store.save({
+    ...state,
+    body: next,
+    runtime: { ...state.runtime, last_tick: now.toISOString() },
+  } as State);
+  return { body: next };
+}
+
 /** 小憩醒来：按休息时长折算恢复体力、退掉疲劳；饱腹不变。 */
 export async function recoverBodyFromRest(
   fs: FileSystemPort,
