@@ -6,6 +6,7 @@ import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 import {
   classifyWake,
+  labelsOf,
   decideSummon,
   decideToolCall,
   matchWake,
@@ -3543,11 +3544,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         collapse = 0;
       }
       const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
+      const labels = labelsOf({
+        ...(emotion as unknown as Parameters<typeof labelsOf>[0]),
+        at: typeof emotion.at === "number" ? emotion.at : Date.now(),
+      });
+      const labelText = labels.length === 0 ? "" : "（此刻：" + labels.join("、") + "）";
       const lines = [
         "【我的此刻】",
         "情绪：愉悦 " + n(emotion.valence) + " / 精力 " + n(emotion.energy) + " / 焦虑 " + n(emotion.anxiety) +
           " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security) +
-          " / 崩溃 " + n(collapse),
+          " / 崩溃 " + n(collapse) + labelText,
         "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
       ];
       try {
