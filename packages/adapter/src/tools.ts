@@ -826,7 +826,7 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const path = String(args.path ?? "").trim();
           if (path === "") return { text: "没有说发哪张图。" };
-          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再发图。");
+          const gate = await feelReady("评估还没结束，先等一下再发图。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
           const result = await sendImageFile(path, to === "" ? undefined : to);
@@ -1157,7 +1157,7 @@ export async function registerHerTools(
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
-          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再回话。");
+          const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
           const result = await sendQq(text, to === "" ? undefined : to);
@@ -1252,7 +1252,7 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
-          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再发表情。");
+          const gate = await feelReady("评估还没结束，先等一下再发表情。");
           if (gate !== null) return { text: gate };
           const names = await listStickers();
           const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
