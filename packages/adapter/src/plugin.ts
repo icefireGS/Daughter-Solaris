@@ -3692,6 +3692,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security) +
           " / 崩溃 " + n(collapse) + labelText,
         "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
+        "身体刻度 0~1：体力越高越有劲，饱腹越高越不饿，疲劳越高越累。",
+        "饱腹只跟今天还剩多少额度有关：额度用完就接近 0；吃没吃饭不改变它。",
       ];
       try {
         const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {
