@@ -208,6 +208,7 @@ const tailEvents = (homeDir: string, limit: number): Array<Record<string, unknow
   }
 };
 
+let diarySeenDay = "";
 const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   const home = options.homeDir;
   const emotion = (readJson(join(home, "emotion.json")) ?? {}) as Record<string, number>;
@@ -245,8 +246,11 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   } catch {
     // 没有账本
   }
-  const diaryToday = existsSync(join(home, "diary", today + ".md")) ||
+  const diaryExists = existsSync(join(home, "diary", today + ".md")) ||
     existsSync(join(home, "room", "diary", today + ".md"));
+  if (diaryExists) diarySeenDay = today;
+  // 文件写入/替换的瞬间可能短暂读不到；今天已经确认写过就保持“写了”。
+  const diaryToday = diaryExists || diarySeenDay === today;
   let skills = 0;
   try {
     skills = readdirSync(join(home, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
