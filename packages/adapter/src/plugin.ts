@@ -4072,8 +4072,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const agent = herAgent() as { ctx?: unknown } | undefined;
         if (agent?.ctx !== undefined) {
           autoMountRequested = true;
-          void writeFile(request, "auto
-", "utf8").catch(() => undefined);
+          void writeFile(request, "auto\n", "utf8").catch(() => undefined);
           appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "standard-auto-request" });
         }
         return;
