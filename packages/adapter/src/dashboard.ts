@@ -745,10 +745,16 @@ function renderTurns(s) {
   }).join('');
 }
 
+const openEventKeys = new Set();
+document.addEventListener('toggle', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLDetailsElement) || !target.classList.contains('ev')) return;
+  if (target.open) openEventKeys.add(target.dataset.key || '');
+  else openEventKeys.delete(target.dataset.key || '');
+}, true);
+
 function render(s) {
-  const openEvents = new Set(
-    [...document.querySelectorAll('.events details.ev[open]')].map((el) => el.dataset.key),
-  );
+  const openEvents = openEventKeys;
   const e = s.emotion, b = s.body, c = s.collapse, r = s.runtime;
   const mood = (s.mood || []).join('、') || '—';
   const status = [];
