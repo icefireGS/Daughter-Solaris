@@ -1734,12 +1734,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  type EmotionSnapshot = {
+    valence: number;
+    energy: number;
+    anxiety: number;
+    irritation: number;
+    loneliness: number;
+    security: number;
+  };
+
   const appraisePending = async (): Promise<{
     event: EmotionEvent;
     intensity: number;
     why: string;
     channel: string;
     speaker: string;
+    after: EmotionSnapshot;
   } | null> => {
     const context = pendingAppraisal;
     if (context === null) return null;
@@ -1798,7 +1808,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       if (result.event === null) return null;
-      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
@@ -1817,13 +1827,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         why: result.why,
         channel: context.channel,
         speaker: context.speaker,
+        after: {
+          valence: after.valence,
+          energy: after.energy,
+          anxiety: after.anxiety,
+          irritation: after.irritation,
+          loneliness: after.loneliness,
+          security: after.security,
+        },
       };
     } catch {
       return null;
     }
   };
 
-  const appraisalNote = (result: { event: string; intensity: number; why: string } | null): string =>
+  const appraisalNote = (
+    result: { event: string; intensity: number; why: string; after: EmotionSnapshot } | null,
+  ): string =>
     result === null
       ? ""
       : "（独立评估：" +
@@ -1832,7 +1852,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         result.intensity.toFixed(2) +
         "——" +
         result.why +
-        "。情绪已按此记下。）";
+        "。现在：愉悦 " +
+        result.after.valence.toFixed(2) +
+        " / 精力 " +
+        result.after.energy.toFixed(2) +
+        " / 焦虑 " +
+        result.after.anxiety.toFixed(2) +
+        " / 烦躁 " +
+        result.after.irritation.toFixed(2) +
+        " / 孤独 " +
+        result.after.loneliness.toFixed(2) +
+        " / 安心 " +
+        result.after.security.toFixed(2) +
+        "）";
 
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
