@@ -334,6 +334,19 @@ export async function registerHerTools(
   extras: ToolExtras = {},
 ): Promise<void> {
   const defineTool = await loadDefineTool();
+  const rawRegister = host.register.bind(host);
+  const registerWrapped = (definition: unknown): unknown => {
+    const def = definition as { name?: string; execute?: (...args: unknown[]) => unknown };
+    const name = typeof def.name === "string" ? def.name : "";
+    const execute = def.execute;
+    if (name !== "" && typeof execute === "function") {
+      def.execute = async (...args: unknown[]) => {
+        extras.onToolCall?.(name);
+        return execute(...args);
+      };
+    }
+    return rawRegister(definition);
+  };
 
   /**
    * 回复前的 feel 闸门：
@@ -361,7 +374,7 @@ export async function registerHerTools(
     ],
   };
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "recall",
       description:
@@ -465,7 +478,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "remember",
       description:
@@ -529,7 +542,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "web_search",
       description:
@@ -559,7 +572,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "web_fetch",
       description:
@@ -580,7 +593,7 @@ export async function registerHerTools(
 
   if (false && extras.renderCode !== undefined) {
     const renderCode = extras.renderCode as NonNullable<typeof extras.renderCode>;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "draw_code",
         description:
@@ -607,7 +620,7 @@ export async function registerHerTools(
     const readSkill = extras.readSkill as NonNullable<typeof extras.readSkill>;
     const installSkill = extras.installSkill as NonNullable<typeof extras.installSkill>;
 
-    host.register(
+    registerWrapped(
       defineTool({
         name: "list_skills",
         description: "看她自己现在装了哪些技能（名字、一句话说明、路径）。",
@@ -623,7 +636,7 @@ export async function registerHerTools(
       }),
     );
 
-    host.register(
+    registerWrapped(
       defineTool({
         name: "use_skill",
         description: "读一个技能的完整说明（SKILL.md），照着做。",
@@ -636,7 +649,7 @@ export async function registerHerTools(
       }),
     );
 
-    host.register(
+    registerWrapped(
       defineTool({
         name: "install_skill",
         description:
@@ -665,7 +678,7 @@ export async function registerHerTools(
 
   if (false && extras.renderChildDrawing !== undefined) {
     const renderChildDrawing = extras.renderChildDrawing as NonNullable<typeof extras.renderChildDrawing>;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "draw_child",
         description:
@@ -689,7 +702,7 @@ export async function registerHerTools(
 
   if (false && extras.renderMermaid !== undefined) {
     const renderMermaid = extras.renderMermaid as NonNullable<typeof extras.renderMermaid>;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "draw_mermaid",
         description:
@@ -713,7 +726,7 @@ export async function registerHerTools(
 
   if (extras.sendImageFile !== undefined) {
     const sendImageFile = extras.sendImageFile;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "send_image",
         description: "把家里的一张图（比如 draw_mermaid 画好的 PNG）发到 QQ。",
@@ -737,7 +750,7 @@ export async function registerHerTools(
 
   if (extras.onWonder !== undefined) {
     const onWonder = extras.onWonder;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "wonder",
         description: "自己决定想弄明白一件事。写进「想知道」，之后会作为未解话题提醒我。",
@@ -757,7 +770,7 @@ export async function registerHerTools(
 
   if (extras.onResolveQuestion !== undefined) {
     const onResolveQuestion = extras.onResolveQuestion;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "resolve_question",
         description: "自己判定一件事弄明白了。结掉这条未解话题，可以顺手记下答案。想不通就别结。",
@@ -779,7 +792,7 @@ export async function registerHerTools(
 
   if (extras.onFeel !== undefined) {
     const onFeel = extras.onFeel;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "feel",
         description:
@@ -796,7 +809,7 @@ export async function registerHerTools(
 
   if (extras.onGroupAppraise !== undefined) {
     const onGroupAppraise = extras.onGroupAppraise;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "group_appraise",
         description:
@@ -810,7 +823,7 @@ export async function registerHerTools(
 
   if (extras.onObserve !== undefined) {
     const onObserve = extras.onObserve;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "observe",
         description:
@@ -822,7 +835,7 @@ export async function registerHerTools(
     );
   }
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "adjust_personality",
       description:
@@ -858,7 +871,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "want",
       description: "记下一件自己想要的事。",
@@ -875,7 +888,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "look",
       description: "看一眼 B站此刻有什么。想看首页就传 首页，想看热榜就传 热榜。",
@@ -900,7 +913,7 @@ export async function registerHerTools(
   );
 
   // 调试后门：随时能看她的状态，不用去翻文件
-  host.register(
+  registerWrapped(
     defineTool({
       name: "solaris_peek",
       description:
@@ -941,7 +954,7 @@ export async function registerHerTools(
   // QQ 回复：从 QQ 来的人，她的回答要能发回去
   if (extras.sendQq !== undefined) {
     const sendQq = extras.sendQq;
-    host.register(
+    registerWrapped(
       defineTool({
         name: "qq_reply",
         description: "把话发回 QQ。爸在 QQ 上跟她说话时，回答用这个发出去。",
@@ -973,7 +986,7 @@ export async function registerHerTools(
     const listStickers = extras.listStickers;
     const sendSticker = extras.sendSticker;
 
-    host.register(
+    registerWrapped(
       defineTool({
         name: "list_stickers",
         description: "看看自己的表情库都有什么。",
@@ -989,7 +1002,7 @@ export async function registerHerTools(
     if (extras.saveSticker !== undefined && extras.lastImageUrl !== undefined) {
       const saveSticker = extras.saveSticker;
       const lastImageUrl = extras.lastImageUrl;
-      host.register(
+      registerWrapped(
         defineTool({
           name: "save_sticker",
           description: "把刚收到的那张图存进表情库。留不留由你定——有意思的、以后用得上的才值得占地方。",
@@ -1031,7 +1044,7 @@ export async function registerHerTools(
       );
     }
 
-    host.register(
+    registerWrapped(
       defineTool({
         name: "send_sticker",
         description: "发一张表情。名字要跟库里的对得上（先用 list_stickers 看一眼）。",
@@ -1071,7 +1084,7 @@ export async function registerHerTools(
     entities.find((entity) => entity.id !== "entity:self" && (entity.relations?.length ?? 0) > 0) ??
     entities.find((entity) => entity.id !== "entity:self");
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "set_call",
       description: "决定怎么称呼他。改了他的称呼就用这个。",
@@ -1091,7 +1104,7 @@ export async function registerHerTools(
     }),
   );
 
-  host.register(
+  registerWrapped(
     defineTool({
       name: "set_relation",
       description: "认下一段关系，比如他是爸。只有自己真的认了才用。",
