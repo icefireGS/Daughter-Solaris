@@ -293,6 +293,8 @@ export interface ToolExtras {
   onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
   /** 她自己的事后情绪评估（每条消息后必须先记一次）。 */
   onFeel?: () => Promise<string>;
+  /** 群消息：她自己判断相关、准备接话前，调用独立评估。 */
+  onGroupAppraise?: () => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
@@ -786,6 +788,20 @@ export async function registerHerTools(
           const text = await onFeel();
           return { text };
         },
+      }),
+    );
+  }
+
+  if (extras.onGroupAppraise !== undefined) {
+    const onGroupAppraise = extras.onGroupAppraise;
+    host.register(
+      defineTool({
+        name: "group_appraise",
+        description:
+          "群消息先自己判断是否跟我有关。决定要接话、发到群里之前，先调用这个（不需要参数）：独立评估器会看刚投递的那批群消息，给出情绪事件和完整六维状态。",
+        parameters: {},
+        output: textOut,
+        execute: async () => ({ text: await onGroupAppraise() }),
       }),
     );
   }

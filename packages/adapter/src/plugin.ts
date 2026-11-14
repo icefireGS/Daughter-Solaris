@@ -1682,6 +1682,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const rememberAppraisal = (context: AppraisalContext): void => {
     pendingAppraisal = context;
   };
+  let pendingGroupAppraisal: AppraisalContext | null = null;
+  let groupNeedsAppraisal = false;
+  let groupAppraisalGroupId = "";
+  const rememberGroupAppraisal = (groupId: string, context: AppraisalContext): void => {
+    pendingGroupAppraisal = context;
+    groupNeedsAppraisal = true;
+    groupAppraisalGroupId = groupId;
+  };
 
   let appraiserLlm: ReturnType<typeof createHttpLlm> | null = null;
   let appraiserTried = false;
@@ -1743,7 +1751,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     security: number;
   };
 
-  const appraisePending = async (): Promise<{
+  const appraiseContext = async (context: AppraisalContext | null): Promise<{
     event: EmotionEvent;
     intensity: number;
     why: string;
@@ -1751,9 +1759,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     speaker: string;
     after: EmotionSnapshot;
   } | null> => {
-    const context = pendingAppraisal;
     if (context === null) return null;
-    pendingAppraisal = null;
 
     const lines = [
       "渠道：" + context.channel,
@@ -1839,6 +1845,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     } catch {
       return null;
     }
+  };
+
+  const appraisePending = async (): Promise<Awaited<ReturnType<typeof appraiseContext>>> => {
+    const context = pendingAppraisal;
+    if (context === null) return null;
+    pendingAppraisal = null;
+    return appraiseContext(context);
+  };
+
+  const appraiseGroupPending = async (): Promise<Awaited<ReturnType<typeof appraiseContext>>> => {
+    const context = pendingGroupAppraisal;
+    if (context === null) return null;
+    pendingGroupAppraisal = null;
+    groupNeedsAppraisal = false;
+    return appraiseContext(context);
   };
 
   const appraisalNote = (
@@ -2915,22 +2936,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
-      let groupNote = "";
-      if (buf.lines.some((line) => line.startsWith("【叫我】"))) {
-        const prior = priorOf("qq:group:" + groupId, 3);
-        rememberAppraisal({
-          channel: groupTag(groupId),
-          speaker: "群里的几个人",
-          text: buf.lines.join("\n"),
-          prior,
-          addressed: true,
-          gapMinutes: gapOf(prior),
-        });
-        for (const line of buf.lines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
-        groupNote = appraisalNote(await appraisePending());
-      }
-      const deliveredText = text + (groupNote === "" ? "" : "\n" + groupNote);
-      const content = await withImages(deliveredText, buf.images.map((img) => ({ url: img.url, file: img.file })));
+      const groupPrior = priorOf("qq:group:" + groupId, 3);
+      const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
+      rememberGroupAppraisal(groupId, {
+        channel: groupTag(groupId),
+        speaker: "群里的几个人",
+        text: buf.lines.join("\n"),
+        prior: groupPrior,
+        addressed: groupAddressed,
+        gapMinutes: gapOf(groupPrior),
+      });
+      for (const line of buf.lines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
+      const content = await withImages(text, buf.images.map((img) => ({ url: img.url, file: img.file })));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -3299,9 +3316,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null
         ? {}
         : {
-            sendQq: (text: string, to?: string) => {
+            sendQq: async (text: string, to?: string) => {
               rememberTurn("assistant", text);
               const targetId = (to ?? "").trim();
+              if (groupNeedsAppraisal) {
+                const current = targetId === "" ? bridgeRef.lastTarget() : null;
+                const sameGroup =
+                  (targetId !== "" && targetId === groupAppraisalGroupId) ||
+                  (current !== null && current.kind === "group" && current.id === groupAppraisalGroupId);
+                if (sameGroup) {
+                  return {
+                    ok: false,
+                    reason: "先调 group_appraise 评估刚投递的群消息，再回。",
+                  };
+                }
+              }
               if (targetId === "") return bridgeRef.reply(text);
               const groups = config.qq?.groups ?? [];
               const kind = groups.includes(targetId) ? "group" : "private";
@@ -3416,6 +3445,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
         return result;
+      },
+      onGroupAppraise: async () => {
+        const result = await appraiseGroupPending();
+        return result === null ? "现在没有待评估的群消息。" : appraisalNote(result);
       },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),

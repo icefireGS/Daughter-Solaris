@@ -350,6 +350,7 @@ const PLUGIN_TOOL_NAMES = [
   "want",
   "look",
   "solaris_peek",
+  "group_appraise",
   "qq_reply",
   "list_stickers",
   "save_sticker",
