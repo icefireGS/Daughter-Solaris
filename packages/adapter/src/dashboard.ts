@@ -693,6 +693,7 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
+      row('基础额度', s.allowance ? '¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.topUpYuan)) : '还没结算') +
       row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' · 投喂 ¥' + fixed(s.allowance.topUpYuan) : '') : '还没结算') +
       row('账户余额', s.allowance && s.allowance.balanceYuan !== null ? '¥' + fixed(s.allowance.balanceYuan) : '未知') +
       '</div>',
