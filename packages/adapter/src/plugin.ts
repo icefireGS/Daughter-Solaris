@@ -2315,7 +2315,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }
   const allowanceFile = joinPath(homeDir, "memory", "allowance.json");
   const accountFile = joinPath(process.env.USERPROFILE ?? "", ".dsh", ".dshw-usage.json");
-  const DAILY_YUAN = Math.max(0.01, config.allowance?.dailyYuan ?? 10);
+  const DAILY_YUAN = Math.max(0.01, config.allowance?.dailyYuan ?? 6);
   const CNY_PER_MTOKENS = Math.max(0.0001, config.allowance?.cnyPerMTokens ?? 0.04);
   let lastAllowanceAt = 0;
   let lastAllowanceFullness = -1;
@@ -2380,7 +2380,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       }
 
-      // 她今天用了多少 token
+      // 配置中途下调时，当天额度也跟着收紧
+      if (state.limitYuan > DAILY_YUAN) state.limitYuan = DAILY_YUAN;
+
+      // 她今天用了多少 token（只算这条会话，不含其他 agent）
       let tokensToday = 0;
       const agent = herAgent();
       const session = agent?.session as
