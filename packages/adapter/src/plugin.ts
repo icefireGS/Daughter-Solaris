@@ -215,6 +215,8 @@ export interface MindPluginConfig {
   maxTokens?: number;
   /** 每天说话的预算。超了就睡，不降智继续聊。 */
   budget?: { dailyCalls?: number; dailyTokens?: number };
+  /** 她的每日额度：默认 10 元；cnyPerMTokens 用来把她的 token 折算成钱。 */
+  allowance?: { dailyYuan?: number; cnyPerMTokens?: number };
   /**
    * 慢时钟。
    * - `tickMinutes`：多久跳一次，默认 20。
@@ -2296,36 +2298,149 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 每日额度：饱腹 = 今天还能想的次数 / 总数；跨天自然回满一次。 */
-  let lastQuotaAt = 0;
-  let lastQuotaFullness = -1;
-  const refreshBodyQuota = async (): Promise<void> => {
-    if (Date.now() - lastQuotaAt < 5 * 60_000) return;
-    lastQuotaAt = Date.now();
-    try {
-      const agent = herAgent();
-      const session = agent?.session as
-        | { seq?: number; snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; time?: number }> }
-        | undefined;
-      if (session?.snapshotEvents === undefined || typeof session.seq !== "number") return;
+  /**
+   * 每日额度（人民币）：
+   *   跨天结算：额度 = min(每天 10 元, 账户余额)；余额不足 10 元就只给剩下的。
+   *   当天消耗：她的会话 token 按 CNY/M 估算。
+   *   饱腹 = 今日剩余额度 / 10（不足 10 元时一开始就不满）。
+   *   额度耗尽 → 粮仓空了告警（只告一次）。
+   */
+  interface AllowanceState {
+    day: string;
+    limitYuan: number;
+    spentYuan: number;
+    emptyAlerted: boolean;
+    balanceYuan: number | null;
+    lowAlerted: boolean;
+  }
+  const allowanceFile = joinPath(homeDir, "memory", "allowance.json");
+  const accountFile = joinPath(process.env.USERPROFILE ?? "", ".dsh", ".dshw-usage.json");
+  const DAILY_YUAN = Math.max(0.01, config.allowance?.dailyYuan ?? 10);
+  const CNY_PER_MTOKENS = Math.max(0.0001, config.allowance?.cnyPerMTokens ?? 0.04);
+  let lastAllowanceAt = 0;
+  let lastAllowanceFullness = -1;
 
+  const readAllowance = async (): Promise<AllowanceState | null> => {
+    try {
+      return JSON.parse(await readFile(allowanceFile, "utf8")) as AllowanceState;
+    } catch {
+      return null;
+    }
+  };
+
+  const refreshAllowance = async (): Promise<void> => {
+    if (Date.now() - lastAllowanceAt < 5 * 60_000) return;
+    lastAllowanceAt = Date.now();
+    try {
       const now = new Date();
       const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
       const dayStart = Date.parse(day + "T00:00:00+08:00");
-      let used = 0;
-      for (const event of session.snapshotEvents(0, session.seq)) {
-        if (event.type === "turn/start" && typeof event.time === "number" && event.time >= dayStart) used += 1;
+
+      // 账户余额：DSH 的用量账本（人民币）
+      let balance: number | null = null;
+      try {
+        const usage = JSON.parse(await readFile(accountFile, "utf8")) as { lastBalance?: number };
+        if (typeof usage.lastBalance === "number" && Number.isFinite(usage.lastBalance)) balance = usage.lastBalance;
+      } catch {
+        balance = null;
       }
-      const limit = Math.max(1, config.budget?.dailyCalls ?? 400);
-      const fullness = Math.max(0, Math.min(1, (limit - used) / limit));
-      await setBodyFullness(nodeFileSystem, homeDir, fullness, now).catch(() => undefined);
-      if (Math.abs(fullness - lastQuotaFullness) >= 0.01) {
-        lastQuotaFullness = fullness;
+
+      let state = await readAllowance();
+      if (state === null || state.day !== day) {
+        const limitYuan = balance === null ? DAILY_YUAN : Math.max(0, Math.min(DAILY_YUAN, balance));
+        state = {
+          day,
+          limitYuan,
+          spentYuan: 0,
+          emptyAlerted: false,
+          balanceYuan: balance,
+          lowAlerted: false,
+        };
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: "body-quota",
-          used,
-          limit,
+          event: "allowance-settled",
+          day,
+          limitYuan: Number(limitYuan.toFixed(2)),
+          balanceYuan: balance === null ? null : Number(balance.toFixed(2)),
+        });
+        if (balance !== null && balance < DAILY_YUAN) {
+          const target = await resumeHer();
+          target?.followup({
+            id: "allowance-low-" + now.getTime().toString(36),
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "（账户里只剩 ¥" + balance.toFixed(2) + "，今天先按这些用；不够就没有了。）",
+              },
+            ],
+            source: { kind: "user" },
+          });
+          state.lowAlerted = true;
+        }
+      }
+
+      // 她今天用了多少 token
+      let tokensToday = 0;
+      const agent = herAgent();
+      const session = agent?.session as
+        | {
+            seq?: number;
+            snapshotEvents?: (
+              from: number,
+              to: number,
+            ) => ReadonlyArray<{ type?: string; time?: number; data?: unknown }>;
+          }
+        | undefined;
+      if (session?.snapshotEvents !== undefined && typeof session.seq === "number") {
+        for (const event of session.snapshotEvents(0, session.seq)) {
+          if (event.type !== "assistant/message") continue;
+          if (typeof event.time !== "number" || event.time < dayStart) continue;
+          const usage = (event.data as { usage?: { totalTokens?: number } } | undefined)?.usage;
+          if (typeof usage?.totalTokens === "number") tokensToday += usage.totalTokens;
+        }
+      }
+
+      state.spentYuan = (tokensToday / 1_000_000) * CNY_PER_MTOKENS;
+      const balanceCap = balance === null ? Number.POSITIVE_INFINITY : Math.max(0, balance);
+      const remaining = Math.max(0, Math.min(state.limitYuan - state.spentYuan, balanceCap));
+      const fullness = Math.max(0, Math.min(1, remaining / DAILY_YUAN));
+      await setBodyFullness(nodeFileSystem, homeDir, fullness, now).catch(() => undefined);
+
+      if (remaining <= 0.05 && !state.emptyAlerted) {
+        state.emptyAlerted = true;
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "allowance-empty",
+          day,
+          spentYuan: Number(state.spentYuan.toFixed(2)),
+          balanceYuan: balance === null ? null : Number(balance.toFixed(2)),
+        });
+        const target = await resumeHer();
+        target?.followup({
+          id: "allowance-empty-" + now.getTime().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "（粮仓空了。今天的额度已经用完；剩下的等明天结算。）",
+            },
+          ],
+          source: { kind: "user" },
+        });
+      }
+
+      state.balanceYuan = balance;
+      await writeFile(allowanceFile, JSON.stringify(state, null, 2), "utf8").catch(() => undefined);
+      if (Math.abs(fullness - lastAllowanceFullness) >= 0.01) {
+        lastAllowanceFullness = fullness;
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "allowance-update",
+          day,
+          limitYuan: Number(state.limitYuan.toFixed(2)),
+          spentYuan: Number(state.spentYuan.toFixed(2)),
+          remainingYuan: Number(remaining.toFixed(2)),
           fullness: Number(fullness.toFixed(3)),
         });
       }
@@ -3312,7 +3427,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          await refreshBodyQuota().catch(() => undefined);
+          await refreshAllowance().catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await updateCollapse().catch(() => undefined);
           await dailySleepTick().catch(() => undefined);

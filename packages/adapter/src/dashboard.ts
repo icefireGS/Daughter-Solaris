@@ -105,6 +105,26 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   }
   const indexEvent = tailEvents(home, 400).reverse().find((event) => event["event"] === "memory-indexed");
 
+  let allowance: { day: string; limitYuan: number; spentYuan: number; balanceYuan: number | null; empty: boolean } | null = null;
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "memory", "allowance.json"), "utf8")) as {
+      day?: string;
+      limitYuan?: number;
+      spentYuan?: number;
+      balanceYuan?: number | null;
+      emptyAlerted?: boolean;
+    };
+    allowance = {
+      day: String(raw.day ?? ""),
+      limitYuan: Number(raw.limitYuan ?? 0),
+      spentYuan: Number(raw.spentYuan ?? 0),
+      balanceYuan: typeof raw.balanceYuan === "number" ? raw.balanceYuan : null,
+      empty: raw.emptyAlerted === true,
+    };
+  } catch {
+    allowance = null;
+  }
+
   let backupAt = 0;
   for (const candidate of [join(home, "backups"), join(home, "backups", "conversations")]) {
     try {
@@ -136,6 +156,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
 
   return {
     now,
+    allowance,
     home: {
       ledgerKB,
       lastLedgerAt,
@@ -521,6 +542,8 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
+      row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) : '还没结算') +
+      row('账户余额', s.allowance && s.allowance.balanceYuan !== null ? '¥' + fixed(s.allowance.balanceYuan) : '未知') +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
