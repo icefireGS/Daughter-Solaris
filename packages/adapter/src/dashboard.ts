@@ -370,7 +370,7 @@ let toolUsageCache: ToolUsageCache = { at: 0, data: {} };
 
 /** 插件工具调用统计（只认 tool-call 事件；原生工具不记）。 */
 const toolUsageOf = (homeDir: string): Record<string, unknown> => {
-  if (Date.now() - toolUsageCache.at < 10_000) return toolUsageCache.data;
+  if (Date.now() - toolUsageCache.at < 500) return toolUsageCache.data;
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const stats = new Map<string, { name: string; today: number; total: number; lastAt: number }>();
@@ -975,7 +975,7 @@ $('unused').addEventListener('click', () => {
   tick();
 });
 tick();
-setInterval(tick, 5000);
+setInterval(tick, 2000);
 </script>
 </body></html>`;
 
