@@ -372,6 +372,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // QQ 通道：来信注入她的会话，回复走 qq_reply 工具
   let bridge: QqBridge | null = null;
+  let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number }> = [];
 
@@ -4152,8 +4153,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       token:
         config.life?.dashboardToken ??
         (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
-      runtime: () => ({
-        qqConnected: bridge?.connected() ?? false,
+      runtime: () => {
+        const qqNow = bridge?.connected() ?? false;
+        if (qqNow) lastQqConnectedAt = Date.now();
+        return {
+        qqConnected: qqNow,
+        qqReconnecting: !qqNow && lastQqConnectedAt > 0 && Date.now() - lastQqConnectedAt < 10_000,
         pendingQq: pendingQq.length,
         pendingFeel: pendingFeelAt > 0,
         lastWake: (() => { try { return Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0; } catch { return 0; } })(),
@@ -4168,7 +4173,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 lastApp: observationSession.lastApp,
                 lastTitle: observationSession.lastTitle,
               },
-      }),
+        };
+      },
     });
     stops.push(dashboard.stop);
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dashboard-started", port: dashboard.port });

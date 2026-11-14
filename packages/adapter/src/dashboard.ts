@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 export interface DashboardRuntime {
   qqConnected: boolean;
+  qqReconnecting?: boolean;
   pendingQq: number;
   pendingFeel: boolean;
   lastWake: number;
@@ -557,7 +558,11 @@ function render(s) {
   const e = s.emotion, b = s.body, c = s.collapse, r = s.runtime;
   const mood = (s.mood || []).join('、') || '—';
   const status = [];
-  status.push('<span class="pill ' + (r.qqConnected ? 'ok' : 'bad') + '">QQ ' + (r.qqConnected ? '已连接' : '断开') + '</span>');
+  status.push(
+    '<span class="pill ' + (r.qqConnected ? 'ok' : r.qqReconnecting ? 'warn' : 'bad') + '">QQ ' +
+      (r.qqConnected ? '已连接' : r.qqReconnecting ? '重连中' : '断开') +
+      '</span>',
+  );
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
   if (r.pendingFeel) status.push('<span class="pill warn">待 feel</span>');
   if (r.pendingQq > 0) status.push('<span class="pill warn">排队 ' + r.pendingQq + '</span>');
