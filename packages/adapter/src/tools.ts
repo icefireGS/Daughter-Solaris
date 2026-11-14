@@ -292,7 +292,7 @@ export interface ToolExtras {
   /** 她自己的动作结果（成功/失败），用来喂情绪。 */
   onActionOutcome?: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) => void;
   /** 她自己的事后情绪评估（每条消息后必须先记一次）。 */
-  onFeel?: (event: string, intensity: number, why: string) => Promise<string>;
+  onFeel?: () => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 把她写的 mermaid 渲染成 PNG。 */
@@ -701,7 +701,7 @@ export async function registerHerTools(
           const path = String(args.path ?? "").trim();
           if (path === "") return { text: "没有说发哪张图。" };
           if (extras.hasPendingFeel?.() === true) {
-            return { text: "先把刚才那一下用 feel 记下来，再发图。" };
+            return { text: "先调 feel 让独立评估器判断刚才那一下，再发图。" };
           }
           const to = String(args.to ?? "").trim();
           const result = await sendImageFile(path, to === "" ? undefined : to);
@@ -759,37 +759,11 @@ export async function registerHerTools(
       defineTool({
         name: "feel",
         description:
-          "记下我此刻的情绪反应。每条消息/每件事之后先调这个再回话；记的是现在这一阵，不把旧事当时的强度重加一遍。事件：talked/ignored/left-long/praised/scolded/failed/understood/slept/withheld/acted/action-failed。强度 0.1~1，自己定。",
-        parameters: {
-          event: { type: "string", required: true, description: "上面某一个事件" },
-          intensity: { type: "number", required: true, description: "0.1~1 的分量" },
-          why: { type: "string", description: "一句依据（可选，写现在想起什么/刚刚发生了什么）" },
-        },
+          "让独立评估器判断刚才那件事对我有没有情绪分量。**不需要任何参数**；调用后返回评估结果（事件/强度/依据）和当前状态。每收到一条消息、每做完一件事，先调这个再回话。",
+        parameters: {},
         output: textOut,
-        execute: async (args: Record<string, unknown>) => {
-          const event = String(args.event ?? "").trim();
-          const intensity = Number(args.intensity ?? 0);
-          const why = String(args.why ?? "").trim().slice(0, 40);
-          const allowed = [
-            "talked",
-            "ignored",
-            "left-long",
-            "praised",
-            "scolded",
-            "failed",
-            "understood",
-            "slept",
-            "withheld",
-            "acted",
-            "action-failed",
-          ];
-          if (!allowed.includes(event)) {
-            return { text: "没有这个事件。可用的：" + allowed.join("、") };
-          }
-          if (!Number.isFinite(intensity) || intensity < 0.1 || intensity > 1) {
-            return { text: "强度要在 0.1 到 1 之间。" };
-          }
-          const text = await onFeel(event, intensity, why);
+        execute: async () => {
+          const text = await onFeel();
           return { text };
         },
       }),
@@ -930,7 +904,7 @@ export async function registerHerTools(
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
           if (extras.hasPendingFeel?.() === true) {
-            return { text: "先把刚才那一下用 feel 记下来（强度你自己定，0.1 也算），再回话。" };
+            return { text: "先调 feel 让独立评估器判断刚才那一下，再回话。" };
           }
           const to = String(args.to ?? "").trim();
           const result = await sendQq(text, to === "" ? undefined : to);
@@ -1019,7 +993,7 @@ export async function registerHerTools(
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
           if (extras.hasPendingFeel?.() === true) {
-            return { text: "先把刚才那一下用 feel 记下来（强度你自己定，0.1 也算），再发表情。" };
+            return { text: "先调 feel 让独立评估器判断刚才那一下，再发表情。" };
           }
           const names = await listStickers();
           const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));

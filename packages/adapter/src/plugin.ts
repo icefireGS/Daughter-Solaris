@@ -105,6 +105,11 @@ import {
   appendReflections,
   parseReflections,
   feelEventScaled,
+  APPRAISE_PROMPT,
+  fingerprint,
+  parseAppraisal,
+  readAppraiseCache,
+  writeAppraiseCache,
   syncMoodFromEmotion,
   saveEmotion,
   syncEntitiesToGraph,
@@ -842,7 +847,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const HOSTILE_WORDS = /(滚|傻[逼比]|笨蛋|废物|垃圾|闭嘴|去死|烦死|恶心|讨厌你|蠢|白痴|神经病)/;
   const hostileNote = (text: string): string =>
     HOSTILE_WORDS.test(text)
-      ? "\n（这条消息里有骂人的词。先 feel 记一下此刻的反应，再回；强度我自己定。）"
+      ? "\n（这条消息里有骂人的词。先调 feel 让独立评估器判断，再回。）"
       : "";
 
   const imageLabelOf = (message: {
@@ -1659,6 +1664,150 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const clearPendingFeel = (): void => {
     pendingFeelAt = 0;
     void writeFile(pendingFeelFile, "", "utf8").catch(() => undefined);
+  };
+
+  /**
+   * 独立评估器拿到的上下文：
+   * 只给「这一次事件」和同一线程里对方之前说的话，
+   * 不给她自己的回复、不给她当前情绪、不给别的话题。
+   */
+  interface AppraisalContext {
+    channel: string;
+    speaker: string;
+    text: string;
+    prior: Array<{ speaker: string; text: string; at: number }>;
+    addressed: boolean;
+    gapMinutes: number | null;
+  }
+  const threadUserHistory = new Map<string, Array<{ speaker: string; text: string; at: number }>>();
+  const rememberThreadUser = (thread: string, speaker: string, text: string, at: number): void => {
+    const turns = threadUserHistory.get(thread) ?? [];
+    turns.push({ speaker, text: text.slice(0, 500), at });
+    while (turns.length > 8) turns.shift();
+    threadUserHistory.set(thread, turns);
+  };
+  const priorOf = (thread: string, max: number): Array<{ speaker: string; text: string; at: number }> =>
+    (threadUserHistory.get(thread) ?? []).slice(-max);
+  const gapOf = (prior: Array<{ at: number }>): number | null => {
+    const last = prior[prior.length - 1];
+    return last === undefined ? null : Math.max(0, Math.round((Date.now() - last.at) / 60_000));
+  };
+  let pendingAppraisal: AppraisalContext | null = null;
+  const rememberAppraisal = (context: AppraisalContext): void => {
+    pendingAppraisal = context;
+  };
+
+  let appraiserLlm: ReturnType<typeof createHttpLlm> | null = null;
+  let appraiserTried = false;
+  const buildAppraiser = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
+    if (appraiserLlm !== null) return appraiserLlm;
+    if (appraiserTried) return null;
+    appraiserTried = true;
+    try {
+      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
+      const cfg = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+        llm?: { baseUrl?: string; apiKey?: string; model?: string };
+      };
+      if (cfg.llm?.apiKey === undefined || cfg.llm.baseUrl === undefined || cfg.llm.model === undefined) {
+        return null;
+      }
+      appraiserLlm = createHttpLlm({
+        baseUrl: cfg.llm.baseUrl,
+        apiKey: cfg.llm.apiKey,
+        model: cfg.llm.model,
+        reasoningEffort: "low",
+        timeoutMs: 30_000,
+      });
+      return appraiserLlm;
+    } catch {
+      return null;
+    }
+  };
+
+  const appraisePending = async (): Promise<{
+    event: EmotionEvent;
+    intensity: number;
+    why: string;
+    channel: string;
+    speaker: string;
+  } | null> => {
+    const context = pendingAppraisal;
+    if (context === null) return null;
+    pendingAppraisal = null;
+
+    const lines = [
+      "渠道：" + context.channel,
+      "说话人：" + context.speaker,
+      "是否在叫她：" + (context.addressed ? "是" : "不是"),
+      "距上次说话：" + (context.gapMinutes === null ? "未知" : context.gapMinutes + " 分钟"),
+      ...(context.prior.length === 0
+        ? []
+        : [
+            "同一线程里对方之前说的话：",
+            ...context.prior.map((turn, index) => index + 1 + ". " + turn.speaker + "：" + turn.text),
+          ]),
+      "这次要判断的事件：",
+      context.text.slice(0, 800),
+    ];
+    const text = lines.join("\n");
+    const key = fingerprint(
+      "v2\n" +
+        context.text +
+        "\n" +
+        context.speaker +
+        "\n" +
+        context.channel +
+        "\n" +
+        context.prior.map((turn) => turn.text).join("\n"),
+    );
+
+    try {
+      const cache = await readAppraiseCache(nodeFileSystem, homeDir);
+      let result = cache[key] ?? null;
+      if (result === null) {
+        const llm = await buildAppraiser();
+        if (llm === null) return null;
+        const answer = await llm
+          .complete({
+            messages: [
+              {
+                role: "system",
+                content:
+                  APPRAISE_PROMPT +
+                  "\n\n只根据下面的事实判断，不要参考她的自我描述、当前情绪或她以前的反应；负面事件不要因为关系好就往轻里判。",
+              },
+              { role: "user", content: text },
+            ],
+          })
+          .catch(() => null);
+        if (answer === null) return null;
+        result = parseAppraisal(answer.text);
+        if (result === null) return null;
+        cache[key] = result;
+        await writeAppraiseCache(nodeFileSystem, homeDir, cache).catch(() => undefined);
+      }
+
+      if (result.event === null) return null;
+      await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "appraised",
+        what: result.event,
+        intensity: result.intensity,
+        why: result.why,
+        channel: context.channel,
+        speaker: context.speaker,
+      });
+      return {
+        event: result.event,
+        intensity: result.intensity,
+        why: result.why,
+        channel: context.channel,
+        speaker: context.speaker,
+      };
+    } catch {
+      return null;
+    }
   };
 
   /** "有人说话"的自动底噪：30 分钟内只记一次，否则一直聊天会把情绪顶满。 */
@@ -2775,7 +2924,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
-      if (buf.lines.some((line) => line.startsWith("【叫我】"))) setPendingFeel();
+      if (buf.lines.some((line) => line.startsWith("【叫我】"))) {
+        setPendingFeel();
+        const prior = priorOf("qq:group:" + groupId, 3);
+        rememberAppraisal({
+          channel: groupTag(groupId),
+          speaker: "群里的几个人",
+          text: buf.lines.join("\n"),
+          prior,
+          addressed: true,
+          gapMinutes: gapOf(prior),
+        });
+        for (const line of buf.lines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
+      }
       const content = await withImages(text, buf.images.map((img) => ({ url: img.url, file: img.file })));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2898,6 +3059,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         setPendingFeel();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
+        const privateThread = threadOf(message);
+        const privatePrior = priorOf(privateThread, 4);
+        rememberAppraisal({
+          channel: "QQ 私聊",
+          speaker: senderLabel(message.userId, message.nickname ?? "他"),
+          text: described.text,
+          prior: privatePrior,
+          addressed: true,
+          gapMinutes: gapOf(privatePrior),
+        });
+        rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), described.text, Date.now());
         const imageExtras = described.refs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : described.refs)
@@ -3250,25 +3422,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         return result;
       },
-      onFeel: async (event: string, intensity: number, why: string) => {
-        const after = await feelEventScaled(nodeFileSystem, homeDir, event as never, intensity, new Date());
+      onFeel: async () => {
+        const hadEvent = pendingAppraisal !== null;
+        const result = await appraisePending();
         lastSelfFeelAt = Date.now();
         void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
         clearPendingFeel();
+
+        if (!hadEvent) return "现在没有新的对方消息需要评估。";
+        if (result === null) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "appraise-failed",
+          });
+          return "独立评估没跑成，这次先不算。";
+        }
+
+        const after = await readEmotion(nodeFileSystem, homeDir, new Date());
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "self-feel",
-          what: event,
-          intensity,
-          ...(why === "" ? {} : { why: why.slice(0, 40) }),
+          what: result.event,
+          intensity: result.intensity,
+          why: result.why.slice(0, 40),
+          by: "independent",
         });
         const n = (value: number): string => value.toFixed(2);
         return (
-          "记下了：" +
-          event +
+          "独立评估：" +
+          result.event +
           "（强度 " +
-          intensity.toFixed(2) +
-          "）。现在：愉悦 " +
+          result.intensity.toFixed(2) +
+          "）" +
+          (result.why === "" ? "" : "——" + result.why) +
+          "。现在：愉悦 " +
           n(after.valence) +
           " / 精力 " +
           n(after.energy) +
