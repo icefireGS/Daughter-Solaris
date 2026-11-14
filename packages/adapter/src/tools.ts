@@ -918,7 +918,7 @@ export async function registerHerTools(
             extras.onLook?.();
             const lines = look.videos
               .slice(0, 8)
-              .map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}`);
+              .map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}　${video.bvid}`);
             return { text: [isFeed ? "B站首页：" : "B站热榜：", ...lines].join("\n") };
           }
 
@@ -947,6 +947,7 @@ export async function registerHerTools(
           const lines = [searchedNote + "《" + detail.title + "》"];
           if (detail.desc !== "") lines.push("简介：" + detail.desc.slice(0, 300));
           lines.push(describeVideo(detail));
+          lines.push("BV：" + detail.bvid);
           const subtitle = await fetchSubtitle(detail.bvid);
           if (subtitle.ok && subtitle.lines.length > 0) {
             lines.push("字幕开头：", ...subtitle.lines.slice(0, 8));
