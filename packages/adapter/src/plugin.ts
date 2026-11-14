@@ -775,7 +775,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
-  const recentImages: Array<{ url: string; thread: string; label: string; token?: string; at: number }> = [];
+  const recentImages: Array<{ url: string; thread: string; label: string; token?: string; at: number; file?: string }> = [];
 
   /** 最近一张图的发件人标签。 */
   /** 群的可读标签：有群名用群名，没有用群号。 */
@@ -983,6 +983,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     return null;
   };
+  const resolveImageFile = (query: string): string | null => {
+    const wanted = query.trim();
+    const pick = (item: { file?: string } | undefined): string | null =>
+      item?.file !== undefined && item.file !== "" ? item.file : null;
+    if (wanted === "") return pick(recentImages[recentImages.length - 1]);
+    const bare = wanted.replace(/\s+/g, "");
+    for (let i = recentImages.length - 1; i >= 0; i -= 1) {
+      const item = recentImages[i];
+      if (item === undefined) continue;
+      if (item.token !== undefined && item.token === wanted) return pick(item);
+      if (item.label.replace(/\s+/g, "").includes(bare)) return pick(item);
+      if (item.thread.includes(bare)) return pick(item);
+    }
+    return null;
+  };
+
   const recentImageLabels = (): string[] =>
     recentImages.map((item) => (item.token === undefined ? item.label : item.token + "（" + item.label + "）"));
 
@@ -3295,6 +3311,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             label: ref.label,
             token: ref.token,
             at: Date.now(),
+            ...(ref.file === undefined ? {} : { file: ref.file }),
           });
         }
         if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
@@ -3755,6 +3772,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       lastImageUrl: () => recentImages[recentImages.length - 1]?.url ?? null,
       resolveImage,
+      resolveImageFile,
       recentImageLabels,
       hasPendingFeel: () => pendingFeelAt > 0,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
