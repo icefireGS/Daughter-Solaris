@@ -1818,7 +1818,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
-      void writeFile(
+      // 必须先落盘再返回：下一轮 system prompt 的 solaris:state 会同步读它。
+      await writeFile(
         joinPath(homeDir, "memory", ".last-appraisal.json"),
         JSON.stringify({ event: result.event, intensity: result.intensity, why: result.why, at: Date.now() }),
         "utf8",
