@@ -285,6 +285,7 @@ export { indexNewEvents, type IndexResult } from "./memory-index.js";
 
 export {
   advanceBody,
+  setBodyFullness,
   drivesOf,
   feelEvent,
   feelEventScaled,

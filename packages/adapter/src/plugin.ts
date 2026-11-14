@@ -88,6 +88,7 @@ import {
   writeRumination,
   advanceRumination,
   advanceBody,
+  setBodyFullness,
   advanceCollapse,
   readCollapse,
   writeCollapse,
@@ -2295,6 +2296,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 每日额度：饱腹 = 今天还能想的次数 / 总数；跨天自然回满一次。 */
+  let lastQuotaAt = 0;
+  let lastQuotaFullness = -1;
+  const refreshBodyQuota = async (): Promise<void> => {
+    if (Date.now() - lastQuotaAt < 5 * 60_000) return;
+    lastQuotaAt = Date.now();
+    try {
+      const agent = herAgent();
+      const session = agent?.session as
+        | { seq?: number; snapshotEvents?: (from: number, to: number) => ReadonlyArray<{ type?: string; time?: number }> }
+        | undefined;
+      if (session?.snapshotEvents === undefined || typeof session.seq !== "number") return;
+
+      const now = new Date();
+      const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+      const dayStart = Date.parse(day + "T00:00:00+08:00");
+      let used = 0;
+      for (const event of session.snapshotEvents(0, session.seq)) {
+        if (event.type === "turn/start" && typeof event.time === "number" && event.time >= dayStart) used += 1;
+      }
+      const limit = Math.max(1, config.budget?.dailyCalls ?? 400);
+      const fullness = Math.max(0, Math.min(1, (limit - used) / limit));
+      await setBodyFullness(nodeFileSystem, homeDir, fullness, now).catch(() => undefined);
+      if (Math.abs(fullness - lastQuotaFullness) >= 0.01) {
+        lastQuotaFullness = fullness;
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "body-quota",
+          used,
+          limit,
+          fullness: Number(fullness.toFixed(3)),
+        });
+      }
+    } catch {
+      // 额度读不出来不影响身体其他部分
+    }
+  };
+
   /** 每日固定睡眠：醒来时回一点孤独、掉一点崩溃值（每天一次）。 */
   const dailySleepTick = async (): Promise<void> => {
     try {
@@ -3273,6 +3312,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await refreshBodyQuota().catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await updateCollapse().catch(() => undefined);
           await dailySleepTick().catch(() => undefined);

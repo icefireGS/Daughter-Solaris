@@ -204,14 +204,12 @@ export async function advanceBody(
   const sleeping = hour < 7 || hour >= 23;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
-  // 正常人的饱腹是吃饭回、活动掉，不是只掉不回。
-  const mealWindow = (hour >= 7 && hour < 9) || (hour >= 12 && hour < 14) || (hour >= 18 && hour < 20);
-  const eating = mealWindow && body.fullness < 0.72;
-
+  // 饱腹不跟时间走：它只跟每日额度走（见 setBodyFullness / computeBody）。
+  // 体力、疲劳才跟作息走。
   const next: BodyState = {
-    fullness: clamp01(body.fullness + (eating ? 0.12 : sleeping ? -0.005 : -0.035) * hours),
-    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : eating ? -0.02 : 0.05) * hours),
-    stamina: clamp01(body.stamina + (sleeping ? 0.08 : eating ? 0.01 : -0.02) * hours),
+    ...body,
+    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : 0.05) * hours),
+    stamina: clamp01(body.stamina + (sleeping ? 0.08 : -0.02) * hours),
     since: now.toISOString(),
   };
 
@@ -224,6 +222,30 @@ export async function advanceBody(
 }
 
 /** 把情绪六维同步进 state.mood，让她在"我正在成为"里看到的是真的。 */
+/** 每日额度剩下的比例就是饱腹：一天只在跨天时自然回满。 */
+export async function setBodyFullness(
+  fs: FileSystemPort,
+  homeDir: string,
+  fullness: number,
+  now: Date = new Date(),
+): Promise<{ body: BodyState }> {
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const body: BodyState = state.body ?? {
+    stamina: 0.5,
+    fullness: 1,
+    fatigue: 0.1,
+    since: now.toISOString(),
+  };
+  const next: BodyState = {
+    ...body,
+    fullness: Math.max(0, Math.min(1, fullness)),
+    since: now.toISOString(),
+  };
+  await store.save({ ...state, body: next } as State);
+  return { body: next };
+}
+
 export async function syncMoodFromEmotion(
   fs: FileSystemPort,
   homeDir: string,
