@@ -2601,6 +2601,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     emptyAlerted: boolean;
     balanceYuan: number | null;
     lowAlerted: boolean;
+    topUpYuan?: number;
   }
   const allowanceFile = joinPath(homeDir, "memory", "allowance.json");
   const accountFile = joinPath(process.env.USERPROFILE ?? "", ".dsh", ".dshw-usage.json");
@@ -2656,6 +2657,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           emptyAlerted: false,
           balanceYuan: balance,
           lowAlerted: false,
+          topUpYuan: 0,
         };
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
@@ -2682,8 +2684,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       }
 
-      // 配置中途下调时，当天额度也跟着收紧
-      if (state.limitYuan > DAILY_YUAN) state.limitYuan = DAILY_YUAN;
+      // 配置中途下调时只收紧基础额度；网页投喂的临时补充保留。
+      const topUp = Math.max(0, Number(state.topUpYuan ?? 0));
+      const baseLimit = Math.max(0, Math.min(DAILY_YUAN, state.limitYuan - topUp));
+      state.limitYuan = baseLimit + topUp;
+      state.topUpYuan = topUp;
 
       // 把她的助手步按 turn 合起来，用“总 token 数 + 时间”去账本里配对，
       // 配到就用账本里的真实 cost，不再用单价估算。

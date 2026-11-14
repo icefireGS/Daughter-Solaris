@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -41,6 +41,56 @@ const readText = (path: string): string => {
   } catch {
     return "";
   }
+};
+
+/** 网页投喂：只增加当天的临时额度，不改账户余额。 */
+const topUpAllowance = (
+  homeDir: string,
+  amount: number,
+): { topUpYuan: number; limitYuan: number; spentYuan: number; remainingYuan: number } => {
+  const path = join(homeDir, "memory", "allowance.json");
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  let state: Record<string, unknown> = {};
+  try {
+    state = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, "")) as Record<string, unknown>;
+  } catch {
+    state = {};
+  }
+  if (String(state["day"] ?? "") !== today) {
+    state = {
+      day: today,
+      limitYuan: 6,
+      spentYuan: 0,
+      emptyAlerted: false,
+      balanceYuan: state["balanceYuan"] ?? null,
+      lowAlerted: false,
+      topUpYuan: 0,
+    };
+  }
+  const currentTopUp = Math.max(0, Number(state["topUpYuan"] ?? 0));
+  const nextTopUp = currentTopUp + amount;
+  const limitYuan = Math.max(0, Number(state["limitYuan"] ?? 0)) + amount;
+  const spentYuan = Math.max(0, Number(state["spentYuan"] ?? 0));
+  const next = {
+    ...state,
+    limitYuan: Number(limitYuan.toFixed(4)),
+    topUpYuan: Number(nextTopUp.toFixed(4)),
+    emptyAlerted: false,
+  };
+  const tmp = path + ".tmp";
+  writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+  renameSync(tmp, path);
+  return {
+    topUpYuan: Number(nextTopUp.toFixed(2)),
+    limitYuan: Number(limitYuan.toFixed(2)),
+    spentYuan: Number(spentYuan.toFixed(2)),
+    remainingYuan: Number(Math.max(0, limitYuan - spentYuan).toFixed(2)),
+  };
 };
 
 const tailEvents = (homeDir: string, limit: number): Array<Record<string, unknown>> => {
@@ -107,7 +157,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   }
   const indexEvent = tailEvents(home, 400).reverse().find((event) => event["event"] === "memory-indexed");
 
-  let allowance: { day: string; limitYuan: number; spentYuan: number; balanceYuan: number | null; empty: boolean } | null = null;
+  let allowance: { day: string; limitYuan: number; spentYuan: number; balanceYuan: number | null; empty: boolean; topUpYuan: number } | null = null;
   try {
     const raw = JSON.parse(readFileSync(join(home, "memory", "allowance.json"), "utf8")) as {
       day?: string;
@@ -115,6 +165,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       spentYuan?: number;
       balanceYuan?: number | null;
       emptyAlerted?: boolean;
+      topUpYuan?: number;
     };
     allowance = {
       day: String(raw.day ?? ""),
@@ -122,6 +173,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       spentYuan: Number(raw.spentYuan ?? 0),
       balanceYuan: typeof raw.balanceYuan === "number" ? raw.balanceYuan : null,
       empty: raw.emptyAlerted === true,
+      topUpYuan: Number(raw.topUpYuan ?? 0),
     };
   } catch {
     allowance = null;
@@ -430,6 +482,12 @@ const PAGE = `<!DOCTYPE html>
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
   .sub { color:var(--dim); font-size:12px; margin-bottom:18px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+  .feed-card { margin-top:14px; }
+  .feedrow { display:flex; gap:8px; align-items:center; }
+  .feedrow input { width:140px; background:#0b101a; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 8px; font-size:13px; }
+  .feedrow button { background:#1b2b48; color:var(--text); border:1px solid #2f466b; border-radius:7px; padding:6px 14px; font-size:13px; cursor:pointer; }
+  .feedrow button:hover { background:#253a5e; }
+  .feed-msg { margin-top:6px; font-size:12px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; backdrop-filter:blur(6px); }
   .card h2 { font-size:12px; color:var(--dim); font-weight:500; margin:0 0 10px; letter-spacing:1px; text-transform:uppercase; }
   .bar { display:flex; align-items:center; gap:8px; margin:6px 0; }
@@ -485,6 +543,10 @@ const PAGE = `<!DOCTYPE html>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a></div>
 <div class="grid" id="root"></div>
+<div class="card feed-card"><h2>投喂</h2>
+  <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="金额（元）"><button id="feedBtn">投喂</button></div>
+  <div id="feedMsg" class="muted feed-msg"></div>
+</div>
 <div class="card history-card">
   <div class="history-head">
     <h2 id="history-title">状态变化 · 24 小时</h2>
@@ -607,7 +669,7 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
-      row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) : '还没结算') +
+      row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' · 投喂 ¥' + fixed(s.allowance.topUpYuan) : '') : '还没结算') +
       row('账户余额', s.allowance && s.allowance.balanceYuan !== null ? '¥' + fixed(s.allowance.balanceYuan) : '未知') +
       '</div>',
 
@@ -624,6 +686,39 @@ function render(s) {
 
 const TOKEN = new URLSearchParams(location.search).get('token');
 const withToken = (path) => TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
+
+const feedBtn = document.getElementById('feedBtn');
+const feedInput = document.getElementById('feedAmount');
+const feedMsg = document.getElementById('feedMsg');
+async function feedAllowance() {
+  const amount = Number(feedInput && feedInput.value);
+  if (!Number.isFinite(amount) || amount < 0.01 || amount > 1000) {
+    if (feedMsg) feedMsg.textContent = '金额要在 0.01 到 1000 之间。';
+    return;
+  }
+  if (feedMsg) feedMsg.textContent = '投喂中…';
+  try {
+    const res = await fetch(withToken('/api/feed'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ amount }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (feedMsg) feedMsg.textContent = data.error || '投喂失败。';
+      return;
+    }
+    if (feedMsg) feedMsg.textContent = '已投喂 ¥' + amount.toFixed(2) + '；今日额度 ¥' + data.limitYuan + '，剩 ¥' + data.remainingYuan + '。';
+    if (feedInput) feedInput.value = '';
+    void tick();
+  } catch (error) {
+    if (feedMsg) feedMsg.textContent = '投喂失败：' + String(error).slice(0, 80);
+  }
+}
+feedBtn?.addEventListener('click', () => void feedAllowance());
+feedInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') void feedAllowance();
+});
 
 async function tick() {
   try {
@@ -1026,6 +1121,31 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
       }
+      return;
+    }
+    if (url.pathname === "/api/feed" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 10_000) req.destroy();
+      });
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body) as { amount?: unknown };
+          const amount = Number(parsed.amount);
+          if (!Number.isFinite(amount) || amount < 0.01 || amount > 1000) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "投喂金额要在 0.01 到 1000 之间" }));
+            return;
+          }
+          const result = topUpAllowance(options.homeDir, Number(amount.toFixed(2)));
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: true, ...result }));
+        } catch (error) {
+          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
+        }
+      });
       return;
     }
     if (url.pathname === "/api/status") {
