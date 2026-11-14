@@ -578,7 +578,7 @@ function render(s) {
       '<div class="muted" style="margin-top:8px">心情标签：' + mood + '</div></div>',
 
     '<div class="card"><h2>现在</h2>' +
-      row('手头在做', s.doing || '—') +
+      row('手头在做', s.runtime.observation ? (s.doing || '—') : '没在实时观察') +
       row('想要', (s.needs || []).join('、') || '—') +
       row('身体', '体力 ' + fixed(b.stamina) + ' / 饱腹 ' + fixed(b.fullness) + ' / 疲劳 ' + fixed(b.fatigue)) +
       row('崩溃刻度', '<span class="meter" style="color:' + colorFor(c.value) + '">' + fixed(c.value) + '</span>') +
