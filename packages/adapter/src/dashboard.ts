@@ -615,9 +615,11 @@ const PAGE = `<!DOCTYPE html>
   .ok { color:var(--green); border-color:#2f5c43; }
   .warn { color:var(--yellow); border-color:#5c4f2f; }
   .bad { color:var(--red); border-color:#5c2f2f; }
-  .events { font-size:12px; color:var(--dim); max-height:260px; overflow:auto; }
-  .events div { padding:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .events { font-size:12px; color:var(--dim); max-height:420px; overflow:auto; }
+  .events .ev { padding:6px 0; border-bottom:1px dashed #22314a; white-space:normal; word-break:break-word; }
+  .events .ev:last-child { border-bottom:0; }
   .events b { color:var(--text); font-weight:500; }
+  .events .evd { color:var(--dim); font-size:11px; line-height:1.5; margin-top:3px; white-space:pre-wrap; }
   .meter { font-size:28px; font-weight:600; }
   .muted { color:var(--dim); font-size:12px; }
   .hist .hrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
@@ -707,6 +709,7 @@ const PAGE = `<!DOCTYPE html>
 const $ = (id) => document.getElementById(id);
 const pct = (v) => Math.max(0, Math.min(100, Number(v) * 100));
 const fixed = (v) => Number(v).toFixed(2);
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const colorFor = (v) => v > .7 ? 'var(--red)' : v > .45 ? 'var(--yellow)' : 'var(--green)';
 
 function bar(label, value, color, display) {
@@ -792,8 +795,14 @@ function render(s) {
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
-      s.events.map(ev => '<div>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) + ' <b>' + (ev.event || '?') + '</b> ' +
-        (ev.what ? ev.what + ' ' : '') + (ev.topic ? '「' + ev.topic + '」 ' : '') + (ev.query ? '「' + ev.query + '」 ' : '') + '</div>').join('') +
+      s.events.map(ev => {
+        const detail = Object.entries(ev)
+          .filter(([key]) => key !== 'ts' && key !== 'event')
+          .map(([key, value]) => key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
+          .join(' · ');
+        return '<div class="ev"><span>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) +
+          '</span> <b>' + (ev.event || '?') + '</b><div class="evd">' + escapeHtml(detail || '—') + '</div></div>';
+      }).join('') +
       '</div></div>',
 
   ].join('');
