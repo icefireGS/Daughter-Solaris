@@ -589,7 +589,7 @@ function render(s) {
 
     '<div class="card"><h2>连接与节奏</h2>' +
       row('距上次有人说话', r.lastTalkMin === null ? '—' : r.lastTalkMin + ' 分钟') +
-      row('距上次被叫醒', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
+      row('距上次主动醒来', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
       '</div>',
