@@ -419,13 +419,7 @@ function renderNow(state: State): string {
   const phase = state.age.phase.trim() === "" ? "" : `，正在${state.age.phase}`;
   lines.push(`- ${state.age.years} 岁，${state.age.stage}${phase}`);
 
-  // 情绪给刻度，不给形容词。她写过标签才显示标签（那是她自己的话）。
-  const labels = state.mood.labels.map((label) => label.trim()).filter((label) => label !== "");
-  const moodLine =
-    `- 情绪 愉悦 ${state.mood.valence.toFixed(2)} / 精力 ${state.mood.energy.toFixed(2)}` +
-    (labels.length === 0 ? "" : `（此刻：${labels.join("、")}）`);
-  lines.push(moodLine);
-
+  // 情绪/身体状态现在由动态状态段注入，这里不再重复。
   // 这里**只放她身体上的事**。
   // "手头在做" 是世界那边的事实（她看到什么），由 situation 给；
   // "想要" 统一在 wants 块里渲染一次，不重复。

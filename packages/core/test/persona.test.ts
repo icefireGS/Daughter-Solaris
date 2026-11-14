@@ -64,30 +64,17 @@ describe("人格装配（A3）", () => {
     expect(text).toContain("他是我爸");
   });
 
-  it("情绪只给刻度，不给形容词", () => {
+  it("情绪数值不再重复进人格块", () => {
     const text = renderPersona({
       core: CORE,
       state: state(),
       person: { name: "爸", relation: "father" },
     });
 
-    // 数值是事实
-    expect(text).toContain("愉悦 0.62");
-    expect(text).toContain("精力 0.41");
-    // 标签由情绪派生（状态机给），但我们替她写的形容词仍然不许有
-    expect(text).toContain("此刻：");
+    expect(text).not.toContain("情绪 愉悦");
+    expect(text).not.toContain("此刻：");
     expect(text).not.toContain("心情不错");
     expect(text).not.toContain("不太高兴");
-  });
-
-  it("标签由情绪派生，不靠谁写", () => {
-    const text = renderPersona({
-      core: CORE,
-      state: state({ mood: { valence: -0.6, energy: 0.8, labels: ["说不上来"], since: "2026-11-06" } }),
-      person: { name: "爸", relation: "father" },
-    });
-    expect(text).toContain("说不上来");
-    expect(text).toContain("愉悦 -0.60");
   });
 
   it("原则与记忆跟着来（熟人）", () => {
