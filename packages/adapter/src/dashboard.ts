@@ -249,7 +249,7 @@ let historyCache: HistoryCache = { at: 0, data: {} };
 
 const RANGES = [1, 6, 24, 72, 168] as const;
 const historyOf = (homeDir: string): Record<string, unknown> => {
-  if (Date.now() - historyCache.at < 30_000 && historyCache.data["ranges"] !== undefined) {
+  if (Date.now() - historyCache.at < 5_000 && historyCache.data["ranges"] !== undefined) {
     return historyCache.data;
   }
   const path = join(homeDir, "log", "host.ndjson");
@@ -258,7 +258,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const allSamples: Array<Record<string, number>> = [];
-  const counts = { feel: 0, talked: 0, wake: 0, group: 0, bored: 0 };
+  const counts = { appraised: 0, talked: 0, wake: 0, group: 0, bored: 0 };
 
   try {
     const raw = readFileSync(path, "utf8");
@@ -288,7 +288,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
         });
       }
       if (ts >= midnight.getTime()) {
-        if (event["event"] === "self-feel") counts.feel += 1;
+        if (event["event"] === "appraised") counts.appraised += 1;
         else if (event["event"] === "emotion-event" && event["what"] === "talked") counts.talked += 1;
         else if (event["event"] === "heartbeat-wake" && event["ok"] === true) counts.wake += 1;
         else if (event["event"] === "group-delivered") counts.group += 1;
@@ -742,7 +742,7 @@ function bindDetailChart(state) {
 }
 
 function countsLine(c) {
-  return '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
+  return '<div class="hcounts">今天：评估 ' + (c.appraised || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
 }
 
 function renderDetail(stat, h) {
