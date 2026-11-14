@@ -580,7 +580,7 @@ function render(s) {
       '<div class="muted" style="margin-top:8px">心情标签：' + mood + '</div></div>',
 
     '<div class="card"><h2>现在</h2>' +
-      row('手头在做', s.runtime.observation ? (s.doing || '—') : '最近没观察') +
+      row('手头在做', r.observation ? '上次观察 · ' + Math.max(0, Math.round((Date.now() - r.observation.at) / 60000)) + ' 分钟前 · ' + (r.observation.note || '—') : '最近没观察') +
       row('想要', (s.needs || []).join('、') || '—') +
       row('身体', '体力 ' + fixed(b.stamina) + ' / 饱腹 ' + fixed(b.fullness) + ' / 疲劳 ' + fixed(b.fatigue)) +
       row('崩溃刻度', '<span class="meter" style="color:' + colorFor(c.value) + '">' + fixed(c.value) + '</span>') +
@@ -592,7 +592,6 @@ function render(s) {
       row('距上次被叫醒', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
-      row('观察', r.observation ? '上次观察 · ' + Math.max(0, Math.round((Date.now() - r.observation.at) / 60000)) + ' 分钟前 · ' + (r.observation.note || '—') : '最近没观察') +
       '</div>',
 
     '<div class="card"><h2>人格刻度</h2>' +
