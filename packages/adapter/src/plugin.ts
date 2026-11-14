@@ -3876,41 +3876,43 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
-        await mkdir(joinPath(homeDir, "stickers"), { recursive: true });
-        const file = joinPath(homeDir, "stickers", name);
-        await writeFile(file, Buffer.from(base64, "base64"));
-        // 存的是原字节；顺手记下真实格式，方便核对动图有没有被转成静图
-        try {
-          const bytes = Buffer.from(base64, "base64");
-          const format =
-            bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a"
-              ? "gif"
-              : bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP"
-                ? "webp"
-                : bytes[0] === 0x89
-                  ? "png"
-                  : bytes[0] === 0xff && bytes[1] === 0xd8
-                    ? "jpg"
-                    : "unknown";
-          let animated = false;
-          if (format === "gif") {
-            let frames = 0;
-            for (let i = 13; i < bytes.length - 1; i += 1) if (bytes[i] === 0x2c && bytes[i + 1] === 0xf9) frames += 1;
-            animated = frames > 1;
-          } else if (format === "webp" && bytes.subarray(12, 16).toString() === "VP8X") {
-            animated = (bytes[20]! & 0x02) !== 0;
-          }
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "save-sticker-format",
-            name,
-            format,
-            animated,
-            bytes: bytes.length,
-          });
-        } catch {
-          // 格式检测失败不影响存图
+        const bytes = Buffer.from(base64, "base64");
+        const format =
+          bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a"
+            ? "gif"
+            : bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP"
+              ? "webp"
+              : bytes[0] === 0x89
+                ? "png"
+                : bytes[0] === 0xff && bytes[1] === 0xd8
+                  ? "jpg"
+                  : "unknown";
+        let animated = false;
+        if (format === "gif") {
+          let frames = 0;
+          for (let i = 13; i < bytes.length - 1; i += 1) if (bytes[i] === 0x2c && bytes[i + 1] === 0xf9) frames += 1;
+          animated = frames > 1;
+        } else if (format === "webp" && bytes.subarray(12, 16).toString() === "VP8X") {
+          animated = (bytes[20]! & 0x02) !== 0;
         }
+        const currentExt = (name.match(/\.[^.]+$/)?.[0] ?? "").toLowerCase();
+        const wantedExt = format === "unknown" ? currentExt : "." + format;
+        const finalName =
+          wantedExt === "" || currentExt === wantedExt
+            ? name
+            : name.replace(/\.[^.]+$/, "") + wantedExt;
+        await mkdir(joinPath(homeDir, "stickers"), { recursive: true });
+        const file = joinPath(homeDir, "stickers", finalName);
+        await writeFile(file, bytes);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "save-sticker-format",
+          name: finalName,
+          requested: name,
+          format,
+          animated,
+          bytes: bytes.length,
+        });
         return file;
       },
     })
