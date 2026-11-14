@@ -448,7 +448,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     { session: unknown; followup(message: unknown): void } | undefined
   > => {
     if (await allowanceDepleted()) return undefined;
-    if (isResting()) return undefined;
     const live = herAgent();
     if (live !== undefined) return live;
     if (config.sessionId === undefined) return undefined;
@@ -2391,6 +2390,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 夜里反思：把这一天里真实发生的事，收成一两条她自己的话。 */
   let lastReflectDay = "";
   const nightlyReflect = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     const now = new Date();
     if (shanghaiHour(now) < 23) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
@@ -2456,6 +2456,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 夜里的记忆工作：抽关系图 + 关系衰减。每天一次。 */
   let memoryNightlyDay = "";
   const nightlyMemory = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     const now = new Date();
     if (shanghaiHour(now) < 3) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
@@ -3205,6 +3206,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const runDiaryJobs = async (): Promise<void> => {
+    if (isFixedSleep()) return;
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
     const target = await resumeHer();
