@@ -3762,7 +3762,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 homeDir,
                 now: new Date(),
                 timezone: "Asia/Shanghai",
-                config: observeConfig as never,
+                config: {
+                  tier: config.observe?.tier ?? "activity",
+                  apps: config.observe?.apps ?? [],
+                } as never,
                 previous: lastSeenObservation as never,
               });
               lastSeenObservation = record.observation;
