@@ -5091,7 +5091,17 @@ ${hostLine}`;
     const prePinned =
       config.sessionId !== undefined &&
       preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
-    if (hers.has(preSessionId) || prePinned) statePromptSnapshot = buildStatePrompt();
+    if (hers.has(preSessionId) || prePinned) {
+      statePromptSnapshot = buildStatePrompt();
+      // 人格刻度可能刚被 adjust_personality / 周记更新；下一轮 prompt 前强制重读一次。
+      try {
+        const fresh = await loadHome(homeDir);
+        personaCache = fresh.persona;
+        capabilityTier = fresh.tier;
+      } catch {
+        // 读不到就沿用旧人格，不阻塞回合
+      }
+    }
 
     const decision = await next();
 
