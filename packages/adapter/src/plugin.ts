@@ -1332,8 +1332,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const before = sent[key];
       if (typeof value !== "number") continue;
       const delta = typeof before === "number" ? value - before : 0;
-      const sign = (delta >= 0 ? "+" : "") + delta.toFixed(2);
-      parts.push(label + " " + value.toFixed(2) + "（较上次 " + sign + "）");
+      const sign = (delta >= 0 ? " +" : " ") + delta.toFixed(2);
+      parts.push(label + sign);
     }
     if (parts.length === 0) {
       pendingEmotions.clear();
@@ -1346,7 +1346,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     target.followup({
       id: "emotion-" + now.toString(36),
       role: "user",
-      content: [{ type: "text", text: "（身体状态：" + parts.join("；") + "。）" }],
+      content: [
+        { type: "text", text: "（情绪变化：" + parts.join("、") + "。具体状态看【我的此刻】。）" },
+      ],
       source: { kind: "user" },
     });
     pendingEmotions.clear();
@@ -2132,13 +2134,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           {
             type: "text",
             text:
-              "（精力 " +
-              emotion.energy.toFixed(2) +
-              "，焦虑 " +
-              emotion.anxiety.toFixed(2) +
-              "，开放性 " +
-              ocean.openness.toFixed(2) +
-              "；最近没弄明白的有：" +
+              "（好奇被勾起来了；最近没弄明白的有：" +
               topics.map((topic) => "「" + topic + "」").join("") +
               "。）",
           },
@@ -2277,22 +2273,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const hour = shanghaiHour(new Date(now));
     const minute = new Date(now).getMinutes();
     const leftHours = (24 - hour - minute / 60).toFixed(1);
-    const energy = info.energy.toFixed(2);
-    const fatigue = info.fatigue.toFixed(2);
 
     const text =
       tier === 1
-        ? "（精力 " + energy + "，疲劳 " + fatigue + "，焦虑 " + info.anxiety.toFixed(2) +
-          "；已经 " + info.idleHours.toFixed(1) + " 小时没做什么事，现在没人说话。）"
+        ? "（已经 " + info.idleHours.toFixed(1) + " 小时没做什么事，现在没人说话。）"
         : tier === 2
-          ? "（已经 " + heldHours.toFixed(1) + " 小时没事做了：没做什么事，也没人说话；精力 " + energy +
-            "，疲劳 " + fatigue + "。手边有：B站、画一张画、表情库、日记。）"
+          ? "（已经 " + heldHours.toFixed(1) + " 小时没事做了：没做什么事，也没人说话。手边有：B站、画一张画、表情库、日记。）"
           : tier === 3
             ? "（从 " + hhmm(state.since) + " 到现在，" + heldHours.toFixed(1) +
-              " 小时：没做什么事，没人说话；精力 " + energy + "。现在 " + hhmm(now) +
+              " 小时：没做什么事，没人说话。现在 " + hhmm(now) +
               "，今天还剩 " + leftHours + " 小时。）"
             : "（从 " + hhmm(state.since) + " 起，" + heldHours.toFixed(1) +
-              " 小时了：没做什么事，没人说话，精力只剩 " + energy + "。现在 " + hhmm(now) +
+              " 小时了：没做什么事，没人说话。现在 " + hhmm(now) +
               "，今天只剩 " + leftHours + " 小时。）";
 
     const target = await resumeHer();
