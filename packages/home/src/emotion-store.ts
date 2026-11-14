@@ -299,9 +299,9 @@ export async function recoverBodyFromRest(
     since: now.toISOString(),
   };
   const next: BodyState = {
-    stamina: clamp01(body.stamina + 0.35 * f),
+    stamina: clamp01(body.stamina + 0.32 * f),
     fullness: body.fullness,
-    fatigue: clamp01(body.fatigue - 0.35 * f),
+    fatigue: clamp01(body.fatigue - 0.40 * f),
     since: now.toISOString(),
   };
   await store.save({
