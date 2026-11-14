@@ -3693,7 +3693,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           " / 崩溃 " + n(collapse) + labelText,
         "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
         "身体刻度 0~1：体力越高越有劲，饱腹越高越不饿，疲劳越高越累。",
-        "饱腹只跟今天还剩多少额度有关：额度用完就接近 0；吃没吃饭不改变它。",
+        "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
+        "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
       ];
       try {
         const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {
