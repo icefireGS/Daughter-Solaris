@@ -808,7 +808,10 @@ function render(s) {
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
       s.events.map((ev, index) => {
-        const key = String(ev.ts || '') + '|' + String(ev.event || '') + '|' + index;
+        const stable = JSON.stringify(Object.fromEntries(
+          Object.entries(ev).filter(([name]) => name !== 'ts' && name !== 'event'),
+        ));
+        const key = String(ev.ts || '') + '|' + String(ev.event || '') + '|' + stable;
         const fields = Object.entries(ev)
           .filter(([name]) => name !== 'ts' && name !== 'event')
           .map(([name, value]) => '<div class="field"><span class="fk">' + escapeHtml(name) +
