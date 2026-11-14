@@ -19,6 +19,15 @@
         life:
           statusPort: 7788
           dashboardToken: "REDACTED"
+        observe:
+          titles: true
+          apps:
+            - explorer
+            - Code
+            - WindowsTerminal
+            - chrome
+            - msedge
+            - DeepSeek Harness
         model:
           provider: deepseek
           model: deepseek-flash

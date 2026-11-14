@@ -248,7 +248,7 @@ export interface MindPluginConfig {
     dashboardToken?: string;
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
-  observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence" };
+  observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence"; titles?: boolean };
 }
 
 export function resolveHomeDir(config: MindPluginConfig): string {
@@ -3765,6 +3765,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 config: {
                   tier: config.observe?.tier ?? "activity",
                   apps: config.observe?.apps ?? [],
+                  titles: config.observe?.titles === true,
                 } as never,
                 previous: lastSeenObservation as never,
               });
@@ -4823,6 +4824,7 @@ ${hostLine}`;
   const observeConfig = {
     tier: config.observe?.tier ?? "activity",
     apps: config.observe?.apps ?? [],
+    titles: config.observe?.titles === true,
   };
   let lastObservation: Observation | null = null;
 
