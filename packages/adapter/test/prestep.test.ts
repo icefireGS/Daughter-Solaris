@@ -159,14 +159,14 @@ describe("人格段（persona 模式）", () => {
     return base;
   }
 
-  it("只注册一个段，内容按会话求值", async () => {
+  it("注册人格段和动态状态段", async () => {
     const base = await home();
     const { ctx, sections } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
 
-    expect(sections).toHaveLength(1);
-    expect(sections[0]?.name).toBe("solaris:persona");
+    expect(sections.map((section) => section.name)).toEqual(["solaris:persona", "solaris:state"]);
     expect(typeof sections[0]?.text).toBe("function");
+    expect(typeof sections[1]?.text).toBe("function");
   });
 
   it("没被叫过的话，任何会话都拿不到她", async () => {
