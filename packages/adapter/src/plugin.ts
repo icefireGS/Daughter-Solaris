@@ -4064,8 +4064,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     stops.push(() => clearInterval(deltaWatch));
 
     // 运行时把 standard preset 挂到当前 agent 上（救已经存在的 bare agent）。
+    // 每次插件启动/重载也自动挂一次，避免 DSH 重启后会话以 bare agent 恢复、工具少一半。
+    let autoMountRequested = false;
     const mountWatch = setInterval(() => {
       const request = joinPath(homeDir, "mount-standard.request");
+      if (!existsSync(request) && !autoMountRequested) {
+        const agent = herAgent() as { ctx?: unknown } | undefined;
+        if (agent?.ctx !== undefined) {
+          autoMountRequested = true;
+          void writeFile(request, "auto
+", "utf8").catch(() => undefined);
+          appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "standard-auto-request" });
+        }
+        return;
+      }
       if (!existsSync(request)) return;
       void (async () => {
         try {
