@@ -533,6 +533,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     until: number;
     startedAt: number;
     minutes: number;
+    appliedAt: number;
   }
   const readRest = (): RestState | null => {
     try {
@@ -542,6 +543,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         until: raw.until,
         startedAt: typeof raw.startedAt === "number" ? raw.startedAt : Date.now(),
         minutes: typeof raw.minutes === "number" ? raw.minutes : 0,
+        appliedAt: typeof raw.appliedAt === "number" ? raw.appliedAt : 0,
       };
     } catch {
       return null;
@@ -569,7 +571,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const now = Date.now();
     await writeFile(
       restFile,
-      JSON.stringify({ until: now + safe * 60_000, startedAt: now, minutes: safe }, null, 2),
+      JSON.stringify({ until: now + safe * 60_000, startedAt: now, minutes: safe, appliedAt: now }, null, 2),
       "utf8",
     );
     appendLog(homeDir, "host.ndjson", {
@@ -577,27 +579,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       event: "rest-start",
       minutes: safe,
     });
-    return "去休息 " + safe + " 分钟。休息期间不收消息、不叫醒；醒来会按时间恢复体力和情绪。";
+    return "去休息 " + safe + " 分钟。休息期间不收消息、不叫醒；体力和情绪会按时间缓慢恢复。现在放下手里的事，不要回话。";
   };
 
   const restTick = async (): Promise<void> => {
+    let raw: Partial<RestState> | null = null;
     try {
-      const raw = JSON.parse(await readFile(restFile, "utf8")) as Partial<RestState>;
-      if (typeof raw.until !== "number" || raw.until > Date.now()) return;
-      await unlink(restFile).catch(() => undefined);
-      const minutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
+      raw = JSON.parse(await readFile(restFile, "utf8")) as Partial<RestState>;
+    } catch {
+      return;
+    }
+    if (raw === null || typeof raw.until !== "number") return;
+    const now = Date.now();
+    const startedAt = typeof raw.startedAt === "number" ? raw.startedAt : now;
+    const appliedAt = typeof raw.appliedAt === "number" && raw.appliedAt > 0 ? raw.appliedAt : startedAt;
+    const until = raw.until;
+    const to = Math.min(now, until);
+    if (to > appliedAt) {
+      const minutes = Math.max(0, (to - appliedAt) / 60_000);
       const factor = minutes / 240; // 以一次完整大睡眠 4 小时为 1
-      await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
-      await recoverBodyFromRest(nodeFileSystem, homeDir, factor).catch(() => undefined);
+      if (factor > 0) {
+        await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
+        await recoverBodyFromRest(nodeFileSystem, homeDir, factor).catch(() => undefined);
+      }
+    }
+    if (now >= until) {
+      const totalMinutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
+      await unlink(restFile).catch(() => undefined);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "rest-end",
-        minutes,
-        factor: Number(factor.toFixed(3)),
+        minutes: totalMinutes,
+        appliedMinutes: Number(((until - startedAt) / 60_000).toFixed(2)),
       });
-    } catch {
-      // 没有 rest.json 或已经结算
+      return;
     }
+    await writeFile(restFile, JSON.stringify({ ...raw, appliedAt: to }, null, 2), "utf8").catch(
+      () => undefined,
+    );
   };
 
   const flushQq = async (): Promise<void> => {
@@ -3788,6 +3807,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ? {}
         : {
             sendQq: async (text: string, to?: string) => {
+              if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
               rememberTurn("assistant", text);
               const targetId = (to ?? "").trim();
               if (groupNeedsAppraisal) {
@@ -3840,6 +3860,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       installSkill,
       renderCode,
       sendImageFile: async (path: string, to?: string) => {
+        if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
         try {
           const full = path.startsWith(homeDir) || path.includes(":") || path.startsWith("/")
             ? path
@@ -3857,6 +3878,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
       sendSticker: async (base64: string, name?: string, to?: string) => {
+        if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
         if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
         const targetId = (to ?? "").trim();
         if (targetId === "") return bridgeRef.replyImage(base64, name);
