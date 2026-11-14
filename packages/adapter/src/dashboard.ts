@@ -596,6 +596,11 @@ const PAGE = `<!DOCTYPE html>
   .sub { color:var(--dim); font-size:12px; margin-bottom:18px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
   .feed-card { margin-top:14px; }
+  .glossary { margin:0 0 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  .glossary summary { cursor:pointer; color:var(--text); font-size:13px; }
+  .glossary .gloss-body { margin-top:10px; display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:10px 22px; font-size:12px; line-height:1.55; color:var(--dim); }
+  .glossary code { color:#c7d2e4; background:#0b101a; padding:0 4px; border-radius:4px; }
+  .glossary b { color:var(--text); font-weight:500; }
   .feedrow { display:flex; gap:8px; align-items:center; }
   .feedrow input { width:140px; background:#0b101a; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 8px; font-size:13px; }
   .feedrow button { background:#1b2b48; color:var(--text); border:1px solid #2f466b; border-radius:7px; padding:6px 14px; font-size:13px; cursor:pointer; }
@@ -666,6 +671,66 @@ const PAGE = `<!DOCTYPE html>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a></div>
+<details class="glossary">
+  <summary>事件字段说明（点开对照）</summary>
+  <div class="gloss-body">
+    <div>
+      <b>通用字段</b><br>
+      <code>ts</code> 事件时间（ISO，UTC）<br>
+      <code>event</code> 事件名<br>
+      <code>ok</code> 这次动作是否真的成功；<code>false</code> 通常只是跳过/检查<br>
+      <code>reason</code> 跳过或失败原因<br>
+      <code>roots</code> 当时还在运行的会话列表<br>
+      <code>sessionId</code> 涉及的她自己的会话<br>
+      <code>chars</code> 文本/描述字数<br>
+      <code>count</code> 数量<br>
+      <code>name</code> 工具、表情或图片名<br>
+      <code>scope</code> 工具注册范围
+    </div>
+    <div>
+      <b>情绪/评估</b><br>
+      <code>what</code> 评估出的事件类型，如 talked / praised / ignored / left-long<br>
+      <code>intensity</code> 0~1，事件对她的分量<br>
+      <code>why</code> 评估器给的一句话依据<br>
+      <code>channel</code> 渠道，如 QQ 私聊 / 群<br>
+      <code>speaker</code> 说话人<br>
+      <code>image</code> 视觉模型对图片的事实描述
+    </div>
+    <div>
+      <b>心跳 / 醒来</b><br>
+      <code>heartbeat-wake</code> 心跳检查是否叫醒她<br>
+      <code>ok=false reason=below-threshold</code> 没到阈值，正常跳过<br>
+      <code>reason=tick</code> 每拍例行检查<br>
+      <code>reason=timer-armed:60000</code> 已排下一拍<br>
+      <code>reason=sent</code> 真的叫醒了她
+    </div>
+    <div>
+      <b>图片 / 表情</b><br>
+      <code>vision-caption-ok</code> 视觉描述成功，<code>text</code> 是描述内容<br>
+      <code>vision-caption-failed</code> 描述失败，<code>error</code> 是原因<br>
+      <code>save-sticker-attempt</code> 尝试存表情，<code>local</code> 是否用本机原图<br>
+      <code>save-sticker-format</code> 实际格式，<code>animated</code> 是否动图<br>
+      <code>sent-image / qq-delivered-image</code> 图片已发出/已投递
+    </div>
+    <div>
+      <b>额度 / 假死</b><br>
+      <code>limitYuan</code> 今日总额度<br>
+      <code>spentYuan</code> 今日已用<br>
+      <code>topUpYuan</code> 投喂补充<br>
+      <code>fullness</code> 饱腹 0~1<br>
+      <code>allowance-empty</code> 额度耗尽<br>
+      <code>standard-*</code> 标准预设/工具挂载过程
+    </div>
+    <div>
+      <b>其它常见</b><br>
+      <code>plugin-apply</code> 插件装载<br>
+      <code>tools-registered</code> 工具注册，<code>names</code> 是清单<br>
+      <code>qq-bridge-start / connected / closed</code> QQ 桥接状态<br>
+      <code>heartbeat-start / dashboard-started</code> 心跳与网页启动<br>
+      <code>group-buffered / group-delivered</code> 群消息缓冲/投递
+    </div>
+  </div>
+</details>
 <div class="grid" id="root"></div>
 <div class="card feed-card"><h2>投喂 / 额度</h2>
   <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="投喂金额（元）"><button id="feedBtn">投喂</button></div>
