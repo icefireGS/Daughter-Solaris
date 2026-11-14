@@ -276,6 +276,17 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     allowance = null;
   }
 
+  let imagePrefs = { group: true, private: true };
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "memory", "image-prefs.json"), "utf8")) as {
+      group?: unknown;
+      private?: unknown;
+    };
+    imagePrefs = { group: raw.group !== false, private: raw.private !== false };
+  } catch {
+    imagePrefs = { group: true, private: true };
+  }
+
   let allowanceTurns: Array<{ turn: number; at: number; tokens: number; cost: number; matched: boolean }> = [];
   try {
     const raw = JSON.parse(readFileSync(join(home, "memory", "allowance-turns.json"), "utf8")) as {
@@ -377,6 +388,8 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     runtime: {
       ...runtime,
       wakeAgeMin: runtime.lastWake > 0 ? Math.round((now - runtime.lastWake) / 60_000) : null,
+      imageGroup: imagePrefs.group,
+      imagePrivate: imagePrefs.private,
       lastTalkMin: (() => {
         const at = Number(readText(join(home, "memory", ".last-inbound")));
         return Number.isFinite(at) && at > 0 ? Math.round((now - at) / 60_000) : null;
@@ -755,6 +768,7 @@ function render(s) {
       row('距上次主动醒来', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
+      row('收图', '群图' + (r.imageGroup ? '开' : '关') + ' / 私聊图' + (r.imagePrivate ? '开' : '关')) +
       '</div>',
 
     '<div class="card"><h2>人格刻度</h2>' +
