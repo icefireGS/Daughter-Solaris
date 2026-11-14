@@ -1650,39 +1650,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 有没有"收到了还没 feel"的事件。有的话不许回话，先 felt。 */
-  const pendingFeelFile = joinPath(homeDir, "memory", ".pending-feel");
+  // feel 工具已移除，自动评估在投递前完成；这个门闩不再会置位。
   let pendingFeelAt = 0;
-  try {
-    const saved = Number(readFileSync(pendingFeelFile, "utf8").trim());
-    // 超过 6 小时的就作废，避免永远卡住
-    if (Number.isFinite(saved) && Date.now() - saved < 6 * 3_600_000) pendingFeelAt = saved;
-  } catch {
-    pendingFeelAt = 0;
-  }
-  const setPendingFeel = (): void => {
-    pendingFeelAt = Date.now();
-    void writeFile(pendingFeelFile, String(pendingFeelAt), "utf8").catch(() => undefined);
-  };
-  const clearPendingFeel = (): void => {
-    pendingFeelAt = 0;
-    void writeFile(pendingFeelFile, "", "utf8").catch(() => undefined);
-  };
-
-  // 评估进行中：回复类工具会等它结束，避免先发后评估
-  let feelRunning = false;
-  let feelNeedsNewStep = false;
-  let feelWaiters: Array<() => void> = [];
-  const waitForFeel = (): Promise<void> => {
-    if (!feelRunning) return Promise.resolve();
-    return new Promise((resolve) => feelWaiters.push(resolve));
-  };
-  const finishFeel = (): void => {
-    feelRunning = false;
-    const waiters = feelWaiters;
-    feelWaiters = [];
-    for (const resolve of waiters) resolve();
-  };
-
   /**
    * 独立评估器拿到的上下文：
    * 只给「这一次事件」和同一线程里对方之前说的话，
@@ -1830,6 +1799,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       if (result.event === null) return null;
       await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
+        () => undefined,
+      );
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "appraised",
@@ -1851,22 +1823,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** "有人说话"的自动底噪：30 分钟内只记一次，否则一直聊天会把情绪顶满。 */
-  const lastTalkedFile = joinPath(homeDir, "memory", ".last-talked-event");
-  let lastTalkedAt = 0;
-  try {
-    const saved = Number(readFileSync(lastTalkedFile, "utf8").trim());
-    lastTalkedAt = Number.isFinite(saved) ? saved : 0;
-  } catch {
-    lastTalkedAt = 0;
-  }
-  const feelTalked = async (): Promise<void> => {
-    const now = Date.now();
-    if (now - lastTalkedAt < 30 * 60_000) return;
-    lastTalkedAt = now;
-    void writeFile(lastTalkedFile, String(now), "utf8").catch(() => undefined);
-    await feelEvent("talked", 1);
-  };
+  const appraisalNote = (result: { event: string; intensity: number; why: string } | null): string =>
+    result === null
+      ? ""
+      : "（独立评估：" +
+        result.event +
+        "，强度 " +
+        result.intensity.toFixed(2) +
+        "——" +
+        result.why +
+        "。情绪已按此记下。）";
 
   /** 一件事砸到情绪上（有上限，不会一次暴击）。 */
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
@@ -2199,54 +2165,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastHealthAt = 0;
   /** 无聊提示：只把构成它的事实递过去，不说"你无聊了"。 */
   /** 上次用 feel 是什么时候（落盘，重载不丢）。 */
-  const lastFeelFile = joinPath(homeDir, "memory", ".last-self-feel");
-  let lastSelfFeelAt = 0;
-  try {
-    const saved = Number(readFileSync(lastFeelFile, "utf8").trim());
-    lastSelfFeelAt = Number.isFinite(saved) ? saved : 0;
-  } catch {
-    lastSelfFeelAt = 0;
-  }
-
-  /** 一天没用 feel，就按习惯问一句（不替她决定记不记）。 */
-  const feelHabitNudge = async (): Promise<void> => {
-    try {
-      const now = new Date();
-      if (shanghaiHour(now) < 21) return;
-      if (Date.now() - lastSelfFeelAt < 24 * 3_600_000) return;
-      const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
-      const marker = joinPath(homeDir, "memory", ".feel-reminded-" + day);
-      try {
-        await stat(marker);
-        return;
-      } catch {
-        // 今天还没提醒过
-      }
-      const lastTalk = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
-      if (lastTalk === null || Date.now() - Number(lastTalk) > 24 * 3_600_000) return;
-      await writeFile(marker, "1", "utf8").catch(() => undefined);
-      const target = await resumeHer();
-      if (target === undefined) return;
-      target.followup({
-        id: "feel-habit-" + Date.now().toString(36),
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: "（今天还没用 feel 记过。有没有哪一下还在心里？有就记，没有就算了。）",
-          },
-        ],
-        source: { kind: "user" },
-      });
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "feel-habit-nudged",
-      });
-    } catch {
-      // 提醒失败不影响别的
-    }
-  };
-
   /** 无聊持续越久：提醒越勤、信息越多（累计时长 / 今天还剩多久 / 手边能做什么）。 */
   const boredomFile = joinPath(homeDir, "memory", "boredom.json");
   interface BoredomPersist {
@@ -2965,8 +2883,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
+      let groupNote = "";
       if (buf.lines.some((line) => line.startsWith("【叫我】"))) {
-        setPendingFeel();
         const prior = priorOf("qq:group:" + groupId, 3);
         rememberAppraisal({
           channel: groupTag(groupId),
@@ -2977,8 +2895,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           gapMinutes: gapOf(prior),
         });
         for (const line of buf.lines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
+        groupNote = appraisalNote(await appraisePending());
       }
-      const content = await withImages(text, buf.images.map((img) => ({ url: img.url, file: img.file })));
+      const deliveredText = text + (groupNote === "" ? "" : "\n" + groupNote);
+      const content = await withImages(deliveredText, buf.images.map((img) => ({ url: img.url, file: img.file })));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -3004,11 +2924,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       url: qqConfig.url,
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
-      onInbound: (message) => {
+      onInbound: async (message) => {
         if (!stillCurrent()) return false;
         if (message.kind === "private") {
           void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          void feelTalked();
         }
         if (message.kind === "private") {
           rememberTurn("user", message.text);
@@ -3046,8 +2965,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (calledMe) {
             // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
             void touchInbound(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-            void feelTalked();
-            rememberTurn("user", message.text);
+              rememberTurn("user", message.text);
             const mentionDesc = describeImages(message);
             const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
             const mentionStart = buf.images.length + buf.extra.length;
@@ -3097,7 +3015,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
-        setPendingFeel();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
         const privateThread = threadOf(message);
@@ -3111,6 +3028,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           gapMinutes: gapOf(privatePrior),
         });
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), described.text, Date.now());
+        const privateNote = appraisalNote(await appraisePending());
         const imageExtras = described.refs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : described.refs)
@@ -3124,6 +3042,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
           (described.note === "" ? "" : "\n" + described.note) +
           (urlNote === "" ? "" : "\n" + urlNote) +
+          (privateNote === "" ? "" : "\n" + privateNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const where = herAgent();
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
@@ -3438,9 +3357,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       resolveImage,
       recentImageLabels,
       hasPendingFeel: () => pendingFeelAt > 0,
-      isFeelRunning: () => feelRunning,
-      waitForFeel,
-      feelNeedsNewStep: () => feelNeedsNewStep,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
       onWonder: async (topic: string) => {
@@ -3465,60 +3381,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
         return result;
-      },
-      onFeel: async () => {
-        feelRunning = true;
-        try {
-          const hadEvent = pendingAppraisal !== null;
-          const result = await appraisePending();
-          lastSelfFeelAt = Date.now();
-          void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
-          clearPendingFeel();
-
-          if (!hadEvent) return "现在没有新的对方消息需要评估。";
-          if (result === null) {
-            appendLog(homeDir, "host.ndjson", {
-              ts: new Date().toISOString(),
-              event: "appraise-failed",
-            });
-            return "独立评估没跑成，这次先不算。";
-          }
-
-          const after = await readEmotion(nodeFileSystem, homeDir, new Date());
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "self-feel",
-            what: result.event,
-            intensity: result.intensity,
-            why: result.why.slice(0, 40),
-            by: "independent",
-          });
-          const n = (value: number): string => value.toFixed(2);
-          return (
-            "独立评估：" +
-            result.event +
-            "（强度 " +
-            result.intensity.toFixed(2) +
-            "）" +
-            (result.why === "" ? "" : "——" + result.why) +
-            "。现在：愉悦 " +
-            n(after.valence) +
-            " / 精力 " +
-            n(after.energy) +
-            " / 焦虑 " +
-            n(after.anxiety) +
-            " / 烦躁 " +
-            n(after.irritation) +
-            " / 孤独 " +
-            n(after.loneliness) +
-            " / 安心 " +
-            n(after.security)
-          );
-
-        } finally {
-          feelNeedsNewStep = true;
-          finishFeel();
-        }
       },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
@@ -3736,7 +3598,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await emotionNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
-          await feelHabitNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
           await healthSnapshot().catch(() => undefined);
           // 索引：每 15 分钟把新事件推进向量库（之前 DSH 里没人调用，停在 11-11）
@@ -5109,8 +4970,6 @@ ${hostLine}`;
       // 爸在别的会话里跟工具干活时，不该把她的打盹计时按回去——
       // 那不是跟她说话，那是他在干活。
       if (hers.has(sessionId)) {
-        // feel 的结果已经在这一次 step 里；允许她重新想一轮再回
-        feelNeedsNewStep = false;
         napping = false;
         markTalking();
         // 会话事件在插件上下文里收不到 turn/end，用 pre-step 补记上一轮
