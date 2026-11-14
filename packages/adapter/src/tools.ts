@@ -30,7 +30,17 @@ import {
   setPreferredName,
   type Entity,
 } from "@daughter/home";
-import { fetchFeed, fetchRanking, describeVideo, type BiliVideo } from "@daughter/senses";
+import {
+  fetchFeed,
+  fetchRanking,
+  describeVideo,
+  fetchVideo,
+  fetchSubtitle,
+  findByIndex,
+  findInRanking,
+  searchVideos,
+  type BiliVideo,
+} from "@daughter/senses";
 import { webFetch, webSearch } from "./web.js";
 import { nodeFileSystem } from "@daughter/state";
 
@@ -891,20 +901,60 @@ export async function registerHerTools(
   registerWrapped(
     defineTool({
       name: "look",
-      description: "看一眼 B站此刻有什么。想看首页就传 首页，想看热榜就传 热榜。",
+      description:
+        "看 B站：传 首页 / 热榜 看列表；传标题、序号或 BV 号看一条视频的详情（简介、字幕开头）。",
       parameters: {
-        place: { type: "string", description: "看哪里：首页 / 热榜 / B站" },
+        place: { type: "string", description: "看哪里：首页 / 热榜 / 标题 / 序号 / BV号" },
       },
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
         const place = String(args.place ?? "首页").trim();
-        const isFeed = !/热榜|排行/.test(place);
+        const isList = /^(首页|热榜|排行|B站|b站|推荐)$/.test(place) || place === "";
         try {
-          const look = isFeed ? await fetchFeed({ count: 8 }) : await fetchRanking();
-          if (!look.ok) return { text: "B站这会儿打不开。" };
+          if (isList) {
+            const isFeed = !/热榜|排行/.test(place);
+            const look = isFeed ? await fetchFeed({ count: 8 }) : await fetchRanking();
+            if (!look.ok) return { text: "B站这会儿打不开。" };
+            extras.onLook?.();
+            const lines = look.videos
+              .slice(0, 8)
+              .map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}`);
+            return { text: [isFeed ? "B站首页：" : "B站热榜：", ...lines].join("\n") };
+          }
+
+          const numbered = /^(?:第)?\s*(\d+)\s*(?:个|条)?$/.exec(place);
+          let chosen: BiliVideo | null = null;
+          if (/^BV[0-9A-Za-z]+$/.test(place)) {
+            chosen = await fetchVideo(place);
+          } else if (numbered !== null) {
+            chosen = findByIndex(Number(numbered[1]));
+          } else {
+            chosen = findInRanking(place);
+          }
+
+          let searchedNote = "";
+          if (chosen === null) {
+            const searched = await searchVideos(place, { limit: 5 });
+            if (!searched.ok || searched.videos.length === 0) {
+              return { text: "没找到这条，也没搜到。" };
+            }
+            chosen = searched.videos[0] ?? null;
+            if (chosen === null) return { text: "没找到这条，也没搜到。" };
+            searchedNote = "没在刚才的列表里，先打开搜索到的第一条。\n";
+          }
+
+          const detail = (await fetchVideo(chosen.bvid)) ?? chosen;
+          const lines = [searchedNote + "《" + detail.title + "》"];
+          if (detail.desc !== "") lines.push("简介：" + detail.desc.slice(0, 300));
+          lines.push(describeVideo(detail));
+          const subtitle = await fetchSubtitle(detail.bvid);
+          if (subtitle.ok && subtitle.lines.length > 0) {
+            lines.push("字幕开头：", ...subtitle.lines.slice(0, 8));
+          } else {
+            lines.push("没有字幕（" + (subtitle.why ?? "拿不到") + "）。");
+          }
           extras.onLook?.();
-          const lines = look.videos.slice(0, 8).map((video: BiliVideo, index: number) => `${index + 1}. ${describeVideo(video)}`);
-          return { text: [isFeed ? "B站首页：" : "B站热榜：", ...lines].join("\n") };
+          return { text: lines.join("\n") };
         } catch (error) {
           return { text: `没打开：${String(error).slice(0, 80)}` };
         }
@@ -912,7 +962,6 @@ export async function registerHerTools(
     }),
   );
 
-  // 调试后门：随时能看她的状态，不用去翻文件
   registerWrapped(
     defineTool({
       name: "solaris_peek",
