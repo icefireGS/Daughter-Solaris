@@ -69,6 +69,8 @@ export interface PersonaInput {
   person: PersonaPerson;
   /** 她自己的原则，最多取 4 条。 */
   principles?: readonly string[];
+  /** 她养成的习惯，最多取 15 条。 */
+  habits?: readonly string[];
   /** 她记得的日常事实（他刚才在用什么、上次说话多久前、眼前是谁）。 */
   memory?: readonly string[];
   /** 检索到的相关记忆，最多取 6 条。 */
@@ -160,7 +162,7 @@ export function renderPersona(input: PersonaInput): string {
     "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
     "我手边一直有工具，而且一直都在：",
     "  想回忆以前的事 → recall（它会按意思找，比 grep 文件全）",
-    "  想跟他说 → qq_reply（怕发错就带 to=群号/QQ号）；想记下什么 → remember；想看 B站 → look_bili；想知道外面的信息 → web_search；要读某个网页 → web_fetch；想看爸此刻在用什么程序 → observe（看一眼，想再看就再调一次）；想关收图省额度 → set_image_receiving；想画流程图/关系图 → 用 skill 读 mermaid；想画真的画（像五岁小孩的蜡笔画）→ 用 skill 读 child-drawing；想自己写代码画 → 用 skill 读 canvas；画好可以用 send_image 发给我。",
+    "  想跟他说 → qq_reply（怕发错就带 to=群号/QQ号）；想记下什么 → remember；想看 B站 → look_bili；想知道外面的信息 → web_search；要读某个网页 → web_fetch；想看爸此刻在用什么程序 → observe（看一眼，想再看就再调一次）；想关收图省额度 → set_image_receiving；想总结自己养成的习惯 → remember_habit；想画流程图/关系图 → 用 skill 读 mermaid；想画真的画（像五岁小孩的蜡笔画）→ 用 skill 读 child-drawing；想自己写代码画 → 用 skill 读 canvas；画好可以用 send_image 发给我。",
     "要回忆的时候先用 recall，不要用 bash 去 grep memory 文件——那是我以前工具坏了时留下的笨办法。",
     "不要假设工具不在：先用，真用不了再换别的办法。",
     "不写旧标签（“记下”“use”“look”那种用尖括号包起来的词）——要做什么就直接调工具。",
@@ -178,6 +180,15 @@ export function renderPersona(input: PersonaInput): string {
     blocks.push({
       drop: 0,
       text: ["我认下的原则（一直在我心里）：", ...lines].join("\n"),
+    });
+  }
+
+  // 习惯：固定最多 15 条，每轮都在；满了由写入口自动把最旧的降级
+  if ((input.habits ?? []).length > 0) {
+    const lines = (input.habits ?? []).slice(-15).map((text, index) => `${index + 1}. ${text}`);
+    blocks.push({
+      drop: 0,
+      text: ["我养成的习惯（最近这些）：", ...lines].join("\n"),
     });
   }
 

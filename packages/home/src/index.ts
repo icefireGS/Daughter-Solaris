@@ -100,6 +100,15 @@ export {
 
 export { appendEventSafe, rotateLedger } from "./event-id.js";
 
+export {
+  addHabits,
+  demoteHabit,
+  forPrompt as habitsForPrompt,
+  readHabits,
+  type AddHabitsResult,
+  type DemoteHabitResult,
+} from "./habits.js";
+
 export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
 
 export {

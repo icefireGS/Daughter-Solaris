@@ -94,6 +94,30 @@ export function principlesForPrompt(
   return principles.slice(-max);
 }
 
+/** 她养成的习惯，最多带 15 条进提示词。 */
+export const MAX_HABITS_IN_PROMPT = 15;
+
+/** 从 habits.md 里读出来。和原则一样，只认 `- ` 开头的行。 */
+export function parseHabits(markdown: string): string[] {
+  return parsePrinciples(markdown);
+}
+
+/** 写回 habits.md。 */
+export function renderHabits(habits: readonly string[]): string {
+  if (habits.length === 0) {
+    return "# 我养成的习惯\n\n（还空着。她会在每天写日记的时候，自己总结。）\n";
+  }
+  return `# 我养成的习惯\n\n${habits.map((line) => `- ${line}`).join("\n")}\n`;
+}
+
+/** 带进人设的习惯：取最近写下的，最多 15 条。 */
+export function habitsForPrompt(
+  habits: readonly string[],
+  max = MAX_HABITS_IN_PROMPT,
+): string[] {
+  return habits.slice(-max);
+}
+
 function normalize(text: string): string {
   return text.replace(/\s+/g, "").replace(/[。！？!?]+$/g, "");
 }

@@ -30,6 +30,7 @@ export const HOME_PATHS = {
   core: "core.md",
   state: "state.json",
   principles: "principles.md",
+  habits: "habits.md",
   character: "character.md",
   config: "solaris.toml",
   backupSettings: "backup.json",

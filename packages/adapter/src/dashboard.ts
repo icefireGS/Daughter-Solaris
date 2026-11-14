@@ -506,6 +506,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
 const PLUGIN_TOOL_NAMES = [
   "recall",
   "remember",
+  "remember_habit",
   "web_search",
   "web_fetch",
   "send_image",

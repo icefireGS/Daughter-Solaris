@@ -72,6 +72,8 @@ import {
   readWarmth,
   readBindings,
   readPrinciples,
+  readHabits,
+  habitsForPrompt,
   readReflections,
   recordNap,
   runBackup,
@@ -5450,11 +5452,12 @@ interface HomeSnapshot {
 }
 
 async function loadHome(homeDir: string): Promise<HomeSnapshot> {
-  const [core, rawState, character, principles, personality, reflections, stickers] = await Promise.all([
+  const [core, rawState, character, principles, habits, personality, reflections, stickers] = await Promise.all([
     readFile(`${homeDir}/core.md`, "utf8"),
     readFile(`${homeDir}/state.json`, "utf8"),
     readFile(`${homeDir}/character.md`, "utf8").catch(() => ""),
     readPrinciples(nodeFileSystem, homeDir).catch(() => []),
+    readHabits(nodeFileSystem, homeDir).catch(() => []),
     readPersonality(nodeFileSystem, homeDir).catch(() => null),
     Promise.resolve(readReflections(`${homeDir}/memory/reflections.jsonl`, 5)).catch(() => []),
     readdir(`${homeDir}/stickers`).catch(() => []),
@@ -5467,6 +5470,7 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
       person: FATHER,
       ...(character.trim() === "" ? {} : { character: character.trim() }),
       ...(principles.length === 0 ? {} : { principles: principlesForPrompt(principles) }),
+      ...(habits.length === 0 ? {} : { habits: habitsForPrompt(habits) }),
       ...(personality === null ? {} : { ocean: personality.ocean }),
       ...(reflections.length === 0
         ? {}

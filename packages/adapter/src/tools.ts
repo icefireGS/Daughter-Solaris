@@ -17,10 +17,14 @@
  */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { MAX_HABITS_IN_PROMPT } from "@daughter/core";
 import {
   addPrinciples,
+  addHabits,
   adjustPersonality,
+  demoteHabit,
   demotePrinciple,
+  readHabits,
   readPrinciples,
   hybridRecall,
   resolveByName,
@@ -552,6 +556,69 @@ export async function registerHerTools(
           return {
             text: `记住了：${text}
 （原则超过十条，「${overflow.join("」「")}」自动降级了。）`,
+          };
+        }
+        return { text: `记住了：${text}` };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "remember_habit",
+      description:
+        "把一条自己养成的习惯写进「我的习惯」。最多 " + MAX_HABITS_IN_PROMPT + " 条，永远在眼前；写满了要记新的，得先挑一条降级（降级后还能靠 recall 想起）。",
+      parameters: {
+        text: { type: "string", required: true, description: "习惯（第一人称，一句话）" },
+        demote: {
+          type: "string",
+          description: "习惯满 " + MAX_HABITS_IN_PROMPT + " 条时必填：要降级的那条（原文/片段/序号）",
+        },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const text = String(args.text ?? "").trim().slice(0, 120);
+        if (text === "") return { text: "没有要记的习惯。" };
+        const current = await readHabits(nodeFileSystem, homeDir);
+        const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+        const already = current.some((line) => bare(line) === bare(text));
+
+        if (!already && current.length >= MAX_HABITS_IN_PROMPT) {
+          const demote = String(args.demote ?? "").trim();
+          if (demote === "") {
+            return {
+              text: [
+                "习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。",
+                "要记新的，先挑一条不那么重要的降级——降级之后还能想起，只是不总在眼前。",
+                "现在这些：",
+                ...current.map((line, index) => `${index + 1}. ${line}`),
+                "想好了再调用 remember_habit，把要降级的那条放进 demote。",
+              ].join("\n"),
+            };
+          }
+          const result = await demoteHabit(nodeFileSystem, homeDir, demote);
+          if (result.demoted === null) {
+            return {
+              text: [
+                `没找到「${demote}」这一条。`,
+                "现在这些：",
+                ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
+              ].join("\n"),
+            };
+          }
+          await addHabits(nodeFileSystem, homeDir, [text]);
+          return {
+            text: `记住了：${text}
+（「${result.demoted}」降级了，以后能想起，但不总在眼前。）`,
+          };
+        }
+
+        const added = await addHabits(nodeFileSystem, homeDir, [text]);
+        const overflow = added.demoted ?? [];
+        if (overflow.length > 0) {
+          return {
+            text: `记住了：${text}
+（习惯超过 ${MAX_HABITS_IN_PROMPT} 条，「${overflow.join("」「")}」自动降级了。）`,
           };
         }
         return { text: `记住了：${text}` };

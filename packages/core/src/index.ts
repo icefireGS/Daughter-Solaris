@@ -128,13 +128,17 @@ export {
 } from "./people.js";
 
 export {
+  MAX_HABITS_IN_PROMPT,
   MAX_PRINCIPLE_LENGTH,
   MAX_PRINCIPLES_IN_PROMPT,
   TEACHING_CLOSE,
   TEACHING_OPEN,
   extractTeaching,
+  habitsForPrompt,
+  parseHabits,
   parsePrinciples,
   principlesForPrompt,
+  renderHabits,
   renderPrinciples,
   type TeachingExtract,
 } from "./teaching.js";
