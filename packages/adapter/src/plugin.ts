@@ -1043,6 +1043,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 系统主动给她的一条消息（非用户/QQ）：算一次主动醒来。 */
+  const markProactiveWake = (reason: string): void => {
+    const now = Date.now();
+    (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake = now;
+    void writeFile(joinPath(homeDir, "memory", ".last-wake"), String(now), "utf8").catch(
+      () => undefined,
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "proactive-wake",
+      reason,
+    });
+  };
+
   /** 上次备份的日期（YYYY-MM-DD）。 */
   let lastBackupDay = "";
   /** 上次尝试写日记的时间。 */
@@ -1327,6 +1341,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     lastQqNudgeAt = Date.now();
     const target = await resumeHer();
     if (target === undefined) return;
+    markProactiveWake("qq-down");
     target.followup({
       id: `qq-down-${Date.now().toString(36)}`,
       role: "user",
@@ -1430,6 +1445,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     const target = await resumeHer();
     if (target === undefined) return;
+    markProactiveWake("emotion-nudge");
     target.followup({
       id: "emotion-" + now.toString(36),
       role: "user",
@@ -2054,6 +2070,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     const target = await resumeHer();
     if (target === undefined) return;
+    markProactiveWake("commitment-nudge");
     target.followup({
       id: "commitment-" + now.toString(36),
       role: "user",
@@ -2232,6 +2249,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       const target = await resumeHer();
       if (target === undefined) return;
+      markProactiveWake("curiosity-nudge");
       target.followup({
         id: "curiosity-" + Date.now().toString(36),
         role: "user",
@@ -2307,6 +2325,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sleepUntil: next.state.sleepUntil,
         });
         const target = await resumeHer();
+        if (target !== undefined) markProactiveWake("faint");
         target?.followup({
           id: "faint-" + now.toString(36),
           role: "user",
@@ -2395,6 +2414,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const textWithObserve = text + " 想看看爸在做什么，可以调 observe 看一眼。";
     const target = await resumeHer();
     if (target === undefined) return;
+    markProactiveWake("boredom-nudge");
     target.followup({
       id: "boredom-" + Date.now().toString(36),
       role: "user",
@@ -2536,6 +2556,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       const target = await resumeHer();
       if (target === undefined) return;
+      markProactiveWake("weekly");
       target.followup({
         id: "weekly-" + Date.now().toString(36),
         role: "user",
@@ -2645,6 +2666,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         if (balance !== null && balance < DAILY_YUAN) {
           const target = await resumeHer();
+          if (target !== undefined) markProactiveWake("allowance-low");
           target?.followup({
             id: "allowance-low-" + now.getTime().toString(36),
             role: "user",
@@ -2744,6 +2766,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           balanceYuan: balance === null ? null : Number(balance.toFixed(2)),
         });
         const target = await resumeHer();
+        if (target !== undefined) markProactiveWake("allowance-empty");
         target?.followup({
           id: "allowance-empty-" + now.getTime().toString(36),
           role: "user",
@@ -2838,6 +2861,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         // 梦在睡醒之后：昨晚梦到的，想写就写
         const target = await resumeHer();
+        if (target !== undefined) markProactiveWake("dream");
         target?.followup({
           id: "dream-" + now.getTime().toString(36),
           role: "user",
@@ -2878,6 +2902,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
 
     const send = (text: string): void => {
+      markProactiveWake("daily-life");
       target.followup({
         id: `life-${Date.now().toString(36)}`,
         role: "user",
