@@ -57,10 +57,15 @@ describe("消息归一化", () => {
     expect(segmentsToText([{ type: "weird" }], SELF).text).toBe("[weird]");
   });
 
+  it("QQ 小表情还原成名称，不再只有占位符", () => {
+    expect(segmentsToText([{ type: "face", data: { id: 14 } }], SELF).text).toBe("[表情：惊讶]");
+    expect(segmentsToText([{ type: "mface", data: { summary: "猫猫" } }], SELF).text).toBe("[表情：猫猫]");
+  });
+
   it("CQ 码兜底能剥干净", () => {
     const parsed = stripCqCodes("[CQ:at,qq=99999] 在吗[CQ:face,id=1]", SELF);
     expect(parsed.mentionedSelf).toBe(true);
-    expect(parsed.text).toBe("@我 在吗[表情]");
+    expect(parsed.text).toBe("@我 在吗[表情：撇嘴]");
   });
 });
 
