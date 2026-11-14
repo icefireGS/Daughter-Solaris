@@ -125,6 +125,28 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     allowance = null;
   }
 
+  let allowanceTurns: Array<{ turn: number; at: number; tokens: number; cost: number; matched: boolean }> = [];
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "memory", "allowance-turns.json"), "utf8")) as {
+      day?: string;
+      turns?: Array<{ turn?: number; at?: number; tokens?: number; cost?: number; matched?: boolean }>;
+    };
+    if (raw.day === allowance?.day && Array.isArray(raw.turns)) {
+      allowanceTurns = raw.turns
+        .filter(
+          (item): item is { turn: number; at: number; tokens: number; cost: number; matched: boolean } =>
+            typeof item.turn === "number" &&
+            typeof item.at === "number" &&
+            typeof item.tokens === "number" &&
+            typeof item.cost === "number" &&
+            typeof item.matched === "boolean",
+        )
+        .map((item) => ({ ...item }));
+    }
+  } catch {
+    allowanceTurns = [];
+  }
+
   let backupAt = 0;
   for (const candidate of [join(home, "backups"), join(home, "backups", "conversations")]) {
     try {
@@ -157,6 +179,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   return {
     now,
     allowance,
+    allowanceTurns,
     home: {
       ledgerKB,
       lastLedgerAt,
@@ -439,6 +462,17 @@ const PAGE = `<!DOCTYPE html>
   .detail-stats { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
   .detail-chart { width:100%; }
   .detail-chart svg { width:100%; height:280px; display:block; }
+  .turn-card { margin-top:14px; }
+  .turn-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .turn-head h2 { margin:0; }
+  .turn-sum { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
+  .turns { max-height:320px; overflow:auto; }
+  .turnrow { display:grid; grid-template-columns:90px 70px 100px 100px 60px; gap:10px; padding:4px 0; border-bottom:1px dashed #22314a; font-size:12px; font-variant-numeric:tabular-nums; }
+  .turnrow:last-child { border-bottom:0; }
+  .turnrow .t { color:var(--dim); }
+  .turnrow .ok { color:var(--green); }
+  .turnrow .est { color:var(--yellow); }
+  .turnrow .cost { text-align:right; }
   .chart-tip { position:fixed; z-index:50; pointer-events:none; display:none; background:#0b101a; border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; color:var(--text); white-space:nowrap; box-shadow:0 4px 14px #0008; }
 </style></head>
 <body>
@@ -483,6 +517,10 @@ const PAGE = `<!DOCTYPE html>
   </div>
   <div id="hist" class="hist">统计加载中…</div>
 </div>
+<div class="card turn-card">
+  <div class="turn-head"><h2>今日调用明细</h2><span id="turn-sum" class="turn-sum"></span></div>
+  <div id="turns" class="turns">统计加载中…</div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const pct = (v) => Math.max(0, Math.min(100, Number(v) * 100));
@@ -494,6 +532,24 @@ function bar(label, value, color, display) {
   return '<div class="bar"><label>' + label + '</label><div class="track"><div class="fill" style="width:' + pct(value) + '%;background:' + color + '"></div></div><div class="val">' + fixed(shown) + '</div></div>';
 }
 function row(k, v) { return '<div class="row"><span class="k">' + k + '</span><span>' + v + '</span></div>'; }
+
+function renderTurns(s) {
+  const turns = (s.allowanceTurns || []).slice().sort((a, b) => b.at - a.at);
+  const matched = turns.filter((item) => item.matched).length;
+  const actual = turns.filter((item) => item.matched).reduce((sum, item) => sum + item.cost, 0);
+  $('turn-sum').textContent = '实际 ' + matched + ' / 共 ' + turns.length + ' · ¥' + fixed(actual);
+  if (turns.length === 0) {
+    $('turns').innerHTML = '<div class="muted">还没有可配对的调用</div>';
+    return;
+  }
+  $('turns').innerHTML = turns.map((item) => {
+    const tokens = item.tokens >= 1_000_000 ? (item.tokens / 1_000_000).toFixed(2) + 'M' : Math.round(item.tokens / 1000) + 'k';
+    const time = new Date(item.at).toLocaleTimeString('zh-CN', { hour12: false });
+    return '<div class="turnrow"><span class="t">' + time + '</span><span>#' + item.turn + '</span>' +
+      '<span>' + tokens + '</span><span class="cost">¥' + item.cost.toFixed(4) + '</span>' +
+      '<span class="' + (item.matched ? 'ok' : 'est') + '">' + (item.matched ? '实际' : '估算') + '</span></div>';
+  }).join('');
+}
 
 function render(s) {
   const e = s.emotion, b = s.body, c = s.collapse, r = s.runtime;
@@ -554,6 +610,7 @@ function render(s) {
   ].join('');
 
   $('clock').textContent = new Date(s.now).toLocaleTimeString('zh-CN', { hour12: false });
+  renderTurns(s);
 }
 
 const TOKEN = new URLSearchParams(location.search).get('token');

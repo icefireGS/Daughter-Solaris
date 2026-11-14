@@ -2428,7 +2428,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       let fallbackTokens = 0;
       let matched = 0;
       let unmatched = 0;
-      for (const group of groups.values()) {
+      const turnDetails: Array<{ turn: number; at: number; tokens: number; cost: number; matched: boolean }> = [];
+      for (const [turn, group] of groups) {
         const index = usageEvents.findIndex(
           (item, i) =>
             !usedEvents.has(i) &&
@@ -2440,12 +2441,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           usedEvents.add(index);
           actualCost += usageEvents[index]!.cost;
           matched += 1;
+          turnDetails.push({ turn, at: group.last, tokens: group.tokens, cost: usageEvents[index]!.cost, matched: true });
         } else {
           fallbackTokens += group.tokens;
           unmatched += 1;
+          turnDetails.push({
+            turn,
+            at: group.last,
+            tokens: group.tokens,
+            cost: (group.tokens / 1_000_000) * CNY_PER_MTOKENS,
+            matched: false,
+          });
         }
       }
       state.spentYuan = actualCost + (fallbackTokens / 1_000_000) * CNY_PER_MTOKENS;
+      turnDetails.sort((a, b) => a.at - b.at);
+      await writeFile(
+        joinPath(homeDir, "memory", "allowance-turns.json"),
+        JSON.stringify({ day, turns: turnDetails.slice(-200) }),
+        "utf8",
+      ).catch(() => undefined);
       const balanceCap = balance === null ? Number.POSITIVE_INFINITY : Math.max(0, balance);
       const remaining = Math.max(0, Math.min(state.limitYuan - state.spentYuan, balanceCap));
       const fullness = Math.max(0, Math.min(1, remaining / DAILY_YUAN));
