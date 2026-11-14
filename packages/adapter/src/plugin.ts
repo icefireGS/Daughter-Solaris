@@ -573,14 +573,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
     },
     faint: {
-      // 晕厥额外压制负面情绪，防止醒来后焦虑→烦躁的死循环。
+      // 崩溃时六维一起往下掉：正向维也不再维持，负向维额外衰减。
       emotion: {
-        valence: 0.06 / 120,
+        valence: -0.048 / 120,
         anxiety: -0.72 / 120,
         irritation: -0.60 / 120,
-        security: 0.24 / 120,
-        energy: 0.12 / 120,
         loneliness: -0.06 / 120,
+        security: -0.12 / 120,
+        energy: -0.12 / 120,
       },
       body: { stamina: 0.35 / 120, fatigue: -0.35 / 120 },
     },
