@@ -651,6 +651,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         minutes: totalMinutes,
         appliedMinutes: Number(((until - startedAt) / 60_000).toFixed(2)),
       });
+      await notifyWake("rest", "（小憩醒了。休息了 " + totalMinutes + " 分钟。）").catch(() => undefined);
       return;
     }
   };
@@ -1262,6 +1263,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ts: new Date().toISOString(),
       event: "proactive-wake",
       reason,
+    });
+  };
+
+  /** 所有睡醒通知走同一条路：叫醒她、记主动醒来、投一条事实。 */
+  const notifyWake = async (kind: "night" | "rest" | "faint", text: string): Promise<void> => {
+    const target = await resumeHer();
+    if (target === undefined) return;
+    markProactiveWake("wake-" + kind);
+    target.followup({
+      id: "wake-" + kind + "-" + Date.now().toString(36),
+      role: "user",
+      content: [{ type: "text", text }],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wake-notified",
+      kind,
     });
   };
 
@@ -2624,6 +2643,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ts: new Date().toISOString(),
           event: "fainted-woke",
         });
+        await notifyWake("faint", "（晕过去了两个小时，醒来了。）").catch(() => undefined);
         void flushQq();
         return;
       }
@@ -3185,22 +3205,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
 
         // 梦在睡醒之后：昨晚梦到的，想写就写
-        const target = await resumeHer();
-        if (target !== undefined) markProactiveWake("dream");
-        target?.followup({
-          id: "dream-" + now.getTime().toString(36),
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text:
-                "（睡醒了。旁边一个人也没有。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
-                sleepingDay +
-                ".md；不想写也没关系。）",
-            },
-          ],
-          source: { kind: "user" },
-        });
+        await notifyWake(
+          "night",
+          "（睡醒了。旁边一个人也没有。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
+            sleepingDay +
+            ".md；不想写也没关系。）",
+        ).catch(() => undefined);
       }
       await writeFile(marker, "", "utf8").catch(() => undefined);
     } catch {
