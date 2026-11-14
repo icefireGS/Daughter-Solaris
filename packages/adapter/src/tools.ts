@@ -298,6 +298,8 @@ export interface ToolExtras {
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
   isFeelRunning?: () => boolean;
   waitForFeel?: () => Promise<void>;
+  /** feel 刚结束，必须再经过一次模型 step 才能回复。 */
+  feelNeedsNewStep?: () => boolean;
   /** 把她写的 mermaid 渲染成 PNG。 */
   renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 看她自己的技能库。 */
@@ -335,12 +337,14 @@ export async function registerHerTools(
    * - feel 正在评估（可能并发发起）→ 等评估结束再发，不能抢跑
    */
   const feelReady = async (blockedText: string): Promise<string | null> => {
-    if (extras.hasPendingFeel?.() !== true) return null;
-    if (extras.isFeelRunning?.() === true) {
+    if (extras.hasPendingFeel?.() === true) {
+      if (extras.isFeelRunning?.() !== true) return blockedText;
       await extras.waitForFeel?.();
-      return null;
     }
-    return blockedText;
+    if (extras.feelNeedsNewStep?.() === true) {
+      return "评估结果已经出来了；先想一想，再回。";
+    }
+    return null;
   };
   const textOut = {
     schema: {

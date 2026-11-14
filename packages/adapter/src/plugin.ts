@@ -1670,6 +1670,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 评估进行中：回复类工具会等它结束，避免先发后评估
   let feelRunning = false;
+  let feelNeedsNewStep = false;
   let feelWaiters: Array<() => void> = [];
   const waitForFeel = (): Promise<void> => {
     if (!feelRunning) return Promise.resolve();
@@ -3439,6 +3440,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       hasPendingFeel: () => pendingFeelAt > 0,
       isFeelRunning: () => feelRunning,
       waitForFeel,
+      feelNeedsNewStep: () => feelNeedsNewStep,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
       onWonder: async (topic: string) => {
@@ -3514,6 +3516,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           );
 
         } finally {
+          feelNeedsNewStep = true;
           finishFeel();
         }
       },
@@ -5106,6 +5109,8 @@ ${hostLine}`;
       // 爸在别的会话里跟工具干活时，不该把她的打盹计时按回去——
       // 那不是跟她说话，那是他在干活。
       if (hers.has(sessionId)) {
+        // feel 的结果已经在这一次 step 里；允许她重新想一轮再回
+        feelNeedsNewStep = false;
         napping = false;
         markTalking();
         // 会话事件在插件上下文里收不到 turn/end，用 pre-step 补记上一轮
