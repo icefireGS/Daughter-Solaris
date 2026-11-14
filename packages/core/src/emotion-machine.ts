@@ -52,10 +52,10 @@ export type EmotionEvent =
 
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
-  talked: { valence: 0.08, anxiety: -0.15, irritation: -0.05, loneliness: -0.2, security: 0.05 },
+  talked: { valence: 0.08, anxiety: -0.04, irritation: -0.02, loneliness: -0.05, security: 0.05 },
   ignored: { valence: -0.12, anxiety: 0.12, irritation: 0.08, loneliness: 0.1, security: -0.08 },
   "left-long": { valence: -0.05, anxiety: 0.08, irritation: 0.03, loneliness: 0.15, security: -0.05 },
-  praised: { valence: 0.15, anxiety: -0.05, irritation: -0.05, security: 0.08 },
+  praised: { valence: 0.15, anxiety: -0.02, irritation: -0.02, security: 0.08 },
   scolded: { valence: -0.15, anxiety: 0.15, irritation: 0.2, security: -0.1, energy: -0.02 },
   failed: { valence: -0.1, anxiety: 0.1, irritation: 0.05, security: -0.05, energy: -0.02 },
   understood: { valence: 0.12, anxiety: -0.08, security: 0.05 },
@@ -114,9 +114,9 @@ export const COUPLING: readonly Coupling[] = [
   { from: "irritation", to: "valence", perHour: -0.3 },
   // 孤独推焦虑
   { from: "loneliness", to: "anxiety", perHour: 0.3 },
-  // 安心、愉悦压焦虑
-  { from: "security", to: "anxiety", perHour: -0.4 },
-  { from: "valence", to: "anxiety", perHour: -0.2 },
+  // 安心、愉悦压焦虑：只在很高的时候才明显，避免把背景焦虑压成 0
+  { from: "security", to: "anxiety", perHour: -0.2, above: 0.85 },
+  { from: "valence", to: "anxiety", perHour: -0.1, above: 0.85 },
   // 高焦虑会吃掉安心（阈值型：焦虑超过 0.5 才开始）
   { from: "anxiety", to: "security", perHour: -0.15, above: 0.5 },
   // 孤独久了会压愉悦（阈值型：孤独超过 0.4）
