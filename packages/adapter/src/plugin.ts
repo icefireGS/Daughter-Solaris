@@ -222,6 +222,8 @@ export interface MindPluginConfig {
   budget?: { dailyCalls?: number; dailyTokens?: number };
   /** 她的每日额度：默认 10 元；cnyPerMTokens 用来把她的 token 折算成钱。 */
   allowance?: { dailyYuan?: number; cnyPerMTokens?: number };
+  /** 独立情绪评估器：默认走硅基流动的 V4.1 Flash。 */
+  appraisal?: { baseUrl?: string; model?: string; apiKeyEnv?: string };
   /**
    * 慢时钟。
    * - `tickMinutes`：多久跳一次，默认 20。
@@ -1699,24 +1701,48 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   let appraiserLlm: ReturnType<typeof createHttpLlm> | null = null;
   let appraiserTried = false;
+
+  /** 优先环境变量，其次 DSH 的凭据文件；不把 key 写进日志。 */
+  const readCredential = async (name: string): Promise<string | null> => {
+    const fromEnv = process.env[name];
+    if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv.trim();
+    try {
+      const raw = await readFile(joinPath(process.env.USERPROFILE ?? "", ".dsh", ".credentials.yaml"), "utf8");
+      const matched = raw.match(new RegExp("^\\s*" + name + ":\\s*(\\S+)\\s*$", "m"));
+      return matched?.[1] ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const buildAppraiser = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
     if (appraiserLlm !== null) return appraiserLlm;
     if (appraiserTried) return null;
     appraiserTried = true;
     try {
-      const raw = await readFile(joinPath(homeDir, "standalone.json"), "utf8");
-      const cfg = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
-        llm?: { baseUrl?: string; apiKey?: string; model?: string };
-      };
-      if (cfg.llm?.apiKey === undefined || cfg.llm.baseUrl === undefined || cfg.llm.model === undefined) {
+      const envName = config.appraisal?.apiKeyEnv ?? "SILICONFLOW_API_KEY";
+      const apiKey = await readCredential(envName);
+      if (apiKey === null) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "appraise-no-key",
+          env: envName,
+        });
         return null;
       }
       appraiserLlm = createHttpLlm({
-        baseUrl: cfg.llm.baseUrl,
-        apiKey: cfg.llm.apiKey,
-        model: cfg.llm.model,
+        baseUrl: config.appraisal?.baseUrl ?? "https://api.siliconflow.cn/v1",
+        apiKey,
+        model: config.appraisal?.model ?? "deepseek-ai/DeepSeek-V4.1-Flash",
         reasoningEffort: "low",
         timeoutMs: 30_000,
+        maxTokens: 300,
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "appraiser-ready",
+        provider: "siliconflow",
+        model: config.appraisal?.model ?? "deepseek-ai/DeepSeek-V4.1-Flash",
       });
       return appraiserLlm;
     } catch {
