@@ -3762,10 +3762,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 homeDir,
                 now: new Date(),
                 timezone: "Asia/Shanghai",
-                config: { apps: [], tier: "activity", titles: false } as never,
+                config: observeConfig as never,
                 previous: lastSeenObservation as never,
               });
               lastSeenObservation = record.observation;
+              const doing = doingFrom(
+                record.observation,
+                record.observation.kind === "focus" ? record.observation.app : null,
+              );
+              if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
               if (record.recorded) {
                 appendLog(homeDir, "host.ndjson", {
                   ts: new Date().toISOString(),
