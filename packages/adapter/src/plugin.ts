@@ -378,6 +378,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
   const agentsService = ctx.agents;
+  type LiveAgent = { session: unknown; followup(message: unknown): void };
+  const agentRoots = (service: unknown): LiveAgent[] => {
+    if (service === null || typeof service !== "object") return [];
+    const any = service as Record<string, unknown>;
+    try {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "agents-shape",
+        keys: Object.keys(any).slice(0, 30),
+        proto: Object.getOwnPropertyNames(Object.getPrototypeOf(any)).slice(0, 30),
+      });
+    } catch {
+      // 诊断不阻塞
+    }
+    for (const name of ["roots", "list", "all", "values"]) {
+      const method = any[name];
+      if (typeof method !== "function") continue;
+      try {
+        const result = (method as () => unknown).call(service);
+        if (Array.isArray(result)) return result as LiveAgent[];
+        if (result !== null && typeof result === "object" && Symbol.iterator in result) {
+          return [...(result as Iterable<LiveAgent>)];
+        }
+      } catch {
+        // 试下一个
+      }
+    }
+    return [];
+  };
   // 手动压缩服务（DSH compaction）：长会话快撑爆上下文时用。
   const compactionService = (ctx as unknown as { get?: (name: string) => unknown }).get?.("compaction") as
     | { compactNow?: (agent: unknown, signal: AbortSignal, commandId?: string) => Promise<unknown> }
@@ -457,7 +486,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const agents = agentsService;
     // 没配 sessionId 就不猜：宁可不投，也不投错会话
     if (agents === undefined || config.sessionId === undefined) return undefined;
-    const found = agents.roots().find((agent) => {
+    const found = agentRoots(agents).find((agent) => {
       const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
       return config.sessionId === undefined
         ? true
@@ -3729,7 +3758,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     const beating = startHeartbeat(
       {
-        agents: hostsAgents,
+        agents: { roots: () => agentRoots(hostsAgents) },
         sessions: hostsSessions,
         makeUserMessage: (text: string) => ({
           id: `heartbeat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -3762,7 +3791,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             event: "heartbeat-wake",
             ok,
             reason,
-            roots: hostsAgents.roots().map((a) => String((a.session as { id?: string } | undefined)?.id ?? "?")),
+            roots: agentRoots(hostsAgents).map((a) => String((a.session as { id?: string } | undefined)?.id ?? "?")),
           });
         },
         // 短 tick：只推进状态，不思考（不花模型钱）
