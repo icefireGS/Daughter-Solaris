@@ -1818,6 +1818,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
+      void writeFile(
+        joinPath(homeDir, "memory", ".last-appraisal.json"),
+        JSON.stringify({ event: result.event, intensity: result.intensity, why: result.why, at: Date.now() }),
+        "utf8",
+      ).catch(() => undefined);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "appraised",
@@ -3080,7 +3085,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           gapMinutes: gapOf(privatePrior),
         });
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), described.text, Date.now());
-        const privateNote = appraisalNote(await appraisePending());
+        await appraisePending();
         const imageExtras = described.refs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : described.refs)
@@ -3094,7 +3099,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
           (described.note === "" ? "" : "\n" + described.note) +
           (urlNote === "" ? "" : "\n" + urlNote) +
-          (privateNote === "" ? "" : "\n" + privateNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const where = herAgent();
         if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
@@ -3522,6 +3526,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 装配时 `section.text()` 是**同步**的，不能等文件读。所以缓存，
    * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
    */
+  const statePrompt = (): string => {
+    try {
+      const emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
+      const state = JSON.parse(readFileSync(joinPath(homeDir, "state.json"), "utf8")) as {
+        body?: { stamina?: number; fullness?: number; fatigue?: number; pain?: number };
+      };
+      const body = state.body ?? {};
+      const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
+      const lines = [
+        "【我的此刻】",
+        "情绪：愉悦 " + n(emotion.valence) + " / 精力 " + n(emotion.energy) + " / 焦虑 " + n(emotion.anxiety) +
+          " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security),
+        "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
+      ];
+      try {
+        const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {
+          event?: string;
+          intensity?: number;
+          why?: string;
+        };
+        if (typeof last.event === "string") {
+          lines.push(
+            "刚才的评估：" + last.event + "（" + n(last.intensity) + "）" + (last.why ? "——" + last.why : ""),
+          );
+        }
+      } catch {
+        // 还没有评估
+      }
+      return lines.join("\n");
+    } catch {
+      return "";
+    }
+  };
+
   let personaCache: string | null = null;
   /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
   const personaLogged = new Set<string>();
@@ -3587,6 +3625,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
       });
       if (typeof sectionDisposer === "function") stops.push(sectionDisposer as () => void);
+
+      const stateDisposer = prompt.section({
+        name: "solaris:state",
+        order: 2,
+        text: (context) => {
+          const agentId = context?.agent?.id ?? context?.scope?.id;
+          if (agentId === undefined) return "";
+          const bare = (id: string): string => id.replace(/^session-/, "");
+          const isHer =
+            config.sessionId !== undefined
+              ? bare(agentId) === bare(config.sessionId)
+              : hers.has(agentId);
+          return isHer ? statePrompt() : "";
+        },
+      });
+      if (typeof stateDisposer === "function") stops.push(stateDisposer as () => void);
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: new Date().toISOString(),
