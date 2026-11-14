@@ -745,15 +745,31 @@ function renderTurns(s) {
   }).join('');
 }
 
+const OPEN_EVENTS_KEY = 'solaris-open-events';
 const openEventKeys = new Set();
+try {
+  for (const key of JSON.parse(sessionStorage.getItem(OPEN_EVENTS_KEY) || '[]')) {
+    if (typeof key === 'string' && key !== '') openEventKeys.add(key);
+  }
+} catch {
+  // 存不了就不恢复
+}
+const persistOpenEvents = () => {
+  try { sessionStorage.setItem(OPEN_EVENTS_KEY, JSON.stringify([...openEventKeys])); } catch { /* ignore */ }
+};
 document.addEventListener('toggle', (event) => {
   const target = event.target;
   if (!(target instanceof HTMLDetailsElement) || !target.classList.contains('ev')) return;
   if (target.open) openEventKeys.add(target.dataset.key || '');
   else openEventKeys.delete(target.dataset.key || '');
+  persistOpenEvents();
 }, true);
 
 function render(s) {
+  for (const el of document.querySelectorAll('.events details.ev[open]')) {
+    const key = el.dataset.key;
+    if (key) openEventKeys.add(key);
+  }
   const openEvents = openEventKeys;
   const e = s.emotion, b = s.body, c = s.collapse, r = s.runtime;
   const mood = (s.mood || []).join('、') || '—';
