@@ -28,6 +28,8 @@
             - chrome
             - msedge
             - DeepSeek Harness
+            - DSH
+            - dsh
         model:
           provider: deepseek
           model: deepseek-flash
