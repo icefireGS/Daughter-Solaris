@@ -318,6 +318,8 @@ export interface ToolExtras {
   onObserve?: () => Promise<string>;
   /** 收图开关：group 群图，private 私聊图。 */
   onSetImageReceiving?: (prefs: { group?: boolean; private?: boolean }) => Promise<string>;
+  /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
+  onHabitsChanged?: () => Promise<void> | void;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
@@ -607,6 +609,7 @@ export async function registerHerTools(
             };
           }
           await addHabits(nodeFileSystem, homeDir, [text]);
+          await extras.onHabitsChanged?.();
           return {
             text: `记住了：${text}
 （「${result.demoted}」降级了，以后能想起，但不总在眼前。）`,
@@ -619,6 +622,7 @@ export async function registerHerTools(
             text: "习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。先自己挑一条不重要的降级，再记新的。",
           };
         }
+        await extras.onHabitsChanged?.();
         return { text: `记住了：${text}` };
       },
     }),

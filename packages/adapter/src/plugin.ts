@@ -3699,6 +3699,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome("set_image_receiving", "ok", {});
         return "收图：群" + (imagePrefs.group ? "开" : "关") + " / 私聊" + (imagePrefs.private ? "开" : "关") + "。";
       },
+      onHabitsChanged: async () => {
+        try {
+          const fresh = await loadHome(homeDir);
+          personaCache = fresh.persona;
+          capabilityTier = fresh.tier;
+        } catch {
+          // 重读失败不影响这次工具调用
+        }
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
