@@ -503,6 +503,7 @@ const PLUGIN_TOOL_NAMES = [
   "solaris_peek",
   "group_appraise",
   "observe",
+  "set_image_receiving",
   "qq_reply",
   "list_stickers",
   "save_sticker",

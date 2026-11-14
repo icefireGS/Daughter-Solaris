@@ -312,6 +312,8 @@ export interface ToolExtras {
   onGroupAppraise?: () => Promise<string>;
   /** 她自己决定观察爸在用什​​么程序，持续 minutes 分钟。 */
   onObserve?: () => Promise<string>;
+  /** 收图开关：group 群图，private 私聊图。 */
+  onSetImageReceiving?: (prefs: { group?: boolean; private?: boolean }) => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
@@ -846,6 +848,31 @@ export async function registerHerTools(
         parameters: {},
         output: textOut,
         execute: async () => ({ text: await onObserve() }),
+      }),
+    );
+  }
+
+  if (extras.onSetImageReceiving !== undefined) {
+    const onSetImageReceiving = extras.onSetImageReceiving;
+    registerWrapped(
+      defineTool({
+        name: "set_image_receiving",
+        description:
+          "控制收不收图：group 管群图，private 管私聊图；关掉后只收文字，不下载图片，省额度。",
+        parameters: {
+          group: { type: "boolean", description: "群图：true 收，false 不收" },
+          private: { type: "boolean", description: "私聊图：true 收，false 不收" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const prefs: { group?: boolean; private?: boolean } = {};
+          if (typeof args.group === "boolean") prefs.group = args.group;
+          if (typeof args.private === "boolean") prefs.private = args.private;
+          if (prefs.group === undefined && prefs.private === undefined) {
+            return { text: "要告诉我 group 或 private 开还是关。" };
+          }
+          return { text: await onSetImageReceiving(prefs) };
+        },
       }),
     );
   }

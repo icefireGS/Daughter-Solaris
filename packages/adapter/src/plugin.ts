@@ -375,6 +375,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number }> = [];
 
+  /** 收图开关：她自己控制，关掉后只收文字，不收图，省额度。 */
+  const imagePrefsFile = joinPath(homeDir, "memory", "image-prefs.json");
+  let imagePrefs = { group: true, private: true };
+  try {
+    const raw = JSON.parse(readFileSync(imagePrefsFile, "utf8")) as {
+      group?: unknown;
+      private?: unknown;
+    };
+    imagePrefs = {
+      group: raw.group !== false,
+      private: raw.private !== false,
+    };
+  } catch {
+    imagePrefs = { group: true, private: true };
+  }
+  const hideImageTokens = (text: string): string =>
+    text.replace(/\[[^\]]*图[^\]]*\]/g, "[图（已关）]");
+  const saveImagePrefs = async (): Promise<void> => {
+    await writeFile(imagePrefsFile, JSON.stringify(imagePrefs, null, 2), "utf8").catch(
+      () => undefined,
+    );
+  };
+
   // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
   const agentsService = ctx.agents;
   type LiveAgent = { session: unknown; followup(message: unknown): void };
@@ -3091,15 +3114,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       bridge?.setTarget({ kind: "group", id: groupId });
-      const notes = buf.images.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
-      const extraNotes = buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）");
+      const groupImages = imagePrefs.group ? buf.images : [];
+      const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
+      const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
+      const extraNotes = imagePrefs.group
+        ? buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）")
+        : [];
       const text = [
         `（${groupTag(groupId)} 刚才这些话：`,
-        ...buf.lines.map((line, index) => `${index + 1}. ${line}`),
+        ...groupLines.map((line, index) => `${index + 1}. ${line}`),
         "）",
         ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
+        ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
         ...extraNotes,
-        ...(hostileNote(buf.lines.join(" ")) === "" ? [] : [hostileNote(buf.lines.join(" ")).trim()]),
+        ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
       ].join("\n");
       const groupPrior = priorOf("qq:group:" + groupId, 3);
@@ -3112,8 +3140,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         addressed: groupAddressed,
         gapMinutes: gapOf(groupPrior),
       });
-      for (const line of buf.lines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
-      const content = await withImages(text, buf.images.map((img) => ({ url: img.url, file: img.file })));
+      for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
+      const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
       target.followup({
         id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
@@ -3187,13 +3215,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             const mentionDesc = describeImages(message);
             const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
             const mentionStart = buf.images.length + buf.extra.length;
-            const mentionText = rebindImageTokens(mentionDesc.text, mentionDesc.refs, mentionStart);
+            const mentionText = imagePrefs.group
+              ? rebindImageTokens(mentionDesc.text, mentionDesc.refs, mentionStart)
+              : hideImageTokens(mentionDesc.text);
             buf.lines.push("【叫我】" + senderLabel(message.userId, who) + "：" + mentionText);
-            for (const ref of mentionDesc.refs) {
-              if (buf.images.length < MAX_MESSAGE_IMAGES) {
-                buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
-              } else {
-                buf.extra.push({ token: ref.token, url: ref.url });
+            if (imagePrefs.group) {
+              for (const ref of mentionDesc.refs) {
+                if (buf.images.length < MAX_MESSAGE_IMAGES) {
+                  buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
+                } else {
+                  buf.extra.push({ token: ref.token, url: ref.url });
+                }
               }
             }
             if (buf.lines.length > 12) buf.lines.shift();
@@ -3212,13 +3244,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const buf = groupBuf.get(groupId) ?? { lines: [], images: [], extra: [], firstAt: Date.now() };
           const groupDesc = describeImages(message);
           const groupStart = buf.images.length + buf.extra.length;
-          const groupText = rebindImageTokens(groupDesc.text, groupDesc.refs, groupStart);
+          const groupText = imagePrefs.group
+            ? rebindImageTokens(groupDesc.text, groupDesc.refs, groupStart)
+            : hideImageTokens(groupDesc.text);
           buf.lines.push(`${senderLabel(message.userId, who)}：${groupText}`);
-          for (const ref of groupDesc.refs) {
-            if (buf.images.length < MAX_MESSAGE_IMAGES) {
-              buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
-            } else {
-              buf.extra.push({ token: ref.token, url: ref.url });
+          if (imagePrefs.group) {
+            for (const ref of groupDesc.refs) {
+              if (buf.images.length < MAX_MESSAGE_IMAGES) {
+                buf.images.push({ url: ref.url, from: ref.label, token: ref.token, file: ref.file });
+              } else {
+                buf.extra.push({ token: ref.token, url: ref.url });
+              }
             }
           }
           if (buf.lines.length > 12) buf.lines.shift();
@@ -3254,19 +3290,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         const privateThread = threadOf(message);
         const privatePrior = priorOf(privateThread, 4);
+        const privateImagesOn = imagePrefs.private;
+        const privateText = privateImagesOn
+          ? described.text
+          : described.text.replace(/\[[^\]]*图[^\]]*\]/g, "[图（已关）]");
+        const privateRefs = privateImagesOn ? described.refs : [];
+        const privateNote = privateImagesOn ? described.note : "（我把私聊收图关了，图片没看。）";
         rememberAppraisal({
           channel: "QQ 私聊",
           speaker: senderLabel(message.userId, message.nickname ?? "他"),
-          text: described.text,
+          text: privateText,
           prior: privatePrior,
           addressed: true,
           gapMinutes: gapOf(privatePrior),
         });
-        rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), described.text, Date.now());
+        rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), privateText, Date.now());
         await appraisePending();
-        const imageExtras = described.refs.slice(1);
+        const imageExtras = privateRefs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
-        const urlNote = (canSee ? imageExtras : described.refs)
+        const urlNote = (canSee ? imageExtras : privateRefs)
           .map((ref) =>
             canSee
               ? "（" + ref.token + " 没有直接发给我；地址：" + ref.url + "）"
@@ -3274,15 +3316,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           )
           .join("\n");
         const incoming =
-          `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${described.text}）` +
-          (described.note === "" ? "" : "\n" + described.note) +
+          `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${privateText}）` +
+          (privateNote === "" ? "" : "\n" + privateNote) +
           (urlNote === "" ? "" : "\n" + urlNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const where = herAgent();
-        if (described.refs.length > 0 && where !== undefined && attachmentsService !== undefined) {
+        if (privateRefs.length > 0 && where !== undefined && attachmentsService !== undefined) {
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
-            const content = await withImages(incoming, described.refs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
+            const content = await withImages(incoming, privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
             where.followup({
               id: `qq-image-${Date.now().toString(36)}`,
               role: "user",
@@ -3292,7 +3334,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
               event: "qq-delivered-image",
-              images: described.refs.length,
+              images: privateRefs.length,
             });
           })();
           appendLog(homeDir, "host.ndjson", {
@@ -3638,6 +3680,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome("observe", failed ? "failed" : "ok", {});
         return text;
       },
+      onSetImageReceiving: async (prefs) => {
+        if (typeof prefs.group === "boolean") imagePrefs.group = prefs.group;
+        if (typeof prefs.private === "boolean") imagePrefs.private = prefs.private;
+        await saveImagePrefs();
+        onActionOutcome("set_image_receiving", "ok", {});
+        return "收图：群" + (imagePrefs.group ? "开" : "关") + " / 私聊" + (imagePrefs.private ? "开" : "关") + "。";
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
@@ -3742,7 +3791,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
         "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
         "不做事、只是待着时，消耗很少。",
+        "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
         "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
+        "收图：群图" + (imagePrefs.group ? "开" : "关") + " / 私聊图" + (imagePrefs.private ? "开" : "关") + "。",
       ];
       try {
         const allowance = JSON.parse(
