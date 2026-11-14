@@ -15,6 +15,7 @@ export interface DashboardRuntime {
   pendingFeel: boolean;
   lastWake: number;
   groups: Array<{ id: string; lines: number; images: number }>;
+  observation?: { active: boolean; endsAt: number; minutes: number; lastApp: string; lastTitle: string } | null;
 }
 
 export interface DashboardOptions {
@@ -351,6 +352,7 @@ const PLUGIN_TOOL_NAMES = [
   "look",
   "solaris_peek",
   "group_appraise",
+  "observe",
   "qq_reply",
   "list_stickers",
   "save_sticker",
@@ -583,6 +585,7 @@ function render(s) {
       row('距上次被叫醒', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
+      row('观察', r.observation ? '观察中 · 剩 ' + Math.max(0, Math.ceil((r.observation.endsAt - Date.now()) / 60000)) + ' 分' + (r.observation.lastApp ? ' · 最后看到 ' + r.observation.lastApp : '') : '没在观察') +
       '</div>',
 
     '<div class="card"><h2>人格刻度</h2>' +

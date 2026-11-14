@@ -295,6 +295,8 @@ export interface ToolExtras {
   onFeel?: () => Promise<string>;
   /** 群消息：她自己判断相关、准备接话前，调用独立评估。 */
   onGroupAppraise?: () => Promise<string>;
+  /** 她自己决定观察爸在用什​​么程序，持续 minutes 分钟。 */
+  onObserve?: (minutes: number) => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
@@ -802,6 +804,28 @@ export async function registerHerTools(
         parameters: {},
         output: textOut,
         execute: async () => ({ text: await onGroupAppraise() }),
+      }),
+    );
+  }
+
+  if (extras.onObserve !== undefined) {
+    const onObserve = extras.onObserve;
+    host.register(
+      defineTool({
+        name: "observe",
+        description:
+          "看看爸此刻在用什么程序。自己决定看多久：minutes 1~60，默认 5。观察期间会持续更新手头在做，网页会显示实时观察状态。",
+        parameters: {
+          minutes: { type: "number", description: "观察几分钟，1~60，默认 5" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const minutes = Number(args.minutes ?? 5);
+          if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) {
+            return { text: "观察时间要在 1 到 60 分钟之间。" };
+          }
+          return { text: await onObserve(Math.round(minutes)) };
+        },
       }),
     );
   }
