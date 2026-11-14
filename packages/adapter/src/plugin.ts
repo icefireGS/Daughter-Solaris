@@ -3527,18 +3527,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 装配时 `section.text()` 是**同步**的，不能等文件读。所以缓存，
    * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
    */
-  const statePrompt = (): string => {
+  let statePromptSnapshot = "";
+  const buildStatePrompt = (): string => {
     try {
       const emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
       const state = JSON.parse(readFileSync(joinPath(homeDir, "state.json"), "utf8")) as {
         body?: { stamina?: number; fullness?: number; fatigue?: number; pain?: number };
       };
       const body = state.body ?? {};
+      let collapse = 0;
+      try {
+        const raw = JSON.parse(readFileSync(joinPath(homeDir, "memory", "collapse.json"), "utf8")) as { value?: number };
+        if (typeof raw.value === "number" && Number.isFinite(raw.value)) collapse = raw.value;
+      } catch {
+        collapse = 0;
+      }
       const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
       const lines = [
         "【我的此刻】",
         "情绪：愉悦 " + n(emotion.valence) + " / 精力 " + n(emotion.energy) + " / 焦虑 " + n(emotion.anxiety) +
-          " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security),
+          " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security) +
+          " / 崩溃 " + n(collapse),
         "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
       ];
       try {
@@ -3586,6 +3595,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // ② 人格段：注册一次、每回合求值。
   //    只有 `context.agent` 是她的时候才返回内容——别的会话拿到空字符串。
+  statePromptSnapshot = buildStatePrompt();
   const prompt = ctx.systemPrompt;
   if (mode === "persona" && typeof prompt?.section === "function") {
     try {
@@ -3639,7 +3649,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             config.sessionId !== undefined
               ? bare(agentId) === bare(config.sessionId)
               : hers.has(agentId);
-          return isHer ? statePrompt() : "";
+          return isHer ? (statePromptSnapshot === "" ? buildStatePrompt() : statePromptSnapshot) : "";
         },
       });
       if (typeof stateDisposer === "function") stops.push(stateDisposer as () => void);
@@ -5070,6 +5080,13 @@ ${hostLine}`;
 
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
   observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
+    // 在组装本轮 system prompt 之前先把状态读成快照；section 只返回快照。
+    const preSessionId = resolveSessionId(payload);
+    const prePinned =
+      config.sessionId !== undefined &&
+      preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+    if (hers.has(preSessionId) || prePinned) statePromptSnapshot = buildStatePrompt();
+
     const decision = await next();
 
     try {
