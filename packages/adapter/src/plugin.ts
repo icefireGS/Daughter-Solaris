@@ -2336,11 +2336,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
       const dayStart = Date.parse(day + "T00:00:00+08:00");
 
-      // 账户余额：DSH 的用量账本（人民币）
+      // 账户余额 + 每次调用的实际扣费（DSH 用量账本）
       let balance: number | null = null;
+      let usageEvents: Array<{ ts: number; tokens: number; cost: number }> = [];
       try {
-        const usage = JSON.parse(await readFile(accountFile, "utf8")) as { lastBalance?: number };
+        const usage = JSON.parse(await readFile(accountFile, "utf8")) as {
+          lastBalance?: number;
+          events?: Array<{ ts?: number; tokens?: number; cost?: number }>;
+        };
         if (typeof usage.lastBalance === "number" && Number.isFinite(usage.lastBalance)) balance = usage.lastBalance;
+        if (Array.isArray(usage.events)) {
+          usageEvents = usage.events
+            .filter(
+              (item): item is { ts: number; tokens: number; cost: number } =>
+                typeof item.ts === "number" && typeof item.tokens === "number" && typeof item.cost === "number",
+            )
+            .map((item) => ({ ts: item.ts, tokens: item.tokens, cost: item.cost }));
+        }
       } catch {
         balance = null;
       }
@@ -2383,8 +2395,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       // 配置中途下调时，当天额度也跟着收紧
       if (state.limitYuan > DAILY_YUAN) state.limitYuan = DAILY_YUAN;
 
-      // 她今天用了多少 token（只算这条会话，不含其他 agent）
-      let tokensToday = 0;
+      // 把她的助手步按 turn 合起来，用“总 token 数 + 时间”去账本里配对，
+      // 配到就用账本里的真实 cost，不再用单价估算。
+      const groups = new Map<number, { tokens: number; last: number }>();
       const agent = herAgent();
       const session = agent?.session as
         | {
@@ -2399,12 +2412,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         for (const event of session.snapshotEvents(0, session.seq)) {
           if (event.type !== "assistant/message") continue;
           if (typeof event.time !== "number" || event.time < dayStart) continue;
-          const usage = (event.data as { usage?: { totalTokens?: number } } | undefined)?.usage;
-          if (typeof usage?.totalTokens === "number") tokensToday += usage.totalTokens;
+          const data = event.data as { usage?: { totalTokens?: number }; turn?: number } | undefined;
+          const tokens = data?.usage?.totalTokens;
+          if (typeof tokens !== "number") continue;
+          const turn = typeof data?.turn === "number" ? data.turn : 0;
+          const group = groups.get(turn) ?? { tokens: 0, last: 0 };
+          group.tokens += tokens;
+          group.last = Math.max(group.last, event.time);
+          groups.set(turn, group);
         }
       }
 
-      state.spentYuan = (tokensToday / 1_000_000) * CNY_PER_MTOKENS;
+      const usedEvents = new Set<number>();
+      let actualCost = 0;
+      let fallbackTokens = 0;
+      let matched = 0;
+      let unmatched = 0;
+      for (const group of groups.values()) {
+        const index = usageEvents.findIndex(
+          (item, i) =>
+            !usedEvents.has(i) &&
+            item.ts >= dayStart &&
+            item.tokens === group.tokens &&
+            Math.abs(item.ts - group.last) <= 20_000,
+        );
+        if (index >= 0) {
+          usedEvents.add(index);
+          actualCost += usageEvents[index]!.cost;
+          matched += 1;
+        } else {
+          fallbackTokens += group.tokens;
+          unmatched += 1;
+        }
+      }
+      state.spentYuan = actualCost + (fallbackTokens / 1_000_000) * CNY_PER_MTOKENS;
       const balanceCap = balance === null ? Number.POSITIVE_INFINITY : Math.max(0, balance);
       const remaining = Math.max(0, Math.min(state.limitYuan - state.spentYuan, balanceCap));
       const fullness = Math.max(0, Math.min(1, remaining / DAILY_YUAN));
@@ -2445,6 +2486,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           spentYuan: Number(state.spentYuan.toFixed(2)),
           remainingYuan: Number(remaining.toFixed(2)),
           fullness: Number(fullness.toFixed(3)),
+          matched,
+          unmatched,
+          actualYuan: Number(actualCost.toFixed(4)),
+          fallbackYuan: Number(((fallbackTokens / 1_000_000) * CNY_PER_MTOKENS).toFixed(4)),
         });
       }
     } catch {
