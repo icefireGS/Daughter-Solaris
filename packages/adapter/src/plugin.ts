@@ -1825,6 +1825,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         JSON.stringify({ event: result.event, intensity: result.intensity, why: result.why, at: Date.now() }),
         "utf8",
       ).catch(() => undefined);
+      // 评估刚结束就把状态快照刷新；即使 pre-step 已经先跑过，prompt 段也会拿到这一份。
+      statePromptSnapshot = buildStatePrompt();
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "appraised",
