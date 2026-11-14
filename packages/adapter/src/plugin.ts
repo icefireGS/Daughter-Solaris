@@ -2622,7 +2622,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }
   const allowanceFile = joinPath(homeDir, "memory", "allowance.json");
   const accountFile = joinPath(process.env.USERPROFILE ?? "", ".dsh", ".dshw-usage.json");
-  const DAILY_YUAN = Math.max(0.01, config.allowance?.dailyYuan ?? 6);
+  const DEFAULT_DAILY_YUAN = Math.max(0.01, config.allowance?.dailyYuan ?? 6);
+  const allowanceBaseFile = joinPath(homeDir, "memory", "allowance-config.json");
+  const readDailyYuan = async (): Promise<number> => {
+    try {
+      const raw = JSON.parse(await readFile(allowanceBaseFile, "utf8")) as { dailyYuan?: unknown };
+      const value = Number(raw.dailyYuan);
+      if (Number.isFinite(value) && value > 0) return Math.min(1000, Math.max(0.01, value));
+    } catch {
+      // 用默认
+    }
+    return DEFAULT_DAILY_YUAN;
+  };
   const CNY_PER_MTOKENS = Math.max(0.0001, config.allowance?.cnyPerMTokens ?? 0.04);
   let lastAllowanceAt = 0;
   let lastAllowanceFullness = -1;
@@ -2640,6 +2651,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     lastAllowanceAt = Date.now();
     try {
       const now = new Date();
+      const DAILY_YUAN = await readDailyYuan();
       const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
       const dayStart = Date.parse(day + "T00:00:00+08:00");
 

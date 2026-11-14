@@ -116,6 +116,80 @@ const topUpAllowance = (
   };
 };
 
+/** 网页改每日基础额度：写 allowance-config.json，并立即更新今天的额度。 */
+const setDailyBase = (
+  homeDir: string,
+  dailyYuan: number,
+): { baseYuan: number; limitYuan: number; spentYuan: number; remainingYuan: number; fullness: number } => {
+  const configPath = join(homeDir, "memory", "allowance-config.json");
+  const configTmp = configPath + ".tmp";
+  writeFileSync(configTmp, JSON.stringify({ dailyYuan }, null, 2), "utf8");
+  renameSync(configTmp, configPath);
+
+  const allowancePath = join(homeDir, "memory", "allowance.json");
+  let state: Record<string, unknown> = {};
+  try {
+    state = JSON.parse(readFileSync(allowancePath, "utf8")) as Record<string, unknown>;
+  } catch {
+    state = {};
+  }
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  if (String(state["day"] ?? "") !== today) {
+    state = {
+      day: today,
+      limitYuan: dailyYuan,
+      spentYuan: 0,
+      emptyAlerted: false,
+      balanceYuan: state["balanceYuan"] ?? null,
+      lowAlerted: false,
+      topUpYuan: 0,
+    };
+  }
+  const topUpYuan = Math.max(0, Number(state["topUpYuan"] ?? 0));
+  const spentYuan = Math.max(0, Number(state["spentYuan"] ?? 0));
+  const balanceYuan = typeof state["balanceYuan"] === "number" ? state["balanceYuan"] : null;
+  if (balanceYuan !== null && dailyYuan + topUpYuan > balanceYuan) {
+    throw new Error("账户余额不够这个每日基础额度（余额 ¥" + balanceYuan.toFixed(2) + "）");
+  }
+  const limitYuan = dailyYuan + topUpYuan;
+  const next = {
+    ...state,
+    limitYuan: Number(limitYuan.toFixed(4)),
+    emptyAlerted: false,
+  };
+  const tmp = allowancePath + ".tmp";
+  writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+  renameSync(tmp, allowancePath);
+  try {
+    const statePath = join(homeDir, "state.json");
+    const life = JSON.parse(readFileSync(statePath, "utf8").replace(/^﻿/, "")) as {
+      body?: { fullness?: number; [key: string]: unknown };
+      [key: string]: unknown;
+    };
+    life.body = {
+      ...(life.body ?? {}),
+      fullness: Math.max(0, Math.min(1, (limitYuan - spentYuan) / Math.max(0.01, dailyYuan))),
+    };
+    const stateTmp = statePath + ".tmp";
+    writeFileSync(stateTmp, JSON.stringify(life, null, 2), "utf8");
+    renameSync(stateTmp, statePath);
+  } catch {
+    // 状态文件写不了不影响额度
+  }
+  return {
+    baseYuan: Number(dailyYuan.toFixed(2)),
+    limitYuan: Number(limitYuan.toFixed(2)),
+    spentYuan: Number(spentYuan.toFixed(2)),
+    remainingYuan: Number(Math.max(0, limitYuan - spentYuan).toFixed(2)),
+    fullness: Number(Math.max(0, Math.min(1, (limitYuan - spentYuan) / Math.max(0.01, dailyYuan))).toFixed(3)),
+  };
+};
+
 const tailEvents = (homeDir: string, limit: number): Array<Record<string, unknown>> => {
   const path = join(homeDir, "log", "host.ndjson");
   if (!existsSync(path)) return [];
@@ -566,9 +640,11 @@ const PAGE = `<!DOCTYPE html>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a></div>
 <div class="grid" id="root"></div>
-<div class="card feed-card"><h2>投喂</h2>
-  <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="金额（元）"><button id="feedBtn">投喂</button></div>
+<div class="card feed-card"><h2>投喂 / 额度</h2>
+  <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="投喂金额（元）"><button id="feedBtn">投喂</button></div>
   <div id="feedMsg" class="muted feed-msg"></div>
+  <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="每日基础额度（元）"><button id="baseBtn">保存基础额度</button></div>
+  <div id="baseMsg" class="muted feed-msg"></div>
 </div>
 <div class="card history-card">
   <div class="history-head">
@@ -743,6 +819,39 @@ async function feedAllowance() {
 feedBtn?.addEventListener('click', () => void feedAllowance());
 feedInput?.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') void feedAllowance();
+});
+
+const baseBtn = document.getElementById('baseBtn');
+const baseInput = document.getElementById('baseAmount');
+const baseMsg = document.getElementById('baseMsg');
+async function setBaseAllowance() {
+  const dailyYuan = Number(baseInput && baseInput.value);
+  if (!Number.isFinite(dailyYuan) || dailyYuan < 0.01 || dailyYuan > 1000) {
+    if (baseMsg) baseMsg.textContent = '基础额度要在 0.01 到 1000 之间。';
+    return;
+  }
+  if (baseMsg) baseMsg.textContent = '保存中…';
+  try {
+    const res = await fetch(withToken('/api/allowance-base'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dailyYuan }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (baseMsg) baseMsg.textContent = data.error || '保存失败。';
+      return;
+    }
+    if (baseMsg) baseMsg.textContent = '基础额度已改为 ¥' + Number(data.baseYuan).toFixed(2) + '；今日额度 ¥' + data.limitYuan + '，饱腹 ' + Number(data.fullness).toFixed(2) + '。';
+    if (baseInput) baseInput.value = '';
+    void tick();
+  } catch (error) {
+    if (baseMsg) baseMsg.textContent = '保存失败：' + String(error).slice(0, 80);
+  }
+}
+baseBtn?.addEventListener('click', () => void setBaseAllowance());
+baseInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') void setBaseAllowance();
 });
 
 async function tick() {
@@ -1169,6 +1278,31 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
         } catch (error) {
           res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
+        }
+      });
+      return;
+    }
+    if (url.pathname === "/api/allowance-base" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 10_000) req.destroy();
+      });
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body) as { dailyYuan?: unknown };
+          const dailyYuan = Number(parsed.dailyYuan);
+          if (!Number.isFinite(dailyYuan) || dailyYuan < 0.01 || dailyYuan > 1000) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "每日基础额度要在 0.01 到 1000 之间" }));
+            return;
+          }
+          const result = setDailyBase(options.homeDir, Number(dailyYuan.toFixed(2)));
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: true, ...result }));
+        } catch (error) {
+          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
         }
       });
       return;
