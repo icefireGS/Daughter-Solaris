@@ -401,10 +401,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     | { compactNow?: (agent: unknown, signal: AbortSignal, commandId?: string) => Promise<unknown> }
     | undefined;
 
+  /** 今天的饭吃完没有。吃完就不投递、不叫醒，等她被投喂。 */
+  const allowanceDepleted = async (): Promise<boolean> => {
+    try {
+      const raw = JSON.parse(
+        await readFile(joinPath(homeDir, "memory", "allowance.json"), "utf8"),
+      ) as { day?: string; limitYuan?: number; spentYuan?: number };
+      const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
+      if (String(raw.day ?? "") !== today) return false;
+      const limit = Number(raw.limitYuan ?? 0);
+      const spent = Number(raw.spentYuan ?? 0);
+      return Number.isFinite(limit) && Number.isFinite(spent) && limit - spent <= 0.05;
+    } catch {
+      return false;
+    }
+  };
+
   /** 她不在内存里就 resume 回来（dsh-qqbot 的做法：只需 resumeSessionId）。 */
   const resumeHer = async (): Promise<
     { session: unknown; followup(message: unknown): void } | undefined
   > => {
+    if (await allowanceDepleted()) return undefined;
     const live = herAgent();
     if (live !== undefined) return live;
     if (config.sessionId === undefined) return undefined;
@@ -3207,6 +3224,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (qqConfig?.fatherId === message.userId) await fulfilTalkWants();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
+        if (await allowanceDepleted()) {
+          const heldParts = [
+            "（QQ 上" + senderLabel(message.userId, message.nickname ?? "他") + "说：" + described.text + "）",
+          ];
+          if (described.note !== "") heldParts.push(described.note);
+          if (described.refs.length > 0) heldParts.push("（有图片；醒来后要看就再让他发一次。）");
+          const held = heldParts.join("\n");
+          pendingQq.push({ text: held, at: Date.now() });
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "qq-held-empty",
+            from: message.nickname ?? message.userId,
+            chars: described.text.length,
+          });
+          return true;
+        }
         const privateThread = threadOf(message);
         const privatePrior = priorOf(privateThread, 4);
         rememberAppraisal({
@@ -3981,6 +4014,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         shouldWake: async () => {
           if (config.forceWake === true) return true;
           if (isFixedSleep()) return false;
+          if (await allowanceDepleted()) return false;
           // 冷却以持久化为准：多实例/重载都不会绕过
           const cooldownMs = Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 60_000;
           let lastWakeAt = (globalThis as unknown as { __solarisLastWake?: number }).__solarisLastWake ?? 0;

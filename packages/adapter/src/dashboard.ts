@@ -628,6 +628,7 @@ function render(s) {
       '</span>',
   );
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
+  if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">粮仓空了 · 假死</span>');
   if (r.pendingFeel) status.push('<span class="pill warn">待 feel</span>');
   if (r.pendingQq > 0) status.push('<span class="pill warn">排队 ' + r.pendingQq + '</span>');
 
