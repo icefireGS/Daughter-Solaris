@@ -374,6 +374,7 @@ const toolUsageOf = (homeDir: string): Record<string, unknown> => {
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const stats = new Map<string, { name: string; today: number; total: number; lastAt: number }>();
+  const knownTools = new Set<string>(PLUGIN_TOOL_NAMES);
   for (const name of PLUGIN_TOOL_NAMES) stats.set(name, { name, today: 0, total: 0, lastAt: 0 });
   let firstAt = 0;
   try {
@@ -388,8 +389,9 @@ const toolUsageOf = (homeDir: string): Record<string, unknown> => {
       }
       if (event["event"] !== "tool-call") continue;
       const name = String(event["name"] ?? "");
-      if (name === "") continue;
-      const entry = stats.get(name) ?? { name, today: 0, total: 0, lastAt: 0 };
+      if (name === "" || !knownTools.has(name)) continue;
+      const entry = stats.get(name);
+      if (entry === undefined) continue;
       entry.total += 1;
       const ts = Date.parse(String(event["ts"] ?? ""));
       if (Number.isFinite(ts)) {
