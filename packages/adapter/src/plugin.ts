@@ -2701,6 +2701,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       let state = await readAllowance();
       if (state === null || state.day !== day) {
+        // 新的一天：额度重置时，收图开关也恢复默认打开。
+        if (imagePrefs.group !== true || imagePrefs.private !== true) {
+          imagePrefs = { group: true, private: true };
+          await saveImagePrefs();
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "image-prefs-reset",
+            day,
+          });
+        }
         const limitYuan = balance === null ? DAILY_YUAN : Math.max(0, Math.min(DAILY_YUAN, balance));
         state = {
           day,
