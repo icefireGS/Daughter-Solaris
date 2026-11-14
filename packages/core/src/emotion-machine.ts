@@ -218,26 +218,27 @@ export function bodyDrift(
 ): EmotionState {
   if (hours <= 0) return state;
 
-  let { irritation, valence, anxiety, energy } = state;
+  let { irritation, valence, anxiety, energy, security } = state;
 
-  // 饿（饱 < 0.3）：脾气变差
-  if (body.fullness < 0.3) irritation += 0.08 * hours;
+  // 不是只有“饿到 0.3 / 累到 0.7”才影响情绪：
+  // 半饱、中等疲劳就应该开始有感觉，否则身体对情绪几乎不可见。
+  const hunger = clamp((0.6 - body.fullness) / 0.6, 0, 1);
+  const tiredness = clamp((body.fatigue - 0.3) / 0.7, 0, 1);
+  const stamina = body.stamina ?? 0.5;
+  const weakness = clamp((0.5 - stamina) / 0.5, 0, 1);
 
-  // 累（累 > 0.7）：高兴不起来，也更容易不安
-  if (body.fatigue > 0.7) {
-    valence -= 0.05 * hours;
-    anxiety += 0.03 * hours;
-    irritation += 0.02 * hours;
-  }
+  irritation += (0.08 * hunger + 0.06 * tiredness) * hours;
+  valence -= (0.1 * hunger + 0.1 * tiredness + 0.05 * weakness) * hours;
+  anxiety += (0.05 * hunger + 0.04 * tiredness + 0.03 * weakness) * hours;
+  security -= (0.03 * hunger + 0.02 * tiredness) * hours;
 
   // 精力跟着身体走：体力高、疲劳低时回得快，反之被拖下去
-  const stamina = body.stamina ?? 0.5;
   const target = clamp(
-    0.15 + 0.85 * stamina * (1 - 0.55 * body.fatigue) * (0.6 + 0.4 * body.fullness),
+    0.15 + 0.85 * stamina * (1 - 0.65 * body.fatigue) * (0.45 + 0.55 * body.fullness),
     0,
     1,
   );
-  energy += (target - energy) * Math.min(0.5, 0.35 * hours);
+  energy += (target - energy) * Math.min(0.5, 0.45 * hours);
 
   // 深夜（23 点到凌晨 5 点）：精力往下掉
   if (body.hour >= 23 || body.hour < 5) energy -= 0.04 * hours;
@@ -247,6 +248,7 @@ export function bodyDrift(
     irritation: clamp(irritation, 0, 1),
     valence: clamp(valence, -1, 1),
     anxiety: clamp(anxiety, 0, 1),
+    security: clamp(security, 0, 1),
     energy: clamp(energy, 0, 1),
   };
 }

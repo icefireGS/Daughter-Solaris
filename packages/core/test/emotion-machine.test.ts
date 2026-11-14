@@ -99,6 +99,14 @@ describe("身体拖着情绪", () => {
     expect(tired.anxiety).toBeGreaterThan(calm.anxiety);
   });
 
+  it("中等疲劳和半饱就会影响情绪，不是只有极端值", () => {
+    const calm = { ...EMOTION_BASELINE, energy: 0.7 };
+    const after = bodyDrift(calm, { fullness: 0.5, fatigue: 0.6, hour: 12, stamina: 0.7 }, 2);
+    expect(after.irritation).toBeGreaterThan(calm.irritation + 0.03);
+    expect(after.valence).toBeLessThan(calm.valence - 0.05);
+    expect(after.anxiety).toBeGreaterThan(calm.anxiety);
+  });
+
   it("体力低、疲劳高会把精力拖下去", () => {
     const calm = { ...EMOTION_BASELINE, energy: 0.8 };
     const low = bodyDrift(calm, { fullness: 1, fatigue: 0.8, hour: 12, stamina: 0.2 }, 2);

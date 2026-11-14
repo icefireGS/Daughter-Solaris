@@ -204,10 +204,14 @@ export async function advanceBody(
   const sleeping = hour < 7 || hour >= 23;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
+  // 正常人的饱腹是吃饭回、活动掉，不是只掉不回。
+  const mealWindow = (hour >= 7 && hour < 9) || (hour >= 12 && hour < 14) || (hour >= 18 && hour < 20);
+  const eating = mealWindow && body.fullness < 0.72;
+
   const next: BodyState = {
-    fullness: clamp01(body.fullness + (sleeping ? 0.06 : -0.035) * hours),
-    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : 0.05) * hours),
-    stamina: clamp01(body.stamina + (sleeping ? 0.08 : -0.02) * hours),
+    fullness: clamp01(body.fullness + (eating ? 0.12 : sleeping ? -0.005 : -0.035) * hours),
+    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : eating ? -0.02 : 0.05) * hours),
+    stamina: clamp01(body.stamina + (sleeping ? 0.08 : eating ? 0.01 : -0.02) * hours),
     since: now.toISOString(),
   };
 
