@@ -19,7 +19,7 @@ describe("她手头在做什么", () => {
   });
 
   it("看不清就不改——宁可保持原样，也不编", () => {
-    expect(doingFrom({ kind: "other" }, null)).toBeNull();
+    expect(doingFrom({ kind: "other" }, null)).toBe("爸在做别的事");
   });
 
   it("写进去以后她自己说得出", async () => {

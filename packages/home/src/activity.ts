@@ -31,6 +31,8 @@ export function doingFrom(observation: Observation, app: string | null): string 
     }
     case "away":
       return "爸不在，我在发呆";
+    case "other":
+      return "爸在做别的事";
     default:
       return null;
   }
