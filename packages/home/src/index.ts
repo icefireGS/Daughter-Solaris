@@ -300,6 +300,7 @@ export {
   feelEventScaled,
   readEmotion,
   recoverBodyFromFaint,
+  recoverBodyFromRest,
   saveEmotion,
   syncMoodFromEmotion,
   tickEmotion,

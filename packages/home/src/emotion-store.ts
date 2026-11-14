@@ -281,6 +281,37 @@ export async function syncMoodFromEmotion(
   return { changed: true };
 }
 
+/** 小憩醒来：按休息时长折算恢复体力、退掉疲劳；饱腹不变。 */
+export async function recoverBodyFromRest(
+  fs: FileSystemPort,
+  homeDir: string,
+  factor: number,
+  now: Date = new Date(),
+): Promise<{ body: BodyState }> {
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const f = Math.max(0, Math.min(1, factor));
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const body: BodyState = state.body ?? {
+    stamina: 0.5,
+    fullness: 0.7,
+    fatigue: 0.1,
+    since: now.toISOString(),
+  };
+  const next: BodyState = {
+    stamina: clamp01(body.stamina + 0.35 * f),
+    fullness: body.fullness,
+    fatigue: clamp01(body.fatigue - 0.35 * f),
+    since: now.toISOString(),
+  };
+  await store.save({
+    ...state,
+    body: next,
+    runtime: { ...state.runtime, last_tick: now.toISOString() },
+  } as State);
+  return { body: next };
+}
+
 /** 晕厥醒来：体力回来、疲劳退掉、两小时没吃东西肚子空一点。 */
 export async function recoverBodyFromFaint(
   fs: FileSystemPort,

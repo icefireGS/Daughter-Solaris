@@ -276,6 +276,15 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     allowance = null;
   }
 
+  let restLeftMin: number | null = null;
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "memory", "rest.json"), "utf8")) as { until?: unknown };
+    const until = Number(raw.until);
+    if (Number.isFinite(until) && until > Date.now()) restLeftMin = Math.ceil((until - Date.now()) / 60_000);
+  } catch {
+    restLeftMin = null;
+  }
+
   let imagePrefs = { group: true, private: true };
   try {
     const raw = JSON.parse(readFileSync(join(home, "memory", "image-prefs.json"), "utf8")) as {
@@ -390,6 +399,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       wakeAgeMin: runtime.lastWake > 0 ? Math.round((now - runtime.lastWake) / 60_000) : null,
       imageGroup: imagePrefs.group,
       imagePrivate: imagePrefs.private,
+      restLeftMin,
       lastTalkMin: (() => {
         const raw = (state as { runtime?: { last_inbound_at?: unknown } }).runtime?.last_inbound_at;
         const at = Date.parse(String(raw ?? ""));
@@ -519,6 +529,7 @@ const PLUGIN_TOOL_NAMES = [
   "group_appraise",
   "observe",
   "set_image_receiving",
+  "take_rest",
   "qq_reply",
   "list_stickers",
   "save_sticker",
@@ -845,6 +856,7 @@ function render(s) {
       '</span>',
   );
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
+  if (r.restLeftMin !== null) status.push('<span class="pill warn">小憩中 · 剩 ' + r.restLeftMin + ' 分</span>');
   if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">粮仓空了 · 假死</span>');
   if (r.pendingFeel) status.push('<span class="pill warn">待 feel</span>');
   if (r.pendingQq > 0) status.push('<span class="pill warn">排队 ' + r.pendingQq + '</span>');
@@ -873,6 +885,7 @@ function render(s) {
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
       row('收图', '群图' + (r.imageGroup ? '开' : '关') + ' / 私聊图' + (r.imagePrivate ? '开' : '关')) +
+      row('休息', r.restLeftMin === null ? '没在休息' : '小憩中 · 剩 ' + r.restLeftMin + ' 分钟') +
       '</div>',
 
     '<div class="card"><h2>人格刻度</h2>' +

@@ -320,6 +320,8 @@ export interface ToolExtras {
   onObserve?: () => Promise<string>;
   /** 收图开关：group 群图，private 私聊图。 */
   onSetImageReceiving?: (prefs: { group?: boolean; private?: boolean }) => Promise<string>;
+  /** 小憩：按分钟休息，期间不投递。 */
+  onRest?: (minutes: number) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
@@ -943,6 +945,28 @@ export async function registerHerTools(
             return { text: "要告诉我 group 或 private 开还是关。" };
           }
           return { text: await onSetImageReceiving(prefs) };
+        },
+      }),
+    );
+  }
+
+  if (extras.onRest !== undefined) {
+    const onRest = extras.onRest;
+    registerWrapped(
+      defineTool({
+        name: "take_rest",
+        description:
+          "累了可以小憩一会，minutes 1~120，默认 30。休息期间不收消息、不被叫醒；醒来按实际时长恢复体力和情绪。",
+        parameters: {
+          minutes: { type: "number", description: "休息几分钟，1~120，默认 30" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const minutes = Number(args.minutes ?? 30);
+          if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) {
+            return { text: "休息时间要在 1 到 120 分钟之间。" };
+          }
+          return { text: await onRest(Math.round(minutes)) };
         },
       }),
     );

@@ -120,6 +120,7 @@ import {
   tickEmotion,
   readEmotion,
   recoverBodyFromFaint,
+  recoverBodyFromRest,
   touchTalk,
   whoIs,
   writeDiary,
@@ -527,14 +528,76 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return found;
   };
 
-  /** 每日固定睡眠窗口内：不叫醒、不投递。 */
+  const restFile = joinPath(homeDir, "memory", "rest.json");
+  interface RestState {
+    until: number;
+    startedAt: number;
+    minutes: number;
+  }
+  const readRest = (): RestState | null => {
+    try {
+      const raw = JSON.parse(readFileSync(restFile, "utf8")) as Partial<RestState>;
+      if (typeof raw.until !== "number" || raw.until <= Date.now()) return null;
+      return {
+        until: raw.until,
+        startedAt: typeof raw.startedAt === "number" ? raw.startedAt : Date.now(),
+        minutes: typeof raw.minutes === "number" ? raw.minutes : 0,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const isResting = (): boolean => readRest() !== null;
+
+  /** 每日固定睡眠窗口内，或她自己在小憩：不叫醒、不投递。 */
   const isFixedSleep = (now: Date = new Date()): boolean => {
+    if (isResting()) return true;
     if (config.life?.fixedSleep === false) return false;
     const start = config.life?.sleepStartHour ?? 2;
     const end = config.life?.sleepEndHour ?? 6;
     if (start === end) return false;
     const hour = shanghaiHour(now);
     return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+  };
+
+  const startRest = async (minutes: number): Promise<string> => {
+    const safe = Math.max(1, Math.min(120, Math.round(minutes)));
+    if (isResting()) {
+      const current = readRest();
+      return current === null ? "已经在休息了。" : "已经在休息，还剩 " + Math.ceil((current.until - Date.now()) / 60_000) + " 分钟。";
+    }
+    const now = Date.now();
+    await writeFile(
+      restFile,
+      JSON.stringify({ until: now + safe * 60_000, startedAt: now, minutes: safe }, null, 2),
+      "utf8",
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "rest-start",
+      minutes: safe,
+    });
+    return "去休息 " + safe + " 分钟。休息期间不收消息、不叫醒；醒来会按时间恢复体力和情绪。";
+  };
+
+  const restTick = async (): Promise<void> => {
+    try {
+      const raw = JSON.parse(await readFile(restFile, "utf8")) as Partial<RestState>;
+      if (typeof raw.until !== "number" || raw.until > Date.now()) return;
+      await unlink(restFile).catch(() => undefined);
+      const minutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
+      const factor = minutes / 120;
+      await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
+      await recoverBodyFromRest(nodeFileSystem, homeDir, factor).catch(() => undefined);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "rest-end",
+        minutes,
+        factor: Number(factor.toFixed(3)),
+      });
+    } catch {
+      // 没有 rest.json 或已经结算
+    }
   };
 
   const flushQq = async (): Promise<void> => {
@@ -3041,6 +3104,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每日固定睡眠：醒来时回一点孤独、掉一点崩溃值（每天一次）。 */
   const dailySleepTick = async (): Promise<void> => {
     try {
+      if (isResting()) return;
       const now = new Date();
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
       const marker = joinPath(homeDir, "memory", ".daily-sleeping");
@@ -3880,6 +3944,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 重读失败不影响这次工具调用
         }
       },
+      onRest: async (minutes: number) => {
+        const text = await startRest(minutes);
+        onActionOutcome("take_rest", "ok", { minutes });
+        return text;
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
@@ -4178,6 +4247,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await restTick().catch(() => undefined);
           await refreshAllowance().catch(() => undefined);
           await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
