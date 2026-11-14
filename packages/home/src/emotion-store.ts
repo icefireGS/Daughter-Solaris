@@ -117,7 +117,8 @@ export async function tickEmotion(
 
   // 随时间衰减 + 耦合反馈（半衰期约 4.6 小时；孤独不衰减）
   const stepHours = current.at > 0 ? Math.max(0, Math.min((now.getTime() - current.at) / 3_600_000, 12)) : 0;
-  let next = tick(current, now.getTime());
+  const tickBaseline = await readBaseline(fs, homeDir);
+  let next = tick(current, now.getTime(), undefined, tickBaseline);
 
   // 隔离漂移：安静超过 3 小时后，孤独按小时慢慢涨
   const lastInbound = await lastInboundAt(fs, homeDir).catch(() => null);

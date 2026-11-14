@@ -20,6 +20,14 @@ describe("情绪状态机", () => {
     expect(later.anxiety).toBeGreaterThan(0.1);
   });
 
+  it("焦虑/烦躁回落到基线，不是归零", () => {
+    const baseline = { ...EMOTION_BASELINE, anxiety: 0.12, irritation: 0.07 };
+    const empty = { ...EMOTION_BASELINE, anxiety: 0, irritation: 0, at: T0 };
+    const later = decay(empty, T0 + 24 * 3_600_000, baseline);
+    expect(later.anxiety).toBeGreaterThan(0.09);
+    expect(later.irritation).toBeGreaterThan(0.05);
+  });
+
   it("焦虑高会推高烦躁、拖低体力（反馈回路）", () => {
     const anxious = { ...EMOTION_BASELINE, anxiety: 0.9, irritation: 0, energy: 0.8, at: T0 };
     const next = tick(anxious, T0 + 2 * 3_600_000);

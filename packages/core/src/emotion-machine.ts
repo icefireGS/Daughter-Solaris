@@ -82,8 +82,9 @@ export function decay(
 
   return {
     ...state,
-    anxiety: state.anxiety * fade,
-    irritation: state.irritation * fade,
+    // 焦虑/烦躁不是每次都归零：回到她自己的平时水平（正常人有低背景值）
+    anxiety: drift(state.anxiety, baseline.anxiety),
+    irritation: drift(state.irritation, baseline.irritation),
     // 孤独不随时间消解：没人理就是没人理，久了只会更闷（由 left-long/隔离漂移推高）
     loneliness: state.loneliness,
     valence: drift(state.valence, baseline.valence),
@@ -226,6 +227,7 @@ export function bodyDrift(
   if (body.fatigue > 0.7) {
     valence -= 0.05 * hours;
     anxiety += 0.03 * hours;
+    irritation += 0.02 * hours;
   }
 
   // 精力跟着身体走：体力高、疲劳低时回得快，反之被拖下去
