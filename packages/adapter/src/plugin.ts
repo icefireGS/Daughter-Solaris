@@ -382,16 +382,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const agentRoots = (service: unknown): LiveAgent[] => {
     if (service === null || typeof service !== "object") return [];
     const any = service as Record<string, unknown>;
-    try {
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "agents-shape",
-        keys: Object.keys(any).slice(0, 30),
-        proto: Object.getOwnPropertyNames(Object.getPrototypeOf(any)).slice(0, 30),
-      });
-    } catch {
-      // 诊断不阻塞
-    }
     for (const name of ["roots", "list", "all", "values"]) {
       const method = any[name];
       if (typeof method !== "function") continue;
