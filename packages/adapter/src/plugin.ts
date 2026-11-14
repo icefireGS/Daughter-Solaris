@@ -3695,6 +3695,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "身体刻度 0~1：体力越高越有劲，饱腹越高越不饿，疲劳越高越累。",
         "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
         "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
+        "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
+        "不做事、只是待着时，消耗很少。",
       ];
       try {
         const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {
