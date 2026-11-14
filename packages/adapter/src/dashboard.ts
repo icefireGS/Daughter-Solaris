@@ -418,6 +418,7 @@ const PAGE = `<!DOCTYPE html>
   .detail-stats { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
   .detail-chart { width:100%; }
   .detail-chart svg { width:100%; height:280px; display:block; }
+  .chart-tip { position:fixed; z-index:50; pointer-events:none; display:none; background:#0b101a; border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; color:var(--text); white-space:nowrap; box-shadow:0 4px 14px #0008; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
@@ -556,7 +557,7 @@ function spark(samples, key, color, min, max) {
     const y = H - pad - Math.max(0, Math.min(1, ratio)) * (H - pad * 2);
     return x.toFixed(2) + ',' + y.toFixed(2);
   }).join(' ');
-  return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
+  return '<svg class="spark" data-key="' + key + '" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>';
 }
 
 const BODY_KEYS = ['stamina', 'fullness', 'fatigue'];
@@ -582,6 +583,75 @@ function clockTime(ms) {
   return ms ? new Date(ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
 }
 
+let sparkSeries = {};
+let detailChartState = null;
+const chartTip = document.createElement('div');
+chartTip.className = 'chart-tip';
+document.body.appendChild(chartTip);
+
+function showTip(text, event) {
+  chartTip.textContent = text;
+  chartTip.style.display = 'block';
+  chartTip.style.left = Math.min(window.innerWidth - 210, event.clientX + 14) + 'px';
+  chartTip.style.top = Math.max(8, event.clientY - 34) + 'px';
+}
+
+function hideTip() {
+  chartTip.style.display = 'none';
+}
+
+function bindSparkCharts() {
+  document.querySelectorAll('svg.spark').forEach((svg) => {
+    const key = svg.dataset.key;
+    const series = sparkSeries[key];
+    if (!series || series.samples.length < 2) return;
+    svg.addEventListener('mousemove', (event) => {
+      const rect = svg.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+      const index = Math.round(ratio * (series.samples.length - 1));
+      const sample = series.samples[index];
+      if (!sample) return;
+      showTip(timeLabel(sample.ts) + ' · ' + series.label + ' ' + fixed(sample[key]), event);
+    });
+    svg.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function bindDetailChart(state) {
+  const svg = document.getElementById('detail-svg');
+  if (!svg || state.samples.length < 2) return;
+  const guide = document.getElementById('detail-guide');
+  const dot = document.getElementById('detail-dot');
+  svg.addEventListener('mousemove', (event) => {
+    const rect = svg.getBoundingClientRect();
+    const px = ((event.clientX - rect.left) / Math.max(1, rect.width)) * state.W;
+    const ratio = Math.max(0, Math.min(1, (px - state.L) / (state.W - state.L - state.R)));
+    const index = Math.round(ratio * (state.samples.length - 1));
+    const sample = state.samples[index];
+    if (!sample) return;
+    const x = state.L + (index / (state.samples.length - 1)) * (state.W - state.L - state.R);
+    const y = state.T + (1 - (Number(sample[state.key]) - state.min) / (state.max - state.min)) * (state.H - state.T - state.B);
+    if (guide) {
+      guide.setAttribute('x1', String(x));
+      guide.setAttribute('x2', String(x));
+      guide.setAttribute('y1', String(state.T));
+      guide.setAttribute('y2', String(state.H - state.B));
+      guide.setAttribute('opacity', '0.7');
+    }
+    if (dot) {
+      dot.setAttribute('cx', String(x));
+      dot.setAttribute('cy', String(y));
+      dot.setAttribute('opacity', '1');
+    }
+    showTip(timeLabel(sample.ts) + ' · ' + state.label + ' ' + fixed(sample[state.key]), event);
+  });
+  svg.addEventListener('mouseleave', () => {
+    hideTip();
+    if (guide) guide.setAttribute('opacity', '0');
+    if (dot) dot.setAttribute('opacity', '0');
+  });
+}
+
 function countsLine(c) {
   return '<div class="hcounts">今天：feel ' + (c.feel || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
 }
@@ -591,6 +661,7 @@ function renderDetail(stat, h) {
   const min = stat.key === 'valence' ? -1 : 0;
   const max = 1;
   const samples = h.samples || [];
+  const state = { W, H, L, R, T, B, min, max, key: stat.key, label: stat.label, samples };
   if (samples.length < 2) return '<div class="muted">样本还不够</div>' + countsLine(h.counts || {});
   const n = samples.length;
   const x = (i) => L + (i / (n - 1)) * (W - L - R);
@@ -625,14 +696,17 @@ function renderDetail(stat, h) {
   const change = stat.change >= 0 ? '+' + fixed(stat.change) : fixed(stat.change);
 
   const svg =
-    '<div class="detail-chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
+    '<div class="detail-chart"><svg id="detail-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
     grid + yLabels + xLabels +
     '<path d="' + area + '" fill="' + color + '" opacity="0.12"/>' +
     '<polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/>' +
     '<circle cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="4" fill="' + color + '"/>' +
     '<text x="' + (lastX - 8) + '" y="' + (lastY - 10) + '" fill="' + color + '" font-size="12" text-anchor="end">' + fixed(last) + '</text>' +
+    '<line id="detail-guide" x1="' + L + '" y1="' + T + '" x2="' + L + '" y2="' + (H - B) + '" stroke="#7f93b3" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+    '<circle id="detail-dot" cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="5" fill="' + color + '" stroke="#0e1420" stroke-width="2" opacity="0"/>' +
     '</svg></div>';
 
+  detailChartState = state;
   return '<div class="detail-head"><div><span class="detail-label">' + stat.label + '</span><span class="detail-value">' + fixed(last) + '</span></div>' +
     '<div class="detail-stats">最低 ' + fixed(stat.min) + ' · 最高 ' + fixed(stat.max) + ' · 均值 ' + fixed(stat.avg) + ' · 变化 ' + change + '</div></div>' +
     svg + countsLine(h.counts || {});
@@ -644,17 +718,22 @@ function renderHistory(h) {
     const stat = stats.find((item) => item.key === historyDim);
     if (stat) {
       $('hist').innerHTML = renderDetail(stat, h);
+      bindDetailChart(detailChartState);
       return;
     }
   }
   const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
-  const rows = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key))).map(x => {
+  const visible = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key)));
+  sparkSeries = {};
+  for (const item of visible) sparkSeries[item.key] = { samples: h.samples || [], label: item.label };
+  const rows = visible.map(x => {
     const change = x.change >= 0 ? '+' + fixed(x.change) : fixed(x.change);
     return '<div class="hrow"><span class="hb">' + x.label + '</span>' +
       spark(h.samples, x.key, colors[x.key], x.key === 'valence' ? -1 : 0, 1) +
       '<span class="hstat">' + fixed(x.min) + '~' + fixed(x.max) + ' · 均 ' + fixed(x.avg) + ' · <span style="color:' + (x.change >= 0 ? 'var(--green)' : 'var(--red)') + '">' + change + '</span></span></div>';
   }).join('');
   $('hist').innerHTML = rows + countsLine(h.counts || {});
+  bindSparkCharts();
 }
 
 const HISTORY = __HISTORY__;
