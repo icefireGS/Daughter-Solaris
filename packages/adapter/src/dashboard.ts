@@ -624,7 +624,11 @@ const PAGE = `<!DOCTYPE html>
   .events details[open] summary::before { content:'▾ '; }
   .events summary b { color:var(--text); font-weight:500; }
   .events .evp { color:var(--dim); }
-  .events .evd { color:var(--dim); font-size:11px; line-height:1.5; margin:4px 0 0 14px; white-space:pre-wrap; }
+  .events .evd { margin:6px 0 2px 16px; font-size:11px; line-height:1.55; }
+  .events .evd .field { display:grid; grid-template-columns:130px minmax(0,1fr); gap:10px; padding:3px 0; border-bottom:1px solid #1a263b; }
+  .events .evd .field:last-child { border-bottom:0; }
+  .events .evd .fk { color:#7e8da8; }
+  .events .evd .fv { color:#c7d2e4; white-space:pre-wrap; word-break:break-word; }
   .meter { font-size:28px; font-weight:600; }
   .muted { color:var(--dim); font-size:12px; }
   .hist .hrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
@@ -742,6 +746,9 @@ function renderTurns(s) {
 }
 
 function render(s) {
+  const openEvents = new Set(
+    [...document.querySelectorAll('.events details.ev[open]')].map((el) => el.dataset.key),
+  );
   const e = s.emotion, b = s.body, c = s.collapse, r = s.runtime;
   const mood = (s.mood || []).join('、') || '—';
   const status = [];
@@ -800,18 +807,19 @@ function render(s) {
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
-      s.events.map(ev => {
-        const entries = Object.entries(ev).filter(([key]) => key !== 'ts' && key !== 'event');
-        const detail = entries
-          .map(([key, value]) => key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
-          .join(' · ');
-        const preview = entries
-          .slice(0, 3)
-          .map(([key, value]) => key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
-          .join(' · ');
-        return '<details class="ev"><summary><span>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) +
-          '</span> <b>' + (ev.event || '?') + '</b> <span class="evp">' + escapeHtml(preview) +
-          '</span></summary><div class="evd">' + escapeHtml(detail || '—') + '</div></details>';
+      s.events.map((ev, index) => {
+        const key = String(ev.ts || '') + '|' + String(ev.event || '') + '|' + index;
+        const fields = Object.entries(ev)
+          .filter(([name]) => name !== 'ts' && name !== 'event')
+          .map(([name, value]) => '<div class="field"><span class="fk">' + escapeHtml(name) +
+            '</span><span class="fv">' + escapeHtml(typeof value === 'string' ? value : JSON.stringify(value, null, 2)) +
+            '</span></div>')
+          .join('');
+        return '<details class="ev" data-key="' + escapeHtml(key) + '"' + (openEvents.has(key) ? ' open' : '') +
+          '><summary><span>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) +
+          '</span> <b>' + (ev.event || '?') + '</b></summary><div class="evd">' +
+          (fields || '<div class="field"><span class="fk">—</span><span class="fv"></span></div>') +
+          '</div></details>';
       }).join('') +
       '</div></div>',
 
