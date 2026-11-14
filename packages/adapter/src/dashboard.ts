@@ -1096,17 +1096,28 @@ function bindDetailChart(state) {
   const guide = document.getElementById('detail-guide');
   const dot = document.getElementById('detail-dot');
   svg.addEventListener('mousemove', (event) => {
-    const rect = svg.getBoundingClientRect();
-    const px = ((event.clientX - rect.left) / Math.max(1, rect.width)) * state.W;
-    const ratio = Math.max(0, Math.min(1, (px - state.L) / (state.W - state.L - state.R)));
+    const ctm = svg.getScreenCTM();
+    let plotX = 0;
+    if (ctm !== null) {
+      const point = svg.createSVGPoint();
+      point.x = event.clientX;
+      point.y = event.clientY;
+      plotX = point.matrixTransform(ctm.inverse()).x;
+    } else {
+      const rect = svg.getBoundingClientRect();
+      plotX = ((event.clientX - rect.left) / Math.max(1, rect.width)) * state.W;
+    }
+    plotX = Math.max(state.L, Math.min(state.W - state.R, plotX));
+    const ratio = Math.max(0, Math.min(1, (plotX - state.L) / (state.W - state.L - state.R)));
     const index = Math.round(ratio * (state.samples.length - 1));
     const sample = state.samples[index];
     if (!sample) return;
     const x = state.L + (index / (state.samples.length - 1)) * (state.W - state.L - state.R);
     const y = state.T + (1 - (Number(sample[state.key]) - state.min) / (state.max - state.min)) * (state.H - state.T - state.B);
     if (guide) {
-      guide.setAttribute('x1', String(x));
-      guide.setAttribute('x2', String(x));
+      // 竖线贴着鼠标；圆点仍落在最近的采样点上。
+      guide.setAttribute('x1', String(plotX));
+      guide.setAttribute('x2', String(plotX));
       guide.setAttribute('y1', String(state.T));
       guide.setAttribute('y2', String(state.H - state.B));
       guide.setAttribute('opacity', '0.7');
