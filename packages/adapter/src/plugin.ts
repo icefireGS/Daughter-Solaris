@@ -1668,6 +1668,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     void writeFile(pendingFeelFile, "", "utf8").catch(() => undefined);
   };
 
+  // 评估进行中：回复类工具会等它结束，避免先发后评估
+  let feelRunning = false;
+  let feelWaiters: Array<() => void> = [];
+  const waitForFeel = (): Promise<void> => {
+    if (!feelRunning) return Promise.resolve();
+    return new Promise((resolve) => feelWaiters.push(resolve));
+  };
+  const finishFeel = (): void => {
+    feelRunning = false;
+    const waiters = feelWaiters;
+    feelWaiters = [];
+    for (const resolve of waiters) resolve();
+  };
+
   /**
    * 独立评估器拿到的上下文：
    * 只给「这一次事件」和同一线程里对方之前说的话，
@@ -3423,6 +3437,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       resolveImage,
       recentImageLabels,
       hasPendingFeel: () => pendingFeelAt > 0,
+      isFeelRunning: () => feelRunning,
+      waitForFeel,
       onActionOutcome: (tool: string, outcome: "ok" | "failed", detail: Record<string, unknown>) =>
         onActionOutcome(tool, outcome, detail),
       onWonder: async (topic: string) => {
@@ -3449,51 +3465,57 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return result;
       },
       onFeel: async () => {
-        const hadEvent = pendingAppraisal !== null;
-        const result = await appraisePending();
-        lastSelfFeelAt = Date.now();
-        void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
-        clearPendingFeel();
+        feelRunning = true;
+        try {
+          const hadEvent = pendingAppraisal !== null;
+          const result = await appraisePending();
+          lastSelfFeelAt = Date.now();
+          void writeFile(lastFeelFile, String(lastSelfFeelAt), "utf8").catch(() => undefined);
+          clearPendingFeel();
 
-        if (!hadEvent) return "现在没有新的对方消息需要评估。";
-        if (result === null) {
+          if (!hadEvent) return "现在没有新的对方消息需要评估。";
+          if (result === null) {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "appraise-failed",
+            });
+            return "独立评估没跑成，这次先不算。";
+          }
+
+          const after = await readEmotion(nodeFileSystem, homeDir, new Date());
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
-            event: "appraise-failed",
+            event: "self-feel",
+            what: result.event,
+            intensity: result.intensity,
+            why: result.why.slice(0, 40),
+            by: "independent",
           });
-          return "独立评估没跑成，这次先不算。";
-        }
+          const n = (value: number): string => value.toFixed(2);
+          return (
+            "独立评估：" +
+            result.event +
+            "（强度 " +
+            result.intensity.toFixed(2) +
+            "）" +
+            (result.why === "" ? "" : "——" + result.why) +
+            "。现在：愉悦 " +
+            n(after.valence) +
+            " / 精力 " +
+            n(after.energy) +
+            " / 焦虑 " +
+            n(after.anxiety) +
+            " / 烦躁 " +
+            n(after.irritation) +
+            " / 孤独 " +
+            n(after.loneliness) +
+            " / 安心 " +
+            n(after.security)
+          );
 
-        const after = await readEmotion(nodeFileSystem, homeDir, new Date());
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "self-feel",
-          what: result.event,
-          intensity: result.intensity,
-          why: result.why.slice(0, 40),
-          by: "independent",
-        });
-        const n = (value: number): string => value.toFixed(2);
-        return (
-          "独立评估：" +
-          result.event +
-          "（强度 " +
-          result.intensity.toFixed(2) +
-          "）" +
-          (result.why === "" ? "" : "——" + result.why) +
-          "。现在：愉悦 " +
-          n(after.valence) +
-          " / 精力 " +
-          n(after.energy) +
-          " / 焦虑 " +
-          n(after.anxiety) +
-          " / 烦躁 " +
-          n(after.irritation) +
-          " / 孤独 " +
-          n(after.loneliness) +
-          " / 安心 " +
-          n(after.security)
-        );
+        } finally {
+          finishFeel();
+        }
       },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),

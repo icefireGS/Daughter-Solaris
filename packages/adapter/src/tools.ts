@@ -295,6 +295,9 @@ export interface ToolExtras {
   onFeel?: () => Promise<string>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
+  /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
+  isFeelRunning?: () => boolean;
+  waitForFeel?: () => Promise<void>;
   /** 把她写的 mermaid 渲染成 PNG。 */
   renderMermaid?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 看她自己的技能库。 */
@@ -325,6 +328,20 @@ export async function registerHerTools(
   extras: ToolExtras = {},
 ): Promise<void> {
   const defineTool = await loadDefineTool();
+
+  /**
+   * 回复前的 feel 闸门：
+   * - 还没调 feel → 让她先调
+   * - feel 正在评估（可能并发发起）→ 等评估结束再发，不能抢跑
+   */
+  const feelReady = async (blockedText: string): Promise<string | null> => {
+    if (extras.hasPendingFeel?.() !== true) return null;
+    if (extras.isFeelRunning?.() === true) {
+      await extras.waitForFeel?.();
+      return null;
+    }
+    return blockedText;
+  };
   const textOut = {
     schema: {
       type: "object",
@@ -700,9 +717,8 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const path = String(args.path ?? "").trim();
           if (path === "") return { text: "没有说发哪张图。" };
-          if (extras.hasPendingFeel?.() === true) {
-            return { text: "先调 feel 让独立评估器判断刚才那一下，再发图。" };
-          }
+          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再发图。");
+          if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
           const result = await sendImageFile(path, to === "" ? undefined : to);
           return { text: result.ok ? "图发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着") + "）。" };
@@ -903,9 +919,8 @@ export async function registerHerTools(
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
           const text = stripLegacyTags(raw).trim();
           if (text === "") return { text: "没有要发的话。" };
-          if (extras.hasPendingFeel?.() === true) {
-            return { text: "先调 feel 让独立评估器判断刚才那一下，再回话。" };
-          }
+          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再回话。");
+          if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
           const result = await sendQq(text, to === "" ? undefined : to);
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length });
@@ -992,9 +1007,8 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
-          if (extras.hasPendingFeel?.() === true) {
-            return { text: "先调 feel 让独立评估器判断刚才那一下，再发表情。" };
-          }
+          const gate = await feelReady("先调 feel 让独立评估器判断刚才那一下，再发表情。");
+          if (gate !== null) return { text: gate };
           const names = await listStickers();
           const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
           if (hit === undefined) {
