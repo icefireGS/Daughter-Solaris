@@ -3545,8 +3545,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event?: string;
           intensity?: number;
           why?: string;
+          at?: number;
         };
-        if (typeof last.event === "string") {
+        if (typeof last.event === "string" && Date.now() - Number(last.at ?? 0) < 30 * 60_000) {
           lines.push(
             "刚才的评估：" + last.event + "（" + n(last.intensity) + "）" + (last.why ? "——" + last.why : ""),
           );
