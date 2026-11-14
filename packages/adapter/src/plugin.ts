@@ -47,6 +47,7 @@ import {
   openEyes,
   acquireLock,
   addWant,
+  readNeeds,
   ageWants,
   feelLonelyIfQuiet,
   doingFrom,
@@ -1914,6 +1915,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 爸一开口，就把“他回我一句/跟我说句话”这类想要结掉。 */
+  const fulfilTalkWants = async (): Promise<void> => {
+    try {
+      const needs = await readNeeds(nodeFileSystem, homeDir);
+      for (const need of needs) {
+        if (!/回我|理我|跟我说话|陪我|聊天|一句/.test(need.what)) continue;
+        await dropWant(nodeFileSystem, homeDir, need.what);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "want-fulfilled",
+          what: need.what,
+        });
+      }
+    } catch {
+      // 结想要失败不影响消息
+    }
+  };
+
   /** 太久没人说话，她会闷。6 小时冷却一次（落盘，重载不重置）。 */
   let lastLeftLongAt = 0;
   const leftLongFile = joinPath(homeDir, "memory", ".last-left-long");
@@ -3068,6 +3087,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
+        if (qqConfig?.fatherId === message.userId) await fulfilTalkWants();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
         const privateThread = threadOf(message);
@@ -3725,6 +3745,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await refreshAllowance().catch(() => undefined);
+          await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await updateCollapse().catch(() => undefined);
           await dailySleepTick().catch(() => undefined);
