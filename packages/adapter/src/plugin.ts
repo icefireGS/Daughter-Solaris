@@ -989,10 +989,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const observationLabel = (observation: Observation): string =>
     observation.kind === "focus"
-      ? "在看爸用 " + String(observation.app ?? "") + (observation.title ? "（" + observation.title + "）" : "")
+      ? String(observation.app ?? "") + (observation.title ? "（" + observation.title + "）" : "")
       : observation.kind === "away"
-        ? "爸不在"
-        : "看不清具体在用什么";
+        ? "不在电脑前"
+        : "看不清";
 
   const observeNow = async (): Promise<string> => {
     const guard = {
@@ -1032,7 +1032,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         title: lastObservedTitle,
         note: lastObservedNote,
       });
-      return "现在：" + lastObservedNote + "。";
+      return lastObservedNote + "。";
     } catch (error) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
