@@ -561,6 +561,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return start < end ? hour >= start && hour < end : hour >= start || hour < end;
   };
 
+  /** 睡眠/休息/晕厥期间：只把情绪时间戳推到当前，暂停醒着的时间漂移。 */
+  const holdEmotionTime = async (now: Date): Promise<void> => {
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, now);
+      await saveEmotion(nodeFileSystem, homeDir, { ...emotion, at: now.getTime() });
+    } catch {
+      // 读不到就跳过
+    }
+  };
+
   const startRest = async (minutes: number): Promise<string> => {
     const safe = Math.max(1, Math.min(120, Math.round(minutes)));
     if (isResting()) {
@@ -4270,8 +4280,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             beating.stop();
             return;
           }
-          await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          await advanceBody(nodeFileSystem, homeDir, new Date(), isResting()).catch(() => undefined);
+          const now = new Date();
+          const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+          const sleepLike =
+            isFixedSleep(now) ||
+            (collapseState !== null && collapseState.sleepUntil > now.getTime());
+          if (sleepLike) {
+            // 睡着/休息/晕厥时不结算醒着的时间漂移；时间戳推进，醒来不补算。
+            await holdEmotionTime(now);
+            await advanceBody(nodeFileSystem, homeDir, now, true).catch(() => undefined);
+          } else {
+            await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
+            await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
+          }
           await restTick().catch(() => undefined);
           await refreshAllowance().catch(() => undefined);
           await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
