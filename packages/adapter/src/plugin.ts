@@ -965,6 +965,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     lastApp: string;
     lastTitle: string;
     minutes: number;
+    records: string[];
     timer: ReturnType<typeof setInterval>;
   }
   let observationSession: ObservationSession | null = null;
@@ -4864,6 +4865,13 @@ ${hostLine}`;
   };
   let lastObservation: Observation | null = null;
 
+  const observationLabel = (observation: Observation): string =>
+    observation.kind === "focus"
+      ? "在看爸用 " + String(observation.app ?? "") + (observation.title ? "（" + observation.title + "）" : "")
+      : observation.kind === "away"
+        ? "爸不在"
+        : "看不清具体在用什么";
+
   const observeNow = async (): Promise<Observation | null> => {
     const guard = {
       freeRatio: freemem() / totalmem(),
@@ -4895,6 +4903,11 @@ ${hostLine}`;
         observationSession.lastAt = Date.now();
         observationSession.lastApp = record.observation.kind === "focus" ? String(record.observation.app ?? "") : "";
         observationSession.lastTitle = record.observation.kind === "focus" ? String(record.observation.title ?? "") : "";
+        const label = observationLabel(record.observation);
+        if (observationSession.records[observationSession.records.length - 1] !== label) {
+          observationSession.records.push(label);
+          if (observationSession.records.length > 12) observationSession.records.shift();
+        }
       }
       return record.observation;
     } catch (error) {
@@ -4922,23 +4935,45 @@ ${hostLine}`;
       lastApp: "",
       lastTitle: "",
       minutes: safeMinutes,
+      records: [],
       timer: setInterval(() => {
         if (Date.now() >= session.endsAt) {
           clearInterval(session.timer);
+          const summary = session.records.length === 0 ? "什么都没看到" : session.records.join("；");
           observationSession = null;
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "observation-ended",
+            minutes: session.minutes,
+            summary,
           });
+          void resumeHer()
+            .then((target) => {
+              target?.followup({
+                id: "observe-end-" + Date.now().toString(36),
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: "（观察了 " + session.minutes + " 分钟，结束了：" + summary + "。）",
+                  },
+                ],
+                source: { kind: "user" },
+              });
+            })
+            .catch(() => undefined);
           return;
         }
         void observeNow();
       }, 20_000),
     };
     observationSession = session;
-    if (observation !== null && observation.kind === "focus") {
-      session.lastApp = String(observation.app ?? "");
-      session.lastTitle = String(observation.title ?? "");
+    if (observation !== null) {
+      session.records.push(observationLabel(observation));
+      if (observation.kind === "focus") {
+        session.lastApp = String(observation.app ?? "");
+        session.lastTitle = String(observation.title ?? "");
+      }
     }
     const what =
       observation === null
