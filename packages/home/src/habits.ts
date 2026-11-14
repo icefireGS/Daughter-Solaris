@@ -27,8 +27,8 @@ export async function readHabits(
 export interface AddHabitsResult {
   habits: string[];
   added: string[];
-  /** 超上限被降级到账本的旧习惯。 */
-  demoted?: string[];
+  /** 已经满 15 条，拒绝新增；要她自己挑一条降级。 */
+  full?: boolean;
 }
 
 export async function addHabits(
@@ -55,31 +55,14 @@ export async function addHabits(
       continue;
     }
 
+    if (next.length >= MAX_HABITS_IN_PROMPT) {
+      return { habits: current, added: [], full: true };
+    }
     next.push(text);
     added.push(text);
   }
 
-  const demoted: string[] = [];
-  while (next.length > MAX_HABITS_IN_PROMPT) {
-    const oldest = next.shift();
-    if (oldest === undefined) break;
-    demoted.push(oldest);
-    await appendEventSafe(
-      fs,
-      homePath(homeDir, HOME_PATHS.events),
-      { now: new Date(), timezone: "Asia/Shanghai" },
-      (id, ts) => ({
-        v: 1,
-        id,
-        ts,
-        type: "note",
-        source: "self",
-        data: { kind: "habit", text: oldest, demoted: true },
-      }),
-    );
-  }
-
-  if (next.join("\n") === current.join("\n") && demoted.length === 0) {
+  if (next.join("\n") === current.join("\n")) {
     return { habits: current, added: [] };
   }
 
@@ -89,7 +72,7 @@ export async function addHabits(
     renderHabits(next),
   );
 
-  return { habits: next, added, ...(demoted.length > 0 ? { demoted } : {}) };
+  return { habits: next, added };
 }
 
 /** 给对话回路用：取最近几条进人设。 */

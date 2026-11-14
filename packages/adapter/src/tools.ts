@@ -614,11 +614,9 @@ export async function registerHerTools(
         }
 
         const added = await addHabits(nodeFileSystem, homeDir, [text]);
-        const overflow = added.demoted ?? [];
-        if (overflow.length > 0) {
+        if (added.full === true) {
           return {
-            text: `记住了：${text}
-（习惯超过 ${MAX_HABITS_IN_PROMPT} 条，「${overflow.join("」「")}」自动降级了。）`,
+            text: "习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。先自己挑一条不重要的降级，再记新的。",
           };
         }
         return { text: `记住了：${text}` };
