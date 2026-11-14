@@ -970,6 +970,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     timer: ReturnType<typeof setInterval>;
   }
   let observationSession: ObservationSession | null = null;
+  let resolveStartObservation!: (run: (minutes: number) => Promise<string>) => void;
+  const startObservationReady = new Promise<(minutes: number) => Promise<string>>((resolve) => {
+    resolveStartObservation = resolve;
+  });
   /** 上次备份的日期（YYYY-MM-DD）。 */
   let lastBackupDay = "";
   /** 上次尝试写日记的时间。 */
@@ -3484,7 +3488,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const result = await appraiseGroupPending();
         return result === null ? "现在没有待评估的群消息。" : appraisalNote(result);
       },
-      onObserve: async (minutes: number) => startObservation(minutes),
+      onObserve: async (minutes: number) => (await startObservationReady)(minutes),
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
@@ -4997,6 +5001,7 @@ ${hostLine}`;
     });
     return "开始观察 " + safeMinutes + " 分钟。现在：" + what + "。网页会显示实时观察状态；到点自动停。";
   };
+  resolveStartObservation(startObservation);
 
   const maybeObserve = async (): Promise<void> => {
     if (config.observe?.enabled === false) return;
