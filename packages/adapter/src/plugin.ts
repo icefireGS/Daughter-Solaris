@@ -3730,7 +3730,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
         "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
         "不做事、只是待着时，消耗很少。",
+        "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
       ];
+      try {
+        const allowance = JSON.parse(
+          readFileSync(joinPath(homeDir, "memory", "allowance.json"), "utf8"),
+        ) as { day?: string; limitYuan?: number; spentYuan?: number };
+        const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
+        if (
+          String(allowance.day ?? "") === today &&
+          Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05
+        ) {
+          lines.push("状态：假死——今天的饭已经吃完，收不到消息，也不会被叫醒；等爸投喂。");
+        }
+      } catch {
+        // 额度读不到就不写状态
+      }
       try {
         const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {
           event?: string;
