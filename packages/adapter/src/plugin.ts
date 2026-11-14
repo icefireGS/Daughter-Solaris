@@ -222,7 +222,7 @@ export interface MindPluginConfig {
   budget?: { dailyCalls?: number; dailyTokens?: number };
   /** 她的每日额度：默认 10 元；cnyPerMTokens 用来把她的 token 折算成钱。 */
   allowance?: { dailyYuan?: number; cnyPerMTokens?: number };
-  /** 独立情绪评估器：默认走硅基流动的 V4.1 Flash。 */
+  /** 独立情绪评估器：默认走硅基流动的 GLM-4.5-Air（代金券可用）。 */
   appraisal?: { baseUrl?: string; model?: string; apiKeyEnv?: string };
   /**
    * 慢时钟。
@@ -1733,7 +1733,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       appraiserLlm = createHttpLlm({
         baseUrl: config.appraisal?.baseUrl ?? "https://api.siliconflow.cn/v1",
         apiKey,
-        model: config.appraisal?.model ?? "deepseek-ai/DeepSeek-V4.1-Flash",
+        model: config.appraisal?.model ?? "zai-org/GLM-4.5-Air",
         reasoningEffort: "low",
         timeoutMs: 30_000,
         maxTokens: 300,
@@ -1742,7 +1742,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ts: new Date().toISOString(),
         event: "appraiser-ready",
         provider: "siliconflow",
-        model: config.appraisal?.model ?? "deepseek-ai/DeepSeek-V4.1-Flash",
+        model: config.appraisal?.model ?? "zai-org/GLM-4.5-Air",
       });
       return appraiserLlm;
     } catch {
