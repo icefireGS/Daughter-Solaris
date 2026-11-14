@@ -245,7 +245,8 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   } catch {
     // 没有账本
   }
-  const diaryToday = existsSync(join(home, "diary", today + ".md"));
+  const diaryToday = existsSync(join(home, "diary", today + ".md")) ||
+    existsSync(join(home, "room", "diary", today + ".md"));
   let skills = 0;
   try {
     skills = readdirSync(join(home, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;

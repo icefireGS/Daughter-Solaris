@@ -448,6 +448,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     { session: unknown; followup(message: unknown): void } | undefined
   > => {
     if (await allowanceDepleted()) return undefined;
+    if (isResting()) return undefined;
     const live = herAgent();
     if (live !== undefined) return live;
     if (config.sessionId === undefined) return undefined;
@@ -2814,14 +2815,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const cutoff = now.getTime() - 7 * 24 * 3_600_000;
 
       const diaries: string[] = [];
-      try {
-        for (const name of await readdir(joinPath(homeDir, "diary"))) {
-          if (!name.endsWith(".md")) continue;
-          const at = Date.parse(name.slice(0, 10) + "T12:00:00+08:00");
-          if (Number.isFinite(at) && at >= cutoff) diaries.push(name);
+      for (const dir of [joinPath(homeDir, "diary"), joinPath(homeDir, "room", "diary")]) {
+        try {
+          for (const name of await readdir(dir)) {
+            if (!name.endsWith(".md")) continue;
+            const at = Date.parse(name.slice(0, 10) + "T12:00:00+08:00");
+            if (Number.isFinite(at) && at >= cutoff && !diaries.includes(name)) diaries.push(name);
+          }
+        } catch {
+          // 没有日记
         }
-      } catch {
-        // 没有日记
       }
 
       const digest: string[] = [];
