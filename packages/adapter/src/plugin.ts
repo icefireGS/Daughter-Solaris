@@ -586,7 +586,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (typeof raw.until !== "number" || raw.until > Date.now()) return;
       await unlink(restFile).catch(() => undefined);
       const minutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
-      const factor = minutes / 120;
+      const factor = minutes / 240; // 以一次完整大睡眠 4 小时为 1
       await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
       await recoverBodyFromRest(nodeFileSystem, homeDir, factor).catch(() => undefined);
       appendLog(homeDir, "host.ndjson", {
