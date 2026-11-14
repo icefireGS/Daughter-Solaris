@@ -1830,6 +1830,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     gapMinutes: number | null;
     /** 这条消息附带的图片地址；评估器会尝试看一眼。 */
     images?: readonly string[];
+    /** 本机原文件（QQ 缩略图/URL 不可靠时优先用它）。 */
+    imageFiles?: readonly string[];
   }
   const threadUserHistory = new Map<string, Array<{ speaker: string; text: string; at: number }>>();
   const rememberThreadUser = (thread: string, speaker: string, text: string, at: number): void => {
@@ -1933,16 +1935,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const imageCaptionCache = new Map<string, string>();
-  const captionImages = async (urls: readonly string[]): Promise<string> => {
+  const captionImages = async (urls: readonly string[], files: readonly string[] = []): Promise<string> => {
     const url = urls[0];
     if (url === undefined) return "";
-    const cached = imageCaptionCache.get(url);
+    const cacheKey = url + "|" + (files[0] ?? "");
+    const cached = imageCaptionCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const llm = await buildVision();
     if (llm === null) return "";
     try {
       const cleanUrl = url.replace(/&amp;/g, "&");
-      let bytes = await readImageBytes(cleanUrl);
+      let bytes: Uint8Array | null = null;
+      const localFile = files[0];
+      if (localFile !== undefined && localFile !== "") {
+        try {
+          bytes = new Uint8Array(await readFile(localFile));
+        } catch {
+          bytes = null;
+        }
+      }
+      if (bytes === null || bytes.length === 0) bytes = await readImageBytes(cleanUrl);
       if (bytes === null || bytes.length === 0) {
         try {
           const tmp = joinPath(homeDir, "made", ".appraise-image.bin");
@@ -1981,7 +1993,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       const caption = answer.text.trim().replace(/\s+/g, " ").slice(0, 120);
       if (caption === "") return "";
-      imageCaptionCache.set(url, caption);
+      imageCaptionCache.set(cacheKey, caption);
       while (imageCaptionCache.size > 100) {
         const first = imageCaptionCache.keys().next().value;
         if (first === undefined) break;
@@ -2018,7 +2030,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (context === null) return null;
 
     const imageCaption = context.images !== undefined && context.images.length > 0
-      ? await captionImages(context.images)
+      ? await captionImages(context.images, context.imageFiles ?? [])
       : "";
     const lines = [
       "渠道：" + context.channel,
@@ -3266,6 +3278,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         addressed: groupAddressed,
         gapMinutes: gapOf(groupPrior),
         images: groupImages.map((img) => img.url),
+        imageFiles: groupImages.map((img) => img.file ?? ""),
       });
       for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
       const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
@@ -3432,6 +3445,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           addressed: true,
           gapMinutes: gapOf(privatePrior),
           images: privateRefs.map((ref) => ref.url),
+          imageFiles: privateRefs.map((ref) => ref.file ?? ""),
         });
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), privateText, Date.now());
         await appraisePending();
