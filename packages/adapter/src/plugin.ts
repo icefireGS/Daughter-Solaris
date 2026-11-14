@@ -46,7 +46,6 @@ import {
   observeOnce,
   openEyes,
   acquireLock,
-  addWant,
   readNeeds,
   ageWants,
   feelLonelyIfQuiet,
@@ -974,33 +973,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 上次同步图谱的时间（图不大，几分钟一次就够）。 */
   let lastGraphAt = 0;
   /** 上次观察桌面的时间。 */
-  let lastObserveAt = 0;
-  /** 上一条观察（用来去重）。 */
-  let lastSeenObservation: unknown = null;
-  /** 她自己发起的观察会话；null = 没在观察。 */
-  interface ObservationSession {
-    startedAt: number;
-    endsAt: number;
-    lastAt: number;
-    lastApp: string;
-    lastTitle: string;
-    minutes: number;
-    records: string[];
-    timer: ReturnType<typeof setInterval>;
-  }
-  let observationSession: ObservationSession | null = null;
-  let resolveStartObservation!: (run: (minutes: number) => Promise<string>) => void;
-  const startObservationReady = new Promise<(minutes: number) => Promise<string>>((resolve) => {
-    resolveStartObservation = resolve;
-  });
+  /** 上一次手动观察的结果（只保留最近一次，供网页显示）。 */
+  let lastObservedAt = 0;
+  let lastObservedApp = "";
+  let lastObservedTitle = "";
+  let lastObservedNote = "";
+  let lastObservation: Observation | null = null;
 
-  // ---- 观察：只到进程名，不碰窗口标题 ---------------------------------
+  // ---- 观察：一次调用，立刻返回；不在后台持续观察 ---------------------
   const observeConfig = {
     tier: config.observe?.tier ?? "activity",
     apps: config.observe?.apps ?? [],
     titles: config.observe?.titles === true,
   };
-  let lastObservation: Observation | null = null;
 
   const observationLabel = (observation: Observation): string =>
     observation.kind === "focus"
@@ -1009,7 +994,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ? "爸不在"
         : "看不清具体在用什么";
 
-  const observeNow = async (): Promise<Observation | null> => {
+  const observeNow = async (): Promise<string> => {
     const guard = {
       freeRatio: freemem() / totalmem(),
       freeMb: freemem() / 1024 / 1024,
@@ -1020,7 +1005,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         event: "observe-skipped",
         freeMb: Math.round(guard.freeMb),
       });
-      return null;
+      return "机器有点忙，这次先不看了。";
     }
     try {
       const record = await observeOnce(nodeFileSystem, {
@@ -1036,99 +1021,28 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         record.observation.kind === "focus" ? record.observation.app : null,
       );
       if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
-      if (observationSession !== null) {
-        observationSession.lastAt = Date.now();
-        observationSession.lastApp = record.observation.kind === "focus" ? String(record.observation.app ?? "") : "";
-        observationSession.lastTitle = record.observation.kind === "focus" ? String(record.observation.title ?? "") : "";
-        const label = observationLabel(record.observation);
-        if (observationSession.records[observationSession.records.length - 1] !== label) {
-          observationSession.records.push(label);
-          if (observationSession.records.length > 12) observationSession.records.shift();
-        }
-      }
-      return record.observation;
+      lastObservedAt = Date.now();
+      lastObservedApp = record.observation.kind === "focus" ? String(record.observation.app ?? "") : "";
+      lastObservedTitle = record.observation.kind === "focus" ? String(record.observation.title ?? "") : "";
+      lastObservedNote = observationLabel(record.observation);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "observation-result",
+        app: lastObservedApp,
+        title: lastObservedTitle,
+        note: lastObservedNote,
+      });
+      return "现在：" + lastObservedNote + "。";
     } catch (error) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "observe-failed",
         error: String(error).slice(0, 160),
       });
-      return null;
+      return "这次没看到（" + String(error).slice(0, 80) + "）。";
     }
   };
 
-  const startObservation = async (minutes: number): Promise<string> => {
-    const safeMinutes = Math.max(1, Math.min(60, Math.round(minutes)));
-    if (observationSession !== null) {
-      clearInterval(observationSession.timer);
-      observationSession = null;
-    }
-    const now = Date.now();
-    const observation = await observeNow();
-    const session: ObservationSession = {
-      startedAt: now,
-      endsAt: now + safeMinutes * 60_000,
-      lastAt: now,
-      lastApp: "",
-      lastTitle: "",
-      minutes: safeMinutes,
-      records: [],
-      timer: setInterval(() => {
-        if (Date.now() >= session.endsAt) {
-          clearInterval(session.timer);
-          const summary = session.records.length === 0 ? "什么都没看到" : session.records.join("；");
-          observationSession = null;
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "observation-ended",
-            minutes: session.minutes,
-            summary,
-          });
-          void resumeHer()
-            .then((target) => {
-              target?.followup({
-                id: "observe-end-" + Date.now().toString(36),
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: "（观察了 " + session.minutes + " 分钟，结束了：" + summary + "。）",
-                  },
-                ],
-                source: { kind: "user" },
-              });
-            })
-            .catch(() => undefined);
-          return;
-        }
-        void observeNow();
-      }, 20_000),
-    };
-    observationSession = session;
-    if (observation !== null) {
-      session.records.push(observationLabel(observation));
-      if (observation.kind === "focus") {
-        session.lastApp = String(observation.app ?? "");
-        session.lastTitle = String(observation.title ?? "");
-      }
-    }
-    const what =
-      observation === null
-        ? "暂时看不清"
-        : observation.kind === "focus"
-          ? "在看爸用 " + String(observation.app ?? "") + (observation.title ? "（" + observation.title + "）" : "")
-          : observation.kind === "away"
-            ? "爸不在"
-            : "看不清具体在用什么";
-    appendLog(homeDir, "host.ndjson", {
-      ts: new Date().toISOString(),
-      event: "observation-started",
-      minutes: safeMinutes,
-      what,
-    });
-    return "开始观察 " + safeMinutes + " 分钟。现在：" + what + "。网页会显示实时观察状态；到点自动停。";
-  };
-  resolveStartObservation(startObservation);
   /** 上次备份的日期（YYYY-MM-DD）。 */
   let lastBackupDay = "";
   /** 上次尝试写日记的时间。 */
@@ -2478,7 +2392,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               " 小时了：没做什么事，没人说话。现在 " + hhmm(now) +
               "，今天只剩 " + leftHours + " 小时。）";
 
-    const textWithObserve = text + " 想看看爸在做什么，可以调 observe（自己定几分钟）。";
+    const textWithObserve = text + " 想看看爸在做什么，可以调 observe 看一眼。";
     const target = await resumeHer();
     if (target === undefined) return;
     target.followup({
@@ -3643,16 +3557,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const result = await appraiseGroupPending();
         return result === null ? "现在没有待评估的群消息。" : appraisalNote(result);
       },
-      onObserve: async (minutes: number) => {
-        try {
-          const run = await startObservationReady;
-          const text = await run(minutes);
-          onActionOutcome("observe", "ok", { minutes });
-          return text;
-        } catch (error) {
-          onActionOutcome("observe", "failed", { error: String(error).slice(0, 80) });
-          return "观察没开始（" + String(error).slice(0, 80) + "）。";
-        }
+      onObserve: async () => {
+        const text = await observeNow();
+        const failed = text.startsWith("这次没看到") || text.startsWith("机器有点忙");
+        onActionOutcome("observe", failed ? "failed" : "ok", {});
+        return text;
       },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
@@ -3951,43 +3860,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
           flushGroups();
-          // 观察：他在用什么程序（每 5 分钟）
-          if (observationSession !== null && Date.now() - lastObserveAt > 5 * 60_000) {
-            lastObserveAt = Date.now();
-            try {
-              const record = await observeOnce(nodeFileSystem, {
-                homeDir,
-                now: new Date(),
-                timezone: "Asia/Shanghai",
-                config: {
-                  tier: config.observe?.tier ?? "activity",
-                  apps: config.observe?.apps ?? [],
-                  titles: config.observe?.titles === true,
-                } as never,
-                previous: lastSeenObservation as never,
-              });
-              lastSeenObservation = record.observation;
-              const doing = doingFrom(
-                record.observation,
-                record.observation.kind === "focus" ? record.observation.app : null,
-              );
-              if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
-              if (record.recorded) {
-                appendLog(homeDir, "host.ndjson", {
-                  ts: new Date().toISOString(),
-                  event: "observed",
-                  note: record.line ?? "",
-                });
-              }
-            } catch (error) {
-              appendLog(homeDir, "host.ndjson", {
-                ts: new Date().toISOString(),
-                event: "observe-failed",
-                error: String(error).slice(0, 160),
-              });
-            }
-          }
-
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
           await nightlyMemory().catch(() => undefined);
           await weeklyPrompt().catch(() => undefined);
@@ -4333,15 +4205,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         lastWake: (() => { try { return Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0; } catch { return 0; } })(),
         groups: [...groupBuf.entries()].map(([id, buf]) => ({ id, lines: buf.lines.length, images: buf.images.length })),
         observation:
-          observationSession === null
-            ? null
-            : {
-                active: Date.now() < observationSession.endsAt,
-                endsAt: observationSession.endsAt,
-                minutes: observationSession.minutes,
-                lastApp: observationSession.lastApp,
-                lastTitle: observationSession.lastTitle,
-              },
+          lastObservedAt > 0 && Date.now() - lastObservedAt < 10 * 60_000
+            ? {
+                at: lastObservedAt,
+                app: lastObservedApp,
+                title: lastObservedTitle,
+                note: lastObservedNote,
+              }
+            : null,
         };
       },
     });
@@ -5032,55 +4903,6 @@ ${hostLine}`;
   /** 上一轮观察因为机器忙跳过了——她该知道。 */
   let skippedObservation = false;
 
-  const maybeObserve = async (): Promise<void> => {
-    if (config.observe?.enabled === false) return;
-
-    // 观察要起一个 PowerShell，瞬时吃几十上百兆。
-    // 机器本来就紧的时候，这一下可能就把它推过线——紧就不看。
-    const guard = {
-      freeRatio: freemem() / totalmem(),
-      freeMb: freemem() / 1024 / 1024,
-    };
-    if (shouldSkipObservation(guard)) {
-      skippedObservation = true;
-      appendLog(homeDir, "observe.ndjson", {
-        ts: new Date().toISOString(),
-        event: "observe-skipped",
-        freeMb: Math.round(guard.freeMb),
-      });
-      return;
-    }
-    skippedObservation = false;
-
-    try {
-      const result = await observeOnce(nodeFileSystem, {
-        homeDir,
-        config: observeConfig,
-        previous: lastObservation,
-      });
-      lastObservation = result.observation;
-
-      // 看见了什么，就把手头在做改成什么——她不能永远刚到这里
-      const doing = doingFrom(
-        result.observation,
-        result.observation.kind === "focus" ? result.observation.app : null,
-      );
-      if (doing !== null) await noteActivity(nodeFileSystem, homeDir, doing);
-
-      if (result.observation.kind === "focus") {
-        await addWant(nodeFileSystem, homeDir, {
-          what: `想知道爸在用 ${result.observation.app} 做什么`,
-          since: new Date().toISOString(),
-        });
-      }
-    } catch (error) {
-      appendLog(homeDir, "life-errors.ndjson", {
-        ts: new Date().toISOString(),
-        message: `观察失败：${error instanceof Error ? error.message : String(error)}`,
-      });
-    }
-  };
-
   /**
    * 每天第一次心跳时打一份本地快照。
    *
@@ -5124,7 +4946,6 @@ ${hostLine}`;
             if (result.ticked) {
               napping = false;
               await maybeSnapshot();
-              if (observationSession !== null) await maybeObserve();
               await settleFeelings();
               await maybeSpeak();
               await maybeWriteDiary();
