@@ -3488,7 +3488,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const result = await appraiseGroupPending();
         return result === null ? "现在没有待评估的群消息。" : appraisalNote(result);
       },
-      onObserve: async (minutes: number) => (await startObservationReady)(minutes),
+      onObserve: async (minutes: number) => {
+        try {
+          const run = await startObservationReady;
+          const text = await run(minutes);
+          onActionOutcome("observe", "ok", { minutes });
+          return text;
+        } catch (error) {
+          onActionOutcome("observe", "failed", { error: String(error).slice(0, 80) });
+          return "观察没开始（" + String(error).slice(0, 80) + "）。";
+        }
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {

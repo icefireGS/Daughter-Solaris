@@ -822,6 +822,7 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const minutes = Number(args.minutes ?? 5);
           if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) {
+            extras.onActionOutcome?.("observe", "failed", { reason: "invalid-minutes" });
             return { text: "观察时间要在 1 到 60 分钟之间。" };
           }
           return { text: await onObserve(Math.round(minutes)) };
