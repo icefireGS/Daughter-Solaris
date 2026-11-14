@@ -4936,6 +4936,10 @@ ${hostLine}`;
       }, 20_000),
     };
     observationSession = session;
+    if (observation !== null && observation.kind === "focus") {
+      session.lastApp = String(observation.app ?? "");
+      session.lastTitle = String(observation.title ?? "");
+    }
     const what =
       observation === null
         ? "暂时看不清"
