@@ -391,7 +391,8 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       imageGroup: imagePrefs.group,
       imagePrivate: imagePrefs.private,
       lastTalkMin: (() => {
-        const at = Number(readText(join(home, "memory", ".last-inbound")));
+        const raw = (state as { runtime?: { last_inbound_at?: unknown } }).runtime?.last_inbound_at;
+        const at = Date.parse(String(raw ?? ""));
         return Number.isFinite(at) && at > 0 ? Math.round((now - at) / 60_000) : null;
       })(),
       lastFeelMin: (() => {
