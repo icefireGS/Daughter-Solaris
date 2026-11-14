@@ -47,7 +47,7 @@ const readText = (path: string): string => {
 const topUpAllowance = (
   homeDir: string,
   amount: number,
-): { topUpYuan: number; limitYuan: number; spentYuan: number; remainingYuan: number } => {
+): { topUpYuan: number; limitYuan: number; spentYuan: number; remainingYuan: number; fullness: number } => {
   const path = join(homeDir, "memory", "allowance.json");
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
@@ -73,8 +73,13 @@ const topUpAllowance = (
     };
   }
   const currentTopUp = Math.max(0, Number(state["topUpYuan"] ?? 0));
+  const balanceYuan = typeof state["balanceYuan"] === "number" ? state["balanceYuan"] : null;
+  const currentLimit = Math.max(0, Number(state["limitYuan"] ?? 0));
+  if (balanceYuan !== null && (amount > balanceYuan || currentLimit + amount > balanceYuan)) {
+    throw new Error("账户余额不够这次投喂（余额 ¥" + balanceYuan.toFixed(2) + "）");
+  }
   const nextTopUp = currentTopUp + amount;
-  const limitYuan = Math.max(0, Number(state["limitYuan"] ?? 0)) + amount;
+  const limitYuan = currentLimit + amount;
   const spentYuan = Math.max(0, Number(state["spentYuan"] ?? 0));
   const next = {
     ...state,
@@ -85,11 +90,29 @@ const topUpAllowance = (
   const tmp = path + ".tmp";
   writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
   renameSync(tmp, path);
+  try {
+    const statePath = join(homeDir, "state.json");
+    const life = JSON.parse(readFileSync(statePath, "utf8").replace(/^﻿/, "")) as {
+      body?: { fullness?: number; [key: string]: unknown };
+      [key: string]: unknown;
+    };
+    const baseLimit = Math.max(0.01, currentLimit - currentTopUp);
+    life.body = {
+      ...(life.body ?? {}),
+      fullness: Math.max(0, Math.min(1, (limitYuan - spentYuan) / baseLimit)),
+    };
+    const stateTmp = statePath + ".tmp";
+    writeFileSync(stateTmp, JSON.stringify(life, null, 2), "utf8");
+    renameSync(stateTmp, statePath);
+  } catch {
+    // 状态文件写不了不影响额度
+  }
   return {
     topUpYuan: Number(nextTopUp.toFixed(2)),
     limitYuan: Number(limitYuan.toFixed(2)),
     spentYuan: Number(spentYuan.toFixed(2)),
     remainingYuan: Number(Math.max(0, limitYuan - spentYuan).toFixed(2)),
+    fullness: Number(Math.max(0, Math.min(1, (limitYuan - spentYuan) / Math.max(0.01, currentLimit - currentTopUp))).toFixed(3)),
   };
 };
 
@@ -709,7 +732,7 @@ async function feedAllowance() {
       if (feedMsg) feedMsg.textContent = data.error || '投喂失败。';
       return;
     }
-    if (feedMsg) feedMsg.textContent = '已投喂 ¥' + amount.toFixed(2) + '；今日额度 ¥' + data.limitYuan + '，剩 ¥' + data.remainingYuan + '。';
+    if (feedMsg) feedMsg.textContent = '已投喂 ¥' + amount.toFixed(2) + '；今日额度 ¥' + data.limitYuan + '，剩 ¥' + data.remainingYuan + '，饱腹 ' + Number(data.fullness ?? 0).toFixed(2) + '。';
     if (feedInput) feedInput.value = '';
     void tick();
   } catch (error) {
