@@ -1058,8 +1058,11 @@ document.body.appendChild(chartTip);
 function showTip(text, event) {
   chartTip.textContent = text;
   chartTip.style.display = 'block';
-  chartTip.style.left = Math.min(window.innerWidth - 210, event.clientX + 14) + 'px';
-  chartTip.style.top = Math.max(8, event.clientY - 34) + 'px';
+  const pad = 12;
+  const left = Math.min(window.innerWidth - chartTip.offsetWidth - 8, event.clientX + pad);
+  const top = Math.min(window.innerHeight - chartTip.offsetHeight - 8, event.clientY + pad);
+  chartTip.style.left = Math.max(8, left) + 'px';
+  chartTip.style.top = Math.max(8, top) + 'px';
 }
 
 function hideTip() {
