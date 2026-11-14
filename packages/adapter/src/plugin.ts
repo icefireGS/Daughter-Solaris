@@ -120,7 +120,6 @@ import {
   tickEmotion,
   readEmotion,
   recoverBodyFromFaint,
-  recoverBodyFromRest,
   touchTalk,
   whoIs,
   writeDiary,
@@ -600,7 +599,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const factor = minutes / 240; // 以一次完整大睡眠 4 小时为 1
       if (factor > 0) {
         await feelEventScaled(nodeFileSystem, homeDir, "slept", factor, new Date()).catch(() => undefined);
-        await recoverBodyFromRest(nodeFileSystem, homeDir, factor).catch(() => undefined);
       }
     }
     if (now >= until) {
@@ -4273,7 +4271,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           await tickEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
-          await advanceBody(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
+          await advanceBody(nodeFileSystem, homeDir, new Date(), isResting()).catch(() => undefined);
           await restTick().catch(() => undefined);
           await refreshAllowance().catch(() => undefined);
           await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);

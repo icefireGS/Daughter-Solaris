@@ -184,6 +184,7 @@ export async function advanceBody(
   fs: FileSystemPort,
   homeDir: string,
   now: Date = new Date(),
+  forceSleeping = false,
 ): Promise<{ body: BodyState }> {
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
   const { state } = await store.load();
@@ -201,7 +202,7 @@ export async function advanceBody(
   if (hours <= 0) return { body };
 
   const hour = now.getHours();
-  const sleeping = hour < 7 || hour >= 23;
+  const sleeping = forceSleeping || hour < 7 || hour >= 23;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
   // 饱腹不跟时间走：它只跟每日额度走（见 setBodyFullness / computeBody）。
