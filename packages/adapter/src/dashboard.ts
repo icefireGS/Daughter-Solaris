@@ -616,10 +616,15 @@ const PAGE = `<!DOCTYPE html>
   .warn { color:var(--yellow); border-color:#5c4f2f; }
   .bad { color:var(--red); border-color:#5c2f2f; }
   .events { font-size:12px; color:var(--dim); max-height:420px; overflow:auto; }
-  .events .ev { padding:6px 0; border-bottom:1px dashed #22314a; white-space:normal; word-break:break-word; }
-  .events .ev:last-child { border-bottom:0; }
-  .events b { color:var(--text); font-weight:500; }
-  .events .evd { color:var(--dim); font-size:11px; line-height:1.5; margin-top:3px; white-space:pre-wrap; }
+  .events details.ev { padding:5px 0; border-bottom:1px dashed #22314a; white-space:normal; word-break:break-word; }
+  .events details.ev:last-child { border-bottom:0; }
+  .events summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; list-style:none; }
+  .events summary::-webkit-details-marker { display:none; }
+  .events summary::before { content:'▸ '; color:var(--dim); }
+  .events details[open] summary::before { content:'▾ '; }
+  .events summary b { color:var(--text); font-weight:500; }
+  .events .evp { color:var(--dim); }
+  .events .evd { color:var(--dim); font-size:11px; line-height:1.5; margin:4px 0 0 14px; white-space:pre-wrap; }
   .meter { font-size:28px; font-weight:600; }
   .muted { color:var(--dim); font-size:12px; }
   .hist .hrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
@@ -796,12 +801,17 @@ function render(s) {
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
       s.events.map(ev => {
-        const detail = Object.entries(ev)
-          .filter(([key]) => key !== 'ts' && key !== 'event')
+        const entries = Object.entries(ev).filter(([key]) => key !== 'ts' && key !== 'event');
+        const detail = entries
           .map(([key, value]) => key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
           .join(' · ');
-        return '<div class="ev"><span>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) +
-          '</span> <b>' + (ev.event || '?') + '</b><div class="evd">' + escapeHtml(detail || '—') + '</div></div>';
+        const preview = entries
+          .slice(0, 3)
+          .map(([key, value]) => key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
+          .join(' · ');
+        return '<details class="ev"><summary><span>' + new Date(ev.ts).toLocaleTimeString('zh-CN', { hour12: false }) +
+          '</span> <b>' + (ev.event || '?') + '</b> <span class="evp">' + escapeHtml(preview) +
+          '</span></summary><div class="evd">' + escapeHtml(detail || '—') + '</div></details>';
       }).join('') +
       '</div></div>',
 
