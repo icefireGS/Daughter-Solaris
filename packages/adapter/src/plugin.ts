@@ -2030,6 +2030,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ts: new Date().toISOString(),
         event: "vision-caption-ok",
         chars: caption.length,
+        text: caption,
       });
       imageCaptionCache.set(cacheKey, caption);
       while (imageCaptionCache.size > 100) {
@@ -2146,6 +2147,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         why: result.why,
         channel: context.channel,
         speaker: context.speaker,
+        ...(imageCaption === "" ? {} : { image: imageCaption }),
       });
       return {
         event: result.event,
