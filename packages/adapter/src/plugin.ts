@@ -2335,7 +2335,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startedAt?: number;
     endedAt?: number;
     startNotifiedAt?: number;
-    endNotifiedAt?: number;
     why?: string;
     effects?: {
       emotion: Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>;
@@ -2730,22 +2729,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         );
       }
       if (event.status === "running") {
-        const expectedEnd = (event.startedAt ?? event.startAt) + event.durationMinutes * 60_000;
-        if (now.getTime() >= expectedEnd && event.endNotifiedAt === undefined) {
-          event.endNotifiedAt = now.getTime();
-          await saveCustomEvent(event);
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "custom-event-reminder",
-            id: event.id,
-            title: event.title,
-            kind: "expected-end",
-          });
-          await notifyHerCustomEvent(
-            "（事件预期时长到了 · " + event.title + "。还没结束的话继续，结束后调 end_custom_event(" +
-              event.id + ")。系统不会自动结束。）",
-          );
-        }
+        // 开始后不再提醒结束；她自己调 end_custom_event 前，事件一直开着。
         await applyCustomEffects(event, now);
       }
     }
