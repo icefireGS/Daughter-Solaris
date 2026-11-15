@@ -203,7 +203,11 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
   if (userId === ownId) return null;
 
   const imageSegments = Array.isArray(event.message)
-    ? event.message.filter((segment) => segment.type === "image")
+    ? event.message.filter(
+        (segment) =>
+          segment.type === "image" ||
+          (segment.type === "mface" && typeof segment.data?.["url"] === "string"),
+      )
     : [];
   const replySegments = Array.isArray(event.message)
     ? event.message.filter((segment) => segment.type === "reply")
