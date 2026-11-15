@@ -536,6 +536,7 @@ const PLUGIN_TOOL_NAMES = [
   "set_image_receiving",
   "take_rest",
   "request_custom_event",
+  "cancel_custom_event",
   "qq_reply",
   "list_stickers",
   "save_sticker",

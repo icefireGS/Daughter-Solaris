@@ -2373,6 +2373,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const appraiseCustomEvent = async (
     event: CustomEventFile,
+    withCurrentState = false,
   ): Promise<{ approved: boolean; why: string; effects: CustomEventFile["effects"] }> => {
     const llm = await buildAppraiser();
     if (llm === null) {
@@ -2400,6 +2401,36 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 用中性人格
       }
 
+      let currentLine = "";
+      if (withCurrentState) {
+        const nowState = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+        let nowBody = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
+        try {
+          const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
+            body?: { stamina?: number; fullness?: number; fatigue?: number };
+          };
+          nowBody = {
+            stamina: Number(raw.body?.stamina ?? nowBody.stamina),
+            fullness: Number(raw.body?.fullness ?? nowBody.fullness),
+            fatigue: Number(raw.body?.fatigue ?? nowBody.fatigue),
+          };
+        } catch {
+          // 用默认身体
+        }
+        if (nowState !== null) {
+          currentLine =
+            "她此刻的状态（事件马上开始）：愉悦 " + nowState.valence.toFixed(3) +
+            " / 精力 " + nowState.energy.toFixed(3) +
+            " / 焦虑 " + nowState.anxiety.toFixed(3) +
+            " / 烦躁 " + nowState.irritation.toFixed(3) +
+            " / 孤独 " + nowState.loneliness.toFixed(3) +
+            " / 安心 " + nowState.security.toFixed(3) + "；" +
+            "身体：体力 " + nowBody.stamina.toFixed(3) +
+            " / 饱腹 " + nowBody.fullness.toFixed(3) +
+            " / 疲劳 " + nowBody.fatigue.toFixed(3) + "。\n";
+        }
+      }
+
       const background =
         "她的平时基线：愉悦 " + baseline.valence.toFixed(3) +
         " / 精力 " + baseline.energy.toFixed(3) +
@@ -2408,6 +2439,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         " / 孤独 " + baseline.loneliness.toFixed(3) +
         " / 安心 " + baseline.security.toFixed(3) + "。\n" +
         "事件开始：" + isoZoned(new Date(event.startAt), "Asia/Shanghai") + "。\n" +
+        currentLine +
         "人格刻度（0~1）：开放性 " + ocean.openness.toFixed(2) +
         " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
         " / 外向性 " + ocean.extraversion.toFixed(2) +
@@ -2419,7 +2451,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           {
             role: "system",
             content:
-              "你是自定义事件的审核器。结合她的平时基线、人格刻度和事件开始时间，评估这个事件对整个事件期间的影响。只输出 JSON，不要解释。",
+              withCurrentState
+                ? "你是自定义事件的审核器。事件马上开始，结合她此刻的情绪、身体、平时基线、人格和开始时间，重新评估这个事件的影响。只输出 JSON，不要解释。"
+                : "你是自定义事件的审核器。结合她的平时基线、人格刻度和事件开始时间，评估这个事件对整个事件期间的影响。只输出 JSON，不要解释。",
           },
           {
             role: "user",
@@ -2561,6 +2595,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return "申请已提交：" + id + "。审核结果会异步提醒你。";
   };
 
+  const cancelCustomEvent = async (key: string): Promise<string> => {
+    let names: string[] = [];
+    try {
+      names = await readdir(customEventDir);
+    } catch {
+      return "现在没有自定义事件。";
+    }
+    const wanted = key.trim();
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const file = joinPath(customEventDir, name);
+      let event: CustomEventFile;
+      try {
+        event = JSON.parse(await readFile(file, "utf8")) as CustomEventFile;
+      } catch {
+        continue;
+      }
+      if (event.id !== wanted && event.title !== wanted) continue;
+      await unlink(file).catch(() => undefined);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "custom-event-cancelled",
+        id: event.id,
+        title: event.title,
+        was: event.status,
+      });
+      return "已关闭并删除事件：" + event.title + "（" + event.id + "）。";
+    }
+    return "没找到这个事件：" + wanted;
+  };
+
   const customEventTick = async (now: Date): Promise<void> => {
     let names: string[] = [];
     try {
@@ -2578,6 +2643,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       if (event.status === "approved" && now.getTime() >= event.startAt) {
         if (isFixedSleep(now)) continue;
+        const rechecked = await appraiseCustomEvent(event, true);
+        if (rechecked.approved) {
+          event.effects = rechecked.effects;
+          event.why = rechecked.why;
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "custom-event-recheck",
+          id: event.id,
+          approved: rechecked.approved,
+          why: rechecked.why,
+        });
         event.status = "running";
         event.startedAt = now.getTime();
         await saveCustomEvent(event);
@@ -4283,6 +4360,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onCustomEventRequest: async (request) => {
         const text = await submitCustomEvent(request);
         onActionOutcome("request_custom_event", "ok", { title: request.title });
+        return text;
+      },
+      onCancelCustomEvent: async (key) => {
+        const text = await cancelCustomEvent(key);
+        onActionOutcome("cancel_custom_event", "ok", { key });
         return text;
       },
       logTool: (event: string, detail: Record<string, unknown>) =>

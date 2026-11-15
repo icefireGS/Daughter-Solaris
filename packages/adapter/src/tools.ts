@@ -322,6 +322,8 @@ export interface ToolExtras {
   onSetImageReceiving?: (prefs: { group?: boolean; private?: boolean }) => Promise<string>;
   /** 小憩：按分钟休息，期间不投递。 */
   onRest?: (minutes: number) => Promise<string>;
+  /** 取消/删除自定义事件。 */
+  onCancelCustomEvent?: (idOrTitle: string) => Promise<string>;
   /** 自定义事件申请：插件内部调度，不走 DSH 自动化任务。 */
   onCustomEventRequest?: (request: {
     title: string;
@@ -952,6 +954,25 @@ export async function registerHerTools(
             return { text: "要告诉我 group 或 private 开还是关。" };
           }
           return { text: await onSetImageReceiving(prefs) };
+        },
+      }),
+    );
+  }
+
+  if (extras.onCancelCustomEvent !== undefined) {
+    const onCancelCustomEvent = extras.onCancelCustomEvent;
+    registerWrapped(
+      defineTool({
+        name: "cancel_custom_event",
+        description: "关闭并删除一个自定义事件。传事件 id 或标题；正在运行的事件会立刻停止结算。",
+        parameters: {
+          event: { type: "string", required: true, description: "事件 id 或标题" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const event = String(args.event ?? "").trim();
+          if (event === "") return { text: "要删哪个事件？给 id 或标题。" };
+          return { text: await onCancelCustomEvent(event) };
         },
       }),
     );
