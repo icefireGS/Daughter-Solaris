@@ -110,7 +110,7 @@ export interface Coupling {
 
 export const COUPLING: readonly Coupling[] = [
   // 焦虑推烦躁、拖体力
-  { from: "anxiety", to: "irritation", perHour: 0.5, saturate: true },
+  { from: "anxiety", to: "irritation", perHour: 0.35, saturate: true },
   { from: "anxiety", to: "energy", perHour: -0.02 },
   // 烦躁压愉悦
   { from: "irritation", to: "valence", perHour: -0.3 },
