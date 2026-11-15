@@ -351,6 +351,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (clean === "") return;
     recentTurns.push({ role, text: clean.slice(0, 200) });
     if (recentTurns.length > 6) recentTurns.splice(0, recentTurns.length - 6);
+    void recordCustomEventLine(role + "：" + clean);
   };
 
   /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
@@ -2344,6 +2345,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startedAt?: number;
     endedAt?: number;
     startNotifiedAt?: number;
+    process?: string[];
     why?: string;
     effects?: {
       emotion: Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>;
@@ -2379,6 +2381,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const saveCustomEvent = async (event: CustomEventFile): Promise<void> => {
     await mkdir(customEventDir, { recursive: true });
     await writeFile(customEventPath(event.id), JSON.stringify(event, null, 2), "utf8");
+  };
+
+  const recordCustomEventLine = async (text: string): Promise<void> => {
+    try {
+      if (!(await isCustomEventRunning())) return;
+      const names = await readdir(customEventDir);
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue;
+        const file = joinPath(customEventDir, name);
+        const event = JSON.parse(await readFile(file, "utf8")) as CustomEventFile;
+        if (event.status !== "running") continue;
+        event.process = [...(event.process ?? []), text.slice(0, 400)].slice(-80);
+        await writeFile(file, JSON.stringify(event, null, 2), "utf8");
+        return;
+      }
+    } catch {
+      // 记录过程失败不影响事件
+    }
   };
 
   const appraiseCustomEvent = async (
@@ -2670,6 +2690,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     event.status = "running";
     event.startedAt = Date.now();
+    event.process = ["事件开始，提示词：" + event.prompt];
     await saveCustomEvent(event);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -2685,7 +2706,130 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     );
   };
 
-  const endCustomEvent = async (key: string): Promise<string> => {
+  const applyOneTimeEffects = async (
+    emotionEffects: Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>,
+    bodyEffects: { stamina?: number; fatigue?: number },
+    now: Date,
+  ): Promise<void> => {
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      const next = { ...current, at: now.getTime() } as typeof current;
+      for (const [key, delta] of Object.entries(emotionEffects) as Array<[keyof typeof current, number]>) {
+        if (key === "at") continue;
+        const value = Number(current[key]);
+        if (!Number.isFinite(value) || !Number.isFinite(delta)) continue;
+        next[key] = (key === "valence" ? Math.max(-1, Math.min(1, value + delta)) : Math.max(0, Math.min(1, value + delta))) as never;
+      }
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      await adjustBody(nodeFileSystem, homeDir, bodyEffects, now).catch(() => undefined);
+    } catch {
+      // 过程结算失败不影响结束
+    }
+  };
+
+  const settleCustomEventProcess = async (
+    event: CustomEventFile,
+    summary: string,
+    elapsedMinutes: number,
+  ): Promise<{ why: string; emotion: Record<string, number>; body: Record<string, number> }> => {
+    const lines = [...(event.process ?? [])];
+    if (summary.trim() !== "") lines.push("她结束时补充：" + summary.trim());
+    if (lines.length === 0) {
+      return { why: "事件过程没有留下可评估的内容", emotion: {}, body: {} };
+    }
+    const llm = await buildAppraiser();
+    if (llm === null) {
+      return { why: "评估器不可用，过程未结算", emotion: {}, body: {} };
+    }
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+      let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
+      try {
+        const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
+          body?: { stamina?: number; fullness?: number; fatigue?: number };
+        };
+        body = {
+          stamina: Number(raw.body?.stamina ?? body.stamina),
+          fullness: Number(raw.body?.fullness ?? body.fullness),
+          fatigue: Number(raw.body?.fatigue ?? body.fatigue),
+        };
+      } catch {
+        // 用默认身体
+      }
+      const { ocean } = await readPersonality(nodeFileSystem, homeDir).catch(() => ({
+        ocean: { openness: 0.5, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.5, neuroticism: 0.5 },
+      }));
+      const answer = await llm.complete({
+        messages: [
+          {
+            role: "system",
+            content:
+              "你在结算一个自定义事件过程中实际发生的事对她情绪和身体的影响。只输出 JSON，不要解释。",
+          },
+          {
+            role: "user",
+            content:
+              "事件：" + event.title + "\n原提示词：" + event.prompt +
+              "\n实际持续：" + elapsedMinutes + " 分钟。\n" +
+              "此刻状态：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
+              " / 焦虑 " + current.anxiety.toFixed(3) + " / 烦躁 " + current.irritation.toFixed(3) +
+              " / 孤独 " + current.loneliness.toFixed(3) + " / 安心 " + current.security.toFixed(3) + "；" +
+              "体力 " + body.stamina.toFixed(3) + " / 饱腹 " + body.fullness.toFixed(3) + " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
+              "过程记录：\n" + lines.slice(-30).join("\n") + "\n" +
+              "人格：开放性 " + ocean.openness.toFixed(2) + " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
+              " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
+              " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
+              "只对过程里实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
+              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；每项是总变化，情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
+          },
+        ],
+      });
+      const text = answer.text;
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start < 0 || end <= start) throw new Error("no json");
+      const parsed = JSON.parse(text.slice(start, end + 1)) as {
+        why?: unknown;
+        total?: { emotion?: Record<string, unknown>; body?: Record<string, unknown> };
+      };
+      const totalEmotion = parsed.total?.emotion ?? {};
+      const totalBody = parsed.total?.body ?? {};
+      const clampTotal = (value: unknown, limit: number): number => {
+        const n = Number(value);
+        return Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0;
+      };
+      const negativeScale = 0.8 + 0.4 * ocean.neuroticism;
+      const emotion: Record<string, number> = {};
+      for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
+        let total = clampTotal(totalEmotion[key], 0.30);
+        const negative = key === "valence" || key === "security" ? total < 0 : total > 0;
+        if (negative) total *= negativeScale;
+        emotion[key] = total;
+      }
+      const bodyEffects = {
+        stamina: clampTotal(totalBody["stamina"], 0.25),
+        fatigue: clampTotal(totalBody["fatigue"], 0.25),
+      };
+      await applyOneTimeEffects(emotion as never, bodyEffects, new Date());
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "custom-event-settle",
+        id: event.id,
+        why: parsed.why,
+        emotion,
+        body: bodyEffects,
+      });
+      return {
+        why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按过程结算",
+        emotion,
+        body: bodyEffects,
+      };
+    } catch {
+      return { why: "过程评估失败，未结算", emotion: {}, body: {} };
+    }
+  };
+
+  const endCustomEvent = async (key: string, summary = ""): Promise<string> => {
     const found = await findCustomEvent(key);
     if (found === null) return "没找到这个事件：" + key;
     const event = found.event;
@@ -2701,7 +2845,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       title: event.title,
       actualMinutes: elapsed,
     });
-    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。";
+    const settled = await settleCustomEventProcess(event, summary, elapsed);
+    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。\n过程结算：" + settled.why;
   };
 
   const isCustomEventRunning = async (): Promise<boolean> => {
@@ -4454,8 +4599,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome("start_custom_event", "ok", { key });
         return text;
       },
-      onEndCustomEvent: async (key) => {
-        const text = await endCustomEvent(key);
+      onEndCustomEvent: async (key, summary) => {
+        const text = await endCustomEvent(key, summary);
         onActionOutcome("end_custom_event", "ok", { key });
         return text;
       },

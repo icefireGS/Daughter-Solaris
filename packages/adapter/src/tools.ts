@@ -327,7 +327,7 @@ export interface ToolExtras {
   /** 她主动开始一个到点的自定义事件。 */
   onStartCustomEvent?: (idOrTitle: string) => Promise<string>;
   /** 她主动结束正在进行的自定义事件。 */
-  onEndCustomEvent?: (idOrTitle: string) => Promise<string>;
+  onEndCustomEvent?: (idOrTitle: string, summary?: string) => Promise<string>;
   /** 自定义事件申请：插件内部调度，不走 DSH 自动化任务。 */
   onCustomEventRequest?: (request: {
     title: string;
@@ -1005,12 +1005,16 @@ export async function registerHerTools(
       defineTool({
         name: "end_custom_event",
         description: "结束一个正在进行的自定义事件。实际持续多久由你什么时候调用决定。",
-        parameters: { event: { type: "string", required: true, description: "事件 id 或标题" } },
+        parameters: {
+          event: { type: "string", required: true, description: "事件 id 或标题" },
+          summary: { type: "string", description: "可选：结束时补充事件过程中发生了什么，供评估器结算" },
+        },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
           const event = String(args.event ?? "").trim();
+          const summary = String(args.summary ?? "").trim();
           if (event === "") return { text: "要结束哪个事件？给 id 或标题。" };
-          return { text: await onEndCustomEvent(event) };
+          return { text: await onEndCustomEvent(event, summary) };
         },
       }),
     );
