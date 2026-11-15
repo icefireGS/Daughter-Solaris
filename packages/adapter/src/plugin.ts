@@ -2383,20 +2383,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       };
     }
     try {
-      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
-      let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
-      try {
-        const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
-          body?: { stamina?: number; fullness?: number; fatigue?: number };
-        };
-        body = {
-          stamina: Number(raw.body?.stamina ?? body.stamina),
-          fullness: Number(raw.body?.fullness ?? body.fullness),
-          fatigue: Number(raw.body?.fatigue ?? body.fatigue),
-        };
-      } catch {
-        // 用默认身体
-      }
       let baseline = EMOTION_BASELINE;
       try {
         const raw = JSON.parse(await readFile(joinPath(homeDir, "emotion.json"), "utf8")) as {
@@ -2415,22 +2401,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       const background =
-        "当前情绪：愉悦 " + current.valence.toFixed(3) +
-        " / 精力 " + current.energy.toFixed(3) +
-        " / 焦虑 " + current.anxiety.toFixed(3) +
-        " / 烦躁 " + current.irritation.toFixed(3) +
-        " / 孤独 " + current.loneliness.toFixed(3) +
-        " / 安心 " + current.security.toFixed(3) + "。\n" +
         "她的平时基线：愉悦 " + baseline.valence.toFixed(3) +
         " / 精力 " + baseline.energy.toFixed(3) +
         " / 焦虑 " + baseline.anxiety.toFixed(3) +
         " / 烦躁 " + baseline.irritation.toFixed(3) +
         " / 孤独 " + baseline.loneliness.toFixed(3) +
         " / 安心 " + baseline.security.toFixed(3) + "。\n" +
-        "当前身体：体力 " + body.stamina.toFixed(3) +
-        " / 饱腹 " + body.fullness.toFixed(3) +
-        " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
-        "当前时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "。\n" +
+        "事件开始：" + isoZoned(new Date(event.startAt), "Asia/Shanghai") + "。\n" +
         "人格刻度（0~1）：开放性 " + ocean.openness.toFixed(2) +
         " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
         " / 外向性 " + ocean.extraversion.toFixed(2) +
@@ -2442,7 +2419,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           {
             role: "system",
             content:
-              "你是自定义事件的审核器。结合她现在的情绪、身体和平时基线，评估这个事件对整个事件期间的影响。只输出 JSON，不要解释。",
+              "你是自定义事件的审核器。结合她的平时基线、人格刻度和事件开始时间，评估这个事件对整个事件期间的影响。只输出 JSON，不要解释。",
           },
           {
             role: "user",
