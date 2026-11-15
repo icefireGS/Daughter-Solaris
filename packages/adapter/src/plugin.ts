@@ -4757,13 +4757,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           const now = new Date();
           const eventRunning = await isCustomEventRunning().catch(() => false);
+          let driftHeld = false;
           if (eventRunning) {
             // 事件进行中：平常漂移停掉，只由 customEventTick 的事件增量和胃/睡眠无关的那部分接手。
+            driftHeld = true;
           } else {
             const sleepKind = await sleepKindNow(now);
             if (sleepKind !== null) {
               // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
               await applySleepTick(sleepKind, now);
+              driftHeld = true;
             } else {
               await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
               await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
@@ -4832,8 +4835,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             }
           }
 
-          // 反刍：还在心里打转的事，继续影响情绪
-          try {
+          // 反刍：还在心里打转的事，继续影响情绪；睡着/休息/事件中暂停。
+          if (!driftHeld) try {
             const ruminate = await readRumination(nodeFileSystem, homeDir);
             const { state: nextRumination, effects } = advanceRumination(ruminate, Date.now());
             if (effects.length > 0) {
@@ -4923,6 +4926,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       forceWake: config.forceWake === true,
     });
     if (config.forceWake === true) void beating.wake();
+    stops.push(() => beating.stop());
 
   }
 
