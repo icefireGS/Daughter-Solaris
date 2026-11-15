@@ -2090,6 +2090,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  let settlementLlm: ReturnType<typeof createHttpLlm> | null = null;
+  let settlementTried = false;
+  const buildSettlementLlm = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
+    if (settlementLlm !== null) return settlementLlm;
+    if (settlementTried) return null;
+    settlementTried = true;
+    try {
+      const envName = config.appraisal?.apiKeyEnv ?? "SILICONFLOW_API_KEY";
+      const apiKey = await readCredential(envName);
+      if (apiKey === null) return null;
+      settlementLlm = createHttpLlm({
+        baseUrl: config.appraisal?.baseUrl ?? "https://api.siliconflow.cn/v1",
+        apiKey,
+        model: config.appraisal?.model ?? "zai-org/GLM-4.5-Air",
+        reasoningEffort: "low",
+        timeoutMs: 60_000,
+        maxTokens: 500,
+      });
+      return settlementLlm;
+    } catch {
+      return null;
+    }
+  };
+
   let visionLlm: ReturnType<typeof createHttpLlm> | null = null;
   let visionTried = false;
   const buildVision = async (): Promise<ReturnType<typeof createHttpLlm> | null> => {
@@ -2774,7 +2798,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (lines.length === 0) {
       return { why: "事件过程没有留下可评估的内容", emotion: {}, body: {} };
     }
-    const llm = await buildAppraiser();
+    const llm = await buildSettlementLlm();
     if (llm === null) {
       return { why: "评估器不可用，过程未结算", emotion: {}, body: {} };
     }
@@ -2861,7 +2885,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         emotion,
         body: bodyEffects,
       };
-    } catch {
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "custom-event-settle-failed",
+        id: event.id,
+        error: String(error).slice(0, 300),
+      });
       return { why: "过程评估失败，未结算", emotion: {}, body: {} };
     }
   };
@@ -2980,8 +3010,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
     const settled = await settleCustomEventProcess(event, summary, elapsed);
     let nextNote = "";
-    if (event.recurrence !== "none") {
-      const next = nextRecurrenceStart(event.startAt, Date.now(), event.recurrence, event.interval ?? 1, event.rrule ?? "");
+    const recurrence = event.recurrence ?? "none";
+    if (recurrence !== "none") {
+      const next = nextRecurrenceStart(event.startAt, Date.now(), recurrence, event.interval ?? 1, event.rrule ?? "");
       event.status = "approved";
       event.startAt = next;
       event.startNotifiedAt = undefined;
