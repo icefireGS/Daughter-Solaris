@@ -2340,7 +2340,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: number;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily" | "weekly" | "monthly";
+    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly" | "hourly" | "minutely" | "custom";
+    interval?: number;
+    rrule?: string;
     status: "pending" | "approved" | "rejected" | "running" | "done";
     createdAt: number;
     approvedAt?: number;
@@ -2573,10 +2575,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily" | "weekly" | "monthly";
+    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly" | "hourly" | "minutely" | "custom";
+    interval?: number;
+    rrule?: string;
   }): Promise<string> => {
     const once = request.kind === "once";
-    const daily = !once && request.recurrence === "daily";
     let startAt = 0;
     if (!once) {
       const parsed = parseCustomStart(request.startAt);
@@ -2584,6 +2587,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (parsed <= Date.now() + 30_000) return "开始时间要在至少 1 分钟后。";
       if (parsed > Date.now() + 30 * 24 * 3_600_000) return "最远只能申请 30 天内的事件。";
       startAt = parsed;
+    }
+    if (!once && (request.recurrence === "hourly" || request.recurrence === "minutely")) {
+      const step = Number(request.interval ?? 0);
+      const max = request.recurrence === "hourly" ? 24 : 1440;
+      if (!Number.isFinite(step) || step < 1 || step > max) {
+        return request.recurrence === "hourly" ? "每 N 小时要在 1 到 24 之间。" : "每 N 分钟要在 1 到 1440 之间。";
+      }
+    }
+    if (!once && request.recurrence === "custom" && (request.rrule ?? "").trim() === "") {
+      return "自定义重复需要给 rrule。";
     }
     const id = "ce-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
     const event: CustomEventFile = {
@@ -2593,7 +2606,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       startAt,
       durationMinutes: request.durationMinutes,
       kind: once ? "once" : "scheduled",
-      recurrence: daily ? "daily" : "none",
+      recurrence: request.recurrence,
+      ...(request.interval === undefined ? {} : { interval: request.interval }),
+      ...(request.rrule === undefined ? {} : { rrule: request.rrule }),
       status: "pending",
       createdAt: Date.now(),
     };
@@ -2632,7 +2647,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
             : "（自定义事件已创建：" + event.title + "。开始：" +
               isoZoned(new Date(startAt), "Asia/Shanghai") +
-              (event.recurrence === "daily" ? "，每天同一时间提醒" : event.recurrence === "weekly" ? "，每周同一时间提醒" : event.recurrence === "monthly" ? "，每月同一时间提醒" : "") + "，持续 " +
+              (event.recurrence === "daily" ? "，每天同一时间提醒"
+                : event.recurrence === "weekdays" ? "，周一至周五提醒"
+                : event.recurrence === "weekly" ? "，每周同一时间提醒"
+                : event.recurrence === "monthly" ? "，每月同一时间提醒"
+                : event.recurrence === "hourly" ? "，每 " + (event.interval ?? 1) + " 小时提醒"
+                : event.recurrence === "minutely" ? "，每 " + (event.interval ?? 1) + " 分钟提醒"
+                : event.recurrence === "custom" ? "，按自定义 RRULE 提醒" : "") + "，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
           : "（自定义事件没通过：" + event.title + "。原因：" + result.why + "）",
       );
@@ -2870,18 +2891,73 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return Date.UTC(targetYear, targetMonth, Math.min(day, days), hour - 8, minute, second);
   };
 
+  const weekdayShort = (ts: number): string =>
+    new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", weekday: "short" }).format(new Date(ts));
+
+  const nextWeekday = (from: number): number => {
+    let next = from + 24 * 3_600_000;
+    while (weekdayShort(next) === "Sat" || weekdayShort(next) === "Sun") next += 24 * 3_600_000;
+    return next;
+  };
+
   const nextRecurrenceStart = (
     from: number,
     after: number,
-    recurrence: "none" | "daily" | "weekly" | "monthly",
+    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly" | "hourly" | "minutely" | "custom",
+    interval = 1,
+    rrule = "",
   ): number => {
     if (recurrence === "none") return from;
+    if (recurrence === "custom") {
+      const parts = new Map(
+        rrule
+          .split(";")
+          .map((piece) => piece.trim().split("="))
+          .filter((pair) => pair.length === 2) as Array<[string, string]>,
+      );
+      const freq = (parts.get("FREQ") ?? "DAILY").toUpperCase();
+      const step = Math.max(1, Number(parts.get("INTERVAL") ?? 1));
+      const byDay = (parts.get("BYDAY") ?? "").split(",").filter(Boolean);
+      if (freq === "WEEKLY" && byDay.length > 0) {
+        const allowed = new Map([
+          ["MO", "Mon"], ["TU", "Tue"], ["WE", "Wed"], ["TH", "Thu"],
+          ["FR", "Fri"], ["SA", "Sat"], ["SU", "Sun"],
+        ]);
+        let next = from + 24 * 3_600_000;
+        let guard = 0;
+        while (guard++ < 400) {
+          const day = weekdayShort(next);
+          if (byDay.some((code) => allowed.get(code.toUpperCase()) === day)) {
+            if (next > after) return next;
+          }
+          next += 24 * 3_600_000;
+        }
+        return from;
+      }
+      const mapped = freq === "HOURLY" ? "hourly"
+        : freq === "MINUTELY" ? "minutely"
+        : freq === "WEEKLY" ? "weekly"
+        : freq === "MONTHLY" ? "monthly"
+        : "daily";
+      return nextRecurrenceStart(from, after, mapped, step, "");
+    }
     if (recurrence === "monthly") {
       let next = monthlyNext(from);
       while (next <= after) next = monthlyNext(next);
       return next;
     }
-    const step = recurrence === "daily" ? 24 * 3_600_000 : 7 * 24 * 3_600_000;
+    const step = recurrence === "hourly"
+      ? interval * 3_600_000
+      : recurrence === "minutely"
+        ? interval * 60_000
+        : recurrence === "daily"
+          ? 24 * 3_600_000
+          : 7 * 24 * 3_600_000;
+    if (recurrence === "weekdays") {
+      let next = nextWeekday(from);
+      while (next <= after) next = nextWeekday(next);
+      return next;
+    }
     let next = from;
     while (next <= after) next += step;
     return next;
@@ -2904,7 +2980,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const settled = await settleCustomEventProcess(event, summary, elapsed);
     let nextNote = "";
     if (event.recurrence !== "none") {
-      const next = nextRecurrenceStart(event.startAt, Date.now(), event.recurrence);
+      const next = nextRecurrenceStart(event.startAt, Date.now(), event.recurrence, event.interval ?? 1, event.rrule ?? "");
       event.status = "approved";
       event.startAt = next;
       event.startNotifiedAt = undefined;
@@ -2961,8 +3037,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
         if (event.startNotifiedAt !== undefined) {
-          if (event.recurrence !== "none" && now.getTime() >= event.startAt + 24 * 3_600_000) {
-            event.startAt = nextRecurrenceStart(event.startAt, now.getTime(), event.recurrence);
+          const nextTick = nextRecurrenceStart(
+            event.startAt,
+            event.startAt,
+            event.recurrence,
+            event.interval ?? 1,
+            event.rrule ?? "",
+          );
+          if (event.recurrence !== "none" && now.getTime() >= nextTick) {
+            event.startAt = nextRecurrenceStart(
+              event.startAt,
+              now.getTime(),
+              event.recurrence,
+              event.interval ?? 1,
+              event.rrule ?? "",
+            );
             event.startNotifiedAt = undefined;
             event.process = [];
             await saveCustomEvent(event);

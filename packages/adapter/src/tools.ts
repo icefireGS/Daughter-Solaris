@@ -335,7 +335,9 @@ export interface ToolExtras {
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily" | "weekly" | "monthly";
+    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly" | "hourly" | "minutely" | "custom";
+    interval?: number;
+    rrule?: string;
   }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
@@ -1044,7 +1046,15 @@ export async function registerHerTools(
           },
           recurrence: {
             type: "string",
-            description: "none=只提醒一次；daily=每天；weekly=每周；monthly=每月同一时间提醒（仅 scheduled 有效）",
+            description: "none=仅一次；daily=每天；weekdays=周一至周五；weekly=每周；monthly=每月；hourly=每 N 小时；minutely=每 N 分钟；custom=自定义 RRULE（仅 scheduled 有效）",
+          },
+          interval: {
+            type: "number",
+            description: "hourly/minutely 的 N：每 N 小时或每 N 分钟",
+          },
+          rrule: {
+            type: "string",
+            description: "custom 时使用，例如 FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR",
           },
         },
         output: textOut,
@@ -1054,9 +1064,12 @@ export async function registerHerTools(
           const startAt = String(args.startAt ?? "").trim();
           const durationMinutes = Number(args.durationMinutes ?? 0);
           const kind = args.kind === "once" ? "once" : "scheduled";
-          const recurrence = kind === "scheduled" && ["daily", "weekly", "monthly"].includes(String(args.recurrence ?? ""))
-            ? (String(args.recurrence) as "daily" | "weekly" | "monthly")
+          const allowed = ["none", "daily", "weekdays", "weekly", "monthly", "hourly", "minutely", "custom"] as const;
+          const recurrence = kind === "scheduled" && (allowed as readonly string[]).includes(String(args.recurrence ?? ""))
+            ? (String(args.recurrence) as (typeof allowed)[number])
             : "none";
+          const interval = Number(args.interval ?? 0);
+          const rrule = String(args.rrule ?? "").trim();
           if (title === "") return { text: "标题不能为空。" };
           if (prompt === "") return { text: "提示词不能为空。" };
           if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
@@ -1070,6 +1083,8 @@ export async function registerHerTools(
               durationMinutes: Math.round(durationMinutes),
               kind,
               recurrence,
+              ...(Number.isFinite(interval) && interval > 0 ? { interval: Math.round(interval) } : {}),
+              ...(rrule === "" ? {} : { rrule }),
             }),
           };
         },
