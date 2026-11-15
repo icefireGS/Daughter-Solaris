@@ -2406,6 +2406,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         // 用默认基线
       }
+      let ocean = { openness: 0.5, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.5, neuroticism: 0.5 };
+      try {
+        const p = await readPersonality(nodeFileSystem, homeDir);
+        ocean = p.ocean;
+      } catch {
+        // 用中性人格
+      }
+
       const background =
         "当前情绪：愉悦 " + current.valence.toFixed(3) +
         " / 精力 " + current.energy.toFixed(3) +
@@ -2422,7 +2430,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "当前身体：体力 " + body.stamina.toFixed(3) +
         " / 饱腹 " + body.fullness.toFixed(3) +
         " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
-        "当前时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "。";
+        "当前时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "。\n" +
+        "人格刻度（0~1）：开放性 " + ocean.openness.toFixed(2) +
+        " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
+        " / 外向性 " + ocean.extraversion.toFixed(2) +
+        " / 宜人性 " + ocean.agreeableness.toFixed(2) +
+        " / 神经质 " + ocean.neuroticism.toFixed(2) + "。";
 
       const answer = await llm.complete({
         messages: [
@@ -2438,7 +2451,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               "\n事件标题：" + event.title + "\n提示词：" + event.prompt +
               "\n持续：" + event.durationMinutes + " 分钟（约 " + event.durationMinutes + " 拍）。\n" +
               "输出整个事件的总变化，不要输出每分钟变化：{\"approved\":true,\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}\n" +
-              "total 的每项表示整个事件结束后相对现在的总变化；情绪每项在 -0.35 到 0.35，身体每项在 -0.30 到 0.30。结合她当前状态判断，已经很高/很低的维度不要继续大幅推。只输出 JSON。",
+              "total 的每项表示整个事件结束后相对现在的总变化；情绪每项在 -0.35 到 0.35，身体每项在 -0.30 到 0.30。结合她当前状态判断，已经很高/很低的维度不要继续大幅推。\n" +
+              "人格会影响幅度：神经质高的人对负面事件更敏感；宜人性高的人被冒犯时烦躁上升更少；外向性高的人从社交正向事件里获得更多愉悦和精力；开放性高的人对新鲜事件反应更强。按她当前的人格刻度调整 total。只输出 JSON。",
           },
         ],
       });
@@ -2463,8 +2477,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return Math.max(-0.01, Math.min(0.01, n / duration));
       };
       const effects: NonNullable<CustomEventFile["effects"]> = { emotion: {}, body: {} };
+      // 人格兜底：负面情绪按神经质放大；烦躁额外受宜人性缓冲。
+      const negativeScale = 0.8 + 0.4 * ocean.neuroticism;
+      const irritationScale = 1.15 - 0.3 * ocean.agreeableness;
       for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
-        const value = perTick(totalEmotion[key]);
+        let total = Number(totalEmotion[key]);
+        if (!Number.isFinite(total)) total = 0;
+        const negative = key === "valence" || key === "security" ? total < 0 : total > 0;
+        if (negative) total *= negativeScale;
+        if (key === "irritation") total *= irritationScale;
+        const value = perTick(total);
         if (value !== 0) effects.emotion[key] = value;
       }
       effects.body.stamina = perTick(totalBody["stamina"]);
