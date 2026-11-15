@@ -104,11 +104,13 @@ export interface Coupling {
   perHour: number;
   /** 可选：只在该维度高于此值时生效（阈值型耦合）。 */
   above?: number;
+  /** 可选：目标越高推力越小，避免正反馈把维度顶到 1。 */
+  saturate?: boolean;
 }
 
 export const COUPLING: readonly Coupling[] = [
   // 焦虑推烦躁、拖体力
-  { from: "anxiety", to: "irritation", perHour: 0.5 },
+  { from: "anxiety", to: "irritation", perHour: 0.5, saturate: true },
   { from: "anxiety", to: "energy", perHour: -0.02 },
   // 烦躁压愉悦
   { from: "irritation", to: "valence", perHour: -0.3 },
@@ -133,7 +135,8 @@ export function feedback(state: EmotionState, hours: number): EmotionState {
     const source = state[link.from] as number;
     if (link.above !== undefined && source <= link.above) continue;
     const target = next[link.to] as number;
-    next[link.to] = target + source * link.perHour * hours;
+    const room = link.saturate === true ? Math.max(0, 1 - target) : 1;
+    next[link.to] = target + source * link.perHour * hours * room;
   }
 
   return {

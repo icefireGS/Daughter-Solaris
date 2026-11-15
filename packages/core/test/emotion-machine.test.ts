@@ -5,6 +5,7 @@ import {
   driftBaseline,
   apply,
   decay,
+  feedback,
   deriveDrives,
   tick,
   wakeThreshold,
@@ -13,6 +14,12 @@ import {
 const T0 = Date.parse("2026-11-09T20:00:00+08:00");
 
 describe("情绪状态机", () => {
+  it("烦躁接近 1 时，焦虑→烦躁改为饱和耦合", () => {
+    const high = { ...EMOTION_BASELINE, anxiety: 0.9, irritation: 0.95, at: T0 };
+    const next = feedback(high, 1);
+    expect(next.irritation - high.irritation).toBeLessThan(0.03);
+  });
+
   it("焦虑会随时间衰减", () => {
     const anxious = { ...EMOTION_BASELINE, anxiety: 0.8, at: T0 };
     const later = decay(anxious, T0 + 5 * 3_600_000);
