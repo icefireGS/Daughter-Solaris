@@ -2334,6 +2334,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     approvedAt?: number;
     startedAt?: number;
     endedAt?: number;
+    startNotifiedAt?: number;
+    endNotifiedAt?: number;
     why?: string;
     effects?: {
       emotion: Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>;
@@ -2626,6 +2628,74 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return "没找到这个事件：" + wanted;
   };
 
+  const findCustomEvent = async (key: string): Promise<{ file: string; event: CustomEventFile } | null> => {
+    let names: string[] = [];
+    try {
+      names = await readdir(customEventDir);
+    } catch {
+      return null;
+    }
+    const wanted = key.trim();
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const file = joinPath(customEventDir, name);
+      try {
+        const event = JSON.parse(await readFile(file, "utf8")) as CustomEventFile;
+        if (event.id === wanted || event.title === wanted) return { file, event };
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  };
+
+  const startCustomEvent = async (key: string): Promise<string> => {
+    const found = await findCustomEvent(key);
+    if (found === null) return "没找到这个事件：" + key;
+    const event = found.event;
+    if (event.status === "running") return "这个事件已经在进行中。";
+    if (event.status !== "approved") return "这个事件还没通过审核，不能开始。";
+    const rechecked = await appraiseCustomEvent(event, true);
+    if (rechecked.approved) {
+      event.effects = rechecked.effects;
+      event.why = rechecked.why;
+    }
+    event.status = "running";
+    event.startedAt = Date.now();
+    await saveCustomEvent(event);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "custom-event-start",
+      id: event.id,
+      title: event.title,
+      recheck: rechecked.approved,
+      why: rechecked.why,
+    });
+    return (
+      "事件已开始：" + event.title + "。\n" + event.prompt +
+      "\n结束后调 end_custom_event(" + event.id + ")。没有结束前事件一直开着，系统不会自动结束。"
+    );
+  };
+
+  const endCustomEvent = async (key: string): Promise<string> => {
+    const found = await findCustomEvent(key);
+    if (found === null) return "没找到这个事件：" + key;
+    const event = found.event;
+    if (event.status !== "running") return "这个事件还没开始，不能结束。";
+    event.status = "done";
+    event.endedAt = Date.now();
+    await saveCustomEvent(event);
+    const elapsed = event.startedAt === undefined ? 0 : Math.max(0, Math.round((event.endedAt - event.startedAt) / 60_000));
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "custom-event-end",
+      id: event.id,
+      title: event.title,
+      actualMinutes: elapsed,
+    });
+    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。";
+  };
+
   const customEventTick = async (now: Date): Promise<void> => {
     let names: string[] = [];
     try {
@@ -2642,49 +2712,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       if (event.status === "approved" && now.getTime() >= event.startAt) {
+        if (event.startNotifiedAt !== undefined) continue;
         if (isFixedSleep(now)) continue;
-        const rechecked = await appraiseCustomEvent(event, true);
-        if (rechecked.approved) {
-          event.effects = rechecked.effects;
-          event.why = rechecked.why;
-        }
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "custom-event-recheck",
-          id: event.id,
-          approved: rechecked.approved,
-          why: rechecked.why,
-        });
-        event.status = "running";
-        event.startedAt = now.getTime();
+        event.startNotifiedAt = now.getTime();
         await saveCustomEvent(event);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: "custom-event-start",
+          event: "custom-event-reminder",
           id: event.id,
           title: event.title,
+          kind: "start",
         });
         await notifyHerCustomEvent(
-          "（自定义事件开始 · " + event.title + "）\n" + event.prompt +
-            "\n（持续 " + event.durationMinutes + " 分钟；结束会再提醒。）",
+          "（自定义事件到点 · " + event.title + "）\n" + event.prompt +
+            "\n（要开始就调 start_custom_event(" + event.id +
+            ")；不开始就 cancel_custom_event(" + event.id + ")。系统只提醒，不会自动开始。）",
         );
       }
       if (event.status === "running") {
-        const endAt = event.startAt + event.durationMinutes * 60_000;
-        if (now.getTime() >= endAt) {
-          event.status = "done";
-          event.endedAt = now.getTime();
+        const expectedEnd = (event.startedAt ?? event.startAt) + event.durationMinutes * 60_000;
+        if (now.getTime() >= expectedEnd && event.endNotifiedAt === undefined) {
+          event.endNotifiedAt = now.getTime();
           await saveCustomEvent(event);
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
-            event: "custom-event-end",
+            event: "custom-event-reminder",
             id: event.id,
             title: event.title,
+            kind: "expected-end",
           });
-          await notifyHerCustomEvent("（自定义事件结束 · " + event.title + "）");
-        } else {
-          await applyCustomEffects(event, now);
+          await notifyHerCustomEvent(
+            "（事件预期时长到了 · " + event.title + "。还没结束的话继续，结束后调 end_custom_event(" +
+              event.id + ")。系统不会自动结束。）",
+          );
         }
+        await applyCustomEffects(event, now);
       }
     }
   };
@@ -4365,6 +4427,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onCancelCustomEvent: async (key) => {
         const text = await cancelCustomEvent(key);
         onActionOutcome("cancel_custom_event", "ok", { key });
+        return text;
+      },
+      onStartCustomEvent: async (key) => {
+        const text = await startCustomEvent(key);
+        onActionOutcome("start_custom_event", "ok", { key });
+        return text;
+      },
+      onEndCustomEvent: async (key) => {
+        const text = await endCustomEvent(key);
+        onActionOutcome("end_custom_event", "ok", { key });
         return text;
       },
       logTool: (event: string, detail: Record<string, unknown>) =>

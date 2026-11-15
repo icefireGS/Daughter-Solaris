@@ -537,6 +537,8 @@ const PLUGIN_TOOL_NAMES = [
   "take_rest",
   "request_custom_event",
   "cancel_custom_event",
+  "start_custom_event",
+  "end_custom_event",
   "qq_reply",
   "list_stickers",
   "save_sticker",

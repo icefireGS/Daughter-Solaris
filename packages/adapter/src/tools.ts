@@ -324,6 +324,10 @@ export interface ToolExtras {
   onRest?: (minutes: number) => Promise<string>;
   /** 取消/删除自定义事件。 */
   onCancelCustomEvent?: (idOrTitle: string) => Promise<string>;
+  /** 她主动开始一个到点的自定义事件。 */
+  onStartCustomEvent?: (idOrTitle: string) => Promise<string>;
+  /** 她主动结束正在进行的自定义事件。 */
+  onEndCustomEvent?: (idOrTitle: string) => Promise<string>;
   /** 自定义事件申请：插件内部调度，不走 DSH 自动化任务。 */
   onCustomEventRequest?: (request: {
     title: string;
@@ -973,6 +977,40 @@ export async function registerHerTools(
           const event = String(args.event ?? "").trim();
           if (event === "") return { text: "要删哪个事件？给 id 或标题。" };
           return { text: await onCancelCustomEvent(event) };
+        },
+      }),
+    );
+  }
+
+  if (extras.onStartCustomEvent !== undefined) {
+    const onStartCustomEvent = extras.onStartCustomEvent;
+    registerWrapped(
+      defineTool({
+        name: "start_custom_event",
+        description: "开始一个已到点的自定义事件。开始后每拍结算情绪/身体；结束要用 end_custom_event。",
+        parameters: { event: { type: "string", required: true, description: "事件 id 或标题" } },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const event = String(args.event ?? "").trim();
+          if (event === "") return { text: "要开始哪个事件？给 id 或标题。" };
+          return { text: await onStartCustomEvent(event) };
+        },
+      }),
+    );
+  }
+
+  if (extras.onEndCustomEvent !== undefined) {
+    const onEndCustomEvent = extras.onEndCustomEvent;
+    registerWrapped(
+      defineTool({
+        name: "end_custom_event",
+        description: "结束一个正在进行的自定义事件。实际持续多久由你什么时候调用决定。",
+        parameters: { event: { type: "string", required: true, description: "事件 id 或标题" } },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const event = String(args.event ?? "").trim();
+          if (event === "") return { text: "要结束哪个事件？给 id 或标题。" };
+          return { text: await onEndCustomEvent(event) };
         },
       }),
     );
