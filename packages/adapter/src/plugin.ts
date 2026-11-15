@@ -37,6 +37,7 @@ import {
   splitMessage,
   type EmotionEvent,
   type Observation,
+  EMOTION_BASELINE,
 } from "@daughter/core";
 import {
   auditHome,
@@ -2382,20 +2383,62 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       };
     }
     try {
+      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+      let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
+      try {
+        const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
+          body?: { stamina?: number; fullness?: number; fatigue?: number };
+        };
+        body = {
+          stamina: Number(raw.body?.stamina ?? body.stamina),
+          fullness: Number(raw.body?.fullness ?? body.fullness),
+          fatigue: Number(raw.body?.fatigue ?? body.fatigue),
+        };
+      } catch {
+        // 用默认身体
+      }
+      let baseline = EMOTION_BASELINE;
+      try {
+        const raw = JSON.parse(await readFile(joinPath(homeDir, "emotion.json"), "utf8")) as {
+          baseline?: typeof EMOTION_BASELINE;
+        };
+        if (raw.baseline !== undefined) baseline = raw.baseline;
+      } catch {
+        // 用默认基线
+      }
+      const background =
+        "当前情绪：愉悦 " + current.valence.toFixed(3) +
+        " / 精力 " + current.energy.toFixed(3) +
+        " / 焦虑 " + current.anxiety.toFixed(3) +
+        " / 烦躁 " + current.irritation.toFixed(3) +
+        " / 孤独 " + current.loneliness.toFixed(3) +
+        " / 安心 " + current.security.toFixed(3) + "。\n" +
+        "她的平时基线：愉悦 " + baseline.valence.toFixed(3) +
+        " / 精力 " + baseline.energy.toFixed(3) +
+        " / 焦虑 " + baseline.anxiety.toFixed(3) +
+        " / 烦躁 " + baseline.irritation.toFixed(3) +
+        " / 孤独 " + baseline.loneliness.toFixed(3) +
+        " / 安心 " + baseline.security.toFixed(3) + "。\n" +
+        "当前身体：体力 " + body.stamina.toFixed(3) +
+        " / 饱腹 " + body.fullness.toFixed(3) +
+        " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
+        "当前时间：" + new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) + "。";
+
       const answer = await llm.complete({
         messages: [
           {
             role: "system",
             content:
-              "你是自定义事件的审核器。评估这个事件对六维情绪和身体的影响。只输出 JSON，不要解释。",
+              "你是自定义事件的审核器。结合她现在的情绪、身体和平时基线，评估这个事件对整个事件期间的影响。只输出 JSON，不要解释。",
           },
           {
             role: "user",
             content:
-              "事件标题：" + event.title + "\n提示词：" + event.prompt +
-              "\n持续：" + event.durationMinutes + " 分钟。\n" +
-              "输出格式：{\"approved\":true,\"why\":\"一句依据\",\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}\n" +
-              "emotion/body 是每分钟的变化量，每项在 -0.01 到 0.01 之间；正向事件不要超过 0.005/分钟。只输出 JSON。",
+              background +
+              "\n事件标题：" + event.title + "\n提示词：" + event.prompt +
+              "\n持续：" + event.durationMinutes + " 分钟（约 " + event.durationMinutes + " 拍）。\n" +
+              "输出整个事件的总变化，不要输出每分钟变化：{\"approved\":true,\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}\n" +
+              "total 的每项表示整个事件结束后相对现在的总变化；情绪每项在 -0.35 到 0.35，身体每项在 -0.30 到 0.30。结合她当前状态判断，已经很高/很低的维度不要继续大幅推。只输出 JSON。",
           },
         ],
       });
@@ -2406,20 +2449,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const parsed = JSON.parse(text.slice(start, end + 1)) as {
         approved?: unknown;
         why?: unknown;
-        emotion?: Record<string, unknown>;
-        body?: Record<string, unknown>;
+        total?: {
+          emotion?: Record<string, unknown>;
+          body?: Record<string, unknown>;
+        };
       };
-      const clampDelta = (value: unknown): number => {
+      const totalEmotion = parsed.total?.emotion ?? {};
+      const totalBody = parsed.total?.body ?? {};
+      const duration = Math.max(1, event.durationMinutes);
+      const perTick = (value: unknown): number => {
         const n = Number(value);
-        return Number.isFinite(n) ? Math.max(-0.01, Math.min(0.01, n)) : 0;
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(-0.01, Math.min(0.01, n / duration));
       };
       const effects: NonNullable<CustomEventFile["effects"]> = { emotion: {}, body: {} };
       for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
-        const value = clampDelta(parsed.emotion?.[key]);
+        const value = perTick(totalEmotion[key]);
         if (value !== 0) effects.emotion[key] = value;
       }
-      effects.body.stamina = clampDelta(parsed.body?.["stamina"]);
-      effects.body.fatigue = clampDelta(parsed.body?.["fatigue"]);
+      effects.body.stamina = perTick(totalBody["stamina"]);
+      effects.body.fatigue = perTick(totalBody["fatigue"]);
       return {
         approved: parsed.approved !== false,
         why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按事件内容评估",
