@@ -335,7 +335,7 @@ export interface ToolExtras {
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily";
+    recurrence: "none" | "daily" | "weekly" | "monthly";
   }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
@@ -1044,7 +1044,7 @@ export async function registerHerTools(
           },
           recurrence: {
             type: "string",
-            description: "none=只提醒一次；daily=每天同一时间提醒（仅 scheduled 有效）",
+            description: "none=只提醒一次；daily=每天；weekly=每周；monthly=每月同一时间提醒（仅 scheduled 有效）",
           },
         },
         output: textOut,
@@ -1054,7 +1054,9 @@ export async function registerHerTools(
           const startAt = String(args.startAt ?? "").trim();
           const durationMinutes = Number(args.durationMinutes ?? 0);
           const kind = args.kind === "once" ? "once" : "scheduled";
-          const recurrence = args.recurrence === "daily" && kind === "scheduled" ? "daily" : "none";
+          const recurrence = kind === "scheduled" && ["daily", "weekly", "monthly"].includes(String(args.recurrence ?? ""))
+            ? (String(args.recurrence) as "daily" | "weekly" | "monthly")
+            : "none";
           if (title === "") return { text: "标题不能为空。" };
           if (prompt === "") return { text: "提示词不能为空。" };
           if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {

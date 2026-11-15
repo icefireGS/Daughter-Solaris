@@ -2340,7 +2340,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: number;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily";
+    recurrence: "none" | "daily" | "weekly" | "monthly";
     status: "pending" | "approved" | "rejected" | "running" | "done";
     createdAt: number;
     approvedAt?: number;
@@ -2573,7 +2573,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
-    recurrence: "none" | "daily";
+    recurrence: "none" | "daily" | "weekly" | "monthly";
   }): Promise<string> => {
     const once = request.kind === "once";
     const daily = !once && request.recurrence === "daily";
@@ -2632,7 +2632,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
             : "（自定义事件已创建：" + event.title + "。开始：" +
               isoZoned(new Date(startAt), "Asia/Shanghai") +
-              (event.recurrence === "daily" ? "，每天同一时间提醒" : "") + "，持续 " +
+              (event.recurrence === "daily" ? "，每天同一时间提醒" : event.recurrence === "weekly" ? "，每周同一时间提醒" : event.recurrence === "monthly" ? "，每月同一时间提醒" : "") + "，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
           : "（自定义事件没通过：" + event.title + "。原因：" + result.why + "）",
       );
@@ -2845,9 +2845,45 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const nextDailyStart = (from: number, after: number): number => {
+  const monthlyNext = (from: number): number => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(from));
+    const value = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const year = value("year");
+    const month = value("month");
+    const day = value("day");
+    const hour = value("hour");
+    const minute = value("minute");
+    const second = value("second");
+    const base = new Date(Date.UTC(year, month, 1, hour - 8, minute, second));
+    const targetYear = base.getUTCFullYear();
+    const targetMonth = base.getUTCMonth();
+    const days = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+    return Date.UTC(targetYear, targetMonth, Math.min(day, days), hour - 8, minute, second);
+  };
+
+  const nextRecurrenceStart = (
+    from: number,
+    after: number,
+    recurrence: "none" | "daily" | "weekly" | "monthly",
+  ): number => {
+    if (recurrence === "none") return from;
+    if (recurrence === "monthly") {
+      let next = monthlyNext(from);
+      while (next <= after) next = monthlyNext(next);
+      return next;
+    }
+    const step = recurrence === "daily" ? 24 * 3_600_000 : 7 * 24 * 3_600_000;
     let next = from;
-    while (next <= after) next += 24 * 3_600_000;
+    while (next <= after) next += step;
     return next;
   };
 
@@ -2867,8 +2903,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
     const settled = await settleCustomEventProcess(event, summary, elapsed);
     let nextNote = "";
-    if (event.recurrence === "daily") {
-      const next = nextDailyStart(event.startAt, Date.now());
+    if (event.recurrence !== "none") {
+      const next = nextRecurrenceStart(event.startAt, Date.now(), event.recurrence);
       event.status = "approved";
       event.startAt = next;
       event.startNotifiedAt = undefined;
@@ -2925,8 +2961,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
         if (event.startNotifiedAt !== undefined) {
-          if (event.recurrence === "daily" && now.getTime() >= event.startAt + 24 * 3_600_000) {
-            event.startAt = nextDailyStart(event.startAt, now.getTime());
+          if (event.recurrence !== "none" && now.getTime() >= event.startAt + 24 * 3_600_000) {
+            event.startAt = nextRecurrenceStart(event.startAt, now.getTime(), event.recurrence);
             event.startNotifiedAt = undefined;
             event.process = [];
             await saveCustomEvent(event);
