@@ -987,7 +987,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "start_custom_event",
-        description: "开始一个已到点的自定义事件。开始后每拍结算情绪/身体；结束要用 end_custom_event。",
+        description: "开始一个已通过审核的自定义事件；不受预定时间限制，可以提前也可以延后。开始后每拍结算情绪/身体，结束要用 end_custom_event。",
         parameters: { event: { type: "string", required: true, description: "事件 id 或标题" } },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -1004,7 +1004,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "end_custom_event",
-        description: "结束一个正在进行的自定义事件。实际持续多久由你什么时候调用决定。",
+        description: "结束一个正在进行的自定义事件；不受时间限制。实际持续多久由你什么时候调用决定。",
         parameters: {
           event: { type: "string", required: true, description: "事件 id 或标题" },
           summary: { type: "string", description: "可选：结束时补充事件过程中发生了什么，供评估器结算" },
