@@ -520,7 +520,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
       return config.sessionId === undefined
         ? true
-        : id.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+        : id.replace(/^session-/, "") === (config.sessionId ?? "").replace(/^session-/, "");
     });
     if (found !== undefined) onAgentReady?.(found);
     return found;
@@ -2321,6 +2321,272 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return appraiseContext(context);
   };
 
+  // ── 自定义事件：工具申请 → 插件内评估 → 到点开始/每拍结算/结束 ──
+  interface CustomEventFile {
+    id: string;
+    title: string;
+    prompt: string;
+    startAt: number;
+    durationMinutes: number;
+    status: "pending" | "approved" | "rejected" | "running" | "done";
+    createdAt: number;
+    approvedAt?: number;
+    startedAt?: number;
+    endedAt?: number;
+    why?: string;
+    effects?: {
+      emotion: Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>;
+      body: { stamina?: number; fatigue?: number };
+    };
+  }
+
+  const customEventDir = joinPath(homeDir, "memory", "custom-events");
+  const customEventPath = (id: string): string => joinPath(customEventDir, id + ".json");
+
+  const parseCustomStart = (text: string): number | null => {
+    const raw = text.trim();
+    if (raw === "") return null;
+    const withZone = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)
+      ? raw.replace(" ", "T") + (raw.length <= 16 ? ":00" : "") + "+08:00"
+      : raw;
+    const at = Date.parse(withZone);
+    return Number.isFinite(at) ? at : null;
+  };
+
+  const notifyRootsAboutCustomEvent = (event: CustomEventFile): void => {
+    const text =
+      "（自定义事件申请 " + event.id + "：\n标题：" + event.title +
+      "\n开始：" + isoZoned(new Date(event.startAt), "Asia/Shanghai") +
+      "\n持续：" + event.durationMinutes + " 分钟\n提示词：" + event.prompt +
+      "\n请审阅；插件正在评估情绪/身体变化，审核通过后会异步告诉她。）";
+    for (const agent of agentRoots(agentsService)) {
+      const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
+      if (id === "" || id.replace(/^session-/, "") === (config.sessionId ?? "").replace(/^session-/, "")) continue;
+      try {
+        agent.followup({
+          id: "custom-event-review-" + event.id,
+          role: "user",
+          content: [{ type: "text", text }],
+          source: { kind: "user" },
+        });
+      } catch {
+        // 发不到别的会话不影响申请
+      }
+    }
+  };
+
+  const notifyHerCustomEvent = async (text: string): Promise<void> => {
+    const target = await resumeHer();
+    if (target === undefined) return;
+    markProactiveWake("custom-event");
+    target.followup({
+      id: "custom-event-" + Date.now().toString(36),
+      role: "user",
+      content: [{ type: "text", text }],
+      source: { kind: "user" },
+    });
+  };
+
+  const saveCustomEvent = async (event: CustomEventFile): Promise<void> => {
+    await mkdir(customEventDir, { recursive: true });
+    await writeFile(customEventPath(event.id), JSON.stringify(event, null, 2), "utf8");
+  };
+
+  const appraiseCustomEvent = async (
+    event: CustomEventFile,
+  ): Promise<{ approved: boolean; why: string; effects: CustomEventFile["effects"] }> => {
+    const llm = await buildAppraiser();
+    if (llm === null) {
+      return {
+        approved: true,
+        why: "评估器不可用，按中性事件通过",
+        effects: { emotion: {}, body: {} },
+      };
+    }
+    try {
+      const answer = await llm.complete({
+        messages: [
+          {
+            role: "system",
+            content:
+              "你是自定义事件的审核器。评估这个事件对六维情绪和身体的影响。只输出 JSON，不要解释。",
+          },
+          {
+            role: "user",
+            content:
+              "事件标题：" + event.title + "\n提示词：" + event.prompt +
+              "\n持续：" + event.durationMinutes + " 分钟。\n" +
+              "输出格式：{\"approved\":true,\"why\":\"一句依据\",\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}\n" +
+              "emotion/body 是每分钟的变化量，每项在 -0.01 到 0.01 之间；正向事件不要超过 0.005/分钟。只输出 JSON。",
+          },
+        ],
+      });
+      const text = answer.text;
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start < 0 || end <= start) throw new Error("no json");
+      const parsed = JSON.parse(text.slice(start, end + 1)) as {
+        approved?: unknown;
+        why?: unknown;
+        emotion?: Record<string, unknown>;
+        body?: Record<string, unknown>;
+      };
+      const clampDelta = (value: unknown): number => {
+        const n = Number(value);
+        return Number.isFinite(n) ? Math.max(-0.01, Math.min(0.01, n)) : 0;
+      };
+      const effects: NonNullable<CustomEventFile["effects"]> = { emotion: {}, body: {} };
+      for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
+        const value = clampDelta(parsed.emotion?.[key]);
+        if (value !== 0) effects.emotion[key] = value;
+      }
+      effects.body.stamina = clampDelta(parsed.body?.["stamina"]);
+      effects.body.fatigue = clampDelta(parsed.body?.["fatigue"]);
+      return {
+        approved: parsed.approved !== false,
+        why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按事件内容评估",
+        effects,
+      };
+    } catch {
+      return {
+        approved: true,
+        why: "评估器没给出有效数据，按中性事件通过",
+        effects: { emotion: {}, body: {} },
+      };
+    }
+  };
+
+  const applyCustomEffects = async (event: CustomEventFile, now: Date): Promise<void> => {
+    const effects = event.effects;
+    if (effects === undefined) return;
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, now);
+      const next = { ...emotion, at: now.getTime() } as typeof emotion;
+      for (const [key, delta] of Object.entries(effects.emotion) as Array<[keyof typeof emotion, number]>) {
+        if (key === "at") continue;
+        const value = Number(emotion[key]);
+        if (!Number.isFinite(value) || !Number.isFinite(delta)) continue;
+        next[key] = (key === "valence" ? Math.max(-1, Math.min(1, value + delta)) : Math.max(0, Math.min(1, value + delta))) as never;
+      }
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      await adjustBody(nodeFileSystem, homeDir, effects.body, now).catch(() => undefined);
+    } catch {
+      // 单拍结算失败不影响下拍
+    }
+  };
+
+  const submitCustomEvent = async (request: {
+    title: string;
+    prompt: string;
+    startAt: string;
+    durationMinutes: number;
+  }): Promise<string> => {
+    const startAt = parseCustomStart(request.startAt);
+    if (startAt === null) return "开始时间看不懂，请用 YYYY-MM-DD HH:mm。";
+    if (startAt <= Date.now() + 30_000) return "开始时间要在至少 1 分钟后。";
+    if (startAt > Date.now() + 30 * 24 * 3_600_000) return "最远只能申请 30 天内的事件。";
+    const id = "ce-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+    const event: CustomEventFile = {
+      id,
+      title: request.title,
+      prompt: request.prompt,
+      startAt,
+      durationMinutes: request.durationMinutes,
+      status: "pending",
+      createdAt: Date.now(),
+    };
+    await saveCustomEvent(event);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "custom-event-request",
+      id,
+      title: event.title,
+      startAt: new Date(startAt).toISOString(),
+      durationMinutes: event.durationMinutes,
+    });
+    notifyRootsAboutCustomEvent(event);
+
+    void (async () => {
+      const result = await appraiseCustomEvent(event);
+      const updated: CustomEventFile = {
+        ...event,
+        status: result.approved ? "approved" : "rejected",
+        approvedAt: Date.now(),
+        why: result.why,
+        effects: result.effects,
+      };
+      await saveCustomEvent(updated);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: result.approved ? "custom-event-approved" : "custom-event-rejected",
+        id,
+        title: event.title,
+        why: result.why,
+        effects: result.effects,
+      });
+      await notifyHerCustomEvent(
+        result.approved
+          ? "（自定义事件已创建：" + event.title + "。开始：" +
+            isoZoned(new Date(startAt), "Asia/Shanghai") + "，持续 " +
+            event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
+          : "（自定义事件没通过：" + event.title + "。原因：" + result.why + "）",
+      );
+    })().catch(() => undefined);
+
+    return "申请已提交：" + id + "。审核结果会异步提醒你。";
+  };
+
+  const customEventTick = async (now: Date): Promise<void> => {
+    let names: string[] = [];
+    try {
+      names = await readdir(customEventDir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      let event: CustomEventFile;
+      try {
+        event = JSON.parse(await readFile(joinPath(customEventDir, name), "utf8")) as CustomEventFile;
+      } catch {
+        continue;
+      }
+      if (event.status === "approved" && now.getTime() >= event.startAt) {
+        if (isFixedSleep(now)) continue;
+        event.status = "running";
+        event.startedAt = now.getTime();
+        await saveCustomEvent(event);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "custom-event-start",
+          id: event.id,
+          title: event.title,
+        });
+        await notifyHerCustomEvent(
+          "（自定义事件开始 · " + event.title + "）\n" + event.prompt +
+            "\n（持续 " + event.durationMinutes + " 分钟；结束会再提醒。）",
+        );
+      }
+      if (event.status === "running") {
+        const endAt = event.startAt + event.durationMinutes * 60_000;
+        if (now.getTime() >= endAt) {
+          event.status = "done";
+          event.endedAt = now.getTime();
+          await saveCustomEvent(event);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "custom-event-end",
+            id: event.id,
+            title: event.title,
+          });
+          await notifyHerCustomEvent("（自定义事件结束 · " + event.title + "）");
+        } else {
+          await applyCustomEffects(event, now);
+        }
+      }
+    }
+  };
+
   const appraisalNote = (
     result: { event: string; intensity: number; why: string; after: EmotionSnapshot } | null,
   ): string =>
@@ -3989,6 +4255,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome("take_rest", "ok", { minutes });
         return text;
       },
+      onCustomEventRequest: async (request) => {
+        const text = await submitCustomEvent(request);
+        onActionOutcome("request_custom_event", "ok", { title: request.title });
+        return text;
+      },
       logTool: (event: string, detail: Record<string, unknown>) =>
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event, ...detail }),
       saveSticker: async (name: string, base64: string) => {
@@ -4295,6 +4566,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
           }
           await restTick().catch(() => undefined);
+          await customEventTick(now).catch(() => undefined);
           await refreshAllowance().catch(() => undefined);
           await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);

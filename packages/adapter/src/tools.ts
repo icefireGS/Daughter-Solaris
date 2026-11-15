@@ -322,6 +322,13 @@ export interface ToolExtras {
   onSetImageReceiving?: (prefs: { group?: boolean; private?: boolean }) => Promise<string>;
   /** 小憩：按分钟休息，期间不投递。 */
   onRest?: (minutes: number) => Promise<string>;
+  /** 自定义事件申请：插件内部调度，不走 DSH 自动化任务。 */
+  onCustomEventRequest?: (request: {
+    title: string;
+    prompt: string;
+    startAt: string;
+    durationMinutes: number;
+  }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
@@ -945,6 +952,47 @@ export async function registerHerTools(
             return { text: "要告诉我 group 或 private 开还是关。" };
           }
           return { text: await onSetImageReceiving(prefs) };
+        },
+      }),
+    );
+  }
+
+  if (extras.onCustomEventRequest !== undefined) {
+    const onCustomEventRequest = extras.onCustomEventRequest;
+    registerWrapped(
+      defineTool({
+        name: "request_custom_event",
+        description:
+          "申请一个自定义事件。所有定时事件都走这里，不要用 DSH 自动化任务。提交后插件会评估情绪/身体变化、审核并异步通知。",
+        parameters: {
+          title: { type: "string", required: true, description: "事件标题，短一点" },
+          prompt: { type: "string", required: true, description: "到点后要提醒自己的提示词" },
+          startAt: {
+            type: "string",
+            required: true,
+            description: "开始时间，格式 YYYY-MM-DD HH:mm（上海时间）",
+          },
+          durationMinutes: { type: "number", required: true, description: "预期持续分钟数，1~1440" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const title = String(args.title ?? "").trim();
+          const prompt = String(args.prompt ?? "").trim();
+          const startAt = String(args.startAt ?? "").trim();
+          const durationMinutes = Number(args.durationMinutes ?? 0);
+          if (title === "") return { text: "标题不能为空。" };
+          if (prompt === "") return { text: "提示词不能为空。" };
+          if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
+            return { text: "持续分钟数要在 1 到 1440 之间。" };
+          }
+          return {
+            text: await onCustomEventRequest({
+              title: title.slice(0, 80),
+              prompt: prompt.slice(0, 2000),
+              startAt,
+              durationMinutes: Math.round(durationMinutes),
+            }),
+          };
         },
       }),
     );
