@@ -335,6 +335,7 @@ export interface ToolExtras {
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
+    recurrence: "none" | "daily";
   }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
@@ -1041,6 +1042,10 @@ export async function registerHerTools(
             type: "string",
             description: "scheduled=定时（到点提醒）；once=一次性（建好后随时开始，不提醒）",
           },
+          recurrence: {
+            type: "string",
+            description: "none=只提醒一次；daily=每天同一时间提醒（仅 scheduled 有效）",
+          },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -1049,6 +1054,7 @@ export async function registerHerTools(
           const startAt = String(args.startAt ?? "").trim();
           const durationMinutes = Number(args.durationMinutes ?? 0);
           const kind = args.kind === "once" ? "once" : "scheduled";
+          const recurrence = args.recurrence === "daily" && kind === "scheduled" ? "daily" : "none";
           if (title === "") return { text: "标题不能为空。" };
           if (prompt === "") return { text: "提示词不能为空。" };
           if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
@@ -1061,6 +1067,7 @@ export async function registerHerTools(
               startAt,
               durationMinutes: Math.round(durationMinutes),
               kind,
+              recurrence,
             }),
           };
         },

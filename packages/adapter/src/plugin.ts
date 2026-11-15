@@ -2340,6 +2340,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: number;
     durationMinutes: number;
     kind: "scheduled" | "once";
+    recurrence: "none" | "daily";
     status: "pending" | "approved" | "rejected" | "running" | "done";
     createdAt: number;
     approvedAt?: number;
@@ -2572,8 +2573,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     startAt: string;
     durationMinutes: number;
     kind: "scheduled" | "once";
+    recurrence: "none" | "daily";
   }): Promise<string> => {
     const once = request.kind === "once";
+    const daily = !once && request.recurrence === "daily";
     let startAt = 0;
     if (!once) {
       const parsed = parseCustomStart(request.startAt);
@@ -2590,6 +2593,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       startAt,
       durationMinutes: request.durationMinutes,
       kind: once ? "once" : "scheduled",
+      recurrence: daily ? "daily" : "none",
       status: "pending",
       createdAt: Date.now(),
     };
@@ -2627,7 +2631,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ? "（一次性事件已创建：" + event.title + "。随时可以调 start_custom_event 开始，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
             : "（自定义事件已创建：" + event.title + "。开始：" +
-              isoZoned(new Date(startAt), "Asia/Shanghai") + "，持续 " +
+              isoZoned(new Date(startAt), "Asia/Shanghai") +
+              (event.recurrence === "daily" ? "，每天同一时间提醒" : "") + "，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
           : "（自定义事件没通过：" + event.title + "。原因：" + result.why + "）",
       );
@@ -2840,14 +2845,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  const nextDailyStart = (from: number, after: number): number => {
+    let next = from;
+    while (next <= after) next += 24 * 3_600_000;
+    return next;
+  };
+
   const endCustomEvent = async (key: string, summary = ""): Promise<string> => {
     const found = await findCustomEvent(key);
     if (found === null) return "没找到这个事件：" + key;
     const event = found.event;
     if (event.status !== "running") return "这个事件还没开始，不能结束。";
-    event.status = "done";
     event.endedAt = Date.now();
-    await saveCustomEvent(event);
     const elapsed = event.startedAt === undefined ? 0 : Math.max(0, Math.round((event.endedAt - event.startedAt) / 60_000));
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -2857,7 +2866,28 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       actualMinutes: elapsed,
     });
     const settled = await settleCustomEventProcess(event, summary, elapsed);
-    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。\n过程结算：" + settled.why;
+    let nextNote = "";
+    if (event.recurrence === "daily") {
+      const next = nextDailyStart(event.startAt, Date.now());
+      event.status = "approved";
+      event.startAt = next;
+      event.startNotifiedAt = undefined;
+      event.process = [];
+      event.startedAt = undefined;
+      event.endedAt = undefined;
+      await saveCustomEvent(event);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "custom-event-scheduled-next",
+        id: event.id,
+        nextAt: new Date(next).toISOString(),
+      });
+      nextNote = "\n下次提醒：" + isoZoned(new Date(next), "Asia/Shanghai") + "。";
+    } else {
+      event.status = "done";
+      await saveCustomEvent(event);
+    }
+    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。\n过程结算：" + settled.why + nextNote;
   };
 
   const isCustomEventRunning = async (): Promise<boolean> => {
@@ -2894,7 +2924,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         continue;
       }
       if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
-        if (event.startNotifiedAt !== undefined) continue;
+        if (event.startNotifiedAt !== undefined) {
+          if (event.recurrence === "daily" && now.getTime() >= event.startAt + 24 * 3_600_000) {
+            event.startAt = nextDailyStart(event.startAt, now.getTime());
+            event.startNotifiedAt = undefined;
+            event.process = [];
+            await saveCustomEvent(event);
+          } else {
+            continue;
+          }
+        }
         if (isFixedSleep(now)) continue;
         event.startNotifiedAt = now.getTime();
         await saveCustomEvent(event);
