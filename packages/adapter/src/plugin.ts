@@ -566,11 +566,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每拍（约 1 分钟）的睡眠恢复量；不同事件不同设计。 */
   const SLEEP_PER_TICK = {
     night: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.20 / 240, irritation: -0.15 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
+      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
       body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
     },
     rest: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.20 / 240, irritation: -0.15 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
+      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
       body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
     },
     faint: {
