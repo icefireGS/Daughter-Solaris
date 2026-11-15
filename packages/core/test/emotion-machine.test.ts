@@ -14,6 +14,16 @@ import {
 const T0 = Date.parse("2026-11-09T20:00:00+08:00");
 
 describe("情绪状态机", () => {
+  it("孤独低于基线会压低焦虑/烦躁，高于基线会抬高", () => {
+    const baseline = { ...EMOTION_BASELINE, loneliness: 0.1, anxiety: 0, irritation: 0.3, at: T0 };
+    const low = feedback({ ...baseline, loneliness: 0 }, 1, baseline);
+    const high = feedback({ ...baseline, loneliness: 0.6 }, 1, baseline);
+    expect(low.anxiety).toBeLessThanOrEqual(0);
+    expect(low.irritation).toBeLessThan(0.3);
+    expect(high.anxiety).toBeGreaterThan(0);
+    expect(high.irritation).toBeGreaterThan(0.3);
+  });
+
   it("烦躁接近 1 时，焦虑→烦躁改为饱和耦合", () => {
     const high = { ...EMOTION_BASELINE, anxiety: 0.9, irritation: 0.95, at: T0 };
     const next = feedback(high, 1);

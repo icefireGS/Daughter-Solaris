@@ -106,6 +106,8 @@ export interface Coupling {
   above?: number;
   /** 可选：目标越高推力越小，避免正反馈把维度顶到 1。 */
   saturate?: boolean;
+  /** 可选：以基线为中心；低于基线时反向作用。 */
+  relativeToBaseline?: boolean;
 }
 
 export const COUPLING: readonly Coupling[] = [
@@ -114,8 +116,9 @@ export const COUPLING: readonly Coupling[] = [
   { from: "anxiety", to: "energy", perHour: -0.02 },
   // 烦躁压愉悦
   { from: "irritation", to: "valence", perHour: -0.3 },
-  // 孤独推焦虑
-  { from: "loneliness", to: "anxiety", perHour: 0.3 },
+  // 孤独以基线为中心推焦虑/烦躁：孤独低于平时会降低，高于平时会抬高
+  { from: "loneliness", to: "anxiety", perHour: 0.3, relativeToBaseline: true },
+  { from: "loneliness", to: "irritation", perHour: 0.15, relativeToBaseline: true },
   // 安心、愉悦压焦虑：只在很高的时候才明显，避免把背景焦虑压成 0
   { from: "security", to: "anxiety", perHour: -0.2, above: 0.85 },
   { from: "valence", to: "anxiety", perHour: -0.1, above: 0.85 },
@@ -126,13 +129,20 @@ export const COUPLING: readonly Coupling[] = [
 ];
 
 /** 单步反馈：按矩阵推一遍。 */
-export function feedback(state: EmotionState, hours: number): EmotionState {
+export function feedback(
+  state: EmotionState,
+  hours: number,
+  baseline: EmotionState = EMOTION_BASELINE,
+): EmotionState {
   if (hours <= 0) return state;
 
   const next: EmotionState = { ...state };
 
   for (const link of COUPLING) {
-    const source = state[link.from] as number;
+    const rawSource = state[link.from] as number;
+    const source = link.relativeToBaseline === true
+      ? rawSource - (baseline[link.from] as number)
+      : rawSource;
     if (link.above !== undefined && source <= link.above) continue;
     const target = next[link.to] as number;
     const room = link.saturate === true ? Math.max(0, 1 - target) : 1;
@@ -174,7 +184,7 @@ export function tick(
 ): EmotionState {
   const hours = Math.max(0, (now - state.at) / 3_600_000);
   let next = decay(state, now, baseline);
-  next = feedback(next, hours);
+  next = feedback(next, hours, baseline);
   if (event !== undefined) next = apply(next, event, now);
   return { ...next, at: now };
 }
