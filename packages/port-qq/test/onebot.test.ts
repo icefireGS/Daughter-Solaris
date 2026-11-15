@@ -60,6 +60,7 @@ describe("消息归一化", () => {
   it("QQ 小表情还原成名称，不再只有占位符", () => {
     expect(segmentsToText([{ type: "face", data: { id: 14 } }], SELF).text).toBe("[表情：惊讶]");
     expect(segmentsToText([{ type: "face", data: { id: 176 } }], SELF).text).toBe("[表情：飙泪]");
+    expect(segmentsToText([{ type: "face", data: { id: 337 } }], SELF).text).toBe("[表情：花朵脸]");
     expect(segmentsToText([{ type: "mface", data: { summary: "猫猫" } }], SELF).text).toBe("[表情：猫猫]");
   });
 
