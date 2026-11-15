@@ -3794,6 +3794,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       let state = await readAllowance();
+      const existingDay = state !== null && state.day === day;
       if (state === null || state.day !== day) {
         // 新的一天：额度重置时，收图开关也恢复默认打开。
         if (imagePrefs.group !== true || imagePrefs.private !== true) {
@@ -3872,6 +3873,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           group.last = Math.max(group.last, event.time);
           groups.set(turn, group);
         }
+      }
+
+      if (existingDay && state.spentYuan > 0 && groups.size === 0) {
+        // 插件刚重启、会话快照还没挂上时，不能把已用额度当成 0；否则饱腹会瞬间跳到 1。
+        state.balanceYuan = balance;
+        await writeFile(allowanceFile, JSON.stringify(state, null, 2), "utf8").catch(() => undefined);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "allowance-hold",
+          day,
+          spentYuan: Number(state.spentYuan.toFixed(2)),
+          reason: "no-session-events",
+        });
+        return;
       }
 
       const usedEvents = new Set<number>();
