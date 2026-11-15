@@ -659,6 +659,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
+    if (await isCustomEventRunning()) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-event-hold",
+        queued: pendingQq.length,
+      });
+      return;
+    }
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if ((sleeping !== null && sleeping.sleepUntil > Date.now()) || isFixedSleep()) {
       appendLog(homeDir, "host.ndjson", {
@@ -1618,6 +1626,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const emotionNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
     if (current === null) return;
 
@@ -2695,6 +2704,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。";
   };
 
+  const isCustomEventRunning = async (): Promise<boolean> => {
+    try {
+      const names = await readdir(customEventDir);
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue;
+        try {
+          const event = JSON.parse(await readFile(joinPath(customEventDir, name), "utf8")) as CustomEventFile;
+          if (event.status === "running") return true;
+        } catch {
+          // 跳过坏文件
+        }
+      }
+    } catch {
+      // 没有事件目录
+    }
+    return false;
+  };
+
   const customEventTick = async (now: Date): Promise<void> => {
     let names: string[] = [];
     try {
@@ -2817,6 +2844,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */
   const commitmentNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
     const now = Date.now();
     const due = pendingCommitments(list).find((item) => {
@@ -2860,6 +2888,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastReflectDay = "";
   const nightlyReflect = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const now = new Date();
     if (shanghaiHour(now) < 23) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
@@ -2926,6 +2955,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let memoryNightlyDay = "";
   const nightlyMemory = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const now = new Date();
     if (shanghaiHour(now) < 3) return;
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
@@ -2990,6 +3020,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastCuriosityAt = 0;
   const curiosityNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     if (Date.now() - lastCuriosityAt < 90 * 60_000) return;
     if (Date.now() - lastTalkAt < 2 * 60_000) return;
 
@@ -3119,6 +3150,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const boredomNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     if (Date.now() - lastTalkAt < 2 * 60_000) return;
     const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (collapse !== null && collapse.sleepUntil > Date.now()) return;
@@ -3255,6 +3287,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const WEEKLY_INTERVAL_MS = 7 * 24 * 3_600_000;
   const weeklyPrompt = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const marker = joinPath(homeDir, "memory", ".last-weekly");
     let last = 0;
     try {
@@ -3583,6 +3616,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const dailySleepTick = async (): Promise<void> => {
     try {
       if (isResting()) return;
+      if (await isCustomEventRunning()) return;
       const now = new Date();
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
       const marker = joinPath(homeDir, "memory", ".daily-sleeping");
@@ -3634,6 +3668,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const runDiaryJobs = async (): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     if (Date.now() - lastDiaryAt < 30 * 60_000) return;
     lastDiaryAt = Date.now();
     const target = await resumeHer();
@@ -3782,6 +3817,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const flushGroups = async (force = false): Promise<void> => {
     if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (sleeping !== null && sleeping.sleepUntil > Date.now()) return;
     const now = Date.now();
@@ -4720,13 +4756,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
           const now = new Date();
-          const sleepKind = await sleepKindNow(now);
-          if (sleepKind !== null) {
-            // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
-            await applySleepTick(sleepKind, now);
+          const eventRunning = await isCustomEventRunning().catch(() => false);
+          if (eventRunning) {
+            // 事件进行中：平常漂移停掉，只由 customEventTick 的事件增量和胃/睡眠无关的那部分接手。
           } else {
-            await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
-            await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
+            const sleepKind = await sleepKindNow(now);
+            if (sleepKind !== null) {
+              // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
+              await applySleepTick(sleepKind, now);
+            } else {
+              await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
+              await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
+            }
           }
           await restTick().catch(() => undefined);
           await customEventTick(now).catch(() => undefined);
@@ -4839,6 +4880,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         shouldWake: async () => {
           if (config.forceWake === true) return true;
           if (isFixedSleep()) return false;
+          if (await isCustomEventRunning()) return false;
           if (await allowanceDepleted()) return false;
           // 冷却以持久化为准：多实例/重载都不会绕过
           const cooldownMs = Math.max(5, config.life?.wakeCooldownMinutes ?? 15) * 60_000;
