@@ -4245,6 +4245,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "qq-inbound",
           from: message.nickname ?? message.userId,
           chars: message.text.length,
+          preview: message.text.slice(0, 160),
         });
         void flushQq();
         return true;
