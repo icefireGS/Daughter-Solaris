@@ -2876,6 +2876,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
+      hourCycle: "h23",
     }).formatToParts(new Date(from));
     const value = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
     const year = value("year");
