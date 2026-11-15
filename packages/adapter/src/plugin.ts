@@ -2339,6 +2339,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     prompt: string;
     startAt: number;
     durationMinutes: number;
+    kind: "scheduled" | "once";
     status: "pending" | "approved" | "rejected" | "running" | "done";
     createdAt: number;
     approvedAt?: number;
@@ -2570,11 +2571,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     prompt: string;
     startAt: string;
     durationMinutes: number;
+    kind: "scheduled" | "once";
   }): Promise<string> => {
-    const startAt = parseCustomStart(request.startAt);
-    if (startAt === null) return "开始时间看不懂，请用 YYYY-MM-DD HH:mm。";
-    if (startAt <= Date.now() + 30_000) return "开始时间要在至少 1 分钟后。";
-    if (startAt > Date.now() + 30 * 24 * 3_600_000) return "最远只能申请 30 天内的事件。";
+    const once = request.kind === "once";
+    let startAt = 0;
+    if (!once) {
+      const parsed = parseCustomStart(request.startAt);
+      if (parsed === null) return "开始时间看不懂，请用 YYYY-MM-DD HH:mm。";
+      if (parsed <= Date.now() + 30_000) return "开始时间要在至少 1 分钟后。";
+      if (parsed > Date.now() + 30 * 24 * 3_600_000) return "最远只能申请 30 天内的事件。";
+      startAt = parsed;
+    }
     const id = "ce-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
     const event: CustomEventFile = {
       id,
@@ -2582,6 +2589,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       prompt: request.prompt,
       startAt,
       durationMinutes: request.durationMinutes,
+      kind: once ? "once" : "scheduled",
       status: "pending",
       createdAt: Date.now(),
     };
@@ -2615,9 +2623,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       await notifyHerCustomEvent(
         result.approved
-          ? "（自定义事件已创建：" + event.title + "。开始：" +
-            isoZoned(new Date(startAt), "Asia/Shanghai") + "，持续 " +
-            event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
+          ? once
+            ? "（一次性事件已创建：" + event.title + "。随时可以调 start_custom_event 开始，持续 " +
+              event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
+            : "（自定义事件已创建：" + event.title + "。开始：" +
+              isoZoned(new Date(startAt), "Asia/Shanghai") + "，持续 " +
+              event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
           : "（自定义事件没通过：" + event.title + "。原因：" + result.why + "）",
       );
     })().catch(() => undefined);
@@ -2882,7 +2893,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         continue;
       }
-      if (event.status === "approved" && now.getTime() >= event.startAt) {
+      if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
         if (event.startNotifiedAt !== undefined) continue;
         if (isFixedSleep(now)) continue;
         event.startNotifiedAt = now.getTime();

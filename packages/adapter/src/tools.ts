@@ -334,6 +334,7 @@ export interface ToolExtras {
     prompt: string;
     startAt: string;
     durationMinutes: number;
+    kind: "scheduled" | "once";
   }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
@@ -1033,10 +1034,13 @@ export async function registerHerTools(
           prompt: { type: "string", required: true, description: "到点后要提醒自己的提示词" },
           startAt: {
             type: "string",
-            required: true,
-            description: "开始时间，格式 YYYY-MM-DD HH:mm（上海时间）",
+            description: "定时事件的开始时间，格式 YYYY-MM-DD HH:mm（上海时间）；一次性事件可不填",
           },
           durationMinutes: { type: "number", required: true, description: "预期持续分钟数，1~1440" },
+          kind: {
+            type: "string",
+            description: "scheduled=定时（到点提醒）；once=一次性（建好后随时开始，不提醒）",
+          },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -1044,6 +1048,7 @@ export async function registerHerTools(
           const prompt = String(args.prompt ?? "").trim();
           const startAt = String(args.startAt ?? "").trim();
           const durationMinutes = Number(args.durationMinutes ?? 0);
+          const kind = args.kind === "once" ? "once" : "scheduled";
           if (title === "") return { text: "标题不能为空。" };
           if (prompt === "") return { text: "提示词不能为空。" };
           if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
@@ -1055,6 +1060,7 @@ export async function registerHerTools(
               prompt: prompt.slice(0, 2000),
               startAt,
               durationMinutes: Math.round(durationMinutes),
+              kind,
             }),
           };
         },
