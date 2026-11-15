@@ -2353,28 +2353,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return Number.isFinite(at) ? at : null;
   };
 
-  const notifyRootsAboutCustomEvent = (event: CustomEventFile): void => {
-    const text =
-      "（自定义事件申请 " + event.id + "：\n标题：" + event.title +
-      "\n开始：" + isoZoned(new Date(event.startAt), "Asia/Shanghai") +
-      "\n持续：" + event.durationMinutes + " 分钟\n提示词：" + event.prompt +
-      "\n请审阅；插件正在评估情绪/身体变化，审核通过后会异步告诉她。）";
-    for (const agent of agentRoots(agentsService)) {
-      const id = String((agent.session as { id?: string } | undefined)?.id ?? "");
-      if (id === "" || id.replace(/^session-/, "") === (config.sessionId ?? "").replace(/^session-/, "")) continue;
-      try {
-        agent.followup({
-          id: "custom-event-review-" + event.id,
-          role: "user",
-          content: [{ type: "text", text }],
-          source: { kind: "user" },
-        });
-      } catch {
-        // 发不到别的会话不影响申请
-      }
-    }
-  };
-
   const notifyHerCustomEvent = async (text: string): Promise<void> => {
     const target = await resumeHer();
     if (target === undefined) return;
@@ -2504,7 +2482,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       startAt: new Date(startAt).toISOString(),
       durationMinutes: event.durationMinutes,
     });
-    notifyRootsAboutCustomEvent(event);
 
     void (async () => {
       const result = await appraiseCustomEvent(event);
