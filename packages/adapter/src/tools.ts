@@ -10,8 +10,8 @@
  *   remember 记下一条原则
  *   want     记下一个想要
  *   look_bili B站此刻有什么
- *   set_call 给爸换个称呼
- *   set_relation 认下一段关系
+ *   edit_profile 维护档案和关系图
+ *   lookup_person 查一个人的档案
  *
  * 发表情/存图需要 QQ 通道，等 QQ 接进 DSH 再注册。
  */

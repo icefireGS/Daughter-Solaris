@@ -560,8 +560,8 @@ const PLUGIN_TOOL_NAMES = [
   "list_stickers",
   "save_sticker",
   "send_sticker",
-  "set_call",
-  "set_relation",
+  "edit_profile",
+  "lookup_person",
 ] as const;
 
 interface ToolUsageCache {
