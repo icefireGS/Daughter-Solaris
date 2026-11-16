@@ -2374,13 +2374,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const NEGATIVE_APPRAISALS = new Set(["scolded", "ignored", "left-long", "failed", "withheld", "action-failed"]);
-  const NEGATIVE_STREAK_WINDOW_MS = 10 * 60_000;
+  const POSITIVE_APPRAISALS = new Set(["praised", "understood", "acted"]);
+  const APPRAISAL_STREAK_WINDOW_MS = 10 * 60_000;
   const negativeStreaks = new Map<string, { count: number; lastAt: number }>();
-  const negativeStreakScale = (key: string): number => {
+  const positiveStreaks = new Map<string, { count: number; lastAt: number }>();
+  const streakScale = (streaks: Map<string, { count: number; lastAt: number }>, key: string): number => {
     const now = Date.now();
-    const prev = negativeStreaks.get(key);
-    const count = prev !== undefined && now - prev.lastAt <= NEGATIVE_STREAK_WINDOW_MS ? prev.count + 1 : 1;
-    negativeStreaks.set(key, { count, lastAt: now });
+    const prev = streaks.get(key);
+    const count = prev !== undefined && now - prev.lastAt <= APPRAISAL_STREAK_WINDOW_MS ? prev.count + 1 : 1;
+    streaks.set(key, { count, lastAt: now });
     return 1 / (1 + 0.5 * (count - 1));
   };
 
@@ -2455,22 +2457,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (result.event === null) return null;
       const streakKey = context.channel + "|" + context.speaker;
       let appliedIntensity = result.intensity;
+      let streakPolarity = "";
+      let streakScaleValue = 1;
       if (NEGATIVE_APPRAISALS.has(result.event)) {
-        const scale = negativeStreakScale(streakKey);
-        appliedIntensity = result.intensity * scale;
-        if (scale < 1) {
+        streakPolarity = "negative";
+        streakScaleValue = streakScale(negativeStreaks, streakKey);
+        positiveStreaks.delete(streakKey);
+      } else if (POSITIVE_APPRAISALS.has(result.event)) {
+        streakPolarity = "positive";
+        streakScaleValue = streakScale(positiveStreaks, streakKey);
+        negativeStreaks.delete(streakKey);
+      } else {
+        negativeStreaks.delete(streakKey);
+      }
+      if (streakPolarity !== "") {
+        appliedIntensity = result.intensity * streakScaleValue;
+        if (streakScaleValue < 1) {
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "appraisal-streak",
             what: result.event,
+            polarity: streakPolarity,
             speaker: context.speaker,
             original: Number(result.intensity.toFixed(3)),
             applied: Number(appliedIntensity.toFixed(3)),
-            scale: Number(scale.toFixed(3)),
+            scale: Number(streakScaleValue.toFixed(3)),
           });
         }
-      } else {
-        negativeStreaks.delete(streakKey);
       }
       const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, appliedIntensity, new Date());
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
