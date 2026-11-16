@@ -767,11 +767,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
     for (const item of pendingQq.splice(0, pendingQq.length)) {
-      const recallNote = await autoRecallNote(item.text, "qq:" + String((item as { userId?: string }).userId ?? ""));
       target.followup({
         id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text: item.text + recallNote }],
+        content: [{ type: "text", text: item.text }],
         source: { kind: "user" },
       });
       appendLog(homeDir, "host.ndjson", {
@@ -4578,7 +4577,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       bridge?.setTarget({ kind: "group", id: groupId });
       const groupImages = imagePrefs.group ? buf.images : [];
-      const recallNote = await autoRecallNote(buf.lines.join(" "), "qq:group:" + groupId);
       const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
       const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
       const extraNotes = imagePrefs.group
@@ -4593,7 +4591,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...extraNotes,
         ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
-        ...(recallNote === "" ? [] : [recallNote.trim()]),
       ].join("\n");
       const groupPrior = priorOf("qq:group:" + groupId, 3);
       const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
@@ -5338,12 +5335,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         // 还没有评估
       }
-      return lines.join("\n");
+      return lines.join("\n") + (autoRecallPromptText === "" ? "" : "\n" + autoRecallPromptText);
     } catch {
       return "";
     }
   };
 
+  let autoRecallPromptText = "";
   let personaCache: string | null = null;
   /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
   const personaLogged = new Set<string>();
@@ -6825,6 +6823,9 @@ ${hostLine}`;
       config.sessionId !== undefined &&
       preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     if (hers.has(preSessionId) || prePinned) {
+      const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+      const preText = lastUserText(preMessages);
+      autoRecallPromptText = preText.trim() === "" ? "" : await autoRecallNote(preText);
       statePromptSnapshot = buildStatePrompt();
       // 人格刻度可能刚被 adjust_personality / 周记更新；下一轮 prompt 前强制重读一次。
       try {
