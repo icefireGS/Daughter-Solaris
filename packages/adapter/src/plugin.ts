@@ -1457,9 +1457,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       // 压缩事件从她的会话流里直接检测（ctx.on 收不到 turn/end，压缩多半也一样）
       if (type === "compaction/start") {
-        // 压缩前记账：先把她还没入账的话写进 ledger，再重建索引，最后留时间点。
-        // 会话事件走轮询，ctx.on("compaction/start") 收不到，所以这里必须自己做。
-        await recordSessionTurns().catch(() => undefined);
+        // 压缩前记账：重建索引并留时间点。
+        // **不能在这里再调 recordSessionTurns**：它等的是同一条 recording 链，会自锁。
         await indexNow().catch(() => undefined);
         await writeFile(joinPath(homeDir, "memory", ".dsh-compacted-at"), new Date().toISOString(), "utf8").catch(
           () => undefined,
@@ -5692,12 +5691,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             await indexNow().catch(() => undefined);
           }
           await silenceFeel().catch(() => undefined);
-          // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
-          await recordSessionTurns().catch(() => undefined);
-          await maybeReload();
-          // 她没开着会话时排队的 QQ 消息，在这里重试投递
+          // QQ 投递先走：记账再慢也不能挡住消息
           void flushQq();
           void flushGroups().catch(() => undefined);
+          // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
+          // 不 await：大会话记账很慢，不能拖住后面的事
+          void recordSessionTurns().catch(() => undefined);
+          await maybeReload();
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
           await nightlyMemory().catch(() => undefined);
           await weeklyPrompt().catch(() => undefined);
