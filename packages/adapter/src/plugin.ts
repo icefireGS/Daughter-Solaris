@@ -374,6 +374,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // QQ 通道：来信注入她的会话，回复走 qq_reply 工具
   let bridge: QqBridge | null = null;
+  let qqLoginOk: boolean | null = null;
+  let qqLoginReason = "";
+  let qqLoginAt = 0;
+  let qqLoginUserId = "";
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number }> = [];
@@ -1567,6 +1571,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (bridge === null) return;
     if (bridge.connected()) {
       qqDownSince = 0;
+      if (Date.now() - qqLoginAt >= 60_000) {
+        qqLoginAt = Date.now();
+        const login = await bridge.loginInfo().catch((error: unknown) => ({
+          ok: false,
+          reason: String(error).slice(0, 100),
+        }));
+        const was = qqLoginOk;
+        qqLoginOk = login.ok;
+        qqLoginReason = login.ok ? "" : (login.reason ?? "QQ 登录失效");
+        qqLoginUserId = login.ok && "userId" in login ? (login.userId ?? "") : "";
+        if (was !== qqLoginOk) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: login.ok ? "qq-login-ok" : "qq-login-invalid",
+            userId: qqLoginUserId,
+            reason: qqLoginReason,
+          });
+        }
+      }
       return;
     }
     if (qqDownSince === 0) {
@@ -3626,6 +3649,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         pendingNudges: pendingEmotions.size,
         boredom: Number((await boredomNow().catch(() => ({ value: 0 }))).value.toFixed(2)),
         qqConnected: bridge?.connected() ?? false,
+        qqLoginOk,
+        qqLoginReason,
+        qqLoginUserId,
         wakeAgeMin: lastWake === 0 ? null : Math.round((Date.now() - lastWake) / 60_000),
         pendingQq: pendingQq.length,
         stamina: Number(body.stamina.toFixed(3)),
@@ -5521,6 +5547,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (qqNow) lastQqConnectedAt = Date.now();
         return {
         qqConnected: qqNow,
+        qqLoginOk: qqLoginAt > 0 ? qqLoginOk : null,
+        qqLoginReason,
+        qqLoginUserId,
         qqReconnecting: !qqNow && lastQqConnectedAt > 0 && Date.now() - lastQqConnectedAt < 10_000,
         pendingQq: pendingQq.length,
         pendingFeel: pendingFeelAt > 0,

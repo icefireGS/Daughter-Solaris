@@ -29,6 +29,8 @@ export interface QqBridge {
   /** 指定发给谁（图片）。 */
   replyImageTo(kind: "private" | "group", id: string, base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
   connected(): boolean;
+  /** NapCat 的 QQ 登录态；WS 连着不代表账号登录有效。 */
+  loginInfo(): Promise<{ ok: boolean; userId?: string; nickname?: string; reason?: string }>;
   /** 这条消息 id 是不是她刚发出去的（群里回复她、但没 @ 时用）。 */
   isOwnMessageId(id: string): boolean;
   /** 最近跟她说话的人。 */
@@ -179,6 +181,31 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
   };
 
   return {
+    loginInfo: async () => {
+      if (!client.connected()) return { ok: false, reason: "WebSocket 没连着" };
+      try {
+        const response = (await client.call("get_login_info", {}, 8_000)) as {
+          status?: string;
+          retcode?: number;
+          message?: string;
+          data?: { user_id?: number | string; nickname?: string };
+        } | null;
+        if (response?.status === "ok") {
+          return {
+            ok: true,
+            ...(response.data?.user_id === undefined ? {} : { userId: String(response.data.user_id) }),
+            ...(response.data?.nickname === undefined ? {} : { nickname: response.data.nickname }),
+          };
+        }
+        return {
+          ok: false,
+          reason: "QQ 登录失效" + (response?.retcode === undefined ? "" : "（" + response.retcode + "）") +
+            (response?.message === undefined ? "" : "：" + String(response.message).slice(0, 80)),
+        };
+      } catch (error) {
+        return { ok: false, reason: String(error).slice(0, 100) };
+      }
+    },
     isOwnMessageId: (id: string) => ownMessageIds.has(id),
     imageBase64: async (file: string) => {
       try {

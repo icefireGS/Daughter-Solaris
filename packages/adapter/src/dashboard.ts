@@ -11,6 +11,9 @@ import { join } from "node:path";
 
 export interface DashboardRuntime {
   qqConnected: boolean;
+  qqLoginOk?: boolean | null;
+  qqLoginReason?: string;
+  qqLoginUserId?: string;
   qqReconnecting?: boolean;
   pendingQq: number;
   pendingFeel: boolean;
@@ -874,9 +877,11 @@ function render(s) {
   const mood = (s.mood || []).join('、') || '—';
   const status = [];
   status.push(
-    '<span class="pill ' + (r.qqConnected ? 'ok' : r.qqReconnecting ? 'warn' : 'bad') + '">QQ ' +
-      (r.qqConnected ? '已连接' : r.qqReconnecting ? '重连中' : '断开') +
-      '</span>',
+    r.qqConnected && r.qqLoginOk === false
+      ? '<span class="pill bad">QQ 登录失效</span>'
+      : '<span class="pill ' + (r.qqConnected ? 'ok' : r.qqReconnecting ? 'warn' : 'bad') + '">QQ ' +
+        (r.qqConnected ? '已连接' : r.qqReconnecting ? '重连中' : '断开') +
+        '</span>',
   );
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
   if (r.restLeftMin !== null) status.push('<span class="pill warn">小憩中 · 剩 ' + r.restLeftMin + ' 分</span>');
@@ -908,6 +913,7 @@ function render(s) {
       row('距上次主动醒来', r.wakeAgeMin === null ? '—' : r.wakeAgeMin + ' 分钟') +
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
+      row('QQ 登录', r.qqLoginOk === null || r.qqLoginOk === undefined ? '还没检测' : r.qqLoginOk ? '有效' + (r.qqLoginUserId ? ' · ' + r.qqLoginUserId : '') : '失效 · ' + (r.qqLoginReason || '未知')) +
       row('收图', '群图' + (r.imageGroup ? '开' : '关') + ' / 私聊图' + (r.imagePrivate ? '开' : '关')) +
       row('休息', r.restLeftMin === null ? '没在休息' : '小憩中 · 剩 ' + r.restLeftMin + ' 分钟') +
       '</div>',
