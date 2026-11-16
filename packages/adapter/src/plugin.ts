@@ -4592,63 +4592,81 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (!force && !enough && !aged) continue;
       if (buf.lines.length === 0) continue;
       groupBuf.delete(groupId);
-      const target = await resumeHer();
-      if (target === undefined) {
-        // 她不在场：留着尾巴等她出现（只留最近 5 条，不淹）
-        buf.lines = buf.lines.slice(-5);
-        buf.images = buf.images.slice(-1);
-        buf.firstAt = now;
-        groupBuf.set(groupId, buf);
+      let delivered = false;
+      try {
+        const target = await resumeHer();
+        if (target === undefined) {
+          // 她不在场：留着尾巴等她出现（只留最近 5 条，不淹）
+          buf.lines = buf.lines.slice(-5);
+          buf.images = buf.images.slice(-1);
+          buf.firstAt = now;
+          groupBuf.set(groupId, buf);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "group-waiting",
+            groupId,
+            lines: buf.lines.length,
+          });
+          continue;
+        }
+        bridge?.setTarget({ kind: "group", id: groupId });
+        const groupImages = imagePrefs.group ? buf.images : [];
+        const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
+        const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
+        const extraNotes = imagePrefs.group
+          ? buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）")
+          : [];
+        const text = [
+          `（${groupTag(groupId)} 刚才这些话：`,
+          ...groupLines.map((line, index) => `${index + 1}. ${line}`),
+          "）",
+          ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
+          ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
+          ...extraNotes,
+          ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
+          "（想接话就用 qq_reply 发到群里；不想理也没关系。回群里某个人之前，如果他的档案不完整，先 lookup_person 查了再回。）",
+        ].join("\n");
+        const groupPrior = priorOf("qq:group:" + groupId, 3);
+        const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
+        rememberGroupAppraisal(groupId, {
+          channel: groupTag(groupId),
+          speaker: "群里的几个人",
+          text: buf.lines.join("\n"),
+          prior: groupPrior,
+          addressed: groupAddressed,
+          gapMinutes: gapOf(groupPrior),
+          images: groupImages.map((img) => img.url),
+          imageFiles: groupImages.map((img) => img.file ?? ""),
+        });
+        for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
+        const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
+        target.followup({
+          id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          role: "user",
+          content,
+          source: { kind: "user" },
+        });
+        delivered = true;
+        groupLastDelivered.set(groupId, now);
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
+      } catch (error) {
+        // 投递失败：把消息放回去，下次再试；别悄悄吞掉整批
+        if (!delivered) {
+          buf.lines = buf.lines.slice(-10);
+          buf.images = buf.images.slice(-2);
+          buf.firstAt = Date.now();
+          groupBuf.set(groupId, buf);
+        }
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: "group-waiting",
+          event: "group-flush-failed",
           groupId,
           lines: buf.lines.length,
+          error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
         });
-        continue;
       }
-      bridge?.setTarget({ kind: "group", id: groupId });
-      const groupImages = imagePrefs.group ? buf.images : [];
-      const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
-      const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
-      const extraNotes = imagePrefs.group
-        ? buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）")
-        : [];
-      const text = [
-        `（${groupTag(groupId)} 刚才这些话：`,
-        ...groupLines.map((line, index) => `${index + 1}. ${line}`),
-        "）",
-        ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
-        ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
-        ...extraNotes,
-        ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
-        "（想接话就用 qq_reply 发到群里；不想理也没关系。回群里某个人之前，如果他的档案不完整，先 lookup_person 查了再回。）",
-      ].join("\n");
-      const groupPrior = priorOf("qq:group:" + groupId, 3);
-      const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
-      rememberGroupAppraisal(groupId, {
-        channel: groupTag(groupId),
-        speaker: "群里的几个人",
-        text: buf.lines.join("\n"),
-        prior: groupPrior,
-        addressed: groupAddressed,
-        gapMinutes: gapOf(groupPrior),
-        images: groupImages.map((img) => img.url),
-        imageFiles: groupImages.map((img) => img.file ?? ""),
-      });
-      for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
-      const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
-      target.followup({
-        id: `qq-group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        role: "user",
-        content,
-        source: { kind: "user" },
-      });
-      groupLastDelivered.set(groupId, now);
-      appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
     }
   };
-
   const qqConfig = config.qq;
   if (
     qqConfig?.enabled === true &&
@@ -5679,7 +5697,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await maybeReload();
           // 她没开着会话时排队的 QQ 消息，在这里重试投递
           void flushQq();
-          flushGroups();
+          void flushGroups().catch(() => undefined);
           // 日记与梦（每 30 分钟最多试一次，实际一天一次）
           await nightlyMemory().catch(() => undefined);
           await weeklyPrompt().catch(() => undefined);
