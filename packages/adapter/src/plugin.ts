@@ -1983,11 +1983,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const target = await resumeHer();
     if (target === undefined) return;
     markProactiveWake("emotion-nudge");
+    const spanMinutes = Math.max(1, Math.round((now - Number(sent["at"] ?? now)) / 60_000));
     target.followup({
       id: "emotion-" + now.toString(36),
       role: "user",
       content: [
-        { type: "text", text: "（情绪变化：" + parts.join("、") + "。具体状态看【我的此刻】。）" },
+        {
+          type: "text",
+          text:
+            "（最近 " + spanMinutes + " 分钟的情绪变化：" + parts.join("、") + "。具体状态看【我的此刻】。）",
+        },
       ],
       source: { kind: "user" },
     });
@@ -1999,6 +2004,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "emotion-nudged",
+      spanMinutes,
       state: parts,
     });
   };
