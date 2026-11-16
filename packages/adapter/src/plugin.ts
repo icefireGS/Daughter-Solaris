@@ -4090,7 +4090,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               "（一周了。这周的日记在 room/diary/：" + (diaries.length === 0 ? "（没有）" : diaries.join("、")),
               "这周的对话摘录：",
               ...digest.slice(-60),
-              "想写周记就写进 memory/weekly/" + day + ".md（你自己写）。",
+              "想写周记就写进 room/weekly/" + day + ".md（你自己写）。",
               "觉得自己哪方面变了，可以调性格刻度：adjust_personality（单维每周最多 ±0.03，要有依据）。",
               "）",
             ].join("\n"),

@@ -547,8 +547,9 @@ export async function registerHerTools(
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
         const raw = String(args.day ?? "").trim();
-        // 她手写的日记在 room/diary（cwd 是 room）；早期自动写的是 diary/
+        // 她手写的日记在 room/diary（cwd 是 room）；早期自动写的是 diary/；周记在 room/weekly
         const dirs = [join(homeDir, "room", "diary"), join(homeDir, "diary")];
+        const weeklyDir = join(homeDir, "room", "weekly");
         const dayOf = (text: string): string => {
           if (text === "今天" || text === "today") return isoToday();
           if (text === "昨天" || text === "yesterday") {
@@ -569,9 +570,14 @@ export async function registerHerTools(
               continue;
             }
           }
-          return { text: `那天没有日记（${day}）。` };
+          try {
+            const body = await readFile(join(weeklyDir, day + ".md"), "utf8");
+            return { text: "（周记）\n" + body.trim().slice(0, 4000) };
+          } catch {
+            return { text: `那天没有日记，也没有周记（${day}）。` };
+          }
         }
-        const found = new Map<string, string>();
+        const found = new Map<string, { first: string; kind: "日记" | "周记" }>();
         for (const dir of dirs) {
           try {
             for (const name of await readdir(dir)) {
@@ -584,18 +590,41 @@ export async function registerHerTools(
               } catch {
                 first = "";
               }
-              found.set(day, first);
+              found.set(day, { first, kind: "日记" });
             }
           } catch {
             continue;
           }
         }
+        try {
+          for (const name of await readdir(weeklyDir)) {
+            if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(name)) continue;
+            const day = name.replace(/\.md$/, "");
+            if (found.has(day)) continue;
+            let first = "";
+            try {
+              first = (await readFile(join(weeklyDir, name), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+            } catch {
+              first = "";
+            }
+            found.set(day, { first, kind: "周记" });
+          }
+        } catch {
+          // 没有周记
+        }
         const days = [...found.keys()].sort().slice(-10).reverse();
         if (days.length === 0) return { text: "还没有日记。" };
         return {
           text:
-            "最近写过的日记：\n" +
-            days.map((day) => day + ((found.get(day) ?? "") === "" ? "" : "：" + (found.get(day) ?? "").trim().slice(0, 40))).join("\n"),
+            "最近写过的：\n" +
+            days
+              .map((day) => {
+                const entry = found.get(day);
+                const prefix = entry?.kind === "周记" ? "周记 " : "";
+                const first = (entry?.first ?? "").trim();
+                return prefix + day + (first === "" ? "" : "：" + first.slice(0, 40));
+              })
+              .join("\n"),
         };
       },
     }),
