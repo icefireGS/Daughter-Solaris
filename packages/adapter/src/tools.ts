@@ -1624,6 +1624,103 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
+      name: "edit_profile",
+      description:
+        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
+      parameters: {
+        action: {
+          type: "string",
+          required: true,
+          description: "call / alias / person / relation / drop / link / unlink",
+        },
+        who: { type: "string", required: true, description: "谁：名字或 QQ 号（person 时填 QQ 号）" },
+        value: {
+          type: "string",
+          description: "call=新称呼；alias=别名；person=名字（可选）；relation/drop/link/unlink=关系，比如 朋友",
+        },
+        other: { type: "string", description: "link/unlink 时的另一方：名字或 QQ 号" },
+        from_self: { type: "boolean", description: "alias 时：是不是他/她自己说可以这么叫" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const action = String(args.action ?? "").trim();
+        const who = String(args.who ?? "").trim();
+        const value = String(args.value ?? "").trim();
+        const other = String(args.other ?? "").trim();
+        if (who === "") return { text: "没说改谁。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const find = (name: string) =>
+          resolveByName(entities, name) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === name);
+        const label = (entity: Entity) => entity.preferred ?? entity.names[0] ?? entity.id;
+
+        if (action === "person") {
+          const qq = /^\d{5,12}$/.test(who) ? who : /^\d{5,12}$/.test(value) ? value : "";
+          const name = qq === who ? value : who;
+          if (qq === "") return { text: "建人需要 QQ 号：who 或 value 里要有一个。" };
+          const person = await ensurePerson(
+            nodeFileSystem,
+            homeDir,
+            { qq, ...(name === "" ? {} : { nickname: name }) },
+            new Date(),
+          );
+          if (name !== "") await setPreferredName(nodeFileSystem, homeDir, person.id, name);
+          return { text: `建了档案：${name === "" ? qq : name}（QQ ${qq}）。` };
+        }
+
+        const target = find(who);
+        if (target === undefined && action !== "link" && action !== "unlink") {
+          return { text: `档案里没有「${who}」。要建新档用 action=person。` };
+        }
+
+        if (action === "call") {
+          if (value === "" || target === undefined) return { text: "要写清改成什么称呼。" };
+          await setPreferredName(nodeFileSystem, homeDir, target.id, value);
+          return { text: `以后叫他/她${value}。` };
+        }
+        if (action === "alias") {
+          if (value === "" || target === undefined) return { text: "要写清加什么别名。" };
+          const result = await addAlias(nodeFileSystem, homeDir, target.id, value, args.from_self === true);
+          return { text: result === null ? "没记上。" : `记下了：${label(result)} 也叫 ${value}。` };
+        }
+        if (action === "relation") {
+          if (value === "" || target === undefined) return { text: "要写清是什么关系。" };
+          const rel = relationWord(value);
+          await addRelation(nodeFileSystem, homeDir, target.id, { rel, to: "entity:self" });
+          return { text: `认下了：他/她是${value.replace(/^是/, "").replace(/于$/, "")}。` };
+        }
+        if (action === "drop") {
+          if (target === undefined) return { text: `档案里没有「${who}」。` };
+          const removed =
+            value === ""
+              ? await removeEntityRelation(nodeFileSystem, homeDir, target.id, { to: "entity:self" })
+              : await removeEntityRelation(nodeFileSystem, homeDir, target.id, { to: "entity:self", rel: relationWord(value) });
+          return { text: removed.removed > 0 ? "那条关系删掉了。" : "档案里没有这条关系。" };
+        }
+        if (action === "link" || action === "unlink") {
+          if (other === "") return { text: "要写清另一方是谁。" };
+          const left = find(who);
+          const right = find(other);
+          if (left === undefined) return { text: `档案里没有「${who}」。` };
+          if (right === undefined) return { text: `档案里没有「${other}」。` };
+          if (action === "link") {
+            if (value === "") return { text: "要写清是什么关系。" };
+            await addRelation(nodeFileSystem, homeDir, left.id, { rel: relationWord(value), to: right.id });
+            return { text: `记下了：${label(left)} 是${value.replace(/^是/, "").replace(/于$/, "")}于 ${label(right)}。` };
+          }
+          const removed =
+            value === ""
+              ? await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id })
+              : await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id, rel: relationWord(value) });
+          return { text: removed.removed > 0 ? "那条关系删掉了。" : "档案里没有这条关系。" };
+        }
+        return { text: "action 不认识：用 call / alias / person / relation / drop / link / unlink。" };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
       name: "link_people",
       description:
         "记下别人和别人的关系（不是你和对方）：谁是谁的什么人，比如 爸 和 示例联系人E 是朋友。会进关系图。",

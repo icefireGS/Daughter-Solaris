@@ -4456,9 +4456,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (hour >= 22 && !marked.includes("diary")) {
         send(
           `（今天快过完了。想写日记的话，写进 diary/${day}.md；不写也没关系。` +
-            `今天要是认识了谁、或者关系变了，用工具补档案和关系图，别只写进日记：` +
-            `add_person 给新人建档，add_alias 记别名，` +
-            `update_profile 改称呼和「我和谁」的关系，link_people 记别人之间的关系。）`,
+            `今天要是认识了谁、或者关系变了，用 edit_profile 一个工具补档案和关系图，别只写进日记：` +
+            `新建人、改称呼、加别名、我和谁的关系、别人之间的关系都在里面。）`,
         );
         await writeFile(markPath, `${marked} diary`.trim(), "utf8");
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "diary-prompted", day });
