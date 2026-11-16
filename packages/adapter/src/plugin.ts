@@ -2033,7 +2033,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               tool,
               reason: reason.slice(0, 160),
             });
-            return;
           }
         }
         // 连续失败：十分钟内第二次失败，算一次"没做成"的重事件；
