@@ -5258,7 +5258,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
           const targetId = (to ?? "").trim();
           if (targetId === "") return bridgeRef.replyImage(bytes.toString("base64"), full);
-          const groups = config.qq?.groups ?? [];
+          const groups = allowedGroups;
           const kind = groups.includes(targetId) ? "group" : "private";
           return bridgeRef.replyImageTo(kind, targetId, bytes.toString("base64"), full);
         } catch (error) {
