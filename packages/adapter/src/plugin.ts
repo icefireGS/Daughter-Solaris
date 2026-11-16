@@ -1685,6 +1685,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const pendingEmotions = new Map<string, string>();
   let pendingSince = 0;
 
+  /** 正面情绪持续偏低时也要示警：不是命令她开心，只把持续的事实递给她。 */
+  const LOW_VALENCE = -0.10;
+  const LOW_MOOD_PERSIST_MS = 30 * 60_000;
+  const LOW_MOOD_COOLDOWN_MS = 60 * 60_000;
+  let lowValenceSince = 0;
+  let lastLowMoodNudgeAt = 0;
+
+  const lowMoodNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
+    const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+    if (current === null) return;
+    if (current.valence >= LOW_VALENCE) {
+      lowValenceSince = 0;
+      return;
+    }
+    const now = Date.now();
+    if (lowValenceSince === 0) lowValenceSince = now;
+    const lowForMs = now - lowValenceSince;
+    if (lowForMs < LOW_MOOD_PERSIST_MS) return;
+    if (now - lastLowMoodNudgeAt < LOW_MOOD_COOLDOWN_MS) return;
+    if (now - lastTalkAt < 2 * 60_000) return;
+    const target = await resumeHer();
+    if (target === undefined) return;
+    lastLowMoodNudgeAt = now;
+    markProactiveWake("low-mood");
+    target.followup({
+      id: "low-mood-" + now.toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            "（愉悦已经持续偏低 " + Math.round(lowForMs / 60_000) + " 分钟，现在 " +
+            current.valence.toFixed(2) + "。不是要求你现在开心，只是把这个事实告诉你；想说话或做点别的都可以。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "low-mood-nudge",
+      minutes: Math.round(lowForMs / 60_000),
+      valence: Number(current.valence.toFixed(3)),
+    });
+  };
+
   const emotionNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
     if (await isCustomEventRunning()) return;
@@ -5236,6 +5283,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
+          await lowMoodNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
