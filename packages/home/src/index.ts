@@ -397,6 +397,7 @@ export {
   entityTriples,
   mergeEntitiesIntoGraph,
   syncEntitiesToGraph,
+  removeEntityRelation,
 } from "./entity-graph.js";
 
 export { observePersonFacts, type ObservedFacts } from "./entity-observe.js";

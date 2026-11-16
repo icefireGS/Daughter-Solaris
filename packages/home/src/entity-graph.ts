@@ -9,7 +9,7 @@
 import type { FileSystemPort } from "@daughter/state";
 import type { Graph, GraphNode } from "./graph.js";
 import { fromJsonl, toJsonl } from "./graph.js";
-import { readEntities, type Entity } from "./entities.js";
+import { readEntities, writeEntities, type Entity } from "./entities.js";
 import { homePath } from "./layout.js";
 
 const slug = (text: string): string =>
@@ -112,4 +112,67 @@ export async function syncEntitiesToGraph(fs: FileSystemPort, homeDir: string): 
   await fs.writeFile(edgesPath, jsonl.edges);
 
   return entities.reduce((sum, entity) => sum + entityTriples(entity).length, 0);
+}
+
+/** 从实体上删掉关系，并把图里对应的边标成失效（不是从文件里抹掉）。 */
+export async function removeEntityRelation(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  relation: { rel?: string; to?: string } = {},
+): Promise<{ removed: number; invalidated: number }> {
+  const entities = await readEntities(fs, homeDir);
+  const entity = entities.find((item) => item.id === entityId);
+  if (entity === undefined) return { removed: 0, invalidated: 0 };
+
+  const before = entity.relations ?? [];
+  const matches = (item: { rel: string; to: string }): boolean =>
+    (relation.rel === undefined || item.rel === relation.rel) &&
+    (relation.to === undefined || item.to === relation.to);
+  const removed = before.filter(matches);
+  if (removed.length === 0) return { removed: 0, invalidated: 0 };
+
+  const kept = before.filter((item) => !matches(item));
+  await writeEntities(
+    fs,
+    homeDir,
+    entities.map((item) => (item.id === entityId ? { ...item, relations: kept } : item)),
+  );
+
+  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
+  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
+  if (!(await fs.exists(edgesPath))) return { removed: removed.length, invalidated: 0 };
+
+  const edgesText = await fs.readFile(edgesPath);
+  const nodesText = (await fs.exists(nodesPath)) ? await fs.readFile(nodesPath) : "";
+  const graph = fromJsonl(nodesText, edgesText);
+  const when = new Date().toISOString();
+  const fromIds = new Set<string>([
+    entity.id === "entity:self" ? "n:person:self" : `n:person:${entity.preferred}`,
+    ...entity.names.map((name) => `n:person:${name}`),
+  ]);
+  const targetIds = new Set<string>();
+  for (const item of removed) {
+    if (item.to === "entity:self") {
+      targetIds.add("n:person:self");
+      continue;
+    }
+    const target = entities.find((candidate) => candidate.id === item.to);
+    if (target === undefined) continue;
+    targetIds.add(`n:person:${target.preferred}`);
+    for (const name of target.names) targetIds.add(`n:person:${name}`);
+  }
+
+  let invalidated = 0;
+  const edges = graph.edges.map((edge) => {
+    if (edge.valid_to !== null && edge.valid_to !== undefined) return edge;
+    if (!fromIds.has(edge.from) || !targetIds.has(edge.to)) return edge;
+    if (!removed.some((item) => item.rel === edge.rel)) return edge;
+    invalidated += 1;
+    return { ...edge, valid_to: when };
+  });
+  if (invalidated > 0) {
+    await fs.writeFile(edgesPath, toJsonl({ ...graph, edges }).edges);
+  }
+  return { removed: removed.length, invalidated };
 }

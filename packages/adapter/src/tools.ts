@@ -29,6 +29,7 @@ import {
   hybridRecall,
   resolveByName,
   addRelation,
+  removeEntityRelation,
   addWant,
   readEntities,
   setPreferredName,
@@ -1522,6 +1523,42 @@ export async function registerHerTools(
           done.push(`认下：他/她是我${rel}`);
         }
         return { text: done.join("；") + "。" };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "drop_relation",
+      description:
+        "删掉一条关系（关系图里对应的边也会失效）。认错了、或者关系变了才用。",
+      parameters: {
+        who: { type: "string", required: true, description: "谁：名字或 QQ 号" },
+        rel: { type: "string", description: "删哪条关系，比如 朋友；不写就删掉跟他/她所有的关系" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const who = String(args.who ?? "").trim();
+        const rel = String(args.rel ?? "").trim().slice(0, 8);
+        if (who === "") return { text: "没说删谁的关系。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target =
+          resolveByName(entities, who) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === who);
+        if (target === undefined) return { text: `档案里没有「${who}」。` };
+        if (rel === "") {
+          const result = await removeEntityRelation(nodeFileSystem, homeDir, target.id, { to: "entity:self" });
+          return { text: result.removed > 0 ? "跟他/她的关系都删掉了。" : "档案里没有跟他/她的关系。" };
+        }
+        let removed = 0;
+        for (const candidate of [rel, `是${rel}于`]) {
+          const result = await removeEntityRelation(nodeFileSystem, homeDir, target.id, {
+            to: "entity:self",
+            rel: candidate,
+          });
+          removed += result.removed;
+        }
+        return { text: removed > 0 ? `删掉了：他/她是${rel}。` : `档案里没有「${rel}」这条关系。` };
       },
     }),
   );
