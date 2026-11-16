@@ -2982,8 +2982,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       : recurrence === "minutely"
         ? interval * 60_000
         : recurrence === "daily"
-          ? 24 * 3_600_000
-          : 7 * 24 * 3_600_000;
+          ? interval * 24 * 3_600_000
+          : interval * 7 * 24 * 3_600_000;
     if (recurrence === "weekdays") {
       let next = nextWeekday(from);
       while (next <= after) next = nextWeekday(next);
