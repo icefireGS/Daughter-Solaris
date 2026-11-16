@@ -1747,7 +1747,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       content: [
         {
           type: "text",
-          text: "（状态记录：" + parts.join("、") + "；" + level + "。）",
+          text: "（你的状态：" + parts.join("、") + "；" + level + "。）",
         },
       ],
       source: { kind: "user" },
@@ -1826,7 +1826,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         {
           type: "text",
           text:
-            "（状态记录：" + parts.join("、") + " 持续偏高" +
+            "（你的状态：" + parts.join("、") + " 持续偏高" +
             (negatives.length > 0 ? "；同时" + negatives.join("、") + " 仍在中位" : "") + "。）",
         },
       ],
