@@ -547,7 +547,8 @@ export async function registerHerTools(
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
         const raw = String(args.day ?? "").trim();
-        const dir = join(homeDir, "diary");
+        // 她手写的日记在 room/diary（cwd 是 room）；早期自动写的是 diary/
+        const dirs = [join(homeDir, "room", "diary"), join(homeDir, "diary")];
         const dayOf = (text: string): string => {
           if (text === "今天" || text === "today") return isoToday();
           if (text === "昨天" || text === "yesterday") {
@@ -560,31 +561,42 @@ export async function registerHerTools(
         if (raw !== "") {
           const day = dayOf(raw);
           if (day === "") return { text: "日期要写成 今天 / 昨天 / 2026-11-13 这样。" };
-          try {
-            const body = await readFile(join(dir, day + ".md"), "utf8");
-            return { text: body.trim().slice(0, 4000) };
-          } catch {
-            return { text: `那天没有日记（${day}）。` };
-          }
-        }
-        try {
-          const names = (await readdir(dir)).filter((name) => /^\d{4}-\d{2}-\d{2}\.md$/.test(name)).sort();
-          if (names.length === 0) return { text: "还没有日记。" };
-          const lines: string[] = [];
-          for (const name of names.slice(-10).reverse()) {
-            const day = name.replace(/\.md$/, "");
-            let first = "";
+          for (const dir of dirs) {
             try {
-              first = (await readFile(join(dir, name), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+              const body = await readFile(join(dir, day + ".md"), "utf8");
+              return { text: body.trim().slice(0, 4000) };
             } catch {
-              first = "";
+              continue;
             }
-            lines.push(day + (first === "" ? "" : "：" + first.trim().slice(0, 40)));
           }
-          return { text: "最近写过的日记：\n" + lines.join("\n") };
-        } catch {
-          return { text: "还没有日记。" };
+          return { text: `那天没有日记（${day}）。` };
         }
+        const found = new Map<string, string>();
+        for (const dir of dirs) {
+          try {
+            for (const name of await readdir(dir)) {
+              if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(name)) continue;
+              const day = name.replace(/\.md$/, "");
+              if (found.has(day)) continue;
+              let first = "";
+              try {
+                first = (await readFile(join(dir, name), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+              } catch {
+                first = "";
+              }
+              found.set(day, first);
+            }
+          } catch {
+            continue;
+          }
+        }
+        const days = [...found.keys()].sort().slice(-10).reverse();
+        if (days.length === 0) return { text: "还没有日记。" };
+        return {
+          text:
+            "最近写过的日记：\n" +
+            days.map((day) => day + ((found.get(day) ?? "") === "" ? "" : "：" + (found.get(day) ?? "").trim().slice(0, 40))).join("\n"),
+        };
       },
     }),
   );

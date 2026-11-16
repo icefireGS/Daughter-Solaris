@@ -4087,7 +4087,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           {
             type: "text",
             text: [
-              "（一周了。这周的日记在 diary/：" + (diaries.length === 0 ? "（没有）" : diaries.join("、")),
+              "（一周了。这周的日记在 room/diary/：" + (diaries.length === 0 ? "（没有）" : diaries.join("、")),
               "这周的对话摘录：",
               ...digest.slice(-60),
               "想写周记就写进 memory/weekly/" + day + ".md（你自己写）。",

@@ -40,7 +40,7 @@ export const HOME_PATHS = {
   gaps: "memory/gaps.json",
   dreams: "diary/dreams",
   style: "style.md",
-  diary: "diary",
+  diary: "room/diary",
   stopped: "stopped.json",
   backupLedger: "log/backup.ndjson",
   toolDenials: "log/tool-denials.ndjson",
