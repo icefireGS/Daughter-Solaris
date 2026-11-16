@@ -203,7 +203,13 @@ export async function ensurePerson(
       ...found,
       identity: mergedIdentity,
       lastSeen: now.toISOString(),
-      ...(person.sex === undefined ? {} : { gender: genderOf(person.sex) }),
+      ...(person.sex === undefined
+        ? {}
+        : genderOf(person.sex) !== "unknown"
+          ? { gender: genderOf(person.sex) }
+          : found.gender === undefined
+            ? { gender: "unknown" as const }
+            : {}),
     });
 
     await writeEntities(
