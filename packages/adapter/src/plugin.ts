@@ -2067,6 +2067,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return;
         }
         markAction();
+        actionFailures.length = 0;
         const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
         if (rewarded.includes(tool)) {
           await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
