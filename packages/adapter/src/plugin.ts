@@ -7185,6 +7185,7 @@ const buildEntityNotes = (entity: { names: string[]; preferred?: string; identit
   const notes: string[] = [];
   if (entity.gender === "male") notes.push("性别：男。");
   else if (entity.gender === "female") notes.push("性别：女。");
+  else if (entity.gender === "unknown") notes.push("性别：未知。");
   const knownNames = entity.names.filter((name) => name !== entity.preferred && !/^\d+$/.test(name));
   if (knownNames.length > 0) notes.push("他也被叫做：" + knownNames.slice(0, 5).join("、") + "。");
   const said = entity.identity?.saidNames ?? [];
