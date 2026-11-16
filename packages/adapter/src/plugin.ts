@@ -3553,7 +3553,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (Date.now() - lastLeftLongAt < 6 * 3_600_000) return;
     lastLeftLongAt = Date.now();
     void writeFile(leftLongFile, String(lastLeftLongAt), "utf8").catch(() => undefined);
-    await feelEvent("left-long", 1);
+    // 同样"很久没回"，感受由关系亲密度决定：越亲近，砸得越重。
+    const warmth = await readWarmth(nodeFileSystem, homeDir, "father").catch(() => 0.5);
+    await feelEvent("left-long", Math.max(0.05, warmth));
   };
 
   /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */

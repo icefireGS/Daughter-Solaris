@@ -2146,7 +2146,8 @@ ${body}`;
       try {
         const pending = await readPending(fs, homeDir);
         if (pending !== null && isExpired(pending, Date.now())) {
-          await feelEventScaled(fs, homeDir, "ignored", 1, new Date()).catch(() => undefined);
+          const ignoredWarmth = await readWarmth(fs, homeDir, "father").catch(() => 0.5);
+          await feelEventScaled(fs, homeDir, "ignored", Math.max(0.05, ignoredWarmth), new Date()).catch(() => undefined);
           await clearPending(fs, homeDir).catch(() => undefined);
           log("emotion.ndjson", { event: "ignored", why: "她说了话，两小时没人回" });
         }
@@ -2161,7 +2162,8 @@ ${body}`;
         Date.now() - lastLeftLongAt > 3_600_000
       ) {
         lastLeftLongAt = Date.now();
-        await feelEventScaled(fs, homeDir, "left-long", 0.3, new Date()).catch(() => undefined);
+        const leftWarmth = await readWarmth(fs, homeDir, "father").catch(() => 0.5);
+        await feelEventScaled(fs, homeDir, "left-long", Math.max(0.05, leftWarmth), new Date()).catch(() => undefined);
         log("emotion.ndjson", { event: "left-long", why: "六个小时没看到他" });
       }
 
