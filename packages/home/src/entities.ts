@@ -68,6 +68,8 @@ export interface Entity {
   since: string;
   /** 最后一次出现（说话/被提到）。 */
   lastSeen?: string;
+  /** 性别：QQ 资料预填，她也可以自己改。 */
+  gender?: "male" | "female" | "unknown";
 }
 
 const FILE = "entities.json";
@@ -121,6 +123,9 @@ function migrate(raw: unknown): Entity | null {
       ? { preferredBy: item.preferredBy }
       : {}),
     ...(Array.isArray(item.relations) ? { relations: item.relations } : {}),
+    ...(item.gender === "male" || item.gender === "female" || item.gender === "unknown"
+      ? { gender: item.gender }
+      : {}),
     since: typeof item.since === "string" ? item.since : new Date().toISOString(),
     ...(typeof item.lastSeen === "string" ? { lastSeen: item.lastSeen } : {}),
   });
@@ -156,10 +161,31 @@ export function findByQq(list: readonly Entity[], qq: string): Entity | undefine
  * 认人：有就补身份信息（昵称/备注），没有就新建。
  * 称呼的默认值依次取：备注 → 昵称 → id。
  */
+export function genderOf(sex: string): "male" | "female" | "unknown" {
+  const clean = sex.trim().toLowerCase();
+  if (clean === "male" || clean === "男") return "male";
+  if (clean === "female" || clean === "女") return "female";
+  return "unknown";
+}
+
+export async function setGender(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  sex: string,
+): Promise<Entity | null> {
+  const list = await readEntities(fs, homeDir);
+  const found = list.find((item) => item.id === entityId);
+  if (found === undefined) return null;
+  const next = { ...found, gender: genderOf(sex) };
+  await writeEntities(fs, homeDir, list.map((item) => (item.id === entityId ? next : item)));
+  return next;
+}
+
 export async function ensurePerson(
   fs: FileSystemPort,
   homeDir: string,
-  person: { qq: string; nickname?: string; remark?: string },
+  person: { qq: string; nickname?: string; remark?: string; sex?: string },
   now: Date,
 ): Promise<Entity> {
   const list = await readEntities(fs, homeDir);
@@ -177,6 +203,7 @@ export async function ensurePerson(
       ...found,
       identity: mergedIdentity,
       lastSeen: now.toISOString(),
+      ...(person.sex === undefined ? {} : { gender: genderOf(person.sex) }),
     });
 
     await writeEntities(
@@ -196,6 +223,7 @@ export async function ensurePerson(
     preferredBy: "derived" as const,
     since: now.toISOString(),
     lastSeen: now.toISOString(),
+    ...(person.sex === undefined ? {} : { gender: genderOf(person.sex) }),
   });
 
   await writeEntities(fs, homeDir, [...list, created]);

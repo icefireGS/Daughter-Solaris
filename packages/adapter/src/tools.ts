@@ -37,6 +37,7 @@ import {
   addWant,
   readEntities,
   setPreferredName,
+  setGender,
   type Entity,
 } from "@daughter/home";
 import {
@@ -301,6 +302,8 @@ export interface ToolExtras {
   sendQq?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 按名字或 QQ 号查一个人的实体档案。 */
   lookupPerson?: (query: string) => Promise<string | null>;
+  /** 按 QQ 号查资料性别（male/female/unknown）。 */
+  qqSex?: (qq: string) => Promise<string | null>;
   /** 处理最近一个加好友请求：true 通过，false 拒绝。 */
   respondFriendRequest?: (approve: boolean) => Promise<string>;
   /** 表情库里的名字。 */
@@ -1665,12 +1668,12 @@ export async function registerHerTools(
     defineTool({
       name: "edit_profile",
       description:
-        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
+        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / gender 改性别 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
       parameters: {
         action: {
           type: "string",
           required: true,
-          description: "call / alias / person / relation / drop / link / unlink",
+          description: "call / alias / gender / person / relation / drop / link / unlink",
         },
         who: { type: "string", required: true, description: "谁：名字或 QQ 号（person 时填 QQ 号）" },
         value: {
@@ -1697,10 +1700,11 @@ export async function registerHerTools(
           const qq = /^\d{5,12}$/.test(who) ? who : /^\d{5,12}$/.test(value) ? value : "";
           const name = qq === who ? value : who;
           if (qq === "") return { text: "建人需要 QQ 号：who 或 value 里要有一个。" };
+          const sex = await extras.qqSex?.(qq).catch(() => null);
           const person = await ensurePerson(
             nodeFileSystem,
             homeDir,
-            { qq, ...(name === "" ? {} : { nickname: name }) },
+            { qq, ...(name === "" ? {} : { nickname: name }), ...(sex === null || sex === undefined ? {} : { sex }) },
             new Date(),
           );
           if (name !== "") await setPreferredName(nodeFileSystem, homeDir, person.id, name);
@@ -1721,6 +1725,12 @@ export async function registerHerTools(
           if (value === "" || target === undefined) return { text: "要写清加什么别名。" };
           const result = await addAlias(nodeFileSystem, homeDir, target.id, value, args.from_self === true);
           return { text: result === null ? "没记上。" : `记下了：${label(result)} 也叫 ${value}。` };
+        }
+        if (action === "gender") {
+          if (value === "" || target === undefined) return { text: "要写清男 / 女 / 未知。" };
+          const updated = await setGender(nodeFileSystem, homeDir, target.id, value);
+          if (updated === null) return { text: "没改上。" };
+          return { text: `记下了：${label(updated)} 性别 ${value}。` };
         }
         if (action === "relation") {
           if (value === "" || target === undefined) return { text: "要写清是什么关系。" };

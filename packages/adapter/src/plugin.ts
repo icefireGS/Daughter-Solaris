@@ -1254,15 +1254,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
   const rememberSender = (userId: string, nickname: string | null): void => {
     if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
-    void ensurePerson(
-      nodeFileSystem,
-      homeDir,
-      {
-        qq: userId,
-        ...(nickname === null ? {} : { nickname }),
-      },
-      new Date(),
-    )
+    void (async () => {
+      const info = await bridge?.strangerInfo(userId).catch(() => null);
+      return ensurePerson(
+        nodeFileSystem,
+        homeDir,
+        {
+          qq: userId,
+          ...(nickname === null ? {} : { nickname }),
+          ...(info?.sex === undefined || info.sex === "" ? {} : { sex: info.sex }),
+        },
+        new Date(),
+      );
+    })()
       .then((person) => {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
@@ -5107,12 +5111,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const result = await bridge.respondFriendRequest(latest.flag, approve);
         if (!result.ok) return "没处理成（" + (result.reason ?? "QQ 没回应") + "）。";
         if (approve) {
+          const info = await bridge.strangerInfo(latest.userId).catch(() => null);
           await ensurePerson(
             nodeFileSystem,
             homeDir,
             {
               qq: latest.userId,
               ...(latest.nickname === null ? {} : { nickname: latest.nickname }),
+              ...(info?.sex === undefined || info.sex === "" ? {} : { sex: info.sex }),
             },
             new Date(),
           ).catch(() => undefined);
@@ -5123,6 +5129,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           userId: latest.userId,
         });
         return approve ? "加了。" : "拒绝了。";
+      },
+      qqSex: async (qq: string) => {
+        const info = await bridge?.strangerInfo(qq).catch(() => null);
+        return info?.sex ?? null;
       },
       lookupPerson: async (query: string) => {
         try {
@@ -7171,8 +7181,10 @@ interface HomePerson {
   others?: string[];
 }
 
-const buildEntityNotes = (entity: { names: string[]; preferred?: string; identity?: { saidNames?: string[] }; relations?: Array<{ rel: string; to: string }>; lastSeen?: string }, fallbackName: string): string[] => {
+const buildEntityNotes = (entity: { names: string[]; preferred?: string; identity?: { saidNames?: string[] }; relations?: Array<{ rel: string; to: string }>; lastSeen?: string; gender?: "male" | "female" | "unknown" }, fallbackName: string): string[] => {
   const notes: string[] = [];
+  if (entity.gender === "male") notes.push("性别：男。");
+  else if (entity.gender === "female") notes.push("性别：女。");
   const knownNames = entity.names.filter((name) => name !== entity.preferred && !/^\d+$/.test(name));
   if (knownNames.length > 0) notes.push("他也被叫做：" + knownNames.slice(0, 5).join("、") + "。");
   const said = entity.identity?.saidNames ?? [];

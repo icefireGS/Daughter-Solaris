@@ -38,6 +38,8 @@ export interface QqBridge {
   connected(): boolean;
   /** NapCat 的 QQ 登录态；WS 连着不代表账号登录有效。 */
   loginInfo(): Promise<{ ok: boolean; userId?: string; nickname?: string; reason?: string }>;
+  /** QQ 资料（性别等）。 */ 
+  strangerInfo(userId: string): Promise<{ sex?: string; nickname?: string } | null>;
   /** 通过/拒绝一个加好友请求。 */
   respondFriendRequest(flag: string, approve: boolean, remark?: string): Promise<{ ok: boolean; reason?: string }>;
   /** 这条消息 id 是不是她刚发出去的（群里回复她、但没 @ 时用）。 */
@@ -261,6 +263,16 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     },
     replyImageTo: async (kind: "private" | "group", id: string, base64: string, name?: string) =>
       sendImageTo(kind, id, base64, name),
+    strangerInfo: async (userId: string) => {
+      try {
+        const info = (await client.call("get_stranger_info", { user_id: Number(userId) })) as {
+          data?: { sex?: string; nickname?: string };
+        };
+        return info.data ?? null;
+      } catch {
+        return null;
+      }
+    },
     respondFriendRequest: async (flag: string, approve: boolean, remark?: string) => {
       try {
         await client.call("set_friend_add_request", {

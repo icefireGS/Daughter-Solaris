@@ -391,6 +391,8 @@ export {
 export {
   addRelation,
   addAlias,
+  setGender,
+  genderOf,
   addSaidName,
   type EntityIdentity,
   type EntityRelation,
