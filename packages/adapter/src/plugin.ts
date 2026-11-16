@@ -2036,25 +2036,34 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return;
           }
         }
-        // 连续失败：十分钟内第二次失败，算一次"没做成"的重事件
+        // 连续失败：十分钟内第二次失败，算一次"没做成"的重事件；
+        // 同一串失败越往后，单次情绪惩罚越小，避免短时间把负面推爆。
+        let penaltyScale = 1;
         if (outcome === "failed") {
           actionFailures.push(now);
           while (actionFailures.length > 0 && now - (actionFailures[0] ?? now) > 10 * 60_000) {
             actionFailures.shift();
           }
-          if (actionFailures.length >= 2 && now - lastFailNudgeAt > 30 * 60_000) {
+          const streak = Math.max(1, actionFailures.length);
+          penaltyScale = 1 / (1 + 0.5 * (streak - 1));
+          if (streak >= 2 && now - lastFailNudgeAt > 30 * 60_000) {
             lastFailNudgeAt = now;
-            await feelEventScaled(nodeFileSystem, homeDir, "action-failed", 0.7, new Date());
+            await feelEventScaled(nodeFileSystem, homeDir, "action-failed", 0.7 * penaltyScale, new Date());
             appendLog(homeDir, "host.ndjson", {
               ts: new Date().toISOString(),
               event: "consecutive-action-failed",
               tool,
+              streak,
+              scale: Number(penaltyScale.toFixed(3)),
             });
           }
         }
 
         if (outcome === "failed") {
-          await applyEmotionDeltas({ irritation: 0.03, anxiety: 0.02 });
+          await applyEmotionDeltas({
+            irritation: 0.03 * penaltyScale,
+            anxiety: 0.02 * penaltyScale,
+          });
           return;
         }
         markAction();
