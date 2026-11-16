@@ -52,16 +52,16 @@ export type EmotionEvent =
 
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
-  talked: { valence: 0.08, anxiety: -0.04, irritation: -0.02, loneliness: -0.05, security: 0.05 },
+  talked: { valence: 0.10, anxiety: -0.06, irritation: -0.04, loneliness: -0.06, security: 0.06 },
   ignored: { valence: -0.12, anxiety: 0.12, irritation: 0.08, loneliness: 0.1, security: -0.08 },
   "left-long": { valence: -0.05, anxiety: 0.08, irritation: 0.03, loneliness: 0.15, security: -0.05 },
-  praised: { valence: 0.15, anxiety: -0.02, irritation: -0.02, security: 0.08 },
+  praised: { valence: 0.18, anxiety: -0.06, irritation: -0.05, loneliness: -0.04, security: 0.10 },
   scolded: { valence: -0.15, anxiety: 0.15, irritation: 0.2, security: -0.1, energy: -0.02 },
   failed: { valence: -0.1, anxiety: 0.1, irritation: 0.05, security: -0.05, energy: -0.02 },
-  understood: { valence: 0.12, anxiety: -0.08, security: 0.05 },
+  understood: { valence: 0.14, anxiety: -0.10, security: 0.06 },
   slept: { valence: 0.05, anxiety: -0.2, irritation: -0.15, energy: 0.15, loneliness: 0.05 },
   // 憋着：一点点焦虑，但不至于掀桌
-  acted: { valence: 0.08, security: 0.06, anxiety: -0.06, irritation: -0.05, energy: -0.02 },
+  acted: { valence: 0.10, security: 0.07, anxiety: -0.08, irritation: -0.06, energy: -0.02 },
   "action-failed": { valence: -0.02, security: -0.03, irritation: 0.04, anxiety: 0.03 },
   withheld: { anxiety: 0.05, irritation: 0.02, valence: -0.02 },
 };
@@ -207,7 +207,9 @@ export function applyScaled(
   const weight = isNegative ? Math.max(0.3, sensitivity) : 1;
 
   const total = Object.values(effects).reduce((sum, value) => sum + Math.abs(value), 0) * weight;
-  const scale = total * clamped > 0.2 ? (0.2 / total) * weight : clamped * weight;
+  // 正向事件允许更大的一次性释放；负向仍按 0.2 防暴击
+  const cap = isNegative ? 0.2 : 0.35;
+  const scale = total * clamped > cap ? (cap / total) * weight : clamped * weight;
 
   const next: EmotionState = { ...state };
   for (const [key, delta] of Object.entries(effects) as Array<[keyof EmotionState, number]>) {

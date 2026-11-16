@@ -2552,12 +2552,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const APPRAISAL_STREAK_WINDOW_MS = 10 * 60_000;
   const negativeStreaks = new Map<string, { count: number; lastAt: number }>();
   const positiveStreaks = new Map<string, { count: number; lastAt: number }>();
-  const streakScale = (streaks: Map<string, { count: number; lastAt: number }>, key: string): number => {
+  const streakScale = (
+    streaks: Map<string, { count: number; lastAt: number }>,
+    key: string,
+    factor: number,
+  ): number => {
     const now = Date.now();
     const prev = streaks.get(key);
     const count = prev !== undefined && now - prev.lastAt <= APPRAISAL_STREAK_WINDOW_MS ? prev.count + 1 : 1;
     streaks.set(key, { count, lastAt: now });
-    return 1 / (1 + 0.5 * (count - 1));
+    return 1 / (1 + factor * (count - 1));
   };
 
   const appraiseContext = async (context: AppraisalContext | null): Promise<{
@@ -2635,11 +2639,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       let streakScaleValue = 1;
       if (NEGATIVE_APPRAISALS.has(result.event)) {
         streakPolarity = "negative";
-        streakScaleValue = streakScale(negativeStreaks, streakKey);
+        streakScaleValue = streakScale(negativeStreaks, streakKey, 0.5);
         positiveStreaks.delete(streakKey);
       } else if (POSITIVE_APPRAISALS.has(result.event)) {
         streakPolarity = "positive";
-        streakScaleValue = streakScale(positiveStreaks, streakKey);
+        streakScaleValue = streakScale(positiveStreaks, streakKey, 0.3);
         negativeStreaks.delete(streakKey);
       } else {
         negativeStreaks.delete(streakKey);
