@@ -233,6 +233,17 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   };
   const runtime = options.runtime();
   const now = Date.now();
+  let boredomNow = 0;
+  try {
+    for (const event of tailEvents(home, 200).reverse()) {
+      if (event["event"] === "health" && typeof event["boredom"] === "number") {
+        boredomNow = Number(event["boredom"]);
+        break;
+      }
+    }
+  } catch {
+    boredomNow = 0;
+  }
 
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
   let ledgerKB = 0;
@@ -374,6 +385,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       irritation: emotion["irritation"] ?? 0,
       loneliness: emotion["loneliness"] ?? 0,
       security: emotion["security"] ?? 0,
+      boredom: boredomNow,
       baseline: emotion["baseline"] ?? null,
     },
     body: {
@@ -459,6 +471,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
           irritation: Number(event["irritation"] ?? 0),
           loneliness: Number(event["loneliness"] ?? 0),
           security: Number(event["security"] ?? 0),
+          boredom: Number(event["boredom"] ?? 0),
           collapse: Number(event["collapse"] ?? 0),
           stamina: Number(event["stamina"] ?? 0),
           fullness: Number(event["fullness"] ?? 0),
@@ -484,6 +497,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
     ["irritation", "烦躁"],
     ["loneliness", "孤独"],
     ["security", "安心"],
+    ["boredom", "无聊"],
     ["collapse", "崩溃"],
     ["stamina", "体力"],
     ["fullness", "饱腹"],
@@ -884,6 +898,7 @@ function render(s) {
       row('手头在做', r.observation ? '上次观察 · ' + Math.max(0, Math.round((Date.now() - r.observation.at) / 60000)) + ' 分钟前 · ' + (r.observation.note || '—') : '最近没观察') +
       row('想要', (s.needs || []).join('、') || '—') +
       row('身体', '体力 ' + fixed(b.stamina) + ' / 饱腹 ' + fixed(b.fullness) + ' / 疲劳 ' + fixed(b.fatigue)) +
+      row('无聊刻度', fixed(e.boredom)) +
       row('崩溃刻度', '<span class="meter" style="color:' + colorFor(c.value) + '">' + fixed(c.value) + '</span>') +
       (c.frozenForMin ? row('冻结剩余', c.frozenForMin + ' 分钟') : '') +
       '<div style="margin-top:10px">' + status.join('') + '</div></div>',
