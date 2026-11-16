@@ -4563,7 +4563,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
     const groupLastDelivered = new Map<string, number>();
-  const groupProfileCache = new Map<string, { profile: string; at: number }>();
   const GROUP_FLUSH_COUNT = 10;
   const GROUP_FLUSH_MS = 180_000;
 
@@ -4609,7 +4608,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
         ...extraNotes,
         ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
-        "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
+        "（想接话就用 qq_reply 发到群里；不想理也没关系。回群里某个人之前，如果他的档案不完整，先 lookup_person 查了再回。）",
       ].join("\n");
       const groupPrior = priorOf("qq:group:" + groupId, 3);
       const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
@@ -4631,28 +4630,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         content,
         source: { kind: "user" },
       });
-      // 她回群之前要再看一眼的"回复对象档案"：@ 她的人优先。
-      try {
-        const info = parseGroupSpeakers(text);
-        const speaker = info.override;
-        if (speaker !== undefined) {
-          const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
-          const entity = entities.find((item) => String(item.identity?.qq ?? "") === speaker.qq);
-          const name = entity?.preferred ?? speaker.label;
-          const notes = entity === undefined ? [] : buildEntityNotes(entity, name);
-          const warmth = await readWarmth(nodeFileSystem, homeDir, name).catch(() => 0.5);
-          groupProfileCache.set(groupId, {
-            at: Date.now(),
-            profile: [
-              "回复对象：" + name + "（QQ " + speaker.qq + "）",
-              ...notes,
-              "我和" + name + "之间：" + describeWarmth(warmth) + "。",
-            ].join("\n"),
-          });
-        }
-      } catch {
-        // 档案没查到就不缓存，qq_reply 里再兜底
-      }
       groupLastDelivered.set(groupId, now);
       appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "group-delivered", groupId, lines: buf.lines.length });
     }
@@ -5054,16 +5031,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "tool-call",
           name,
         }),
-      groupReplyProfile: async (groupId: string) => {
-        const cached = groupProfileCache.get(groupId);
-        if (cached === undefined || Date.now() - cached.at > 10 * 60_000) return null;
-        return cached.profile;
+      lookupPerson: async (query: string) => {
+        try {
+          const entities = await readEntities(nodeFileSystem, homeDir);
+          const q = query.trim();
+          const entity = entities.find(
+            (item) =>
+              String(item.identity?.qq ?? "") === q ||
+              item.names.includes(q) ||
+              item.preferred === q,
+          );
+          if (entity === undefined) return null;
+          const name = entity.preferred ?? entity.names[0] ?? q;
+          const notes = buildEntityNotes(entity, name);
+          const warmth = await readWarmth(nodeFileSystem, homeDir, name).catch(() => 0.5);
+          return [
+            name + (entity.identity?.qq === undefined ? "" : "（QQ " + entity.identity.qq + "）"),
+            ...notes,
+            "我和" + name + "之间：" + describeWarmth(warmth) + "。",
+          ].join("\n");
+        } catch {
+          return null;
+        }
       },
-      lastQqGroupId: () => {
-        const last = bridgeRef?.lastTarget();
-        return last?.kind === "group" ? last.id : null;
-      },
-      isGroupId: (id: string) => (config.qq?.groups ?? []).includes(id),
       ...(bridgeRef === null
         ? {}
         : {
