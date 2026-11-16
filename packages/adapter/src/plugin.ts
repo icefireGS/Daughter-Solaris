@@ -724,7 +724,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         cachePath: joinPath(homeDir, "memory", "embedding-cache.json"),
       });
       if (results.length === 0) return "";
-      const note = "\n（你想起：" + results.map((item) => item.text.slice(0, 120)).join("；") + "）";
+      const note = "\n（我想起：" + results.map((item) => item.text.slice(0, 120)).join("；") + "）";
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "recall-note",
