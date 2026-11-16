@@ -4573,6 +4573,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
     const groupLastDelivered = new Map<string, number>();
+  const pendingFriendRequests = new Map<
+    string,
+    { flag: string; userId: string; nickname: string | null; comment: string; at: number }
+  >();
   const GROUP_FLUSH_COUNT = 10;
   const GROUP_FLUSH_MS = 180_000;
 
@@ -4659,6 +4663,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       url: qqConfig.url,
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
+      onFriendRequest: async (request) => {
+        pendingFriendRequests.set(request.flag, { ...request, at: Date.now() });
+        if (pendingFriendRequests.size > 5) {
+          const oldest = [...pendingFriendRequests.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest !== undefined && oldest[0] !== request.flag) pendingFriendRequests.delete(oldest[0]);
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "friend-request",
+          userId: request.userId,
+          nickname: request.nickname,
+          comment: request.comment.slice(0, 80),
+        });
+        const target = await resumeHer().catch(() => undefined);
+        if (target === undefined) return;
+        markProactiveWake("friend-request");
+        target.followup({
+          id: "friend-request-" + Date.now().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text:
+                "（QQ 上有人申请加好友：" +
+                (request.nickname ?? "一个人") +
+                "（QQ " +
+                request.userId +
+                "）" +
+                (request.comment === "" ? "" : "，附言：" + request.comment.slice(0, 120)) +
+                "。要加就用 accept_friend，不加就用 reject_friend。）",
+            },
+          ],
+          source: { kind: "user" },
+        });
+      },
       onInbound: async (message) => {
         if (!stillCurrent()) return false;
         if (message.kind === "private") {
@@ -5041,6 +5080,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "tool-call",
           name,
         }),
+      respondFriendRequest: async (approve: boolean) => {
+        if (bridge === null) return "QQ 现在没连着。";
+        const entries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
+        const latest = entries[entries.length - 1];
+        if (latest === undefined) return "现在没有待处理的好友请求。";
+        pendingFriendRequests.delete(latest.flag);
+        if (Date.now() - latest.at > 10 * 60_000) return "那个请求已经过期了。";
+        const result = await bridge.respondFriendRequest(latest.flag, approve);
+        if (!result.ok) return "没处理成（" + (result.reason ?? "QQ 没回应") + "）。";
+        if (approve) {
+          await ensurePerson(
+            nodeFileSystem,
+            homeDir,
+            {
+              qq: latest.userId,
+              ...(latest.nickname === null ? {} : { nickname: latest.nickname }),
+            },
+            new Date(),
+          ).catch(() => undefined);
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: approve ? "friend-accepted" : "friend-rejected",
+          userId: latest.userId,
+        });
+        return approve ? "加了。" : "拒绝了。";
+      },
       lookupPerson: async (query: string) => {
         try {
           const entities = await readEntities(nodeFileSystem, homeDir);

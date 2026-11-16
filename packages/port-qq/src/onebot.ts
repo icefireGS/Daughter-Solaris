@@ -24,6 +24,10 @@ export interface OneBotEvent {
   message?: string | Segment[];
   sender?: { nickname?: string; card?: string };
   time?: number;
+  /** 加好友/加群请求。 */
+  request_type?: string;
+  flag?: string;
+  comment?: string;
 }
 
 export interface InboundMessage {

@@ -44,6 +44,13 @@ export interface ClientOptions {
    * 返回 null = 不回复（陌生人 / 被门铃挡掉）。
    */
   onMessage: (message: InboundMessage) => Promise<string | null>;
+  /** 有人申请加好友。flag 用来通过/拒绝。 */
+  onFriendRequest?: (request: {
+    flag: string;
+    userId: string;
+    nickname: string | null;
+    comment: string;
+  }) => void | Promise<void>;
   transport?: Transport;
   onLog?: (entry: Record<string, unknown>) => void;
   /** 重连间隔（毫秒），指数退避到 60 秒。 */
@@ -219,6 +226,17 @@ export function connect(options: ClientOptions): ClientHandle {
 
     // 心跳包之类：记一笔就走
     if (event.post_type === "meta_event") return;
+    if (event.post_type === "request") {
+      if (event.request_type === "friend" && typeof event.flag === "string" && event.flag !== "") {
+        const flag = event.flag;
+        const userId = String(event.user_id ?? "");
+        const nickname = event.sender?.nickname ?? null;
+        const comment = String(event.comment ?? "");
+        log({ ts: new Date().toISOString(), event: "friend-request", userId, nickname, comment: comment.slice(0, 80) });
+        void options.onFriendRequest?.({ flag, userId, nickname, comment });
+      }
+      return;
+    }
     if (event.post_type !== "message") return;
 
     // 调试：带图的消息把原始事件形状记下来（NapCat 的 image 段字段各家不同）

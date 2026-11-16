@@ -16,6 +16,13 @@ export interface QqBridgeOptions {
   selfId?: string;
   /** 收到一条消息：注入到她那边。返回是否收下。 */
   onInbound: (message: InboundMessage) => Promise<boolean> | boolean;
+  /** 有人申请加好友。 */
+  onFriendRequest?: (request: {
+    flag: string;
+    userId: string;
+    nickname: string | null;
+    comment: string;
+  }) => void | Promise<void>;
   onLog?: (entry: Record<string, unknown>) => void;
 }
 
@@ -31,6 +38,8 @@ export interface QqBridge {
   connected(): boolean;
   /** NapCat 的 QQ 登录态；WS 连着不代表账号登录有效。 */
   loginInfo(): Promise<{ ok: boolean; userId?: string; nickname?: string; reason?: string }>;
+  /** 通过/拒绝一个加好友请求。 */
+  respondFriendRequest(flag: string, approve: boolean, remark?: string): Promise<{ ok: boolean; reason?: string }>;
   /** 这条消息 id 是不是她刚发出去的（群里回复她、但没 @ 时用）。 */
   isOwnMessageId(id: string): boolean;
   /** 最近跟她说话的人。 */
@@ -75,6 +84,13 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     url: options.url,
     ...(options.token === undefined ? {} : { token: options.token }),
     ...(options.selfId === undefined ? {} : { selfId: options.selfId }),
+    onFriendRequest: async (request) => {
+      try {
+        await options.onFriendRequest?.(request);
+      } catch (error) {
+        options.onLog?.({ event: "friend-request-failed", error: String(error).slice(0, 160) });
+      }
+    },
     onMessage: async (message: InboundMessage) => {
       lastUser = message.userId;
       try {
@@ -245,6 +261,18 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     },
     replyImageTo: async (kind: "private" | "group", id: string, base64: string, name?: string) =>
       sendImageTo(kind, id, base64, name),
+    respondFriendRequest: async (flag: string, approve: boolean, remark?: string) => {
+      try {
+        await client.call("set_friend_add_request", {
+          flag,
+          approve,
+          ...(remark === undefined || remark === "" ? {} : { remark }),
+        });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, reason: String(error).slice(0, 120) };
+      }
+    },
     connected: () => client.connected(),
     lastUser: () => lastUser,
     lastTarget: () => target,

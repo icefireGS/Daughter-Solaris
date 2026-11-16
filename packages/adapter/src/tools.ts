@@ -299,6 +299,8 @@ export interface ToolExtras {
   sendQq?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 按名字或 QQ 号查一个人的实体档案。 */
   lookupPerson?: (query: string) => Promise<string | null>;
+  /** 处理最近一个加好友请求：true 通过，false 拒绝。 */
+  respondFriendRequest?: (approve: boolean) => Promise<string>;
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
@@ -1396,6 +1398,29 @@ export async function registerHerTools(
             text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
           };
         },
+      }),
+    );
+  }
+
+  // 加好友请求：她自己决定加不加。
+  if (extras.respondFriendRequest !== undefined) {
+    const respondFriendRequest = extras.respondFriendRequest;
+    registerWrapped(
+      defineTool({
+        name: "accept_friend",
+        description: "通过最近一个加好友请求。看完对方是谁、附言再决定。",
+        parameters: {},
+        output: textOut,
+        execute: async () => ({ text: await respondFriendRequest(true) }),
+      }),
+    );
+    registerWrapped(
+      defineTool({
+        name: "reject_friend",
+        description: "拒绝最近一个加好友请求。",
+        parameters: {},
+        output: textOut,
+        execute: async () => ({ text: await respondFriendRequest(false) }),
       }),
     );
   }
