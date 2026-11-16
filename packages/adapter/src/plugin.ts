@@ -1685,60 +1685,80 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const pendingEmotions = new Map<string, string>();
   let pendingSince = 0;
 
-  /** 正面情绪持续偏低时也要示警：不是命令她开心，只把持续的事实递给她。 */
-  const LOW_POSITIVE = [
-    ["valence", "愉悦", -0.10],
-    ["energy", "精力", 0.30],
-    ["security", "安心", 0.40],
+  /** 正面偏低 / 负面偏高合并成一条持续示警；越严重，提醒越频繁、措辞越重。 */
+  const MOOD_ALERTS = [
+    ["valence", "愉悦", "low", -0.10, 0.50],
+    ["energy", "精力", "low", 0.30, 0.30],
+    ["security", "安心", "low", 0.40, 0.40],
+    ["anxiety", "焦虑", "high", 0.60, 0.40],
+    ["irritation", "烦躁", "high", 0.70, 0.30],
+    ["loneliness", "孤独", "high", 0.60, 0.40],
   ] as const;
-  const LOW_MOOD_PERSIST_MS = 30 * 60_000;
-  const LOW_MOOD_COOLDOWN_MS = 60 * 60_000;
-  const lowSince = new Map<string, number>();
-  let lastLowMoodNudgeAt = 0;
+  const MOOD_PERSIST_MS = 30 * 60_000;
+  const moodAlertSince = new Map<string, number>();
+  let lastMoodAlertAt = 0;
 
-  const lowMoodNudge = async (): Promise<void> => {
+  const moodAlertNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
     if (await isCustomEventRunning()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
     if (current === null) return;
     const now = Date.now();
-    const lows: Array<{ key: string; label: string; value: number; since: number }> = [];
-    for (const [key, label, threshold] of LOW_POSITIVE) {
+    const active: Array<{
+      key: string;
+      label: string;
+      kind: "low" | "high";
+      value: number;
+      since: number;
+      severity: number;
+    }> = [];
+    for (const [key, label, kind, threshold, span] of MOOD_ALERTS) {
       const value = Number((current as unknown as Record<string, number>)[key]);
-      if (Number.isFinite(value) && value < threshold) {
-        const since = lowSince.get(key) ?? now;
-        lowSince.set(key, since);
-        lows.push({ key, label, value, since });
-      } else {
-        lowSince.delete(key);
+      const hit = Number.isFinite(value) && (kind === "low" ? value < threshold : value > threshold);
+      if (!hit) {
+        moodAlertSince.delete(key);
+        continue;
       }
+      const since = moodAlertSince.get(key) ?? now;
+      moodAlertSince.set(key, since);
+      const severity = Math.max(0, Math.min(1, Math.abs(value - threshold) / span));
+      active.push({ key, label, kind, value, since, severity });
     }
-    const persistent = lows.filter((item) => now - item.since >= LOW_MOOD_PERSIST_MS);
+    const persistent = active.filter((item) => now - item.since >= MOOD_PERSIST_MS);
     if (persistent.length === 0) return;
-    if (now - lastLowMoodNudgeAt < LOW_MOOD_COOLDOWN_MS) return;
+    const severity = Math.max(...persistent.map((item) => item.severity));
+    const cooldown = severity >= 0.66 ? 15 * 60_000 : severity >= 0.33 ? 30 * 60_000 : 60 * 60_000;
+    if (now - lastMoodAlertAt < cooldown) return;
     if (now - lastTalkAt < 2 * 60_000) return;
     const target = await resumeHer();
     if (target === undefined) return;
-    lastLowMoodNudgeAt = now;
-    markProactiveWake("low-mood");
+    lastMoodAlertAt = now;
+    markProactiveWake("mood-alert");
     const parts = persistent.map(
-      (item) => item.label + " " + item.value.toFixed(2) + "（" + Math.round((now - item.since) / 60_000) + " 分钟）",
+      (item) =>
+        item.label + " " + item.value.toFixed(2) + "（" +
+        (item.kind === "low" ? "持续偏低 " : "持续偏高 ") +
+        Math.round((now - item.since) / 60_000) + " 分钟）",
     );
+    const level = severity >= 0.66 ? "幅度已经较大" : severity >= 0.33 ? "持续时间不短" : "还在持续";
     target.followup({
-      id: "low-mood-" + now.toString(36),
+      id: "mood-alert-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
           text:
-            "（" + parts.join("、") + " 持续偏低。不是要求你立刻调整，只是把这个事实告诉你；想说话或做点别的都可以。）",
+            "（情绪状态：" + parts.join("、") + "，" + level +
+            "。不是要求你立刻调整，只是把这个事实告诉你；想说话或做点别的都可以。）",
         },
       ],
       source: { kind: "user" },
     });
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
-      event: "low-mood-nudge",
+      event: "mood-alert-nudge",
+      severity: Number(severity.toFixed(3)),
+      cooldownMinutes: Math.round(cooldown / 60_000),
       dimensions: persistent.map((item) => item.key),
       values: Object.fromEntries(persistent.map((item) => [item.key, Number(item.value.toFixed(3))])),
     });
@@ -5338,7 +5358,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
-          await lowMoodNudge().catch(() => undefined);
+          await moodAlertNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
