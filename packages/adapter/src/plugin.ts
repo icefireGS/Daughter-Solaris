@@ -3074,7 +3074,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await notifyHerCustomEvent(
         result.approved
           ? once
-            ? "（一次性事件已创建：" + event.title + "。随时可以调 start_custom_event 开始，持续 " +
+            ? "（一次性事件已创建：" + event.title + "。随时可以调 custom_event(action=start, key=" + event.id + ") 开始，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
             : "（自定义事件已创建：" + event.title + "。开始：" +
               isoZoned(new Date(startAt), "Asia/Shanghai") +
@@ -3170,7 +3170,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
     return (
       "事件已开始：" + event.title + "。\n" + event.prompt +
-      "\n结束后调 end_custom_event(" + event.id + ")。没有结束前事件一直开着，系统不会自动结束。"
+      "\n结束后调 custom_event(action=end, key=" + event.id + ", summary=...)。没有结束前事件一直开着，系统不会自动结束。"
     );
   };
 
@@ -3510,12 +3510,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         await notifyHerCustomEvent(
           "（自定义事件到点 · " + event.title + "）\n" + event.prompt +
-            "\n（要开始就调 start_custom_event(" + event.id +
-            ")；不开始就 cancel_custom_event(" + event.id + ")。系统只提醒，不会自动开始。）",
+            "\n（要开始就调 custom_event(action=start, key=" + event.id +
+            ")；不开始就 custom_event(action=cancel, key=" + event.id + ")。系统只提醒，不会自动开始。）",
         );
       }
       if (event.status === "running") {
-        // 开始后不再提醒结束；她自己调 end_custom_event 前，事件一直开着。
+        // 开始后不再提醒结束；她自己调 custom_event(action=end) 前，事件一直开着。
         await applyCustomEffects(event, now);
       }
     }
@@ -5389,23 +5389,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       onCustomEventRequest: async (request) => {
         const text = await submitCustomEvent(request);
-        onActionOutcome("request_custom_event", "ok", { title: request.title });
+        onActionOutcome("custom_event", "ok", { title: request.title });
         return text;
       },
       onCancelCustomEvent: async (key) => {
         const text = await cancelCustomEvent(key);
-        onActionOutcome("cancel_custom_event", "ok", { key });
+        onActionOutcome("custom_event", "ok", { key });
         return text;
       },
       onStartCustomEvent: async (key) => {
         const text = await startCustomEvent(key);
-        onActionOutcome("start_custom_event", "ok", { key });
+        onActionOutcome("custom_event", "ok", { key });
         return text;
       },
       onListCustomEvents: async (includeDone: boolean) => describeCustomEvents(includeDone),
       onEndCustomEvent: async (key, summary) => {
         const text = await endCustomEvent(key, summary);
-        onActionOutcome("end_custom_event", "ok", { key });
+        onActionOutcome("custom_event", "ok", { key });
         return text;
       },
       logTool: (event: string, detail: Record<string, unknown>) =>

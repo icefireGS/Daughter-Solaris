@@ -1139,148 +1139,6 @@ export async function registerHerTools(
     );
   }
 
-  if (extras.onCancelCustomEvent !== undefined) {
-    const onCancelCustomEvent = extras.onCancelCustomEvent;
-    registerWrapped(
-      defineTool({
-        name: "cancel_custom_event",
-        description: "关闭并删除一个自定义事件。传事件 id 或标题；正在运行的事件会立刻停止结算。",
-        parameters: {
-          event: { type: "string", required: true, description: "事件 id 或标题" },
-        },
-        output: textOut,
-        execute: async (args: Record<string, unknown>) => {
-          const event = String(args.event ?? "").trim();
-          if (event === "") return { text: "要删哪个事件？给 id 或标题。" };
-          return { text: await onCancelCustomEvent(event) };
-        },
-      }),
-    );
-  }
-
-  if (extras.onStartCustomEvent !== undefined) {
-    const onStartCustomEvent = extras.onStartCustomEvent;
-    registerWrapped(
-      defineTool({
-        name: "start_custom_event",
-        description: "开始一个已通过审核的自定义事件；不受预定时间限制，可以提前也可以延后。开始后每拍结算情绪/身体，结束要用 end_custom_event。",
-        parameters: { event: { type: "string", required: true, description: "事件 id 或标题" } },
-        output: textOut,
-        execute: async (args: Record<string, unknown>) => {
-          const event = String(args.event ?? "").trim();
-          if (event === "") return { text: "要开始哪个事件？给 id 或标题。" };
-          return { text: await onStartCustomEvent(event) };
-        },
-      }),
-    );
-  }
-
-  if (extras.onEndCustomEvent !== undefined) {
-    const onEndCustomEvent = extras.onEndCustomEvent;
-    registerWrapped(
-      defineTool({
-        name: "end_custom_event",
-        description: "结束一个正在进行的自定义事件；不受时间限制。实际持续多久由你什么时候调用决定。",
-        parameters: {
-          event: { type: "string", required: true, description: "事件 id 或标题" },
-          summary: { type: "string", required: true, description: "必填：事件过程中实际发生了什么（尤其是插件看不到的外部网站对话），供评估器结算" },
-        },
-        output: textOut,
-        execute: async (args: Record<string, unknown>) => {
-          const event = String(args.event ?? "").trim();
-          const summary = String(args.summary ?? "").trim();
-          if (event === "") return { text: "要结束哪个事件？给 id 或标题。" };
-          if (summary === "") return { text: "结束必须给 summary：事件过程中实际发生了什么。" };
-          return { text: await onEndCustomEvent(event, summary) };
-        },
-      }),
-    );
-  }
-
-  if (extras.onListCustomEvents !== undefined) {
-    const onListCustomEvents = extras.onListCustomEvents;
-    registerWrapped(
-      defineTool({
-        name: "list_custom_events",
-        description: "看现在有哪些自定义事件（进行中/等着的），也可以连已经结束的一起看。",
-        parameters: {
-          all: { type: "boolean", description: "true 就连已结束/被拒的一起列" },
-        },
-        output: textOut,
-        execute: async (args: Record<string, unknown>) => ({
-          text: await onListCustomEvents(args.all === true),
-        }),
-      }),
-    );
-  }
-
-  if (extras.onCustomEventRequest !== undefined) {
-    const onCustomEventRequest = extras.onCustomEventRequest;
-    registerWrapped(
-      defineTool({
-        name: "request_custom_event",
-        description:
-          "申请一个自定义事件。所有定时事件都走这里，不要用 DSH 自动化任务。提交后插件会评估情绪/身体变化、审核并异步通知。",
-        parameters: {
-          title: { type: "string", required: true, description: "事件标题，短一点" },
-          prompt: { type: "string", required: true, description: "到点后要提醒自己的提示词" },
-          startAt: {
-            type: "string",
-            description: "定时事件的开始时间，格式 YYYY-MM-DD HH:mm（上海时间）；一次性事件可不填",
-          },
-          durationMinutes: { type: "number", required: true, description: "预期持续分钟数，1~1440" },
-          kind: {
-            type: "string",
-            description: "scheduled=定时（到点提醒）；once=一次性（建好后随时开始，不提醒）",
-          },
-          recurrence: {
-            type: "string",
-            description: "none=仅一次；daily=每天；weekdays=周一至周五；weekly=每周；monthly=每月；hourly=每 N 小时；minutely=每 N 分钟；custom=自定义 RRULE（仅 scheduled 有效）",
-          },
-          interval: {
-            type: "number",
-            description: "hourly/minutely 的 N：每 N 小时或每 N 分钟",
-          },
-          rrule: {
-            type: "string",
-            description: "custom 时使用，例如 FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR",
-          },
-        },
-        output: textOut,
-        execute: async (args: Record<string, unknown>) => {
-          const title = String(args.title ?? "").trim();
-          const prompt = String(args.prompt ?? "").trim();
-          const startAt = String(args.startAt ?? "").trim();
-          const durationMinutes = Number(args.durationMinutes ?? 0);
-          const kind = args.kind === "once" ? "once" : "scheduled";
-          const allowed = ["none", "daily", "weekdays", "weekly", "monthly", "hourly", "minutely", "custom"] as const;
-          const recurrence = kind === "scheduled" && (allowed as readonly string[]).includes(String(args.recurrence ?? ""))
-            ? (String(args.recurrence) as (typeof allowed)[number])
-            : "none";
-          const interval = Number(args.interval ?? 0);
-          const rrule = String(args.rrule ?? "").trim();
-          if (title === "") return { text: "标题不能为空。" };
-          if (prompt === "") return { text: "提示词不能为空。" };
-          if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
-            return { text: "持续分钟数要在 1 到 1440 之间。" };
-          }
-          return {
-            text: await onCustomEventRequest({
-              title: title.slice(0, 80),
-              prompt: prompt.slice(0, 2000),
-              startAt,
-              durationMinutes: Math.round(durationMinutes),
-              kind,
-              recurrence,
-              ...(Number.isFinite(interval) && interval > 0 ? { interval: Math.round(interval) } : {}),
-              ...(rrule === "" ? {} : { rrule }),
-            }),
-          };
-        },
-      }),
-    );
-  }
-
   if (extras.onRest !== undefined) {
     const onRest = extras.onRest;
     registerWrapped(
@@ -1335,6 +1193,87 @@ export async function registerHerTools(
         return {
           text: `调好了：${dimension} ${before} → ${after}${why === "" ? "" : "（依据：" + why + "）"}`,
         };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "custom_event",
+      description:
+        "自定义事件，一个工具管完。action：request 申请 / list 看有哪些 / start 开始 / end 结束（要总结）/ cancel 取消。所有定时事件都走这里，不要用 DSH 自动化任务。",
+      parameters: {
+        action: { type: "string", required: true, description: "request / list / start / end / cancel" },
+        title: { type: "string", description: "request：事件标题，短一点" },
+        prompt: { type: "string", description: "request：到点后要提醒自己的提示词" },
+        startAt: { type: "string", description: "request：开始时间 YYYY-MM-DD HH:mm（上海时间）；一次性可不填" },
+        durationMinutes: { type: "number", description: "request：持续分钟数，1~1440" },
+        kind: { type: "string", description: "request：scheduled=定时 / once=一次性" },
+        recurrence: {
+          type: "string",
+          description: "request：none/daily/weekdays/weekly/monthly/hourly/minutely/custom",
+        },
+        interval: { type: "number", description: "request：hourly/minutely 的 N" },
+        rrule: { type: "string", description: "request：custom 时的 RRULE" },
+        key: { type: "string", description: "start/end/cancel：事件 id 或标题" },
+        summary: { type: "string", description: "end：这次事件发生了什么，必须写" },
+        all: { type: "boolean", description: "list：连已结束/被拒的一起列" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const action = String(args.action ?? "").trim();
+        if (action === "list") {
+          if (extras.onListCustomEvents === undefined) return { text: "现在还不能查事件。" };
+          return { text: await extras.onListCustomEvents(args.all === true) };
+        }
+        if (action === "request") {
+          if (extras.onCustomEventRequest === undefined) return { text: "现在还不能申请事件。" };
+          const title = String(args.title ?? "").trim();
+          const prompt = String(args.prompt ?? "").trim();
+          const startAt = String(args.startAt ?? "").trim();
+          const durationMinutes = Number(args.durationMinutes ?? 0);
+          const kind = args.kind === "once" ? "once" : "scheduled";
+          const allowed = ["none", "daily", "weekdays", "weekly", "monthly", "hourly", "minutely", "custom"] as const;
+          const recurrence = kind === "scheduled" && (allowed as readonly string[]).includes(String(args.recurrence ?? ""))
+            ? (String(args.recurrence) as (typeof allowed)[number])
+            : "none";
+          const interval = Number(args.interval ?? 0);
+          const rrule = String(args.rrule ?? "").trim();
+          if (title === "") return { text: "标题不能为空。" };
+          if (prompt === "") return { text: "提示词不能为空。" };
+          if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
+            return { text: "持续分钟数要在 1 到 1440 之间。" };
+          }
+          return {
+            text: await extras.onCustomEventRequest({
+              title: title.slice(0, 80),
+              prompt: prompt.slice(0, 2000),
+              startAt,
+              durationMinutes: Math.round(durationMinutes),
+              kind,
+              recurrence,
+              ...(Number.isFinite(interval) && interval > 0 ? { interval: Math.round(interval) } : {}),
+              ...(rrule === "" ? {} : { rrule }),
+            }),
+          };
+        }
+        const key = String(args.key ?? "").trim();
+        if (key === "") return { text: "要写事件 id 或标题（key）。" };
+        if (action === "start") {
+          if (extras.onStartCustomEvent === undefined) return { text: "现在还不能开始事件。" };
+          return { text: await extras.onStartCustomEvent(key) };
+        }
+        if (action === "end") {
+          if (extras.onEndCustomEvent === undefined) return { text: "现在还不能结束事件。" };
+          const summary = String(args.summary ?? "").trim();
+          if (summary === "") return { text: "结束前要写 summary：这次事件发生了什么。" };
+          return { text: await extras.onEndCustomEvent(key, summary) };
+        }
+        if (action === "cancel") {
+          if (extras.onCancelCustomEvent === undefined) return { text: "现在还不能取消事件。" };
+          return { text: await extras.onCancelCustomEvent(key) };
+        }
+        return { text: "action 不认识：用 request / list / start / end / cancel。" };
       },
     }),
   );
