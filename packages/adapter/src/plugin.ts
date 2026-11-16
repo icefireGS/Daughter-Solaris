@@ -1736,9 +1736,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     markProactiveWake("mood-alert");
     const parts = persistent.map(
       (item) =>
-        item.label + " " + item.value.toFixed(2) + "（" +
-        (item.kind === "low" ? "持续偏低 " : "持续偏高 ") +
-        Math.round((now - item.since) / 60_000) + " 分钟）",
+        item.label + (item.kind === "low" ? "持续偏低 " : "持续偏高 ") +
+        Math.round((now - item.since) / 60_000) + " 分钟",
     );
     const level = severity >= 0.66 ? "程度较大" : severity >= 0.33 ? "程度中等" : "程度轻微";
     target.followup({
@@ -1811,13 +1810,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     lastPositiveMoodNudgeAt = now;
     markProactiveWake("positive-mood");
     const parts = persistent.map(
-      (item) => item.label + " " + item.value.toFixed(2) + "（" + Math.round((now - item.since) / 60_000) + " 分钟）",
+      (item) => item.label + "持续偏高 " + Math.round((now - item.since) / 60_000) + " 分钟",
     );
     const negatives: string[] = [];
     if (negativeLoad >= 0.4) {
-      if (Number(current.anxiety) >= 0.3) negatives.push("焦虑 " + Number(current.anxiety).toFixed(2));
-      if (Number(current.irritation) >= 0.35) negatives.push("烦躁 " + Number(current.irritation).toFixed(2));
-      if (Number(current.loneliness) >= 0.3) negatives.push("孤独 " + Number(current.loneliness).toFixed(2));
+      if (Number(current.anxiety) >= 0.3) negatives.push("焦虑仍在中等水平");
+      if (Number(current.irritation) >= 0.35) negatives.push("烦躁仍在中等水平");
+      if (Number(current.loneliness) >= 0.3) negatives.push("孤独仍在中等水平");
     }
     target.followup({
       id: "positive-mood-" + now.toString(36),
@@ -1889,8 +1888,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const before = sent[key];
       if (typeof value !== "number") continue;
       const delta = typeof before === "number" ? value - before : 0;
-      const sign = (delta >= 0 ? " +" : " ") + delta.toFixed(2);
-      parts.push(label + sign);
+      const direction = Math.abs(delta) >= 0.35 ? "变化明显" : Math.abs(delta) >= 0.12 ? "有变化" : "轻微变化";
+      parts.push(label + (delta >= 0 ? "上升" : "下降") + "（" + direction + "）");
     }
     if (parts.length === 0) {
       pendingEmotions.clear();
@@ -5203,19 +5202,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         collapse = 0;
       }
-      const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
       const labels = labelsOf({
         ...(emotion as unknown as Parameters<typeof labelsOf>[0]),
         at: typeof emotion.at === "number" ? emotion.at : Date.now(),
       });
       const labelText = labels.length === 0 ? "" : "（此刻：" + labels.join("、") + "）";
+      const word = (value: unknown, bands: Array<[number, string]>, fallback: string): string => {
+        const v = typeof value === "number" && Number.isFinite(value) ? value : 0;
+        for (const [threshold, text] of bands) if (v >= threshold) return text;
+        return fallback;
+      };
+      const valenceWord = word(emotion.valence, [[0.6, "很高"], [0.3, "偏高"], [0, "一般"], [-0.3, "偏低"]], "很低");
+      const energyWord = word(emotion.energy, [[0.8, "充足"], [0.6, "够用"], [0.4, "偏低"], [0.2, "很低"]], "快没劲");
+      const anxietyWord = word(emotion.anxiety, [[0.75, "很高"], [0.6, "偏高"], [0.4, "中等"], [0.2, "有点"]], "低");
+      const irritationWord = word(emotion.irritation, [[0.75, "很高"], [0.6, "偏高"], [0.4, "中等"], [0.2, "有点"]], "低");
+      const lonelinessWord = word(emotion.loneliness, [[0.75, "很强"], [0.6, "偏强"], [0.4, "中等"], [0.2, "有点"]], "低");
+      const securityWord = word(emotion.security, [[0.8, "很安心"], [0.65, "安心"], [0.5, "一般"], [0.3, "不安"]], "很不安");
+      const staminaWord = word(body.stamina, [[0.8, "有劲"], [0.6, "够用"], [0.4, "有点乏"], [0.2, "乏力"]], "快没力气");
+      const fullnessWord = word(body.fullness, [[0.8, "饱"], [0.6, "七分饱"], [0.4, "半饱"], [0.2, "饿"]], "很饿");
+      const fatigueWord = word(body.fatigue, [[0.8, "快撑不住"], [0.6, "很累"], [0.4, "有点累"], [0.2, "轻微"]], "不累");
+      const collapseWord = collapse >= 0.8 ? "快撑不住" : collapse >= 0.5 ? "偏高" : collapse >= 0.25 ? "有点高" : "低";
       const lines = [
         "【我的此刻】",
-        "情绪：愉悦 " + n(emotion.valence) + " / 精力 " + n(emotion.energy) + " / 焦虑 " + n(emotion.anxiety) +
-          " / 烦躁 " + n(emotion.irritation) + " / 孤独 " + n(emotion.loneliness) + " / 安心 " + n(emotion.security) +
-          " / 崩溃 " + n(collapse) + labelText,
-        "身体：体力 " + n(body.stamina) + " / 饱腹 " + n(body.fullness) + " / 疲劳 " + n(body.fatigue),
-        "身体刻度 0~1：体力越高越有劲，饱腹越高越不饿，疲劳越高越累。",
+        "我现在的状态：愉悦" + valenceWord + "，精力" + energyWord + "，焦虑" + anxietyWord +
+          "，烦躁" + irritationWord + "，孤独" + lonelinessWord + "，安心" + securityWord +
+          "；崩溃刻度" + collapseWord + labelText + "。",
+        "身体：体力" + staminaWord + "，饱腹" + fullnessWord + "，疲劳" + fatigueWord + "。",
+        "这些程度描述的是我身体此刻的状态。",
         "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
         "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
         "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
@@ -5247,7 +5260,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         };
         if (typeof last.event === "string" && Date.now() - Number(last.at ?? 0) < 30 * 60_000) {
           lines.push(
-            "刚才的评估：" + last.event + "（" + n(last.intensity) + "）" + (last.why ? "——" + last.why : ""),
+            "刚才的评估：" + last.event + "（" +
+              (Number(last.intensity ?? 0) >= 0.66 ? "分量较大" : Number(last.intensity ?? 0) >= 0.33 ? "有点分量" : "分量较轻") +
+              "）" + (last.why ? "——" + last.why : ""),
           );
         }
       } catch {
