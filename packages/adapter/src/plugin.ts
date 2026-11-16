@@ -1686,10 +1686,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let pendingSince = 0;
 
   /** 正面情绪持续偏低时也要示警：不是命令她开心，只把持续的事实递给她。 */
-  const LOW_VALENCE = -0.10;
+  const LOW_POSITIVE = [
+    ["valence", "愉悦", -0.10],
+    ["energy", "精力", 0.30],
+    ["security", "安心", 0.40],
+  ] as const;
   const LOW_MOOD_PERSIST_MS = 30 * 60_000;
   const LOW_MOOD_COOLDOWN_MS = 60 * 60_000;
-  let lowValenceSince = 0;
+  const lowSince = new Map<string, number>();
   let lastLowMoodNudgeAt = 0;
 
   const lowMoodNudge = async (): Promise<void> => {
@@ -1697,20 +1701,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (await isCustomEventRunning()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
     if (current === null) return;
-    if (current.valence >= LOW_VALENCE) {
-      lowValenceSince = 0;
-      return;
-    }
     const now = Date.now();
-    if (lowValenceSince === 0) lowValenceSince = now;
-    const lowForMs = now - lowValenceSince;
-    if (lowForMs < LOW_MOOD_PERSIST_MS) return;
+    const lows: Array<{ key: string; label: string; value: number; since: number }> = [];
+    for (const [key, label, threshold] of LOW_POSITIVE) {
+      const value = Number((current as unknown as Record<string, number>)[key]);
+      if (Number.isFinite(value) && value < threshold) {
+        const since = lowSince.get(key) ?? now;
+        lowSince.set(key, since);
+        lows.push({ key, label, value, since });
+      } else {
+        lowSince.delete(key);
+      }
+    }
+    const persistent = lows.filter((item) => now - item.since >= LOW_MOOD_PERSIST_MS);
+    if (persistent.length === 0) return;
     if (now - lastLowMoodNudgeAt < LOW_MOOD_COOLDOWN_MS) return;
     if (now - lastTalkAt < 2 * 60_000) return;
     const target = await resumeHer();
     if (target === undefined) return;
     lastLowMoodNudgeAt = now;
     markProactiveWake("low-mood");
+    const parts = persistent.map(
+      (item) => item.label + " " + item.value.toFixed(2) + "（" + Math.round((now - item.since) / 60_000) + " 分钟）",
+    );
     target.followup({
       id: "low-mood-" + now.toString(36),
       role: "user",
@@ -1718,8 +1731,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         {
           type: "text",
           text:
-            "（愉悦已经持续偏低 " + Math.round(lowForMs / 60_000) + " 分钟，现在 " +
-            current.valence.toFixed(2) + "。不是要求你现在开心，只是把这个事实告诉你；想说话或做点别的都可以。）",
+            "（" + parts.join("、") + " 持续偏低。不是要求你立刻调整，只是把这个事实告诉你；想说话或做点别的都可以。）",
         },
       ],
       source: { kind: "user" },
@@ -1727,8 +1739,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "low-mood-nudge",
-      minutes: Math.round(lowForMs / 60_000),
-      valence: Number(current.valence.toFixed(3)),
+      dimensions: persistent.map((item) => item.key),
+      values: Object.fromEntries(persistent.map((item) => [item.key, Number(item.value.toFixed(3))])),
     });
   };
 
