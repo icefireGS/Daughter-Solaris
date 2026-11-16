@@ -23,7 +23,9 @@ import {
   addHabits,
   adjustPersonality,
   demoteHabit,
+  updateHabit,
   demotePrinciple,
+  updatePrinciple,
   readHabits,
   readPrinciples,
   hybridRecall,
@@ -591,6 +593,35 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
+      name: "update_principle",
+      description:
+        "改写一条已经记下的原则：按原文/片段/序号找到它，换成新的说法。想法变了才用。",
+      parameters: {
+        match: { type: "string", required: true, description: "改哪条：原文、片段或序号" },
+        text: { type: "string", required: true, description: "新的写法" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const match = String(args.match ?? "").trim();
+        const text = String(args.text ?? "").trim();
+        if (match === "" || text === "") return { text: "要写清改哪条、改成什么。" };
+        const result = await updatePrinciple(nodeFileSystem, homeDir, match, text);
+        if (result.updated === null) {
+          return {
+            text: [
+              `没找到「${match}」这一条。`,
+              "现在的原则：",
+              ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
+            ].join("\n"),
+          };
+        }
+        return { text: `改好了：\n旧：${result.updated}\n新：${result.replacement}` };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
       name: "remember_habit",
       description:
         "把一条自己养成的习惯写进「我的习惯」。最多 " + MAX_HABITS_IN_PROMPT + " 条，永远在眼前；写满了要记新的，得先挑一条降级（降级后还能靠 recall 想起）。",
@@ -648,6 +679,36 @@ export async function registerHerTools(
         }
         await extras.onHabitsChanged?.();
         return { text: `记住了：${text}` };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "update_habit",
+      description:
+        "改写一条已经记下的习惯：按原文/片段/序号找到它，换成新的说法。习惯变了才用。",
+      parameters: {
+        match: { type: "string", required: true, description: "改哪条：原文、片段或序号" },
+        text: { type: "string", required: true, description: "新的写法（第一人称）" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const match = String(args.match ?? "").trim();
+        const text = String(args.text ?? "").trim();
+        if (match === "" || text === "") return { text: "要写清改哪条、改成什么。" };
+        const result = await updateHabit(nodeFileSystem, homeDir, match, text);
+        if (result.updated === null) {
+          return {
+            text: [
+              `没找到「${match}」这一条。`,
+              "现在的习惯：",
+              ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
+            ].join("\n"),
+          };
+        }
+        await extras.onHabitsChanged?.();
+        return { text: `改好了：\n旧：${result.updated}\n新：${result.replacement}` };
       },
     }),
   );

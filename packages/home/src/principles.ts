@@ -161,3 +161,53 @@ export async function demotePrinciple(
 
   return { demoted: removed, principles: next, candidates: next };
 }
+
+export interface UpdatePrincipleResult {
+  updated: string | null;
+  replacement: string;
+  principles: string[];
+  candidates: string[];
+}
+
+/** 改写一条已经记下的原则：按原文/片段/序号找到它，换成新的说法。 */
+export async function updatePrinciple(
+  fs: FileSystemPort,
+  homeDir: string,
+  match: string,
+  text: string,
+): Promise<UpdatePrincipleResult> {
+  const current = await readPrinciples(fs, homeDir);
+  const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+  const wanted = match.trim();
+  const nextText = text.trim().slice(0, 120);
+  let index = -1;
+
+  if (/^\d+$/.test(wanted)) {
+    const at = Number(wanted) - 1;
+    if (at >= 0 && at < current.length) index = at;
+  }
+  if (index < 0) index = current.findIndex((line) => bare(line) === bare(wanted));
+  if (index < 0) index = current.findIndex((line) => bare(line).includes(bare(wanted)));
+  if (index < 0 || nextText === "") {
+    return { updated: null, replacement: nextText, principles: current, candidates: current };
+  }
+
+  const before = current[index] ?? "";
+  const next = current.map((line, at) => (at === index ? nextText : line));
+  await atomicWriteText(fs, homePath(homeDir, HOME_PATHS.principles), renderPrinciples(next));
+  await appendEventSafe(
+    fs,
+    homePath(homeDir, HOME_PATHS.events),
+    { now: new Date(), timezone: "Asia/Shanghai" },
+    (id, ts) => ({
+      v: 1,
+      id,
+      ts,
+      type: "note",
+      source: "self",
+      data: { kind: "principle", text: before, updatedTo: nextText },
+    }),
+  );
+
+  return { updated: before, replacement: nextText, principles: next, candidates: next };
+}

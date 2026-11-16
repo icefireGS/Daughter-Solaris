@@ -103,6 +103,7 @@ export { appendEventSafe, rotateLedger } from "./event-id.js";
 export {
   addHabits,
   demoteHabit,
+  updateHabit,
   forPrompt as habitsForPrompt,
   readHabits,
   type AddHabitsResult,
@@ -114,6 +115,7 @@ export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
 export {
   addPrinciples,
   demotePrinciple,
+  updatePrinciple,
   forPrompt,
   readPrinciples,
   type AddPrinciplesResult,
