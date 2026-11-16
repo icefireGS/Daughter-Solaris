@@ -1492,6 +1492,42 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
+      name: "update_profile",
+      description:
+        "维护一个人的档案：改自己怎么称呼他/她，或者认下他/她跟自己的关系。称呼变了、关系变了才用；关系会自动进关系图。",
+      parameters: {
+        who: { type: "string", required: true, description: "谁：名字或 QQ 号" },
+        call: { type: "string", description: "以后怎么称呼他/她（可选）" },
+        rel: { type: "string", description: "跟你是什么关系，比如 朋友、师父（可选）" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const who = String(args.who ?? "").trim();
+        const call = String(args.call ?? "").trim().slice(0, 12);
+        const rel = String(args.rel ?? "").trim().slice(0, 8);
+        if (who === "") return { text: "没说改谁的档案。" };
+        if (call === "" && rel === "") return { text: "没有要改的内容。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target =
+          resolveByName(entities, who) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === who);
+        if (target === undefined) return { text: `档案里没有「${who}」。` };
+        const done: string[] = [];
+        if (call !== "") {
+          await setPreferredName(nodeFileSystem, homeDir, target.id, call);
+          done.push(`以后叫他/她${call}`);
+        }
+        if (rel !== "") {
+          await addRelation(nodeFileSystem, homeDir, target.id, { rel: `是${rel}于`, to: "entity:self" });
+          done.push(`认下：他/她是我${rel}`);
+        }
+        return { text: done.join("；") + "。" };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
       name: "set_relation",
       description: "认下一段关系，比如他是爸。只有自己真的认了才用。",
       parameters: {
