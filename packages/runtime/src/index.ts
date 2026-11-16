@@ -112,6 +112,7 @@ import {
   readBindings,
   readPrinciples,
   readWarmth,
+  warmthForUser,
   refreshLock,
   releaseLock,
   rememberAway,
@@ -2146,7 +2147,7 @@ ${body}`;
       try {
         const pending = await readPending(fs, homeDir);
         if (pending !== null && isExpired(pending, Date.now())) {
-          const ignoredWarmth = await readWarmth(fs, homeDir, "father").catch(() => 0.5);
+          const ignoredWarmth = await warmthForUser(fs, homeDir, String(pending.thread).replace(/^qq:/, "")).catch(() => 0.5);
           await feelEventScaled(fs, homeDir, "ignored", Math.max(0.05, ignoredWarmth), new Date()).catch(() => undefined);
           await clearPending(fs, homeDir).catch(() => undefined);
           log("emotion.ndjson", { event: "ignored", why: "她说了话，两小时没人回" });

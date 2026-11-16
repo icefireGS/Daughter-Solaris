@@ -70,6 +70,11 @@ import {
   readMood,
   readStop,
   readWarmth,
+  warmthForUser,
+  readPending,
+  writePending,
+  clearPending,
+  isExpired as pendingExpired,
   readBindings,
   readPrinciples,
   readHabits,
@@ -3546,6 +3551,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     lastLeftLongAt = 0;
   }
   const silenceFeel = async (): Promise<void> => {
+    // 她开了口在等回音：等超时按那个人的亲密度算 ignored。
+    const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
+    if (pending !== null && pendingExpired(pending, Date.now())) {
+      const qqId = String(pending.thread).replace(/^qq:/, "");
+      const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
+      await feelEvent("ignored", Math.max(0.05, warmth));
+      await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
+      return;
+    }
     const last = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
     if (last === null) return;
     const quietHours = (Date.now() - last) / 3_600_000;
@@ -4736,6 +4750,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
+        if (message.kind === "private") {
+          const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
+          if (pending !== null && pending.thread === "qq:" + message.userId) {
+            await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
+          }
+        }
         if (qqConfig?.fatherId === message.userId) await fulfilTalkWants();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
         const described = describeImages(message);
@@ -5027,7 +5047,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   };
                 }
               }
-              if (targetId === "") return bridgeRef.reply(text);
+              if (targetId === "") {
+                const result = await bridgeRef.reply(text);
+                const lastTarget = bridgeRef.lastTarget();
+                if (result.ok && lastTarget?.kind === "private") {
+                  await writePending(nodeFileSystem, homeDir, {
+                    at: Date.now(),
+                    thread: "qq:" + lastTarget.id,
+                    said: text.slice(0, 60),
+                  }).catch(() => undefined);
+                }
+                return result;
+              }
               const groups = config.qq?.groups ?? [];
               const kind = groups.includes(targetId) ? "group" : "private";
               appendLog(homeDir, "host.ndjson", {
@@ -5036,7 +5067,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 kind,
                 id: targetId,
               });
-              return bridgeRef.replyTo(kind, targetId, text);
+              const result = await bridgeRef.replyTo(kind, targetId, text);
+              if (result.ok && kind === "private") {
+                await writePending(nodeFileSystem, homeDir, {
+                  at: Date.now(),
+                  thread: "qq:" + targetId,
+                  said: text.slice(0, 60),
+                }).catch(() => undefined);
+              }
+              return result;
             },
           }),
       listStickers: async () => {

@@ -1,5 +1,6 @@
 import { MigrationRegistry, STATE_SCHEMA_VERSION, isoZoned, type State } from "@daughter/contracts";
 import { bumpWarmth, clampWarmth } from "@daughter/core";
+import { readEntities } from "./entities.js";
 import { StateStore, type FileSystemPort } from "@daughter/state";
 import { HOME_PATHS, homePath } from "./layout.js";
 
@@ -74,6 +75,28 @@ export async function decayRelation(
   timezone = "Asia/Shanghai",
 ): Promise<RelationResult> {
   return touchRelation(fs, homeDir, { person, delta, now, timezone });
+}
+
+/** 按 QQ 号找实体的亲密度：找不到就回中性 0.5。 */
+export async function warmthForUser(
+  fs: FileSystemPort,
+  homeDir: string,
+  userId: string,
+): Promise<number> {
+  const entities = await readEntities(fs, homeDir).catch(() => []);
+  const entity = entities.find((item) => String(item.identity?.qq ?? "") === String(userId));
+  if (entity === undefined) return 0.5;
+  const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
+  const { state } = await store.load();
+  const summary = state.relations_summary;
+  const keys = entity.names.some((name) => /爸|父亲/.test(name))
+    ? ["father", ...entity.names]
+    : entity.names;
+  for (const key of keys) {
+    const warmth = summary[key]?.warmth;
+    if (typeof warmth === "number") return clampWarmth(warmth);
+  }
+  return 0.5;
 }
 
 /** 只看不写：她现在跟这个人多近。 */

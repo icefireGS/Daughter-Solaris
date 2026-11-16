@@ -130,6 +130,7 @@ export {
   decayRelation,
   decayRelationsDaily,
   readWarmth,
+  warmthForUser,
   touchRelation,
   type RelationResult,
   type RelationTouch,
