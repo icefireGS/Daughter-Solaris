@@ -132,6 +132,8 @@ export interface PersonaInput {
   maxChars?: number;
   /** 她和他之间近不近（0..1）。只说状态，不说该怎么办。 */
   warmth?: number;
+  /** 眼前这个人的实体档案：叫法、自称、偏好称呼、与她的关系。 */
+  personNotes?: readonly string[];
 }
 
 // 一次给她看几条原则。太多了 token 会炸，太少了等于把她信过的东西丢掉。
@@ -349,6 +351,9 @@ export function renderPersona(input: PersonaInput): string {
   }
 
   blocks.push({ text: renderPerson(person), drop: 2 });
+  if (input.personNotes !== undefined && input.personNotes.length > 0) {
+    blocks.push({ text: input.personNotes.join("\n"), drop: 1 });
+  }
   blocks.push({ text: "</身体>", drop: 2 });
 
   // ===== 第三段：世界的状态 =====

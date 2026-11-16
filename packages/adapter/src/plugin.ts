@@ -71,6 +71,7 @@ import {
   readStop,
   readWarmth,
   warmthForUser,
+  readEntities,
   readPending,
   writePending,
   clearPending,
@@ -7055,6 +7056,30 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
   } catch {
     // 没有图谱就不写
   }
+  const personNotes: string[] = [];
+  try {
+    const entities = await readEntities(nodeFileSystem, homeDir);
+    const match = entities.find(
+      (entity) => entity.names.includes(FATHER.name) || entity.preferred === FATHER.name,
+    );
+    if (match !== undefined) {
+      const knownNames = match.names.filter((name) => name !== match.preferred && !/^\d+$/.test(name));
+      if (knownNames.length > 0) personNotes.push("他也被叫做：" + knownNames.slice(0, 5).join("、") + "。");
+      const said = match.identity?.saidNames ?? [];
+      if (said.length > 0) personNotes.push("他自己说过他叫：" + said.slice(0, 5).join("、") + "。");
+      if (match.preferred !== undefined && match.preferred !== "" && match.preferred !== FATHER.name) {
+        personNotes.push("我习惯叫他：" + match.preferred + "。");
+      }
+      const toSelf = (match.relations ?? []).filter((rel) => rel.to === "entity:self").map((rel) => rel.rel);
+      if (toSelf.length > 0) personNotes.push("他跟我：" + toSelf.join("、") + "。");
+      const seen = typeof match.lastSeen === "string" && match.lastSeen !== ""
+        ? new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" }).format(new Date(match.lastSeen))
+        : "";
+      if (seen !== "") personNotes.push("最近见到他：" + seen + "。");
+    }
+  } catch {
+    // 档案读不到就不写
+  }
   return {
     persona: renderPersona({
       core,
@@ -7062,6 +7087,7 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
       person: FATHER,
       ...(warmth === undefined ? {} : { warmth }),
       ...(graphLines.length === 0 ? {} : { graphLines }),
+      ...(personNotes.length === 0 ? {} : { personNotes }),
       ...(character.trim() === "" ? {} : { character: character.trim() }),
       ...(principles.length === 0 ? {} : { principles: principlesForPrompt(principles) }),
       ...(habits.length === 0 ? {} : { habits: habitsForPrompt(habits) }),
