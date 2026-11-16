@@ -381,6 +381,11 @@ export interface ToolExtras {
   onToolCall?: (name: string) => void;
 }
 
+const isoToday = (): string => {
+  const now = new Date();
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
+};
+
 export async function registerHerTools(
   host: ToolHost,
   homeDir: string,
@@ -527,6 +532,59 @@ export async function registerHerTools(
         }
         parts.push(lines.length > 0 ? ["想起了这些：", ...lines].join("\n") : "没找到相关的记录。");
         return { text: parts.join("\n\n") };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "read_diary",
+      description:
+        "翻自己的日记。不写日期就列最近写过的几篇；写日期（今天/昨天/2026-11-13）就看那一篇。",
+      parameters: {
+        day: { type: "string", description: "哪一天：今天 / 昨天 / YYYY-MM-DD；不写就列最近几篇" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const raw = String(args.day ?? "").trim();
+        const dir = join(homeDir, "diary");
+        const dayOf = (text: string): string => {
+          if (text === "今天" || text === "today") return isoToday();
+          if (text === "昨天" || text === "yesterday") {
+            const d = new Date();
+            d.setDate(d.getDate() - 1);
+            return d.toISOString().slice(0, 10);
+          }
+          return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+        };
+        if (raw !== "") {
+          const day = dayOf(raw);
+          if (day === "") return { text: "日期要写成 今天 / 昨天 / 2026-11-13 这样。" };
+          try {
+            const body = await readFile(join(dir, day + ".md"), "utf8");
+            return { text: body.trim().slice(0, 4000) };
+          } catch {
+            return { text: `那天没有日记（${day}）。` };
+          }
+        }
+        try {
+          const names = (await readdir(dir)).filter((name) => /^\d{4}-\d{2}-\d{2}\.md$/.test(name)).sort();
+          if (names.length === 0) return { text: "还没有日记。" };
+          const lines: string[] = [];
+          for (const name of names.slice(-10).reverse()) {
+            const day = name.replace(/\.md$/, "");
+            let first = "";
+            try {
+              first = (await readFile(join(dir, name), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+            } catch {
+              first = "";
+            }
+            lines.push(day + (first === "" ? "" : "：" + first.trim().slice(0, 40)));
+          }
+          return { text: "最近写过的日记：\n" + lines.join("\n") };
+        } catch {
+          return { text: "还没有日记。" };
+        }
       },
     }),
   );
