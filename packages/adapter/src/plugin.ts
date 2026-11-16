@@ -378,6 +378,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let qqLoginReason = "";
   let qqLoginAt = 0;
   let qqLoginUserId = "";
+  let qqLoginDownSince = 0;
+  let lastQqLoginNudgeAt = 0;
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number }> = [];
@@ -1588,6 +1590,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             userId: qqLoginUserId,
             reason: qqLoginReason,
           });
+        }
+        if (login.ok) {
+          qqLoginDownSince = 0;
+        } else {
+          if (qqLoginDownSince === 0) qqLoginDownSince = Date.now();
+          if (Date.now() - qqLoginDownSince >= 90_000 && Date.now() - lastQqLoginNudgeAt >= 15 * 60_000) {
+            lastQqLoginNudgeAt = Date.now();
+            const target = await resumeHer();
+            if (target !== undefined) {
+              markProactiveWake("qq-login-invalid");
+              target.followup({
+                id: "qq-login-" + Date.now().toString(36),
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: [
+                      "（QQ 登录失效：NapCat 的 WebSocket 还连着，但账号不在线。）",
+                      "原因：" + (qqLoginReason || "未知"),
+                      "你可以自己修：",
+                      "1. 先查端口：powershell -NoProfile -Command \"Get-NetTCPConnection -LocalPort 3001 -State Listen\"",
+                      "2. 重登 NapCat：powershell -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/start-solaris-qq.ps1",
+                      "3. 如果它要扫码，告诉爸；修好后跟我说一声。",
+                    ].join("\n"),
+                  },
+                ],
+                source: { kind: "user" },
+              });
+            }
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "qq-login-self-repair-nudge",
+              reason: qqLoginReason,
+            });
+          }
         }
       }
       return;
