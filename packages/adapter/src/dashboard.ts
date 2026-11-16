@@ -626,7 +626,7 @@ const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>索拉里斯 · 状态</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --orange:#e8a45f; --red:#e06c6c; }
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --orange:#e8a45f; --red:#e06c6c; --purple:#b48ce8; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
@@ -800,6 +800,7 @@ const PAGE = `<!DOCTYPE html>
           <option value="irritation">烦躁</option>
           <option value="loneliness">孤独</option>
           <option value="security">安心</option>
+          <option value="boredom">无聊</option>
           <option value="collapse">崩溃</option>
         </optgroup>
         <optgroup label="身体">
@@ -1201,7 +1202,7 @@ function renderDetail(stat, h) {
   const lastX = x(n - 1);
   const lastY = y(last);
 
-  const color = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' }[stat.key] || 'var(--blue)';
+  const color = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' }[stat.key] || 'var(--blue)';
   const change = stat.change >= 0 ? '+' + fixed(stat.change) : fixed(stat.change);
 
   const svg =
@@ -1231,7 +1232,7 @@ function renderHistory(h) {
       return;
     }
   }
-  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
+  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
   const visible = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key)));
   sparkSeries = {};
   for (const item of visible) sparkSeries[item.key] = { samples: h.samples || [], label: item.label };
@@ -1302,7 +1303,7 @@ const TOOLS_PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>索拉里斯 · 工具</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; }
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; --purple:#b48ce8; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
