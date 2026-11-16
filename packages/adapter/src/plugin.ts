@@ -4671,6 +4671,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
   const qqConfig = config.qq;
+  // 群白名单：网页可改，落盘后才算数；没有文件时用配置里的默认值
+  const qqGroupsFile = joinPath(homeDir, "memory", "qq-groups.json");
+  let allowedGroups: string[] = (() => {
+    try {
+      const raw = JSON.parse(readFileSync(qqGroupsFile, "utf8")) as unknown;
+      if (Array.isArray(raw)) return raw.map((item) => String(item)).filter((item) => /^\d{5,12}$/.test(item));
+    } catch {
+      // 还没有文件
+    }
+    return [...(qqConfig?.groups ?? [])];
+  })();
+  const setAllowedGroups = (list: readonly string[]): void => {
+    allowedGroups = [...new Set(list.map((item) => item.trim()).filter((item) => /^\d{5,12}$/.test(item)))];
+    void writeFile(qqGroupsFile, JSON.stringify(allowedGroups, null, 2) + "\n", "utf8").catch(() => undefined);
+  };
   if (
     qqConfig?.enabled === true &&
     typeof qqConfig.url === "string" &&
@@ -4741,7 +4756,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
 
-        const groups = qqConfig.groups ?? [];
+        const groups = allowedGroups;
         const groupOpen = qqConfig.allowAllGroups === true;
         if (message.kind === "group") {
           const groupId = message.groupId ?? "";
@@ -5188,7 +5203,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 }
                 return result;
               }
-              const groups = config.qq?.groups ?? [];
+              const groups = allowedGroups;
               const kind = groups.includes(targetId) ? "group" : "private";
               appendLog(homeDir, "host.ndjson", {
                 ts: new Date().toISOString(),
@@ -6056,6 +6071,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       token:
         config.life?.dashboardToken ??
         (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
+      groups: () => [...allowedGroups],
+      setGroups: (list: string[]) => setAllowedGroups(list),
       runtime: () => {
         const qqNow = bridge?.connected() ?? false;
         if (qqNow) lastQqConnectedAt = Date.now();

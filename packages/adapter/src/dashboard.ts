@@ -28,6 +28,10 @@ export interface DashboardOptions {
   /** 设了就要带 token（?token= 或 cookie），公网暴露时必须设。 */
   token?: string;
   runtime: () => DashboardRuntime;
+  /** 当前生效的群白名单。 */
+  groups?: () => string[];
+  /** 改写群白名单（会持久化）。 */
+  setGroups?: (groups: string[]) => void;
 }
 
 const readJson = (path: string): unknown => {
@@ -775,6 +779,15 @@ const PAGE = `<!DOCTYPE html>
   <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="每日基础额度（元）"><button id="baseBtn">保存基础额度</button></div>
   <div id="baseMsg" class="muted feed-msg"></div>
 </div>
+<div class="card">
+  <h2>群白名单</h2>
+  <div id="groupList" class="muted">加载中…</div>
+  <div class="feedrow" style="margin-top:8px">
+    <input id="groupInput" type="text" placeholder="群号，例如 700031">
+    <button id="groupAdd">添加</button>
+  </div>
+  <div id="groupMsg" class="muted feed-msg"></div>
+</div>
 <div class="card history-card">
   <div class="history-head">
     <h2 id="history-title">状态变化 · 24 小时</h2>
@@ -1292,7 +1305,77 @@ if (initialDim) {
   paintHistory();
 }
 
+let groupList = [];
+
+function renderGroups() {
+  const box = document.getElementById('groupList');
+  if (!box) return;
+  if (groupList.length === 0) {
+    box.innerHTML = '<span class="muted">白名单是空的：群消息不会投给她。</span>';
+    return;
+  }
+  box.innerHTML = groupList
+    .map(function (id) {
+      return '<div class="feedrow" style="justify-content:space-between"><span>' + id + '</span><button data-group="' + id + '">移出</button></div>';
+    })
+    .join('');
+  box.querySelectorAll('button[data-group]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      saveGroups(groupList.filter(function (id) { return id !== button.dataset.group; }));
+    });
+  });
+}
+
+async function loadGroups() {
+  try {
+    const response = await fetch('/api/groups');
+    const data = await response.json();
+    groupList = Array.isArray(data.groups) ? data.groups : [];
+    renderGroups();
+  } catch (error) {
+    document.getElementById('groupList').textContent = '读不到白名单。';
+  }
+}
+
+async function saveGroups(list) {
+  const msg = document.getElementById('groupMsg');
+  try {
+    const response = await fetch('/api/groups', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ groups: list }),
+    });
+    const data = await response.json();
+    if (!data.ok) {
+      msg.textContent = data.error || '没保存上。';
+      return;
+    }
+    groupList = data.groups;
+    renderGroups();
+    msg.textContent = '已保存。';
+  } catch (error) {
+    msg.textContent = '保存失败。';
+  }
+}
+
+document.getElementById('groupAdd').addEventListener('click', function () {
+  const input = document.getElementById('groupInput');
+  const id = input.value.trim();
+  if (!/^\d{5,12}$/.test(id)) {
+    document.getElementById('groupMsg').textContent = '群号要写成 5~12 位数字。';
+    return;
+  }
+  if (groupList.includes(id)) {
+    document.getElementById('groupMsg').textContent = '这个群已经在白名单里了。';
+    return;
+  }
+  saveGroups(groupList.concat([id]));
+  input.value = '';
+});
+loadGroups();
+
 tick();
+setInterval(tick, 2000);tick();
 setInterval(tick, 2000);
 
 </script>
@@ -1498,6 +1581,39 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
         }
       });
       return;
+    }
+    if (url.pathname === "/api/groups") {
+      if (req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ groups: options.groups?.() ?? [] }));
+        return;
+      }
+      if (req.method === "POST" && options.setGroups !== undefined) {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 10_000) req.destroy();
+        });
+        req.on("end", () => {
+          try {
+            const parsed = JSON.parse(body) as { groups?: unknown };
+            const list = Array.isArray(parsed.groups) ? parsed.groups.map((item) => String(item).trim()) : [];
+            const bad = list.find((item) => !/^\d{5,12}$/.test(item));
+            if (bad !== undefined) {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "群号要写成 5~12 位数字：" + bad }));
+              return;
+            }
+            options.setGroups?.(list);
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify({ ok: true, groups: options.groups?.() ?? list }));
+          } catch (error) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
+          }
+        });
+        return;
+      }
     }
     if (url.pathname === "/api/status") {
       try {
