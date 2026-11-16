@@ -338,6 +338,8 @@ export interface ToolExtras {
   onCancelCustomEvent?: (idOrTitle: string) => Promise<string>;
   /** 她主动开始一个到点的自定义事件。 */
   onStartCustomEvent?: (idOrTitle: string) => Promise<string>;
+  /** 看有哪些自定义事件。 */
+  onListCustomEvents?: (includeDone: boolean) => Promise<string>;
   /** 她主动结束正在进行的自定义事件。 */
   onEndCustomEvent?: (idOrTitle: string, summary: string) => Promise<string>;
   /** 自定义事件申请：插件内部调度，不走 DSH 自动化任务。 */
@@ -1191,6 +1193,23 @@ export async function registerHerTools(
           if (summary === "") return { text: "结束必须给 summary：事件过程中实际发生了什么。" };
           return { text: await onEndCustomEvent(event, summary) };
         },
+      }),
+    );
+  }
+
+  if (extras.onListCustomEvents !== undefined) {
+    const onListCustomEvents = extras.onListCustomEvents;
+    registerWrapped(
+      defineTool({
+        name: "list_custom_events",
+        description: "看现在有哪些自定义事件（进行中/等着的），也可以连已经结束的一起看。",
+        parameters: {
+          all: { type: "boolean", description: "true 就连已结束/被拒的一起列" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => ({
+          text: await onListCustomEvents(args.all === true),
+        }),
       }),
     );
   }

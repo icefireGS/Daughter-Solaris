@@ -2763,6 +2763,34 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const customEventDir = joinPath(homeDir, "memory", "custom-events");
   const customEventPath = (id: string): string => joinPath(customEventDir, id + ".json");
 
+  /** 她自己查：现在有哪些自定义事件。 */
+  const describeCustomEvents = async (includeDone = false): Promise<string> => {
+    try {
+      const names = (await readdir(customEventDir)).filter((name) => name.endsWith(".json"));
+      const events: CustomEventFile[] = [];
+      for (const name of names) {
+        try {
+          events.push(JSON.parse(await readFile(joinPath(customEventDir, name), "utf8")) as CustomEventFile);
+        } catch {
+          // 坏文件跳过
+        }
+      }
+      const wanted = events
+        .filter((event) => includeDone || event.status !== "done" && event.status !== "rejected")
+        .sort((a, b) => a.startAt - b.startAt);
+      if (wanted.length === 0) return includeDone ? "还没有自定义事件。" : "现在没有待办的自定义事件。";
+      return wanted
+        .map((event) => {
+          const when = event.startAt > 0 ? isoZoned(new Date(event.startAt), "Asia/Shanghai").slice(0, 16) : "随时";
+          const repeat = event.recurrence === "none" ? "仅一次" : event.recurrence;
+          return `- ${event.title}（${event.id}）状态 ${event.status}；${when}；${event.durationMinutes} 分钟；${repeat}`;
+        })
+        .join("\n");
+    } catch {
+      return "现在没有待办的自定义事件。";
+    }
+  };
+
   const parseCustomStart = (text: string): number | null => {
     const raw = text.trim();
     if (raw === "") return null;
@@ -5374,6 +5402,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome("start_custom_event", "ok", { key });
         return text;
       },
+      onListCustomEvents: async (includeDone: boolean) => describeCustomEvents(includeDone),
       onEndCustomEvent: async (key, summary) => {
         const text = await endCustomEvent(key, summary);
         onActionOutcome("end_custom_event", "ok", { key });
