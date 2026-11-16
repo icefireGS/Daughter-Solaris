@@ -4751,6 +4751,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         bridge?.setTarget({ kind: "private", id: message.userId });
         if (message.kind === "private") {
+          rememberSender(message.userId, message.nickname ?? null);
           const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
           if (pending !== null && pending.thread === "qq:" + message.userId) {
             await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
@@ -7031,11 +7032,36 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
     readdir(`${homeDir}/stickers`).catch(() => []),
   ]);
   const state = JSON.parse(rawState) as State;
+  const warmth = await readWarmth(nodeFileSystem, homeDir, "father").catch(() => 0.5);
+  const graphLines: string[] = [];
+  try {
+    const edgesRaw = await readFile(`${homeDir}/memory/graph/edges.jsonl`, "utf8");
+    for (const line of edgesRaw.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const edge = JSON.parse(line) as { from?: string; rel?: string; to?: string; valid_to?: string | null };
+        if (edge.valid_to !== null && edge.valid_to !== undefined) continue;
+        const from = String(edge.from ?? "").replace(/^n:[a-z]+:/, "");
+        const to = String(edge.to ?? "").replace(/^n:[a-z]+:/, "");
+        const rel = String(edge.rel ?? "").trim();
+        if (from === "" || to === "" || rel === "") continue;
+        if (![from, to].some((name) => name === FATHER.name || name === "我" || name === "爸")) continue;
+        graphLines.push(`${from} ${rel} ${to}`);
+      } catch {
+        // 坏行跳过
+      }
+      if (graphLines.length >= 12) break;
+    }
+  } catch {
+    // 没有图谱就不写
+  }
   return {
     persona: renderPersona({
       core,
       state,
       person: FATHER,
+      ...(warmth === undefined ? {} : { warmth }),
+      ...(graphLines.length === 0 ? {} : { graphLines }),
       ...(character.trim() === "" ? {} : { character: character.trim() }),
       ...(principles.length === 0 ? {} : { principles: principlesForPrompt(principles) }),
       ...(habits.length === 0 ? {} : { habits: habitsForPrompt(habits) }),
