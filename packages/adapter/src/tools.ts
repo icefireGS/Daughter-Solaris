@@ -1327,7 +1327,7 @@ export async function registerHerTools(
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
           const result = await sendQq(text, to === "" ? undefined : to);
-          extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length });
+          extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length, reason: result.reason ?? "" });
           return {
             text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
           };

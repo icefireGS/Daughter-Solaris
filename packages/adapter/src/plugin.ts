@@ -2019,11 +2019,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const onActionOutcome = (
     tool: string,
     outcome: "ok" | "failed",
-    _detail: Record<string, unknown>,
+    detail: Record<string, unknown>,
   ): void => {
     void (async () => {
       const now = Date.now();
       try {
+        if (outcome === "failed") {
+          const reason = String(detail["reason"] ?? "");
+          if (tool === "qq_reply" && /没连着|登录|不在线|发送失败|WebSocket|连不上/.test(reason)) {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "action-external-failed",
+              tool,
+              reason: reason.slice(0, 160),
+            });
+            return;
+          }
+        }
         // 连续失败：十分钟内第二次失败，算一次"没做成"的重事件
         if (outcome === "failed") {
           actionFailures.push(now);
