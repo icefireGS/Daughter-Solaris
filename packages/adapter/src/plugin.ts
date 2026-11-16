@@ -1794,6 +1794,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     const persistent = highs.filter((item) => now - item.since >= POSITIVE_PERSIST_MS);
     if (persistent.length === 0) return;
+    // 正向提醒不能只看正面：负面还高时，不把状态说成“不错”。
+    const negativeLoad = Math.max(
+      Number(current.anxiety) / 0.60,
+      Number(current.irritation) / 0.70,
+      Number(current.loneliness) / 0.60,
+    );
+    const positiveLoad = persistent.reduce((sum, item) => {
+      const threshold = POSITIVE_ALERTS.find(([key]) => key === item.key)?.[2] ?? 1;
+      return sum + Math.min(1, Math.max(0, (item.value - threshold) / Math.max(0.01, 1 - threshold)));
+    }, 0) / persistent.length;
+    const composite = positiveLoad - 0.7 * negativeLoad;
+    if (negativeLoad >= 0.8 || composite <= 0.05) return;
     if (now - lastPositiveMoodNudgeAt < POSITIVE_COOLDOWN_MS) return;
     if (now - lastTalkAt < 2 * 60_000) return;
     const target = await resumeHer();
@@ -1803,13 +1815,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const parts = persistent.map(
       (item) => item.label + " " + item.value.toFixed(2) + "（" + Math.round((now - item.since) / 60_000) + " 分钟）",
     );
+    const negatives: string[] = [];
+    if (negativeLoad >= 0.4) {
+      if (Number(current.anxiety) >= 0.3) negatives.push("焦虑 " + Number(current.anxiety).toFixed(2));
+      if (Number(current.irritation) >= 0.35) negatives.push("烦躁 " + Number(current.irritation).toFixed(2));
+      if (Number(current.loneliness) >= 0.3) negatives.push("孤独 " + Number(current.loneliness).toFixed(2));
+    }
     target.followup({
       id: "positive-mood-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
-          text: "（状态不错：" + parts.join("、") + " 持续偏高。不是要求你保持，只是把这个事实告诉你。）",
+          text:
+            "（状态不错：" + parts.join("、") + " 持续偏高" +
+            (negatives.length > 0 ? "；同时" + negatives.join("、") + " 还在中等水平" : "") +
+            "。不是要求你保持，只是把这些事实告诉你。）",
         },
       ],
       source: { kind: "user" },
@@ -1819,6 +1840,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       event: "positive-mood-nudge",
       dimensions: persistent.map((item) => item.key),
       values: Object.fromEntries(persistent.map((item) => [item.key, Number(item.value.toFixed(3))])),
+      negativeLoad: Number(negativeLoad.toFixed(3)),
+      composite: Number(composite.toFixed(3)),
     });
   };
 
