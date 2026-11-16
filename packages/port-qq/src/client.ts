@@ -56,6 +56,8 @@ export interface ClientHandle {
   connected: () => boolean;
   /** 主动发一条私聊。没连上就返回 false，不排队。 */
   sendPrivate: (userId: string, text: string) => boolean;
+  /** 主动发私聊并等 OneBot 回应；身份失效等失败会返回 ok:false。 */
+  sendPrivateConfirmed: (userId: string, text: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 发一张图（base64，不带 data: 前缀）。没连上就 false。 */
   sendImage: (userId: string, base64: string, name?: string) => boolean;
   /** 往群里发一张图（base64，不带 data: 前缀）。返回是否成功。 */
@@ -353,6 +355,35 @@ export function connect(options: ClientOptions): ClientHandle {
         });
       } catch {
         return [];
+      }
+    },
+    sendPrivateConfirmed: async (userId, text) => {
+      if (socket === null || text.trim() === "") return { ok: false, reason: "QQ 没连着" };
+      try {
+        const response = (await call("send_private_msg", {
+          user_id: Number(userId),
+          message: [{ type: "text", data: { text } }],
+        })) as { status?: string; retcode?: number; message?: string; wording?: string } | null;
+        const ok = response?.status === "ok";
+        log({
+          ts: new Date().toISOString(),
+          event: ok ? "sent-private" : "private-send-failed",
+          userId,
+          length: text.length,
+          ...(ok ? {} : {
+            retcode: response?.retcode ?? null,
+            message: String(response?.message ?? response?.wording ?? "").slice(0, 160),
+          }),
+        });
+        return ok
+          ? { ok: true }
+          : {
+              ok: false,
+              reason: "私聊发送失败" + (response?.retcode === undefined ? "" : "（" + response.retcode + "）") +
+                (response?.message === undefined ? "" : "：" + String(response.message).slice(0, 80)),
+            };
+      } catch (error) {
+        return { ok: false, reason: String(error).slice(0, 100) };
       }
     },
     sendPrivate: (userId, text) => {

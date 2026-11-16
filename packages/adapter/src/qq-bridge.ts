@@ -155,7 +155,7 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
         return { ok: false, reason: String(error).slice(0, 80) };
       }
     }
-    return client.sendPrivate(id, text) ? { ok: true } : { ok: false, reason: "QQ 没连着" };
+    return client.sendPrivateConfirmed(id, text);
   };
 
   const sendImageTo = async (
