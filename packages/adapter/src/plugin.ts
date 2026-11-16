@@ -2229,7 +2229,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         actionFailures.length = 0;
         const rewarded = ["remember", "want", "set_call", "set_relation", "send_sticker", "save_sticker"];
         if (rewarded.includes(tool)) {
-          await applyEmotionDeltas({ valence: 0.01, security: 0.01 });
+          await applyEmotionDeltas({ valence: 0.02, security: 0.02, anxiety: -0.01, irritation: -0.01 });
         }
       } catch {
         // 动作情绪失败不影响工具
