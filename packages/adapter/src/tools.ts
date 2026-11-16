@@ -1527,6 +1527,79 @@ export async function registerHerTools(
     }),
   );
 
+  const relationWord = (rel: string): string => {
+    const clean = rel.trim().slice(0, 8);
+    if (clean === "") return "";
+    if (clean.startsWith("是") && clean.endsWith("于")) return clean;
+    return `是${clean}于`;
+  };
+
+  registerWrapped(
+    defineTool({
+      name: "link_people",
+      description:
+        "记下别人和别人的关系（不是你和对方）：谁是谁的什么人，比如 爸 和 示例联系人E 是朋友。会进关系图。",
+      parameters: {
+        a: { type: "string", required: true, description: "关系的一方：名字或 QQ 号" },
+        rel: { type: "string", required: true, description: "什么关系，比如 朋友、师父" },
+        b: { type: "string", required: true, description: "关系的另一方：名字或 QQ 号" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const a = String(args.a ?? "").trim();
+        const rel = relationWord(String(args.rel ?? ""));
+        const b = String(args.b ?? "").trim();
+        if (a === "" || b === "" || rel === "") return { text: "要写清是谁和谁、什么关系。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const find = (name: string) =>
+          resolveByName(entities, name) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === name);
+        const left = find(a);
+        const right = find(b);
+        if (left === undefined) return { text: `档案里没有「${a}」。` };
+        if (right === undefined) return { text: `档案里没有「${b}」。` };
+        await addRelation(nodeFileSystem, homeDir, left.id, { rel, to: right.id });
+        const call = (entity: Entity) => entity.preferred ?? entity.names[0] ?? entity.id;
+        return { text: `记下了：${call(left)} ${rel} ${call(right)}。` };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "unlink_people",
+      description: "删掉别人和别人的一条关系（关系图对应边会失效）。",
+      parameters: {
+        a: { type: "string", required: true, description: "关系的一方：名字或 QQ 号" },
+        rel: { type: "string", description: "删哪条关系；不写就删他和对方的所有关系" },
+        b: { type: "string", required: true, description: "关系的另一方：名字或 QQ 号" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const a = String(args.a ?? "").trim();
+        const b = String(args.b ?? "").trim();
+        if (a === "" || b === "") return { text: "要写清是谁和谁。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const find = (name: string) =>
+          resolveByName(entities, name) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === name);
+        const left = find(a);
+        const right = find(b);
+        if (left === undefined) return { text: `档案里没有「${a}」。` };
+        if (right === undefined) return { text: `档案里没有「${b}」。` };
+        const rawRel = String(args.rel ?? "").trim();
+        const result =
+          rawRel === ""
+            ? await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id })
+            : await removeEntityRelation(nodeFileSystem, homeDir, left.id, {
+                to: right.id,
+                rel: relationWord(rawRel),
+              });
+        return { text: result.removed > 0 ? "那条关系删掉了。" : "档案里没有这条关系。" };
+      },
+    }),
+  );
+
   registerWrapped(
     defineTool({
       name: "drop_relation",
