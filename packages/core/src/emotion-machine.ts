@@ -61,7 +61,7 @@ export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, nu
   understood: { valence: 0.12, anxiety: -0.08, security: 0.05 },
   slept: { valence: 0.05, anxiety: -0.2, irritation: -0.15, energy: 0.15, loneliness: 0.05 },
   // 憋着：一点点焦虑，但不至于掀桌
-  acted: { valence: 0.08, security: 0.06, anxiety: -0.06, irritation: -0.05, energy: 0.02 },
+  acted: { valence: 0.08, security: 0.06, anxiety: -0.06, irritation: -0.05, energy: -0.02 },
   "action-failed": { valence: -0.02, security: -0.03, irritation: 0.04, anxiety: 0.03 },
   withheld: { anxiety: 0.05, irritation: 0.02, valence: -0.02 },
 };
