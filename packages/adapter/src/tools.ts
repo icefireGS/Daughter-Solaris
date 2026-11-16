@@ -31,6 +31,8 @@ import {
   hybridRecall,
   resolveByName,
   addRelation,
+  addAlias,
+  ensurePerson,
   removeEntityRelation,
   addWant,
   readEntities,
@@ -1682,6 +1684,58 @@ export async function registerHerTools(
                 rel: relationWord(rawRel),
               });
         return { text: result.removed > 0 ? "那条关系删掉了。" : "档案里没有这条关系。" };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "add_alias",
+      description:
+        "给一个人的档案加一个别名，不改当前称呼。她说自己还可以叫别的名字时用；from_self=true 表示是他/她自己说的。",
+      parameters: {
+        who: { type: "string", required: true, description: "谁：当前名字或 QQ 号" },
+        name: { type: "string", required: true, description: "别名" },
+        from_self: { type: "boolean", description: "是不是他/她自己说可以这么叫" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const who = String(args.who ?? "").trim();
+        const name = String(args.name ?? "").trim();
+        if (who === "" || name === "") return { text: "要写清是谁、加什么别名。" };
+        const entities = await readEntities(nodeFileSystem, homeDir);
+        const target =
+          resolveByName(entities, who) ??
+          entities.find((entity) => String(entity.identity?.qq ?? "") === who);
+        if (target === undefined) return { text: `档案里没有「${who}」。` };
+        const result = await addAlias(nodeFileSystem, homeDir, target.id, name, args.from_self === true);
+        if (result === null) return { text: "没记上。" };
+        return { text: `记下了：${result.preferred ?? who} 也叫 ${name}。` };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "add_person",
+      description: "给一个还没有档案的人建档（需要 QQ 号）。之前工具不认的人，先用这个。",
+      parameters: {
+        qq: { type: "string", required: true, description: "QQ 号" },
+        name: { type: "string", description: "以后怎么称呼他/她（可选）" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const qq = String(args.qq ?? "").trim();
+        const name = String(args.name ?? "").trim();
+        if (!/^\d{5,12}$/.test(qq)) return { text: "要一个 QQ 号。" };
+        const person = await ensurePerson(
+          nodeFileSystem,
+          homeDir,
+          { qq, ...(name === "" ? {} : { nickname: name }) },
+          new Date(),
+        );
+        if (name !== "") await setPreferredName(nodeFileSystem, homeDir, person.id, name);
+        return { text: `建了档案：${name === "" ? qq : name}（QQ ${qq}）。` };
       },
     }),
   );

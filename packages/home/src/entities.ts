@@ -228,6 +228,37 @@ export async function setPreferredName(
   return next;
 }
 
+/** 加一个别名：不改当前称呼，只让她多认识一个叫法。 */
+export async function addAlias(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  name: string,
+  claimed = false,
+): Promise<Entity | null> {
+  const list = await readEntities(fs, homeDir);
+  const found = list.find((item) => item.id === entityId);
+  const clean = name.trim().slice(0, 24);
+  if (found === undefined || clean === "") return null;
+
+  const next = claimed
+    ? withIdentityNames({
+        ...found,
+        identity: {
+          ...found.identity,
+          saidNames: [...new Set([...(found.identity?.saidNames ?? []), clean])],
+        },
+      })
+    : withIdentityNames({ ...found, names: [...new Set([...found.names, clean])] });
+
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => (item.id === entityId ? next : item)),
+  );
+  return next;
+}
+
 /** 他说过自己叫什么（声明）——只记原话，不认定。 */
 export async function addSaidName(
   fs: FileSystemPort,

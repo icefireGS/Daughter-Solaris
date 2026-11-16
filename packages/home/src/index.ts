@@ -390,6 +390,7 @@ export {
 
 export {
   addRelation,
+  addAlias,
   addSaidName,
   type EntityIdentity,
   type EntityRelation,
