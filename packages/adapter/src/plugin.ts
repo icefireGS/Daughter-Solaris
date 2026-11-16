@@ -6873,18 +6873,33 @@ ${hostLine}`;
       // 人格刻度可能刚被 adjust_personality / 周记更新；下一轮 prompt 前强制重读一次。
       try {
         let speakerOverride: HomePerson | undefined;
-        const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
-        const speakerLabel = speakerMatch?.[1];
-        const speakerQq = speakerMatch?.[2];
-        if (speakerLabel !== undefined && speakerQq !== undefined && speakerLabel.trim() !== "爸") {
-          const qq = speakerQq;
-          const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
-          const entity = entities.find((item) => String(item.identity?.qq ?? "") === qq);
+        const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+        const entityOf = (qq: string) => entities.find((item) => String(item.identity?.qq ?? "") === qq);
+        // 群聊：@ 她的人优先，其次说话最多的；其余人只列名字
+        const groupInfo = parseGroupSpeakers(preText);
+        if (groupInfo.override !== undefined) {
+          const qq = groupInfo.override.qq;
+          const entity = entityOf(qq);
           speakerOverride = {
-            name: entity?.preferred ?? speakerLabel.trim(),
+            name: entity?.preferred ?? groupInfo.override.label,
             uin: qq,
             relation: "acquaintance",
+            others: groupInfo.others,
           };
+        } else {
+          // 私聊：消息头带说话人和 QQ 号
+          const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
+          const speakerLabel = speakerMatch?.[1];
+          const speakerQq = speakerMatch?.[2];
+          if (speakerLabel !== undefined && speakerQq !== undefined && speakerLabel.trim() !== "爸") {
+            const qq = speakerQq;
+            const entity = entityOf(qq);
+            speakerOverride = {
+              name: entity?.preferred ?? speakerLabel.trim(),
+              uin: qq,
+              relation: "acquaintance",
+            };
+          }
         }
         const fresh = await loadHome(homeDir, speakerOverride);
         personaCache = fresh.persona;
@@ -7034,6 +7049,8 @@ interface HomePerson {
   name: string;
   uin?: string;
   relation: "father" | "acquaintance" | "stranger";
+  /** 群里同场的其他人，只列名字。 */
+  others?: string[];
 }
 
 const buildEntityNotes = (entity: { names: string[]; preferred?: string; identity?: { saidNames?: string[] }; relations?: Array<{ rel: string; to: string }>; lastSeen?: string }, fallbackName: string): string[] => {
@@ -7080,6 +7097,43 @@ const buildGraphLines = async (homeDir: string, names: readonly string[]): Promi
   return graphLines;
 };
 
+const parseGroupSpeakers = (text: string): { override?: { label: string; qq: string }; others: string[] } => {
+  const others: string[] = [];
+  if (!text.includes("刚才这些话")) return { others };
+  const called: Array<{ label: string; qq: string }> = [];
+  for (const m of text.matchAll(/^\d+\.\s*【叫我】(.+?)（QQ (\d+)）：/gm)) {
+    const label = String(m[1] ?? "").trim();
+    const qq = String(m[2] ?? "");
+    if (label !== "" && qq !== "" && label !== "爸") called.push({ label, qq });
+  }
+  const byLabel = new Map<string, number>();
+  for (const m of text.matchAll(/^\d+\.\s*([^：\n]+)：/gm)) {
+    const label = String(m[1] ?? "").trim();
+    if (label === "") continue;
+    byLabel.set(label, (byLabel.get(label) ?? 0) + 1);
+    const bare = label.replace(/（QQ \d+）$/, "").trim();
+    if (bare !== "" && bare !== "爸" && !others.includes(bare)) others.push(bare);
+  }
+  const lastCalled = called[called.length - 1];
+  if (lastCalled !== undefined) {
+    return { override: lastCalled, others: others.filter((name) => name !== lastCalled.label) };
+  }
+  let best: { label: string; qq: string } | undefined;
+  let bestCount = 0;
+  for (const m of text.matchAll(/^\d+\.\s*([^（\n]+)（QQ (\d+)）：/gm)) {
+    const label = String(m[1] ?? "").trim();
+    const qq = String(m[2] ?? "");
+    const full = label + "（QQ " + qq + "）";
+    const count = byLabel.get(full) ?? 0;
+    if (count > bestCount) {
+      bestCount = count;
+      best = { label, qq };
+    }
+  }
+  if (best === undefined) return { others };
+  return { override: best, others: others.filter((name) => name !== best.label) };
+};
+
 interface HomeSnapshot {
   persona: string;
   tier: CapabilityTier;
@@ -7113,6 +7167,9 @@ async function loadHome(homeDir: string, personOverride?: HomePerson): Promise<H
     if (match !== undefined) personNotes = buildEntityNotes(match, person.name);
   } catch {
     // 档案读不到就不写
+  }
+  if (person.others !== undefined && person.others.length > 0) {
+    personNotes.push("此刻群里还有：" + person.others.slice(0, 8).join("、") + "。");
   }
   return {
     persona: renderPersona({
