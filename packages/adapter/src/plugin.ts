@@ -6872,7 +6872,21 @@ ${hostLine}`;
       statePromptSnapshot = buildStatePrompt();
       // 人格刻度可能刚被 adjust_personality / 周记更新；下一轮 prompt 前强制重读一次。
       try {
-        const fresh = await loadHome(homeDir);
+        let speakerOverride: HomePerson | undefined;
+        const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
+        const speakerLabel = speakerMatch?.[1];
+        const speakerQq = speakerMatch?.[2];
+        if (speakerLabel !== undefined && speakerQq !== undefined && speakerLabel.trim() !== "爸") {
+          const qq = speakerQq;
+          const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+          const entity = entities.find((item) => String(item.identity?.qq ?? "") === qq);
+          speakerOverride = {
+            name: entity?.preferred ?? speakerLabel.trim(),
+            uin: qq,
+            relation: "acquaintance",
+          };
+        }
+        const fresh = await loadHome(homeDir, speakerOverride);
         personaCache = fresh.persona;
         capabilityTier = fresh.tier;
       } catch {
@@ -7016,24 +7030,31 @@ function describeMessage(message: unknown): Record<string, unknown> {
   };
 }
 
-interface HomeSnapshot {
-  persona: string;
-  tier: CapabilityTier;
+interface HomePerson {
+  name: string;
+  uin?: string;
+  relation: "father" | "acquaintance" | "stranger";
 }
 
-async function loadHome(homeDir: string): Promise<HomeSnapshot> {
-  const [core, rawState, character, principles, habits, personality, reflections, stickers] = await Promise.all([
-    readFile(`${homeDir}/core.md`, "utf8"),
-    readFile(`${homeDir}/state.json`, "utf8"),
-    readFile(`${homeDir}/character.md`, "utf8").catch(() => ""),
-    readPrinciples(nodeFileSystem, homeDir).catch(() => []),
-    readHabits(nodeFileSystem, homeDir).catch(() => []),
-    readPersonality(nodeFileSystem, homeDir).catch(() => null),
-    Promise.resolve(readReflections(`${homeDir}/memory/reflections.jsonl`, 5)).catch(() => []),
-    readdir(`${homeDir}/stickers`).catch(() => []),
-  ]);
-  const state = JSON.parse(rawState) as State;
-  const warmth = await readWarmth(nodeFileSystem, homeDir, "father").catch(() => 0.5);
+const buildEntityNotes = (entity: { names: string[]; preferred?: string; identity?: { saidNames?: string[] }; relations?: Array<{ rel: string; to: string }>; lastSeen?: string }, fallbackName: string): string[] => {
+  const notes: string[] = [];
+  const knownNames = entity.names.filter((name) => name !== entity.preferred && !/^\d+$/.test(name));
+  if (knownNames.length > 0) notes.push("他也被叫做：" + knownNames.slice(0, 5).join("、") + "。");
+  const said = entity.identity?.saidNames ?? [];
+  if (said.length > 0) notes.push("他自己说过他叫：" + said.slice(0, 5).join("、") + "。");
+  if (entity.preferred !== undefined && entity.preferred !== "" && entity.preferred !== fallbackName) {
+    notes.push("我习惯叫他：" + entity.preferred + "。");
+  }
+  const toSelf = (entity.relations ?? []).filter((rel) => rel.to === "entity:self").map((rel) => rel.rel);
+  if (toSelf.length > 0) notes.push("他跟我：" + toSelf.join("、") + "。");
+  const seen = typeof entity.lastSeen === "string" && entity.lastSeen !== ""
+    ? new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" }).format(new Date(entity.lastSeen))
+    : "";
+  if (seen !== "") notes.push("最近见到他：" + seen + "。");
+  return notes;
+};
+
+const buildGraphLines = async (homeDir: string, names: readonly string[]): Promise<string[]> => {
   const graphLines: string[] = [];
   try {
     const edgesRaw = await readFile(`${homeDir}/memory/graph/edges.jsonl`, "utf8");
@@ -7046,7 +7067,7 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
         const to = String(edge.to ?? "").replace(/^n:[a-z]+:/, "");
         const rel = String(edge.rel ?? "").trim();
         if (from === "" || to === "" || rel === "") continue;
-        if (![from, to].some((name) => name === FATHER.name || name === "我" || name === "爸")) continue;
+        if (![from, to].some((name) => names.includes(name) || name === "我")) continue;
         graphLines.push(`${from} ${rel} ${to}`);
       } catch {
         // 坏行跳过
@@ -7056,27 +7077,40 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
   } catch {
     // 没有图谱就不写
   }
-  const personNotes: string[] = [];
+  return graphLines;
+};
+
+interface HomeSnapshot {
+  persona: string;
+  tier: CapabilityTier;
+}
+
+async function loadHome(homeDir: string, personOverride?: HomePerson): Promise<HomeSnapshot> {
+  const [core, rawState, character, principles, habits, personality, reflections, stickers] = await Promise.all([
+    readFile(`${homeDir}/core.md`, "utf8"),
+    readFile(`${homeDir}/state.json`, "utf8"),
+    readFile(`${homeDir}/character.md`, "utf8").catch(() => ""),
+    readPrinciples(nodeFileSystem, homeDir).catch(() => []),
+    readHabits(nodeFileSystem, homeDir).catch(() => []),
+    readPersonality(nodeFileSystem, homeDir).catch(() => null),
+    Promise.resolve(readReflections(`${homeDir}/memory/reflections.jsonl`, 5)).catch(() => []),
+    readdir(`${homeDir}/stickers`).catch(() => []),
+  ]);
+  const state = JSON.parse(rawState) as State;
+  const person: HomePerson = personOverride ?? { name: FATHER.name, uin: FATHER.uin, relation: FATHER.relation };
+  const warmthKey = person.relation === "father" ? "father" : person.name;
+  const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => 0.5);
+  const graphLines = await buildGraphLines(homeDir, [person.name, FATHER.name]);
+  let personNotes: string[] = [];
   try {
     const entities = await readEntities(nodeFileSystem, homeDir);
     const match = entities.find(
-      (entity) => entity.names.includes(FATHER.name) || entity.preferred === FATHER.name,
+      (entity) =>
+        (person.uin !== undefined && String(entity.identity?.qq ?? "") === person.uin) ||
+        entity.names.includes(person.name) ||
+        entity.preferred === person.name,
     );
-    if (match !== undefined) {
-      const knownNames = match.names.filter((name) => name !== match.preferred && !/^\d+$/.test(name));
-      if (knownNames.length > 0) personNotes.push("他也被叫做：" + knownNames.slice(0, 5).join("、") + "。");
-      const said = match.identity?.saidNames ?? [];
-      if (said.length > 0) personNotes.push("他自己说过他叫：" + said.slice(0, 5).join("、") + "。");
-      if (match.preferred !== undefined && match.preferred !== "" && match.preferred !== FATHER.name) {
-        personNotes.push("我习惯叫他：" + match.preferred + "。");
-      }
-      const toSelf = (match.relations ?? []).filter((rel) => rel.to === "entity:self").map((rel) => rel.rel);
-      if (toSelf.length > 0) personNotes.push("他跟我：" + toSelf.join("、") + "。");
-      const seen = typeof match.lastSeen === "string" && match.lastSeen !== ""
-        ? new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" }).format(new Date(match.lastSeen))
-        : "";
-      if (seen !== "") personNotes.push("最近见到他：" + seen + "。");
-    }
+    if (match !== undefined) personNotes = buildEntityNotes(match, person.name);
   } catch {
     // 档案读不到就不写
   }
@@ -7084,7 +7118,7 @@ async function loadHome(homeDir: string): Promise<HomeSnapshot> {
     persona: renderPersona({
       core,
       state,
-      person: FATHER,
+      person,
       ...(warmth === undefined ? {} : { warmth }),
       ...(graphLines.length === 0 ? {} : { graphLines }),
       ...(personNotes.length === 0 ? {} : { personNotes }),
