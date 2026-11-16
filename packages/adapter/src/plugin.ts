@@ -1740,16 +1740,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         (item.kind === "low" ? "持续偏低 " : "持续偏高 ") +
         Math.round((now - item.since) / 60_000) + " 分钟）",
     );
-    const level = severity >= 0.66 ? "幅度已经较大" : severity >= 0.33 ? "持续时间不短" : "还在持续";
+    const level = severity >= 0.66 ? "程度较大" : severity >= 0.33 ? "程度中等" : "程度轻微";
     target.followup({
       id: "mood-alert-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
-          text:
-            "（情绪状态：" + parts.join("、") + "，" + level +
-            "。不是要求你立刻调整，只是把这个事实告诉你；想说话或做点别的都可以。）",
+          text: "（状态记录：" + parts.join("、") + "；" + level + "。）",
         },
       ],
       source: { kind: "user" },
@@ -1828,9 +1826,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         {
           type: "text",
           text:
-            "（状态不错：" + parts.join("、") + " 持续偏高" +
-            (negatives.length > 0 ? "；同时" + negatives.join("、") + " 还在中等水平" : "") +
-            "。不是要求你保持，只是把这些事实告诉你。）",
+            "（状态记录：" + parts.join("、") + " 持续偏高" +
+            (negatives.length > 0 ? "；同时" + negatives.join("、") + " 仍在中位" : "") + "。）",
         },
       ],
       source: { kind: "user" },
