@@ -117,6 +117,7 @@ import {
   saveEmotion,
   syncEntitiesToGraph,
   appendEventSafe,
+  hybridRecall,
   tickEmotion,
   readEmotion,
   adjustBody,
@@ -382,7 +383,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastQqLoginNudgeAt = 0;
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
-  const pendingQq: Array<{ text: string; at: number }> = [];
+  const pendingQq: Array<{ text: string; at: number; userId?: string }> = [];
 
   /** 收图开关：她自己控制，关掉后只收文字，不收图，省额度。 */
   const imagePrefsFile = joinPath(homeDir, "memory", "image-prefs.json");
@@ -664,6 +665,71 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 事件驱动的自动记忆注入：消息进来时，用这条消息检索她自己说过的话。 */
+  let recallCache: { at: number; candidates: Array<{ id: string; when: string; text: string; mood?: { valence: number; energy: number }; person?: string }>; embedding: unknown } = { at: 0, candidates: [], embedding: undefined };
+  const buildRecallCandidates = async (): Promise<void> => {
+    const now = Date.now();
+    if (now - recallCache.at < 60_000 && recallCache.candidates.length > 0) return;
+    try {
+      const raw = await readFile(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
+      const candidates: typeof recallCache.candidates = [];
+      for (const line of raw.split("\n").slice(-2000)) {
+        if (line.trim() === "") continue;
+        try {
+          const event = JSON.parse(line) as {
+            ts?: string;
+            type?: string;
+            data?: { role?: string; text?: string; thread?: string | null; mood?: { valence: number; energy: number } };
+          };
+          const body = String(event.data?.text ?? "").trim();
+          if (body === "" || body.length > 160) continue;
+          if (event.type === "turn" && event.data?.role !== "assistant") continue;
+          const when = String(event.ts ?? "");
+          candidates.push({
+            id: when + "-" + candidates.length,
+            when,
+            text: body.slice(0, 160),
+            ...(event.data?.mood === undefined ? {} : { mood: event.data.mood }),
+            ...(event.data?.thread === undefined || event.data.thread === null ? {} : { person: event.data.thread }),
+          });
+        } catch {
+          // 坏行跳过
+        }
+      }
+      let embedding: unknown;
+      try {
+        const cfg = JSON.parse(await readFile(joinPath(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^\uFEFF/, "")));
+        embedding = cfg.embedding;
+      } catch {
+        embedding = undefined;
+      }
+      recallCache = { at: now, candidates, embedding };
+    } catch {
+      recallCache = { at: now, candidates: [], embedding: undefined };
+    }
+  };
+
+  const autoRecallNote = async (query: string, person?: string): Promise<string> => {
+    const clean = query.trim();
+    if (clean === "") return "";
+    await buildRecallCandidates();
+    if (recallCache.candidates.length === 0) return "";
+    try {
+      const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+      const results = await hybridRecall(clean, recallCache.candidates, 3, {
+        now: new Date(),
+        ...(emotion === null ? {} : { currentValence: emotion.valence }),
+        ...(person === undefined ? {} : { person }),
+        ...(recallCache.embedding === undefined ? {} : { embedding: recallCache.embedding as never }),
+        cachePath: joinPath(homeDir, "memory", "embedding-cache.json"),
+      });
+      if (results.length === 0) return "";
+      return "\n（你想起：" + results.map((item) => item.text.slice(0, 120)).join("；") + "）";
+    } catch {
+      return "";
+    }
+  };
+
   const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
     if (await isCustomEventRunning()) {
@@ -693,10 +759,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
     for (const item of pendingQq.splice(0, pendingQq.length)) {
+      const recallNote = await autoRecallNote(item.text, "qq:" + String((item as { userId?: string }).userId ?? ""));
       target.followup({
         id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text: item.text }],
+        content: [{ type: "text", text: item.text + recallNote }],
         source: { kind: "user" },
       });
       appendLog(homeDir, "host.ndjson", {
@@ -4499,6 +4566,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       bridge?.setTarget({ kind: "group", id: groupId });
       const groupImages = imagePrefs.group ? buf.images : [];
+      const recallNote = await autoRecallNote(buf.lines.join(" "), "qq:group:" + groupId);
       const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
       const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
       const extraNotes = imagePrefs.group
@@ -4513,6 +4581,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...extraNotes,
         ...(hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()]),
         "（想接话就用 qq_reply 发到群里；不想理也没关系。）",
+        ...(recallNote === "" ? [] : [recallNote.trim()]),
       ].join("\n");
       const groupPrior = priorOf("qq:group:" + groupId, 3);
       const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
@@ -4666,7 +4735,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (described.note !== "") heldParts.push(described.note);
           if (described.refs.length > 0) heldParts.push("（有图片；醒来后要看就再让他发一次。）");
           const held = heldParts.join("\n");
-          pendingQq.push({ text: held, at: Date.now() });
+          pendingQq.push({ text: held, at: Date.now(), userId: message.userId });
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "qq-held-empty",
@@ -4738,6 +4807,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         pendingQq.push({
           text: incoming,
           at: Date.now(),
+          userId: message.userId,
         });
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
@@ -5218,7 +5288,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           "（0~1）/ 崩溃 " + n(collapse) + "（0~1）" + labelText + "。",
         "身体：体力 " + n(body.stamina) + "（0~1）/ 饱腹 " + n(body.fullness) + "（0~1）/ 疲劳 " + n(body.fatigue) + "（0~1）。",
         "这些数值是我自己状态的刻度：它们描述的是我的身体，不是外部数据。",
-        "跟别人说话时，说我的感受，不直接报数值。",
+        "我应该从自己的状态数值中反思我现在的感受，要和别人分享应该直接说感受，而不是报数据。",
         "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
         "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
         "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
