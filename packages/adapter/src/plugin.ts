@@ -1764,6 +1764,64 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  /** 正向情绪持续偏高时也给一条事实提醒：不是要求她保持。 */
+  const POSITIVE_ALERTS = [
+    ["valence", "愉悦", 0.60, 0.40],
+    ["energy", "精力", 0.80, 0.20],
+    ["security", "安心", 0.85, 0.15],
+  ] as const;
+  const POSITIVE_PERSIST_MS = 30 * 60_000;
+  const POSITIVE_COOLDOWN_MS = 2 * 60 * 60_000;
+  const positiveSince = new Map<string, number>();
+  let lastPositiveMoodNudgeAt = 0;
+
+  const positiveMoodNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
+    if (await isCustomEventRunning()) return;
+    const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
+    if (current === null) return;
+    const now = Date.now();
+    const highs: Array<{ key: string; label: string; value: number; since: number }> = [];
+    for (const [key, label, threshold] of POSITIVE_ALERTS) {
+      const value = Number((current as unknown as Record<string, number>)[key]);
+      if (Number.isFinite(value) && value >= threshold) {
+        const since = positiveSince.get(key) ?? now;
+        positiveSince.set(key, since);
+        highs.push({ key, label, value, since });
+      } else {
+        positiveSince.delete(key);
+      }
+    }
+    const persistent = highs.filter((item) => now - item.since >= POSITIVE_PERSIST_MS);
+    if (persistent.length === 0) return;
+    if (now - lastPositiveMoodNudgeAt < POSITIVE_COOLDOWN_MS) return;
+    if (now - lastTalkAt < 2 * 60_000) return;
+    const target = await resumeHer();
+    if (target === undefined) return;
+    lastPositiveMoodNudgeAt = now;
+    markProactiveWake("positive-mood");
+    const parts = persistent.map(
+      (item) => item.label + " " + item.value.toFixed(2) + "（" + Math.round((now - item.since) / 60_000) + " 分钟）",
+    );
+    target.followup({
+      id: "positive-mood-" + now.toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "（状态不错：" + parts.join("、") + " 持续偏高。不是要求你保持，只是把这个事实告诉你。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "positive-mood-nudge",
+      dimensions: persistent.map((item) => item.key),
+      values: Object.fromEntries(persistent.map((item) => [item.key, Number(item.value.toFixed(3))])),
+    });
+  };
+
   const emotionNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
     if (await isCustomEventRunning()) return;
@@ -5359,6 +5417,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await moodAlertNudge().catch(() => undefined);
+          await positiveMoodNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
