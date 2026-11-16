@@ -1938,7 +1938,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const now = Date.now();
     const inbound = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
     const social = inbound !== null && now - Number(inbound) < 30 * 60_000 ? 0.3 : 0;
-    const engagement = Math.min(1, actionTimes.length / 3 + social);
+    // actionTimes 只在 markAction 时清理；长时间没动作时要按当前时间重新过滤，
+    // 否则旧的投入记录会把 engagement 一直顶在 1，无聊永远不涨。
+    const recentActions = actionTimes.filter((at) => now - at <= 2 * 3_600_000);
+    const engagement = Math.min(1, recentActions.length / 3 + social);
     const idleHours = Math.max(0, (now - lastActionAt) / 3_600_000);
     const { value } = boredomOf({
       energy: emotion.energy,
