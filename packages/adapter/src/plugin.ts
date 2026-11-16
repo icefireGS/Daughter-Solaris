@@ -2373,6 +2373,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     security: number;
   };
 
+  const NEGATIVE_APPRAISALS = new Set(["scolded", "ignored", "left-long", "failed", "withheld", "action-failed"]);
+  const NEGATIVE_STREAK_WINDOW_MS = 10 * 60_000;
+  const negativeStreaks = new Map<string, { count: number; lastAt: number }>();
+  const negativeStreakScale = (key: string): number => {
+    const now = Date.now();
+    const prev = negativeStreaks.get(key);
+    const count = prev !== undefined && now - prev.lastAt <= NEGATIVE_STREAK_WINDOW_MS ? prev.count + 1 : 1;
+    negativeStreaks.set(key, { count, lastAt: now });
+    return 1 / (1 + 0.5 * (count - 1));
+  };
+
   const appraiseContext = async (context: AppraisalContext | null): Promise<{
     event: EmotionEvent;
     intensity: number;
@@ -2442,7 +2453,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       if (result.event === null) return null;
-      const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, result.intensity, new Date());
+      const streakKey = context.channel + "|" + context.speaker;
+      let appliedIntensity = result.intensity;
+      if (NEGATIVE_APPRAISALS.has(result.event)) {
+        const scale = negativeStreakScale(streakKey);
+        appliedIntensity = result.intensity * scale;
+        if (scale < 1) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "appraisal-streak",
+            what: result.event,
+            speaker: context.speaker,
+            original: Number(result.intensity.toFixed(3)),
+            applied: Number(appliedIntensity.toFixed(3)),
+            scale: Number(scale.toFixed(3)),
+          });
+        }
+      } else {
+        negativeStreaks.delete(streakKey);
+      }
+      const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, appliedIntensity, new Date());
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
@@ -2458,7 +2488,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ts: new Date().toISOString(),
         event: "appraised",
         what: result.event,
-        intensity: result.intensity,
+        intensity: Number(appliedIntensity.toFixed(3)),
         why: result.why,
         channel: context.channel,
         speaker: context.speaker,
