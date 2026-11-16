@@ -294,6 +294,12 @@ async function loadDefineTool(): Promise<DefineTool> {
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
   sendQq?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 回群前，系统替她查的"回复对象档案"（@ 她的人优先）。 */
+  groupReplyProfile?: (groupId: string) => Promise<string | null>;
+  /** 最近说话的地方是不是群；是就返回群号。 */
+  lastQqGroupId?: () => string | null;
+  /** 这个 id 是不是群号。 */
+  isGroupId?: (id: string) => boolean;
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
@@ -371,6 +377,9 @@ export interface ToolExtras {
   /** 她的工具被调用一次（只统计插件注册的工具）。 */
   onToolCall?: (name: string) => void;
 }
+
+/** 群里回复前的档案确认：同一句话 30 秒内确认过才发。 */
+const groupReplyPending = new Map<string, { text: string; to: string; at: number }>();
 
 export async function registerHerTools(
   host: ToolHost,
@@ -1326,6 +1335,26 @@ export async function registerHerTools(
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
+          const groupId = to !== "" && extras.isGroupId?.(to) === true
+            ? to
+            : to === ""
+              ? extras.lastQqGroupId?.() ?? null
+              : null;
+          if (groupId !== null) {
+            const key = groupId + "|" + text;
+            const pending = groupReplyPending.get(key);
+            if (pending === undefined || Date.now() - pending.at > 30_000) {
+              const profile = (await extras.groupReplyProfile?.(groupId)) ?? null;
+              groupReplyPending.set(key, { text, to: groupId, at: Date.now() });
+              return {
+                text:
+                  "回群之前先看一眼要回的人：\n\n" +
+                  (profile ?? "（这一轮没有查到回复对象档案）") +
+                  "\n\n确定回的是她，就再调一次 qq_reply，同样的话再发一遍。",
+              };
+            }
+            groupReplyPending.delete(key);
+          }
           const result = await sendQq(text, to === "" ? undefined : to);
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length, reason: result.reason ?? "" });
           return {
