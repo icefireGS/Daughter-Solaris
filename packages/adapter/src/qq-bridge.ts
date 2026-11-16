@@ -184,6 +184,13 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     loginInfo: async () => {
       if (!client.connected()) return { ok: false, reason: "WebSocket 没连着" };
       try {
+        const status = (await client.call("get_status", {}, 8_000)) as {
+          status?: string;
+          data?: { online?: boolean; good?: boolean };
+        } | null;
+        if (status?.data?.online === false) {
+          return { ok: false, reason: "QQ 账号不在线" };
+        }
         const response = (await client.call("get_login_info", {}, 8_000)) as {
           status?: string;
           retcode?: number;
