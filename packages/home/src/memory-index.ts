@@ -35,33 +35,47 @@ export async function indexNewEvents(
   if (!(await fs.exists(eventsPath))) return { pushed: 0, total: 0 };
 
   const donePath = homePath(homeDir, "memory/.index-done");
+  const cursorPath = homePath(homeDir, "memory/.index-line");
   const done = new Set(
     (await fs.exists(donePath)) ? (await fs.readFile(donePath)).split("\n").filter(Boolean) : [],
   );
 
-  const events = (await fs.readFile(eventsPath))
+  const lines = (await fs.readFile(eventsPath))
     .split("\n")
-    .filter((line) => line.trim() !== "")
-    .flatMap((line) => {
-      try {
-        return [JSON.parse(line) as Event];
-      } catch {
-        return [];
-      }
-    });
+    .filter((line) => line.trim() !== "");
 
-  const wanted = events.flatMap((event) => {
-    if (typeof event.id !== "string" || done.has(event.id)) return [];
-    const text =
-      event.type === "turn" ? (event.data?.text ?? "") : (event.data?.what ?? "");
-    if (text.trim() === "") return [];
-    if (event.type !== "turn" && event.type !== "note") return [];
-    return [{ id: event.id, ts: event.ts ?? "", kind: event.type === "turn" ? "turn" : (event.data?.kind ?? "note"), text: text.trim() }];
+  // 行游标：只解析上次之后新追加的行；账本被轮转/缩短时回退到全量
+  let cursor = 0;
+  try {
+    const saved = Number((await fs.readFile(cursorPath)).trim());
+    if (Number.isFinite(saved) && saved >= 0 && saved <= lines.length) cursor = saved;
+  } catch {
+    cursor = 0;
+  }
+
+  const fresh = lines.slice(cursor);
+  const wanted = fresh.flatMap((line) => {
+    try {
+      const event = JSON.parse(line) as Event;
+      if (typeof event.id !== "string" || done.has(event.id)) return [];
+      const text = event.type === "turn" ? (event.data?.text ?? "") : (event.data?.what ?? "");
+      if (text.trim() === "") return [];
+      if (event.type !== "turn" && event.type !== "note") return [];
+      return [
+        {
+          id: event.id,
+          ts: event.ts ?? "",
+          kind: event.type === "turn" ? "turn" : (event.data?.kind ?? "note"),
+          text: text.trim(),
+        },
+      ];
+    } catch {
+      return [];
+    }
   });
 
-  if (wanted.length === 0) return { pushed: 0, total: done.size };
-
   let pushed = 0;
+  let okAll = true;
   const BATCH = 32;
 
   for (let start = 0; start < wanted.length; start += BATCH) {
@@ -86,12 +100,18 @@ export async function indexNewEvents(
     if (points.length === 0) continue;
 
     const ok = await upsertPoints(qdrant, points);
-    if (!ok) break;
+    if (!ok) {
+      okAll = false;
+      break;
+    }
 
     for (const point of points) done.add(point.id);
     pushed += points.length;
     await fs.writeFile(donePath, `${[...done].join("\n")}\n`);
   }
+
+  // 全部推成功才推进游标；失败下次重试（重复推同一个 id 是幂等的）
+  if (okAll) await fs.writeFile(cursorPath, `${lines.length}\n`);
 
   return { pushed, total: done.size };
 }
