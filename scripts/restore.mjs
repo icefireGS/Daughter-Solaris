@@ -143,8 +143,12 @@ const count = (p) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter
 console.log(`\n恢复到：${dest}`);
 console.log(`  记忆条数：${count(join(dest, "memory", "events.ndjson"))}`);
 console.log(`  core.md： ${existsSync(join(dest, "core.md")) ? "在" : "缺"}`);
-console.log(`  日记：   ${existsSync(join(dest, "diary")) ? readdirSync(join(dest, "diary")).length + " 篇" : "无"}`);
-console.log(`  原则：   ${existsSync(join(dest, "principles.md")) ? "在" : "缺"}`);
+console.log(`  日记：   ${existsSync(join(dest, "memory", "diary")) ? readdirSync(join(dest, "memory", "diary")).length + " 篇" : "无"}`);
+console.log(`  周记：   ${existsSync(join(dest, "memory", "weekly")) ? readdirSync(join(dest, "memory", "weekly")).length + " 篇" : "无"}`);
+console.log(`  笔记：   ${existsSync(join(dest, "memory", "notes")) ? readdirSync(join(dest, "memory", "notes")).length + " 份" : "无"}`);
+console.log(`  原则：   ${existsSync(join(dest, "memory", "principles.md")) ? "在" : "缺"}`);
+console.log(`  习惯：   ${existsSync(join(dest, "memory", "habits.md")) ? "在" : "缺"}`);
+console.log(`  重要：   ${existsSync(join(dest, "memory", "important.md")) ? "在" : "缺"}`);
 // 7. 换家：写一份记录，说明这家是从哪来的
 if (migrate) {
   writeFileSync(
@@ -154,7 +158,7 @@ if (migrate) {
         from: chosen.server_filename,
         at: new Date().toISOString(),
         memories: count(join(dest, "memory", "events.ndjson")),
-        diaries: existsSync(join(dest, "diary")) ? readdirSync(join(dest, "diary")).length : 0,
+        diaries: existsSync(join(dest, "memory", "diary")) ? readdirSync(join(dest, "memory", "diary")).length : 0,
       },
       null,
       2,
@@ -163,7 +167,7 @@ if (migrate) {
   );
   console.log("\n迁移完成。接下来两件事：");
   console.log("  1. 在新电脑上填 standalone.json 的 llm / embedding / qdrant");
-  console.log("  2. 跑 pnpm memory:index --full 重建云端向量索引（原文都在本地，重算一遍就行）");
+  console.log("  2. 跑 pnpm memory:index --full 和 pnpm memory:index:docs --full 重建云端向量索引（原文都在本地，重算一遍就行）");
 } else if (dest !== home) {
   console.log("\n没有动她现在的家。确认没问题后，再手动搬过去。");
 }
