@@ -58,6 +58,6 @@ describe("梦会让人松一点，但不会替她想通", () => {
     const result = await writeDream(fs, { homeDir: DIR, llm: llm as never, day: "2026-11-07", now: NIGHT });
 
     expect(result.text).toContain("猫");
-    expect(await fs.exists(`${DIR}/diary/dreams/2026-11-07.md`)).toBe(true);
+    expect(await fs.exists(`${DIR}/memory/dreams/2026-11-07.md`)).toBe(true);
   });
 });

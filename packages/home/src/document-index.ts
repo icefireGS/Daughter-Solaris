@@ -74,9 +74,9 @@ export async function indexDocuments(
   if (embedding === undefined || qdrant === undefined) return { pushed: 0, total: 0 };
 
   const sources: DocSource[] = [];
-  await collect(fs, `${homeDir}/room`, "room", sources);
-  await collect(fs, `${homeDir}/room/weekly`, "weekly", sources);
-  await collect(fs, `${homeDir}/diary`, "diary", sources);
+  await collect(fs, `${homeDir}/memory/notes`, "notes", sources);
+  await collect(fs, `${homeDir}/memory/weekly`, "weekly", sources);
+  await collect(fs, `${homeDir}/memory/diary`, "diary", sources);
 
   const manifestPath = `${homeDir}/memory/.doc-index.json`;
   let manifest: Record<string, string> = {};

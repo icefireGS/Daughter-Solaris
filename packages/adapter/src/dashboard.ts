@@ -266,7 +266,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   } catch {
     // 没有账本
   }
-  const diaryExists = existsSync(join(home, "diary", today + ".md")) ||
+  const diaryExists = existsSync(join(home, "memory", "diary", today + ".md")) ||
     existsSync(join(home, "room", "diary", today + ".md"));
   if (diaryExists) diarySeenDay = today;
   // 文件写入/替换的瞬间可能短暂读不到；今天已经确认写过就保持“写了”。

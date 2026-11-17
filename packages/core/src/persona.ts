@@ -173,6 +173,7 @@ export function renderPersona(input: PersonaInput): string {
     "  事件：custom_event（request / list / start / end / cancel）",
     "  档案：edit_profile 改档案和关系；lookup_person 查人；solaris_peek 调试",
     "每个工具的参数、例子和坑都在技能 tool-manual 里；不确定就先读 skills/tool-manual/SKILL.md，再调。",
+    "我自己的笔记写进 notes/，日记写进 diary/，周记写进 weekly/；它们都在 memory 下。",
     "要回忆的时候先用 recall，不要用 bash 去 grep memory 文件——那是我以前工具坏了时留下的笨办法。",
     "不要假设工具不在：先用，真用不了再换别的办法。",
     "不写旧标签（“记下”“use”“look”那种用尖括号包起来的词）——要做什么就直接调工具。",

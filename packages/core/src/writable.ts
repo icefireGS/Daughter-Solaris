@@ -46,6 +46,9 @@ const PROTECTED_FILES = new Set([
 
 const PROTECTED_PREFIXES = ["memory/", "log/"] as const;
 
+/** memory 下这几块是她的：日记、周记、笔记。其余 memory 仍然受保护。 */
+const WRITABLE_MEMORY_PREFIXES = ["memory/diary/", "memory/weekly/", "memory/notes/"] as const;
+
 /**
  * 判断一个路径属于哪块。
  *
@@ -67,6 +70,7 @@ export function classifyPath(homeDir: string, candidate: string): PathArea {
   if (relative === "" || relative.includes("..")) return "outside";
 
   if (PROTECTED_FILES.has(relative)) return "protected";
+  if (WRITABLE_MEMORY_PREFIXES.some((prefix) => relative.startsWith(prefix))) return "writable";
   if (PROTECTED_PREFIXES.some((prefix) => relative.startsWith(prefix))) return "protected";
   if (WRITABLE_PREFIXES.some((prefix) => relative.startsWith(prefix))) return "writable";
 
