@@ -240,7 +240,7 @@ export function renderPersona(input: PersonaInput): string {
 
   // 1.5 说话的样子：样本比形容词有用得多
   if (input.style !== undefined && input.style.trim() !== "") {
-    blocks.push({ text: input.style.trim(), drop: 6 });
+    blocks.push({ text: input.style.trim(), drop: 3 });
   }
 
   // 4. 怎么学：话告诉她，记不记住由她自己定

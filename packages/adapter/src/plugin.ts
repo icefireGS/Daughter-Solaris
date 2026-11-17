@@ -7320,6 +7320,12 @@ interface HomeSnapshot {
 }
 
 async function loadHome(homeDir: string, personOverride?: HomePerson): Promise<HomeSnapshot> {
+  let style = "";
+  try {
+    style = (await readFile(joinPath(homeDir, "style.md"), "utf8")).trim();
+  } catch {
+    style = "";
+  }
   const [core, rawState, character, principles, habits, personality, reflections, stickers] = await Promise.all([
     readFile(`${homeDir}/core.md`, "utf8"),
     readFile(`${homeDir}/state.json`, "utf8"),
@@ -7356,6 +7362,7 @@ async function loadHome(homeDir: string, personOverride?: HomePerson): Promise<H
       core,
       state,
       person,
+      ...(style === "" ? {} : { style }),
       ...(warmth === undefined ? {} : { warmth }),
       ...(graphLines.length === 0 ? {} : { graphLines }),
       ...(personNotes.length === 0 ? {} : { personNotes }),
