@@ -355,6 +355,15 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   } catch {
     // 还没建索引
   }
+  let indexTotal = Number(indexEvent?.["total"] ?? 0);
+  try {
+    const lines = readFileSync(join(home, "memory", ".index-done"), "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "").length;
+    indexTotal = Math.max(indexTotal, lines);
+  } catch {
+    // 没有索引清单就沿用日志里的数
+  }
   let weeklyAt = 0;
   let weeklyDate = "";
   try {
@@ -379,7 +388,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
       lastLedgerAt,
       diaryToday,
       skills,
-      indexTotal: Number(indexEvent?.["total"] ?? 0),
+      indexTotal,
       backupAt,
       indexAt,
       weeklyAt,
