@@ -844,16 +844,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       for (const account of accounts) {
         if (!account.isDirectory()) continue;
         const nt = joinPath(root, account.name, "nt_qq", "nt_data");
-        const months = await readdir(joinPath(nt, "Pic")).catch(() => [] as string[]);
-        for (const month of months.slice(-4)) {
-          for (const kind of ["Ori", "Thumb"]) {
-            const found = await matches(joinPath(nt, "Pic", month, kind));
-            if (found !== null) return found;
-          }
+        const months = (await readdir(joinPath(nt, "Pic")).catch(() => [] as string[])).slice().reverse();
+        // 先在所有月份的 Ori 里找原图（动图只在 Ori；Thumb 是静态缩略图）
+        for (const month of months) {
+          const found = await matches(joinPath(nt, "Pic", month, "Ori"));
+          if (found !== null) return found;
         }
-        const emojiMonths = await readdir(joinPath(nt, "Emoji", "emoji-recv")).catch(() => [] as string[]);
-        for (const month of emojiMonths.slice(-4)) {
+        for (const month of months) {
+          const found = await matches(joinPath(nt, "Pic", month, "Thumb"));
+          if (found !== null) return found;
+        }
+        const emojiMonths = (await readdir(joinPath(nt, "Emoji", "emoji-recv")).catch(() => [] as string[])).slice().reverse();
+        for (const month of emojiMonths) {
           const found = await matches(joinPath(nt, "Emoji", "emoji-recv", month, "Ori"));
+          if (found !== null) return found;
+        }
+        for (const month of emojiMonths) {
+          const found = await matches(joinPath(nt, "Emoji", "emoji-recv", month, "Thumb"));
           if (found !== null) return found;
         }
         for (const kind of ["Ori", "Thumb"]) {
