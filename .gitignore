@@ -41,6 +41,7 @@ desktop.ini
 *.pem
 *.key
 credentials*
+!scripts/credentials.mjs
 .secrets/
 .bench-tmp/
 standalone.json
