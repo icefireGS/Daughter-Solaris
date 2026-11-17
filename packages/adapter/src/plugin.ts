@@ -2261,6 +2261,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const actionTimes: number[] = [];
   /** 上次有分量动作的时间；落盘，重载不重置，否则无聊永远从头算。 */
   const lastActionFile = joinPath(homeDir, "memory", ".last-action-at");
+  const lastBoredomFile = joinPath(homeDir, "memory", ".last-boredom");
+  const frozenBoredomFile = joinPath(homeDir, "memory", ".boredom-frozen");
   let lastActionAt = 0;
   try {
     const saved = Number(readFileSync(lastActionFile, "utf8").trim());
@@ -2289,8 +2291,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
     const collapseNow = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (isFixedSleep() || (collapseNow !== null && collapseNow.sleepUntil > Date.now())) {
-      return { value: 0, energy: emotion.energy, fatigue: 0, anxiety: emotion.anxiety, idleHours: 0 };
+      // 睡着时不涨，但也不置 0：冻结在睡前那一刻的值
+      let frozen = Number.NaN;
+      try {
+        frozen = Number((await readFile(frozenBoredomFile, "utf8")).trim());
+      } catch {
+        frozen = Number.NaN;
+      }
+      if (!Number.isFinite(frozen)) {
+        try {
+          frozen = Number((await readFile(lastBoredomFile, "utf8")).trim());
+        } catch {
+          frozen = 0;
+        }
+        if (!Number.isFinite(frozen)) frozen = 0;
+        await writeFile(frozenBoredomFile, String(frozen), "utf8").catch(() => undefined);
+      }
+      return { value: frozen, energy: emotion.energy, fatigue: 0, anxiety: emotion.anxiety, idleHours: 0 };
     }
+    await unlink(frozenBoredomFile).catch(() => undefined);
     let fatigue = 0;
     try {
       const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
@@ -2324,6 +2343,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       engagement,
       idleHours,
     });
+    await writeFile(lastBoredomFile, String(value), "utf8").catch(() => undefined);
     return { value, energy: emotion.energy, fatigue, anxiety: emotion.anxiety, idleHours };
   };
 
