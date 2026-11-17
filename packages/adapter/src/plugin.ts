@@ -2289,8 +2289,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const boredomNow = async (): Promise<{ value: number; energy: number; fatigue: number; anxiety: number; idleHours: number }> => {
     const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
-    const collapseNow = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
-    if (isFixedSleep() || (collapseNow !== null && collapseNow.sleepUntil > Date.now())) {
+    // 三种睡眠（夜睡 / 小憩 / 晕厥）统一走同一个判定
+    const sleepingKind = await sleepKindNow(new Date()).catch(() => null);
+    if (sleepingKind !== null) {
       // 睡着时不涨，但也不置 0：冻结在睡前那一刻的值
       let frozen = Number.NaN;
       try {
@@ -3937,6 +3938,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           sleepUntil: 0,
           frozenUntil: now + 12 * 3_600_000,
         });
+        resetBoredomIdle();
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "fainted-woke",
