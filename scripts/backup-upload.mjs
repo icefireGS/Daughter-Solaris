@@ -25,6 +25,7 @@ function record(entry) {
   }
 }
 import { join } from "node:path";
+import { encryptCredentials } from "./credentials.mjs";
 
 const home = join(homedir(), "daughter");
 const configPath = join(home, "standalone.json");
@@ -43,6 +44,14 @@ if (!existsSync(keyPath)) {
   process.exit(1);
 }
 const key = Buffer.from(readFileSync(keyPath, "utf8").trim(), "hex");
+
+// 0. 刷新凭据密文（和备份同一把密钥）
+try {
+  encryptCredentials();
+} catch (error) {
+  console.log(`凭据加密失败：${String(error).slice(0, 120)}`);
+  process.exit(1);
+}
 
 // 1. 打包
 const now = new Date();

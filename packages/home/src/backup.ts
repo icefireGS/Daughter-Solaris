@@ -334,7 +334,7 @@ export async function restoreBackup(
  * 而且**今天多跑几次就多几万字节**。它不该跟她的记忆一起被封存：
  * 备份的意义是"她经历过什么还在"，不是"日志一条不落"。
  */
-const NOT_BACKED_UP = ["log", "memory/traces", "room/diary", "room/weekly", "room/notes"];
+const NOT_BACKED_UP = ["log", "memory/traces", "room/diary", "room/weekly", "room/notes", "standalone.json"];
 
 async function listFiles(fs: FileSystemPort, root: string): Promise<string[]> {
   const out: string[] = [];

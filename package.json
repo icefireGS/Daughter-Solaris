@@ -25,6 +25,8 @@
     "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs",
     "memory:index:docs": "tsx scripts/index-docs.ts",
     "memory:backup": "node scripts/backup-upload.mjs",
+    "memory:secrets": "node scripts/credentials.mjs encrypt",
+    "memory:secrets:decrypt": "node scripts/credentials.mjs decrypt",
     "memory:auth": "node scripts/baidu-auth.mjs",
     "memory:restore": "node scripts/restore.mjs",
     "memory:list": "node scripts/restore.mjs",
