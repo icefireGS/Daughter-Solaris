@@ -14,6 +14,7 @@ import {
   renderPersona,
   wakeThreshold,
   boredomOf,
+  sadnessOf,
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
@@ -4043,6 +4044,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         security: Number((emotion?.security ?? 0).toFixed(3)),
         pendingNudges: pendingEmotions.size,
         boredom: Number((await boredomNow().catch(() => ({ value: 0 }))).value.toFixed(2)),
+        sadness: Number(
+          sadnessOf({
+            valence: emotion?.valence ?? 0,
+            energy: emotion?.energy ?? 0,
+            anxiety: emotion?.anxiety ?? 0,
+            irritation: emotion?.irritation ?? 0,
+            loneliness: emotion?.loneliness ?? 0,
+            security: emotion?.security ?? 0,
+          }).toFixed(2),
+        ),
         qqConnected: bridge?.connected() ?? false,
         qqLoginOk,
         qqLoginReason,

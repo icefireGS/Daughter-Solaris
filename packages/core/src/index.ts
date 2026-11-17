@@ -441,3 +441,4 @@ export {
 } from "./markers.js";
 
 export { boredomOf, type BoredomInput, type BoredomResult } from "./boredom.js";
+export { sadnessOf, type SadnessInput } from "./sadness.js";

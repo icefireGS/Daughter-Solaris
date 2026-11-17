@@ -490,6 +490,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
           loneliness: Number(event["loneliness"] ?? 0),
           security: Number(event["security"] ?? 0),
           boredom: Number(event["boredom"] ?? 0),
+          sadness: Number(event["sadness"] ?? 0),
           collapse: Number(event["collapse"] ?? 0),
           stamina: Number(event["stamina"] ?? 0),
           fullness: Number(event["fullness"] ?? 0),
@@ -516,6 +517,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
     ["loneliness", "孤独"],
     ["security", "安心"],
     ["boredom", "无聊"],
+    ["sadness", "伤心"],
     ["collapse", "崩溃"],
     ["stamina", "体力"],
     ["fullness", "饱腹"],
@@ -638,7 +640,7 @@ const PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>索拉里斯 · 状态</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --orange:#e8a45f; --red:#e06c6c; --purple:#b48ce8; }
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --pink:#e17aa8; --green:#5fd08a; --yellow:#e8c25f; --orange:#e8a45f; --red:#e06c6c; --purple:#b48ce8; --sadness:#8ea2d8; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
@@ -1196,6 +1198,7 @@ const THRESHOLDS = {
   irritation: [{ v: 0.7, label: '高提醒' }],
   loneliness: [{ v: 0.6, label: '高提醒' }],
   boredom: [{ v: 0.3, label: '提醒阈值' }],
+  sadness: [{ v: 0.5, label: '伤心偏高' }],
   collapse: [{ v: 0.8, label: '临界' }, { v: 1, label: '晕厥' }],
   stamina: [{ v: 0.2, label: '低' }],
   fullness: [{ v: 0.2, label: '饿' }],
@@ -1247,7 +1250,7 @@ function renderDetail(stat, h) {
   const lastX = x(n - 1);
   const lastY = y(last);
 
-  const color = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' }[stat.key] || 'var(--blue)';
+  const color = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', sadness: 'var(--sadness)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' }[stat.key] || 'var(--blue)';
   const change = stat.change >= 0 ? '+' + fixed(stat.change) : fixed(stat.change);
 
   const svg =
@@ -1277,7 +1280,7 @@ function renderHistory(h) {
       return;
     }
   }
-  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
+  const colors = { valence: 'var(--blue)', energy: 'var(--green)', anxiety: 'var(--red)', irritation: 'var(--red)', loneliness: 'var(--pink)', security: 'var(--green)', boredom: 'var(--purple)', sadness: 'var(--sadness)', collapse: 'var(--yellow)', stamina: 'var(--green)', fullness: 'var(--orange)', fatigue: 'var(--red)' };
   const visible = stats.filter(x => historyDim !== '' ? x.key === historyDim : historyGroup === 'all' || (historyGroup === 'body' ? BODY_KEYS.includes(x.key) : !BODY_KEYS.includes(x.key)));
   sparkSeries = {};
   for (const item of visible) sparkSeries[item.key] = { samples: h.samples || [], label: item.label };
@@ -1418,7 +1421,7 @@ const TOOLS_PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>索拉里斯 · 工具</title>
 <style>
-  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; --purple:#b48ce8; }
+  :root { color-scheme: dark; --bg:#0e1420; --card:#16203040; --line:#2a3a55; --text:#dce7f7; --dim:#7f93b3; --blue:#5b9dff; --green:#5fd08a; --yellow:#e8c25f; --red:#e06c6c; --purple:#b48ce8; --sadness:#8ea2d8; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
