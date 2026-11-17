@@ -116,7 +116,17 @@ daughter/ 下的运行数据
 log/
 memory/traces/
 room/diary、room/weekly、room/notes（junction，真实文件在 memory）
+standalone.json（明文凭据不进 tar）
 *.broken-*
+```
+
+凭据会以密文形式一起备份：
+
+```text
+daughter/credentials.enc
+→ standalone.json 的 AES-256-GCM 密文
+→ 和远程备份用同一把密钥
+→ 本地 tar 和远程 .enc 里都有
 ```
 
 ---
@@ -149,6 +159,15 @@ NapCat：D:\NapCat
 `scripts/restore.mjs` 需要从 `~/daughter/standalone.json` 读百度网盘 token。
 
 新电脑上先建目录并放一份 `standalone.json`（可以从密码管理器/旧机复制）。
+
+如果手里有本地 tar 或 `credentials.enc`，可以直接解出凭据：
+
+```powershell
+# 已从 tar 解出 daughter/ 到家里
+node scripts/credentials.mjs decrypt --to C:\Users\<新用户>\daughter\standalone.json --force
+```
+
+`credentials.enc` 和远程 `.enc` 用同一把 `daughter-backup-key.txt`；没有密钥同样解不开。
 
 里面是这台机器的**外部服务凭据**，不是人格数据：
 
