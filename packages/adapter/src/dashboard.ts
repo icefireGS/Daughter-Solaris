@@ -1176,6 +1176,21 @@ function countsLine(c) {
   return '<div class="hcounts">今天：评估 ' + (c.appraised || 0) + ' 次 · talked ' + (c.talked || 0) + ' · 叫醒 ' + (c.wake || 0) + ' 次 · 群投递 ' + (c.group || 0) + ' 批 · 无聊提示 ' + (c.bored || 0) + '</div>';
 }
 
+// 每个维度的关键阈值（和插件里的提醒/闸门对应）
+const THRESHOLDS = {
+  valence: [{ v: -0.1, label: '偏低提醒' }, { v: 0.6, label: '偏高提醒' }],
+  energy: [{ v: 0.3, label: '低' }, { v: 0.8, label: '高' }],
+  security: [{ v: 0.4, label: '低' }, { v: 0.85, label: '高' }],
+  anxiety: [{ v: 0.6, label: '高提醒' }],
+  irritation: [{ v: 0.7, label: '高提醒' }],
+  loneliness: [{ v: 0.6, label: '高提醒' }],
+  boredom: [{ v: 0.3, label: '提醒阈值' }],
+  collapse: [{ v: 0.8, label: '临界' }, { v: 1, label: '晕厥' }],
+  stamina: [{ v: 0.2, label: '低' }],
+  fullness: [{ v: 0.2, label: '饿' }],
+  fatigue: [{ v: 0.8, label: '疲惫' }],
+};
+
 function renderDetail(stat, h) {
   const W = 900, H = 280, L = 54, R = 24, T = 18, B = 40;
   const min = stat.key === 'valence' ? -1 : 0;
@@ -1194,6 +1209,15 @@ function renderDetail(stat, h) {
     const yy = y(value);
     grid += '<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) + '" stroke="#2a3a55" stroke-width="1" stroke-dasharray="2 4"/>';
     yLabels += '<text x="' + (L - 8) + '" y="' + (yy + 4).toFixed(1) + '" fill="#7f93b3" font-size="11" text-anchor="end">' + fixed(value) + '</text>';
+  }
+
+  let thresholdLines = '';
+  for (const threshold of THRESHOLDS[stat.key] || []) {
+    if (threshold.v < min || threshold.v > max) continue;
+    const yy = y(threshold.v);
+    thresholdLines +=
+      '<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) + '" stroke="#e8c25f" stroke-width="1" stroke-dasharray="6 4" opacity="0.7"/>' +
+      '<text x="' + (W - R - 4) + '" y="' + (yy - 4).toFixed(1) + '" fill="#e8c25f" font-size="11" text-anchor="end" opacity="0.9">' + threshold.label + ' ' + fixed(threshold.v) + '</text>';
   }
 
   let xLabels = '';
@@ -1217,7 +1241,7 @@ function renderDetail(stat, h) {
 
   const svg =
     '<div class="detail-chart"><svg id="detail-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
-    grid + yLabels + xLabels +
+    grid + yLabels + thresholdLines + xLabels +
     '<path d="' + area + '" fill="' + color + '" opacity="0.12"/>' +
     '<polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/>' +
     '<circle cx="' + lastX.toFixed(1) + '" cy="' + lastY.toFixed(1) + '" r="4" fill="' + color + '"/>' +
