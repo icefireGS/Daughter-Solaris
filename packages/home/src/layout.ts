@@ -29,8 +29,8 @@ export type HomeDirectory = (typeof HOME_DIRECTORIES)[number];
 export const HOME_PATHS = {
   core: "core.md",
   state: "state.json",
-  principles: "principles.md",
-  habits: "habits.md",
+  principles: "memory/principles.md",
+  habits: "memory/habits.md",
   character: "character.md",
   config: "solaris.toml",
   backupSettings: "backup.json",
