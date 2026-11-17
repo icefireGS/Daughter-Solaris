@@ -1975,11 +1975,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const before = sent[key];
       if (typeof value !== "number") continue;
       const delta = typeof before === "number" ? value - before : 0;
+      // 攒着的时候跨过阈值、发之前又回落的不报
+      if (Math.abs(delta) < EMOTION_THRESHOLD) continue;
       parts.push(label + " " + (delta >= 0 ? "+" : "") + delta.toFixed(2));
     }
     if (parts.length === 0) {
       pendingEmotions.clear();
       pendingSince = 0;
+      await writeFile(emotionSentFile, JSON.stringify({ ...current, at: now }), "utf8").catch(
+        () => undefined,
+      );
       return;
     }
 
