@@ -3949,16 +3949,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     const text =
       tier === 1
-        ? "（已经 " + info.idleHours.toFixed(1) + " 小时没做什么事，现在没人说话。找点事做做也行，做什么你自己定。）"
+        ? "（已经 " + info.idleHours.toFixed(1) + " 小时没做什么事，现在没人说话。）"
         : tier === 2
-          ? "（已经 " + heldHours.toFixed(1) + " 小时没事做了：没做什么事，也没人说话。可以找点事做做，做什么你自己定。）"
+          ? "（已经 " + heldHours.toFixed(1) + " 小时没事做了：没做什么事，也没人说话。）"
           : tier === 3
             ? "（从 " + hhmm(state.since) + " 到现在，" + heldHours.toFixed(1) +
               " 小时：没做什么事，没人说话。现在 " + hhmm(now) +
-              "，今天还剩 " + leftHours + " 小时。找点事做做也行，做什么你自己定。）"
+              "，今天还剩 " + leftHours + " 小时。）"
             : "（从 " + hhmm(state.since) + " 起，" + heldHours.toFixed(1) +
               " 小时了：没做什么事，没人说话。现在 " + hhmm(now) +
-              "，今天只剩 " + leftHours + " 小时。找点事做做也行，做什么你自己定。）";
+              "，今天只剩 " + leftHours + " 小时。）";
     const target = await resumeHer();
     if (target === undefined) return;
     markProactiveWake("boredom-nudge");
