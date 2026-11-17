@@ -32,6 +32,8 @@ export interface DashboardOptions {
   groups?: () => string[];
   /** 改写群白名单（会持久化）。 */
   setGroups?: (groups: string[]) => void;
+  /** 当前装配的人格段和状态段（只读，调试用）。 */
+  prompt?: () => { persona: string; state: string };
 }
 
 const readJson = (path: string): unknown => {
@@ -1644,6 +1646,17 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
         });
         return;
       }
+    }
+    if (url.pathname === "/api/prompt") {
+      try {
+        const body = JSON.stringify(options.prompt?.() ?? { persona: "", state: "" });
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(body);
+      } catch (error) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      }
+      return;
     }
     if (url.pathname === "/api/status") {
       try {

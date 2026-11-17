@@ -6105,6 +6105,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
       groups: () => [...allowedGroups],
       setGroups: (list: string[]) => setAllowedGroups(list),
+      prompt: () => ({
+        persona: personaCache ?? "",
+        state: statePromptSnapshot === "" ? buildStatePrompt() : statePromptSnapshot,
+      }),
       runtime: () => {
         const qqNow = bridge?.connected() ?? false;
         if (qqNow) lastQqConnectedAt = Date.now();
