@@ -96,7 +96,7 @@ import {
   ensurePerson,
   indexNewEvents,
   indexDocuments,
-  documentChunks,
+  listMemoryDocuments,
   readRumination,
   writeRumination,
   advanceRumination,
@@ -706,27 +706,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 坏行跳过
         }
       }
-      // room/、周记、日记也进候选：文档和向量索引用同一套 id
+      // memory 下所有 .md 进候选：文档和向量索引用同一套 id
       try {
-        const dirs: Array<[string, string]> = [
-          [joinPath(homeDir, "memory", "notes"), "notes"],
-          [joinPath(homeDir, "memory", "weekly"), "weekly"],
-          [joinPath(homeDir, "memory", "diary"), "diary"],
-        ];
-        for (const [dir, space] of dirs) {
-          for (const name of await readdir(dir).catch(() => [] as string[])) {
-            if (!name.endsWith(".md")) continue;
-            const text = await readFile(joinPath(dir, name), "utf8").catch(() => "");
-            if (text.trim() === "") continue;
-            const chunks = documentChunks(text);
-            for (const [index, chunk] of chunks.slice(0, 60).entries()) {
-              candidates.push({
-                id: space + ":" + name + ":" + index,
-                when: "",
-                text: chunk.slice(0, 300),
-              });
-            }
-          }
+        for (const doc of await listMemoryDocuments(nodeFileSystem, homeDir)) {
+          candidates.push({
+            id: doc.id,
+            when: "",
+            text: doc.text.slice(0, 300),
+          });
         }
       } catch {
         // 没有文档就算了

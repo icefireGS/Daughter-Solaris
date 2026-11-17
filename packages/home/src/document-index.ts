@@ -37,22 +37,33 @@ const fingerprint = (text: string): string => {
   return h.toString(16);
 };
 
-interface DocSource {
+export interface DocSource {
   id: string;
   text: string;
   docPath: string;
 }
 
-const collect = async (
+const visit = async (
   fs: FileSystemPort,
-  name: string,
-  space: string,
+  root: string,
+  relative: string,
   out: DocSource[],
 ): Promise<void> => {
-  if (!(await fs.exists(name))) return;
-  for (const entry of await fs.list(name)) {
-    if (entry.kind !== "file" || !entry.name.endsWith(".md")) continue;
-    const path = `${name}/${entry.name}`;
+  const dir = relative === "" ? root : `${root}/${relative}`;
+  let entries;
+  try {
+    entries = await fs.list(dir);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+    if (entry.kind === "directory") {
+      await visit(fs, root, child, out);
+      continue;
+    }
+    if (!entry.name.endsWith(".md")) continue;
+    const path = `${root}/${child}`;
     let text = "";
     try {
       text = await fs.readFile(path);
@@ -60,10 +71,20 @@ const collect = async (
       continue;
     }
     for (const [index, chunk] of documentChunks(text).slice(0, 60).entries()) {
-      out.push({ id: `${space}:${entry.name}:${index}`, text: chunk, docPath: path });
+      out.push({ id: `doc:${child}:${index}`, text: chunk, docPath: child });
     }
   }
 };
+
+/** memory 下所有 .md，索引和召回共用同一份清单。 */
+export async function listMemoryDocuments(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<DocSource[]> {
+  const out: DocSource[] = [];
+  await visit(fs, `${homeDir}/memory`, "", out);
+  return out;
+}
 
 export async function indexDocuments(
   fs: FileSystemPort,
@@ -73,10 +94,7 @@ export async function indexDocuments(
 ): Promise<DocIndexResult> {
   if (embedding === undefined || qdrant === undefined) return { pushed: 0, total: 0 };
 
-  const sources: DocSource[] = [];
-  await collect(fs, `${homeDir}/memory/notes`, "notes", sources);
-  await collect(fs, `${homeDir}/memory/weekly`, "weekly", sources);
-  await collect(fs, `${homeDir}/memory/diary`, "diary", sources);
+  const sources = await listMemoryDocuments(fs, homeDir);
 
   const manifestPath = `${homeDir}/memory/.doc-index.json`;
   let manifest: Record<string, string> = {};
