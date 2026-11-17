@@ -1809,6 +1809,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const severity = Math.max(0, Math.min(1, Math.abs(value - threshold) / span));
       active.push({ key, label, kind, value, since, severity });
     }
+    // 伤心是派生信号：愉悦低、精力低，且不是烦躁/焦虑压住的状态
+    const sadness = sadnessOf({
+      valence: Number(current.valence ?? 0),
+      energy: Number(current.energy ?? 0),
+      anxiety: Number(current.anxiety ?? 0),
+      irritation: Number(current.irritation ?? 0),
+      loneliness: Number(current.loneliness ?? 0),
+      security: Number(current.security ?? 0),
+    });
+    if (sadness >= 0.5) {
+      const since = moodAlertSince.get("sadness") ?? now;
+      moodAlertSince.set("sadness", since);
+      active.push({
+        key: "sadness",
+        label: "伤心",
+        kind: "high",
+        value: sadness,
+        since,
+        severity: Math.max(0, Math.min(1, (sadness - 0.5) / 0.5)),
+      });
+    } else {
+      moodAlertSince.delete("sadness");
+    }
     const persistent = active.filter((item) => now - item.since >= MOOD_PERSIST_MS);
     if (persistent.length === 0) return;
     const severity = Math.max(...persistent.map((item) => item.severity));
