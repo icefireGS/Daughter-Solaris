@@ -2,6 +2,68 @@
 
 这份文档的目标：**换一台新电脑，只看这份文档 + 备份文件，就能把她重建出来。**
 
+## 源码与接手开发
+
+```text
+仓库：git@github.com:icefireGS/Daughter-Solaris.git
+分支：main
+克隆：git clone git@github.com:icefireGS/Daughter-Solaris.git D:\Daughter-Solaris
+```
+
+没有 SSH key 就用 HTTPS：
+
+```powershell
+git clone https://github.com/icefireGS/Daughter-Solaris.git D:\Daughter-Solaris
+```
+
+### 代码地图
+
+```text
+packages/core/       人格、情绪机、关系、规则、能力档
+packages/home/       记忆、档案、日记、索引、备份、反思
+packages/adapter/    DSH 宿主插件：心跳、工具、dashboard、QQ 桥、自定义事件
+packages/port-qq/    OneBot v11 解析和 WebSocket 客户端
+packages/senses/     embedding / qdrant
+packages/plugins/    dsh-solaris bundle 和 cordis.patch.yml
+packages/runtime/    旧的独立运行时（DSH 路径基本不用）
+docs/                设计、API、备份还原、开发说明
+```
+
+### 接手先跑
+
+```powershell
+cd D:\Daughter-Solaris
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+期望：
+
+```text
+typecheck 无错误
+641 个测试通过
+build 成功
+```
+
+### 改完怎么生效
+
+```text
+插件热重载：DSH 里关一次 include:solaris-mind 再开
+或：pnpm reload:plugin
+改宿主级/作用域相关代码：重启 DSH
+```
+
+### 开发时不要提交
+
+```text
+standalone.json（含所有 key，已在 .gitignore）
+daughter-backup-key.txt
+~/.dsh/sessions/ 下的会话文件
+daughter/ 下的运行数据
+```
+
 ---
 
 ## 0. 先确认三样东西
@@ -86,7 +148,36 @@ NapCat：D:\NapCat
 
 `scripts/restore.mjs` 需要从 `~/daughter/standalone.json` 读百度网盘 token。
 
-新电脑上先建目录并放一份 `standalone.json`（可以从密码管理器/旧机复制），至少包含：
+新电脑上先建目录并放一份 `standalone.json`（可以从密码管理器/旧机复制）。
+
+里面是这台机器的**外部服务凭据**，不是人格数据：
+
+| 字段 | 用途 | 是否密钥 |
+|---|---|---|
+| `llm.baseUrl` / `llm.model` | 她自己的模型接口 | 否 |
+| `llm.apiKey` | DeepSeek API key | **是** |
+| `embedding.baseUrl` / `embedding.model` | 向量化（默认 BAAI/bge-m3） | 否 |
+| `embedding.apiKey` | SiliconFlow API key | **是** |
+| `qdrant.url` | 云端向量库地址 | 否 |
+| `qdrant.apiKey` | Qdrant API key | **是** |
+| `qdrant.collection` | 集合名，默认 `solaris_memory` | 否 |
+| `baidu.appId` / `appKey` / `secretKey` | 百度网盘应用 | **是** |
+| `baidu.accessToken` / `refreshToken` | 百度网盘授权 | **是** |
+| `baidu.remoteDir` | 远程备份目录，默认 `/apps/daughter-backup` | 否 |
+
+另外两组凭据不在这个文件里：
+
+```text
+QQ 的 ws url / token / selfId / fatherId
+→ packages/plugins/cordis.patch.yml 的 qq 段
+
+DSH 自己的模型 provider / API key
+→ ~/.dsh/profiles/<profile>/cordis.patch.yml
+```
+
+**这些 key 都不进 Git。** `standalone.json` 已在 `.gitignore`；恢复时从密码管理器或旧机单独拿。
+
+模板：
 
 ```json
 {
