@@ -110,6 +110,16 @@ export {
   type DemoteHabitResult,
 } from "./habits.js";
 
+export {
+  addImportant,
+  readImportant,
+  updateImportant,
+  demoteImportant,
+  type AddImportantResult,
+  type UpdateImportantResult,
+  type DemoteImportantResult,
+} from "./important.js";
+
 export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
 
 export {

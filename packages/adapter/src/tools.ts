@@ -17,10 +17,14 @@
  */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MAX_HABITS_IN_PROMPT } from "@daughter/core";
+import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
 import {
   addPrinciples,
   addHabits,
+  addImportant,
+  readImportant,
+  updateImportant,
+  demoteImportant,
   adjustPersonality,
   demoteHabit,
   updateHabit,
@@ -639,184 +643,97 @@ export async function registerHerTools(
     defineTool({
       name: "remember",
       description:
-        "把一条想长期记住的事写进原则清单。原则最多十条，永远在眼前；写满了要记新的，得先挑一条不太重要的降级（降级后还能靠 recall 想起）。",
+        "记东西，一个工具管三类：principle 原则（最多10条）/ habit 习惯（最多15条）/ important 重要的事（最多20条）。三条都每轮在眼前；满了要先 demote 一条。action=update 时按 match 改写。每条最多 50 字。",
       parameters: {
-        text: { type: "string", required: true, description: "要记住的那句话" },
-        demote: {
-          type: "string",
-          description: "原则满十条时必填：要降级的那条（原文/片段/序号）。不填就先别记。",
-        },
+        action: { type: "string", description: "add（默认）或 update" },
+        kind: { type: "string", required: true, description: "principle / habit / important" },
+        text: { type: "string", required: true, description: "要记的内容，最多 50 字" },
+        match: { type: "string", description: "update 时：改哪条（原文/片段/序号）" },
+        demote: { type: "string", description: "满了时：要降级的那条（原文/片段/序号）" },
       },
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
-        const text = String(args.text ?? "").trim().slice(0, 120);
+        const action = String(args.action ?? "add").trim() || "add";
+        const kind = String(args.kind ?? "").trim();
+        const text = String(args.text ?? "").trim().slice(0, 50);
         if (text === "") return { text: "没有要记的内容。" };
+        if (kind === "principle" || kind === "habit" || kind === "important") {
+          if (action === "update") {
+            const match = String(args.match ?? "").trim();
+            if (match === "") return { text: "update 要写 match：改哪一条。" };
+            const result =
+              kind === "principle"
+                ? await updatePrinciple(nodeFileSystem, homeDir, match, text)
+                : kind === "habit"
+                  ? await updateHabit(nodeFileSystem, homeDir, match, text)
+                  : await updateImportant(nodeFileSystem, homeDir, match, text);
+            if (result.updated === null) {
+              return {
+                text: ["没找到「" + match + "」这一条。", "现在的：", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n"),
+              };
+            }
+            if (kind === "habit") await extras.onHabitsChanged?.();
+            return { text: "改好了：\n旧：" + result.updated + "\n新：" + text };
+          }
 
-        const current = await readPrinciples(nodeFileSystem, homeDir);
-        const already = current.some(
-          (line) => line.replace(/（×d+）s*$/, "").replace(/s+/g, "") === text.replace(/s+/g, ""),
-        );
-
-        if (!already && current.length >= 10) {
           const demote = String(args.demote ?? "").trim();
-          if (demote === "") {
-            return {
-              text: [
-                "原则已经有十条了。",
-                "要记新的，先挑一条不那么重要的降级——降级之后还能想起，只是不总在眼前。",
-                "现在这十条：",
-                ...current.map((line, index) => `${index + 1}. ${line}`),
-                "想好了再调用 remember，把要降级的那条放进 demote。",
-              ].join("\n"),
-            };
+          if (kind === "principle") {
+            const current = await readPrinciples(nodeFileSystem, homeDir);
+            const already = current.some((line) => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "") === text.replace(/\s+/g, ""));
+            if (!already && current.length >= MAX_PRINCIPLES_IN_PROMPT) {
+              if (demote === "") {
+                return { text: ["原则已经有 " + MAX_PRINCIPLES_IN_PROMPT + " 条了。", "先挑一条降级，填在 demote：", ...current.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+              }
+              const result = await demotePrinciple(nodeFileSystem, homeDir, demote);
+              if (result.demoted === null) {
+                return { text: ["没找到「" + demote + "」。", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+              }
+              await addPrinciples(nodeFileSystem, homeDir, [text]);
+              return { text: "记住了：" + text + "\n（「" + result.demoted + "」降级了。）" };
+            }
+            await addPrinciples(nodeFileSystem, homeDir, [text]);
+            return { text: "记住了：" + text };
           }
 
-          const result = await demotePrinciple(nodeFileSystem, homeDir, demote);
-          if (result.demoted === null) {
-            return {
-              text: [
-                `没找到「${demote}」这一条。`,
-                "现在这十条：",
-                ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
-              ].join("\n"),
-            };
+          if (kind === "habit") {
+            const current = await readHabits(nodeFileSystem, homeDir);
+            const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+            const already = current.some((line) => bare(line) === bare(text));
+            if (!already && current.length >= MAX_HABITS_IN_PROMPT) {
+              if (demote === "") {
+                return { text: ["习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。", "先挑一条降级，填在 demote：", ...current.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+              }
+              const result = await demoteHabit(nodeFileSystem, homeDir, demote);
+              if (result.demoted === null) {
+                return { text: ["没找到「" + demote + "」。", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+              }
+              await addHabits(nodeFileSystem, homeDir, [text]);
+              await extras.onHabitsChanged?.();
+              return { text: "记住了：" + text + "\n（「" + result.demoted + "」降级了。）" };
+            }
+            await addHabits(nodeFileSystem, homeDir, [text]);
+            await extras.onHabitsChanged?.();
+            return { text: "记住了：" + text };
           }
-          await addPrinciples(nodeFileSystem, homeDir, [text]);
-          return { text: `记住了：${text}
-（「${result.demoted}」降级了，以后能想起，但不总在眼前。）` };
-        }
 
-        const added = await addPrinciples(nodeFileSystem, homeDir, [text]);
-        const overflow = added.demoted ?? [];
-        if (overflow.length > 0) {
-          return {
-            text: `记住了：${text}
-（原则超过十条，「${overflow.join("」「")}」自动降级了。）`,
-          };
-        }
-        return { text: `记住了：${text}` };
-      },
-    }),
-  );
-
-  registerWrapped(
-    defineTool({
-      name: "update_principle",
-      description:
-        "改写一条已经记下的原则：按原文/片段/序号找到它，换成新的说法。想法变了才用。",
-      parameters: {
-        match: { type: "string", required: true, description: "改哪条：原文、片段或序号" },
-        text: { type: "string", required: true, description: "新的写法" },
-      },
-      output: textOut,
-      execute: async (args: Record<string, unknown>) => {
-        const match = String(args.match ?? "").trim();
-        const text = String(args.text ?? "").trim();
-        if (match === "" || text === "") return { text: "要写清改哪条、改成什么。" };
-        const result = await updatePrinciple(nodeFileSystem, homeDir, match, text);
-        if (result.updated === null) {
-          return {
-            text: [
-              `没找到「${match}」这一条。`,
-              "现在的原则：",
-              ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
-            ].join("\n"),
-          };
-        }
-        return { text: `改好了：\n旧：${result.updated}\n新：${result.replacement}` };
-      },
-    }),
-  );
-
-  registerWrapped(
-    defineTool({
-      name: "remember_habit",
-      description:
-        "把一条自己养成的习惯写进「我的习惯」。最多 " + MAX_HABITS_IN_PROMPT + " 条，永远在眼前；写满了要记新的，得先挑一条降级（降级后还能靠 recall 想起）。",
-      parameters: {
-        text: { type: "string", required: true, description: "习惯（第一人称，一句话）" },
-        demote: {
-          type: "string",
-          description: "习惯满 " + MAX_HABITS_IN_PROMPT + " 条时必填：要降级的那条（原文/片段/序号）",
-        },
-      },
-      output: textOut,
-      execute: async (args: Record<string, unknown>) => {
-        const text = String(args.text ?? "").trim().slice(0, 120);
-        if (text === "") return { text: "没有要记的习惯。" };
-        const current = await readHabits(nodeFileSystem, homeDir);
-        const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
-        const already = current.some((line) => bare(line) === bare(text));
-
-        if (!already && current.length >= MAX_HABITS_IN_PROMPT) {
-          const demote = String(args.demote ?? "").trim();
-          if (demote === "") {
-            return {
-              text: [
-                "习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。",
-                "要记新的，先挑一条不那么重要的降级——降级之后还能想起，只是不总在眼前。",
-                "现在这些：",
-                ...current.map((line, index) => `${index + 1}. ${line}`),
-                "想好了再调用 remember_habit，把要降级的那条放进 demote。",
-              ].join("\n"),
-            };
+          const current = await readImportant(nodeFileSystem, homeDir);
+          const bare = (line: string): string => line.replace(/（×\d+）\s*$/, "").replace(/\s+/g, "");
+          const already = current.some((line) => bare(line) === bare(text));
+          if (!already && current.length >= MAX_IMPORTANT_IN_PROMPT) {
+            if (demote === "") {
+              return { text: ["重要的事已经有 " + MAX_IMPORTANT_IN_PROMPT + " 条了。", "先挑一条降级，填在 demote：", ...current.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+            }
+            const result = await demoteImportant(nodeFileSystem, homeDir, demote);
+            if (result.demoted === null) {
+              return { text: ["没找到「" + demote + "」。", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
+            }
+            await addImportant(nodeFileSystem, homeDir, [text]);
+            return { text: "记住了：" + text + "\n（「" + result.demoted + "」降级了。）" };
           }
-          const result = await demoteHabit(nodeFileSystem, homeDir, demote);
-          if (result.demoted === null) {
-            return {
-              text: [
-                `没找到「${demote}」这一条。`,
-                "现在这些：",
-                ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
-              ].join("\n"),
-            };
-          }
-          await addHabits(nodeFileSystem, homeDir, [text]);
-          await extras.onHabitsChanged?.();
-          return {
-            text: `记住了：${text}
-（「${result.demoted}」降级了，以后能想起，但不总在眼前。）`,
-          };
+          await addImportant(nodeFileSystem, homeDir, [text]);
+          return { text: "记住了：" + text };
         }
-
-        const added = await addHabits(nodeFileSystem, homeDir, [text]);
-        if (added.full === true) {
-          return {
-            text: "习惯已经有 " + MAX_HABITS_IN_PROMPT + " 条了。先自己挑一条不重要的降级，再记新的。",
-          };
-        }
-        await extras.onHabitsChanged?.();
-        return { text: `记住了：${text}` };
-      },
-    }),
-  );
-
-  registerWrapped(
-    defineTool({
-      name: "update_habit",
-      description:
-        "改写一条已经记下的习惯：按原文/片段/序号找到它，换成新的说法。习惯变了才用。",
-      parameters: {
-        match: { type: "string", required: true, description: "改哪条：原文、片段或序号" },
-        text: { type: "string", required: true, description: "新的写法（第一人称）" },
-      },
-      output: textOut,
-      execute: async (args: Record<string, unknown>) => {
-        const match = String(args.match ?? "").trim();
-        const text = String(args.text ?? "").trim();
-        if (match === "" || text === "") return { text: "要写清改哪条、改成什么。" };
-        const result = await updateHabit(nodeFileSystem, homeDir, match, text);
-        if (result.updated === null) {
-          return {
-            text: [
-              `没找到「${match}」这一条。`,
-              "现在的习惯：",
-              ...result.candidates.map((line, index) => `${index + 1}. ${line}`),
-            ].join("\n"),
-          };
-        }
-        await extras.onHabitsChanged?.();
-        return { text: `改好了：\n旧：${result.updated}\n新：${result.replacement}` };
+        return { text: "kind 要是 principle / habit / important。" };
       },
     }),
   );

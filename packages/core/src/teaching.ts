@@ -96,6 +96,8 @@ export function principlesForPrompt(
 
 /** 她养成的习惯，最多带 15 条进提示词。 */
 export const MAX_HABITS_IN_PROMPT = 15;
+/** 重要的事：每轮都在，最多 20 条。 */
+export const MAX_IMPORTANT_IN_PROMPT = 20;
 
 /** 从 habits.md 里读出来。和原则一样，只认 `- ` 开头的行。 */
 export function parseHabits(markdown: string): string[] {

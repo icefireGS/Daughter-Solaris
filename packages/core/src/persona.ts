@@ -125,6 +125,8 @@ export interface PersonaInput {
   hunger?: string;
   /** 说话的样子（style.md）。给样本，不给形容词。 */
   style?: string;
+  /** 每轮都在的重要的事。 */
+  important?: readonly string[];
   /**
    * 人设总字数上限。超了从**最不重要的块**开始砍，核永远不砍。
    * 每轮都在付这个成本——这是淋雨家那句注入层必须极短的落地。
@@ -164,7 +166,7 @@ export function renderPersona(input: PersonaInput): string {
     "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
     "我手边一直有工具，而且一直都在：",
     "  记忆：recall 翻账本；read_diary 翻日记",
-    "  原则和习惯：remember / remember_habit 记；update_principle / update_habit 改",
+    "  记忆：remember(kind=principle / habit / important) 记和改；每条最多 50 字",
     "  说话和图片：qq_reply 发话；send_image / send_sticker 发图；list_stickers / save_sticker 管表情库",
     "  网络和看：web_search / web_fetch 上网；look_bili 看 B站；observe 看爸此刻在用什么",
     "  群和好友：group_appraise 回群前评估；accept_friend / reject_friend 处理好友请求",
@@ -185,6 +187,13 @@ export function renderPersona(input: PersonaInput): string {
     "没弄明白的事：想弄明白什么用 wonder；真的弄明白了用 resolve_question 结掉，答案可以一起记下。",
   ].join("\n");
   blocks.push({ text: bodyFacts, drop: 1 });
+
+  if ((input.important ?? []).length > 0) {
+    blocks.push({
+      text: ["我记着的重要的事：", ...(input.important ?? []).map((text, index) => `${index + 1}. ${text}`)].join("\n"),
+      drop: 1,
+    });
+  }
 
   // 原则：固定条数、每轮都在，不跟别的记忆抢预算
   if ((input.principles ?? []).length > 0) {
@@ -416,7 +425,7 @@ export function renderPersona(input: PersonaInput): string {
   }
 
   // 超预算就从最不重要的块开始砍——**核永远不砍**（drop 0）
-  const maxChars = input.maxChars ?? 6000;
+  const maxChars = input.maxChars ?? 7000;
   let kept = blocks;
   const size = (list: Array<{ text: string }>): number =>
     list.reduce((sum, block) => sum + block.text.length + 2, 0);

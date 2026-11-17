@@ -41,6 +41,7 @@ export const HOME_PATHS = {
   dreams: "memory/dreams",
   style: "style.md",
   diary: "memory/diary",
+  important: "important.md",
   stopped: "stopped.json",
   backupLedger: "log/backup.ndjson",
   toolDenials: "log/tool-denials.ndjson",
