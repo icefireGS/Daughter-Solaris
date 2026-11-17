@@ -704,6 +704,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 坏行跳过
         }
       }
+      // room/ 下的笔记也进候选：她自己写的经验/约定，检索到就想起
+      try {
+        const roomDir = joinPath(homeDir, "room");
+        for (const name of await readdir(roomDir)) {
+          if (!name.endsWith(".md")) continue;
+          const file = joinPath(roomDir, name);
+          const info = await stat(file).catch(() => null);
+          const text = await readFile(file, "utf8").catch(() => "");
+          if (text.trim() === "") continue;
+          const chunks: string[] = [];
+          let current = "";
+          for (const line of text.split("\n")) {
+            if (line.startsWith("#")) continue;
+            if (current.length + line.length > 260 && current !== "") {
+              chunks.push(current.trim());
+              current = "";
+            }
+            current += line + " ";
+          }
+          if (current.trim() !== "") chunks.push(current.trim());
+          for (const [index, chunk] of chunks.slice(0, 40).entries()) {
+            candidates.push({
+              id: "room:" + name + ":" + index,
+              when: info === null ? "" : new Date(info.mtimeMs).toISOString(),
+              text: chunk.slice(0, 260),
+            });
+          }
+        }
+      } catch {
+        // 没有 room 笔记就算了
+      }
       let embedding: unknown;
       try {
         const cfg = JSON.parse(await readFile(joinPath(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^\uFEFF/, "")));
