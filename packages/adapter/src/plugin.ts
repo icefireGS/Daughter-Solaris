@@ -671,6 +671,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         minutes: totalMinutes,
         appliedMinutes: Number(((until - startedAt) / 60_000).toFixed(2)),
       });
+      resetBoredomIdle();
       await notifyWake("rest", "（小憩醒了。休息了 " + totalMinutes + " 分钟。）").catch(() => undefined);
       return;
     }
@@ -2277,8 +2278,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     while (actionTimes.length > 0 && now - (actionTimes[0] ?? now) > 2 * 3_600_000) actionTimes.shift();
   };
 
+  /** 睡醒不算“闲着”：把无聊的空闲基线挪到醒来的时刻。 */
+  const resetBoredomIdle = (): void => {
+    lastActionAt = Date.now();
+    void writeFile(lastActionFile, String(lastActionAt), "utf8").catch(() => undefined);
+    actionTimes.length = 0;
+  };
+
   const boredomNow = async (): Promise<{ value: number; energy: number; fatigue: number; anxiety: number; idleHours: number }> => {
     const emotion = await readEmotion(nodeFileSystem, homeDir, new Date());
+    const collapseNow = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (isFixedSleep() || (collapseNow !== null && collapseNow.sleepUntil > Date.now())) {
+      return { value: 0, energy: emotion.energy, fatigue: 0, anxiety: emotion.anxiety, idleHours: 0 };
+    }
     let fatigue = 0;
     try {
       const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
@@ -4491,6 +4503,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       if (!done) {
+        resetBoredomIdle();
         await writeFile(woke, "1", "utf8").catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
