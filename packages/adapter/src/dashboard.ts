@@ -362,7 +362,14 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     const lines = readFileSync(join(home, "memory", ".index-done"), "utf8")
       .split("\n")
       .filter((line) => line.trim() !== "").length;
-    indexTotal = Math.max(indexTotal, lines);
+    let docTotal = 0;
+    try {
+      const manifest = JSON.parse(readFileSync(join(home, "memory", ".doc-index.json"), "utf8")) as Record<string, unknown>;
+      docTotal = Object.keys(manifest).length;
+    } catch {
+      docTotal = 0;
+    }
+    indexTotal = Math.max(indexTotal, lines + docTotal);
   } catch {
     // 没有索引清单就沿用日志里的数
   }

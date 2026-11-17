@@ -95,6 +95,8 @@ import {
   tickLife,
   ensurePerson,
   indexNewEvents,
+  indexDocuments,
+  documentChunks,
   readRumination,
   writeRumination,
   advanceRumination,
@@ -704,36 +706,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 坏行跳过
         }
       }
-      // room/ 下的笔记也进候选：她自己写的经验/约定，检索到就想起
+      // room/、周记、日记也进候选：文档和向量索引用同一套 id
       try {
-        const roomDir = joinPath(homeDir, "room");
-        for (const name of await readdir(roomDir)) {
-          if (!name.endsWith(".md")) continue;
-          const file = joinPath(roomDir, name);
-          const info = await stat(file).catch(() => null);
-          const text = await readFile(file, "utf8").catch(() => "");
-          if (text.trim() === "") continue;
-          const chunks: string[] = [];
-          let current = "";
-          for (const line of text.split("\n")) {
-            if (line.startsWith("#")) continue;
-            if (current.length + line.length > 260 && current !== "") {
-              chunks.push(current.trim());
-              current = "";
+        const dirs: Array<[string, string]> = [
+          [joinPath(homeDir, "room"), "room"],
+          [joinPath(homeDir, "room", "weekly"), "weekly"],
+          [joinPath(homeDir, "diary"), "diary"],
+        ];
+        for (const [dir, space] of dirs) {
+          for (const name of await readdir(dir).catch(() => [] as string[])) {
+            if (!name.endsWith(".md")) continue;
+            const text = await readFile(joinPath(dir, name), "utf8").catch(() => "");
+            if (text.trim() === "") continue;
+            const chunks = documentChunks(text);
+            for (const [index, chunk] of chunks.slice(0, 60).entries()) {
+              candidates.push({
+                id: space + ":" + name + ":" + index,
+                when: "",
+                text: chunk.slice(0, 300),
+              });
             }
-            current += line + " ";
-          }
-          if (current.trim() !== "") chunks.push(current.trim());
-          for (const [index, chunk] of chunks.slice(0, 40).entries()) {
-            candidates.push({
-              id: "room:" + name + ":" + index,
-              when: info === null ? "" : new Date(info.mtimeMs).toISOString(),
-              text: chunk.slice(0, 260),
-            });
           }
         }
       } catch {
-        // 没有 room 笔记就算了
+        // 没有文档就算了
       }
       let embedding: unknown;
       try {
@@ -4579,6 +4575,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "memory-indexed",
           pushed: result.pushed,
           total: result.total,
+        });
+      }
+      const docs = await indexDocuments(nodeFileSystem, homeDir, cfg.embedding as never, cfg.qdrant as never);
+      if (docs.pushed > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "memory-indexed-docs",
+          pushed: docs.pushed,
+          total: docs.total,
         });
       }
     } catch (error) {
