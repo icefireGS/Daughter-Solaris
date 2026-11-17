@@ -824,6 +824,7 @@ const PAGE = `<!DOCTYPE html>
           <option value="loneliness">孤独</option>
           <option value="security">安心</option>
           <option value="boredom">无聊</option>
+          <option value="sadness">伤心</option>
           <option value="collapse">崩溃</option>
         </optgroup>
         <optgroup label="身体">
