@@ -402,6 +402,16 @@ export async function registerHerTools(
 ): Promise<void> {
   const defineTool = await loadDefineTool();
   const rawRegister = host.register.bind(host);
+  /** 这些工具自己报告结果（失败不抛异常，而是返回 ok:false）。 */
+  const SELF_REPORT_OUTCOME = new Set([
+    "qq_reply",
+    "save_sticker",
+    "send_sticker",
+    "observe",
+    "take_rest",
+    "custom_event",
+  ]);
+
   const registerWrapped = (definition: unknown): unknown => {
     const def = definition as { name?: string; execute?: (...args: unknown[]) => unknown };
     const name = typeof def.name === "string" ? def.name : "";
@@ -409,7 +419,16 @@ export async function registerHerTools(
     if (name !== "" && typeof execute === "function") {
       def.execute = async (...args: unknown[]) => {
         extras.onToolCall?.(name);
-        return execute(...args);
+        try {
+          const result = await execute(...args);
+          if (!SELF_REPORT_OUTCOME.has(name)) extras.onActionOutcome?.(name, "ok", {});
+          return result;
+        } catch (error) {
+          if (!SELF_REPORT_OUTCOME.has(name)) {
+            extras.onActionOutcome?.(name, "failed", { reason: String(error).slice(0, 120) });
+          }
+          throw error;
+        }
       };
     }
     return rawRegister(definition);
@@ -1538,10 +1557,20 @@ export async function registerHerTools(
     );
   }
 
+  /**
+   * 关系统一成 `是……于`。
+   *
+   * 以前按 8 个字硬截，她写“爸的姐姐，我的亲属甲”会被截成
+   * “是爸的姐姐，就于”，显示出来就是断句。现在：
+   *   · 去掉开头多余的「是」和结尾的「于」，避免「是是…」
+   *   · 不再硬截，整句保留
+   *   · 只留 24 字防止写成一段话
+   */
   const relationWord = (rel: string): string => {
-    const clean = rel.trim().slice(0, 8);
+    let clean = rel.trim().slice(0, 24);
     if (clean === "") return "";
-    if (clean.startsWith("是") && clean.endsWith("于")) return clean;
+    clean = clean.replace(/^是+/, "").replace(/于+$/, "").trim();
+    if (clean === "") return "";
     return `是${clean}于`;
   };
 
@@ -1619,8 +1648,9 @@ export async function registerHerTools(
         if (action === "relation") {
           if (value === "" || target === undefined) return { text: "要写清是什么关系。" };
           const rel = relationWord(value);
+          if (rel === "") return { text: "关系里只有「是/于」，再写具体一点。" };
           await addRelation(nodeFileSystem, homeDir, target.id, { rel, to: "entity:self" });
-          return { text: `认下了：他/她是${value.replace(/^是/, "").replace(/于$/, "")}。` };
+          return { text: `认下了：他/她是${rel.replace(/^是/, "").replace(/于$/, "")}。` };
         }
         if (action === "drop") {
           if (target === undefined) return { text: `档案里没有「${who}」。` };

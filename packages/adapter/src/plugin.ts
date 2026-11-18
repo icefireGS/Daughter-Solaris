@@ -2374,6 +2374,56 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return { value, energy: emotion.energy, fatigue, anxiety: emotion.anxiety, idleHours };
   };
 
+  /** 调工具的体力成本：重活多花，轻活几乎不花，休息不花。 */
+  const TOOL_BODY_COST: Record<string, { stamina: number; fatigue: number; energy: number }> = {
+    draw_code: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    draw_child: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    draw_mermaid: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    send_image: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    web_search: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    web_fetch: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    observe: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    look_bili: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
+    recall: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    read_diary: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    qq_reply: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    save_sticker: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    send_sticker: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    custom_event: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    wonder: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    resolve_question: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    group_appraise: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    feel: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    adjust_personality: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    edit_profile: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    lookup_person: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    list_skills: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    use_skill: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    install_skill: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    accept_friend: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    reject_friend: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    set_image_receiving: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
+    remember: { stamina: 0, fatigue: 0, energy: 0 },
+    want: { stamina: 0, fatigue: 0, energy: 0 },
+    list_stickers: { stamina: 0, fatigue: 0, energy: 0 },
+    take_rest: { stamina: 0, fatigue: 0, energy: 0 },
+  };
+
+  const applyToolBodyCost = async (tool: string, outcome: "ok" | "failed"): Promise<void> => {
+    const cost = TOOL_BODY_COST[tool];
+    if (cost === undefined || (cost.stamina === 0 && cost.fatigue === 0 && cost.energy === 0)) return;
+    const failedExtra = outcome === "failed" ? 0.002 : 0;
+    await adjustBody(
+      nodeFileSystem,
+      homeDir,
+      { stamina: -cost.stamina, fatigue: cost.fatigue + failedExtra },
+      new Date(),
+    ).catch(() => undefined);
+    if (cost.energy > 0) {
+      await applyEmotionDeltas({ energy: -cost.energy });
+    }
+  };
+
   const onActionOutcome = (
     tool: string,
     outcome: "ok" | "failed",
@@ -2421,8 +2471,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             irritation: 0.03 * penaltyScale,
             anxiety: 0.02 * penaltyScale,
           });
+          await applyToolBodyCost(tool, "failed");
           return;
         }
+        await applyToolBodyCost(tool, "ok");
         markAction();
         actionFailures.length = 0;
         const rewarded = ["remember", "want", "edit_profile", "send_sticker", "save_sticker"];
