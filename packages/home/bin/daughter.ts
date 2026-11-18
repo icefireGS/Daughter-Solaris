@@ -35,7 +35,7 @@ import {
   runBackup,
   verifyBackup,
 } from "../src/index.js";
-import { addFatherQq, evaluatePromotion } from "@daughter/core";
+import { addFatherQq, evaluatePromotion, fatherAccountsOf } from "@daughter/core";
 import type { CapabilityTier } from "@daughter/contracts";
 
 const HELP = `daughter —— 她的家
@@ -422,13 +422,13 @@ async function main(): Promise<number> {
         }
         const next = addFatherQq(bindings, parsed.extra);
         await writeBindings(nodeFileSystem, parsed.dir, next);
-        console.log("父亲的 QQ：" + next.father.qq.join("、"));
+        console.log("父亲的 QQ：" + (fatherAccountsOf(next, "qq").join("、") || "（还没绑）"));
         console.log("这个号从此在这个通道上就是爸。她不用验证，她认得。");
         return 0;
       }
 
       console.log("父亲（本地）  " + (bindings.father.local ? "是" : "否"));
-      console.log("父亲（QQ）    " + (bindings.father.qq.join("、") || "（还没绑）"));
+      console.log("父亲（QQ）    " + (fatherAccountsOf(bindings, "qq").join("、") || "（还没绑）"));
       console.log("熟人          " + (Object.keys(bindings.acquaintances).join("、") || "（没有）"));
       return 0;
     }

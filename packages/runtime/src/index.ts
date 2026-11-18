@@ -43,6 +43,7 @@ import {
   extractUse,
   parseRecallTarget,
   stripMarkers,
+  fatherAccountsOf,
 } from "@daughter/core";
 import { readSkill } from "@daughter/home";
 import { freemem, totalmem } from "node:os";
@@ -263,7 +264,7 @@ export async function startRuntime(
   });
   const stickers = await listStickers(fs, homeDir);
   const bindings = await readBindings(fs, homeDir);
-  const fatherQq = bindings.father.qq[0];
+  const fatherQq = fatherAccountsOf(bindings, "qq")[0];
 
   // 她有账号就用她自己的（cookie 只在本机）；没有就匿名
   const biliCookie = loadCookie(`${homeDir}/bili-cookie.json`);

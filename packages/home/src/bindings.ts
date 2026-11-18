@@ -34,12 +34,23 @@ export async function readBindings(
     throw new BindingsError(`${path} 不是合法 JSON。绑定表坏了，先修好它。`);
   }
 
-  const value = parsed as Partial<Bindings>;
+  // v1 的 father.qq 在内存里迁移成 v2 的 accounts；写回时落 v2
+  const value = parsed as {
+    father?: { local?: unknown; accounts?: unknown; qq?: unknown };
+    acquaintances?: unknown;
+  };
+  const rawAccounts = Array.isArray(value.father?.accounts)
+    ? value.father.accounts.filter((item): item is string => typeof item === "string")
+    : Array.isArray(value.father?.qq)
+      ? value.father.qq
+          .filter((item): item is string => typeof item === "string")
+          .map((qq) => `qq:${qq}`)
+      : [];
   return {
-    v: 1,
+    v: 2,
     father: {
       local: value.father?.local !== false,
-      qq: Array.isArray(value.father?.qq) ? value.father.qq.filter((x): x is string => typeof x === "string") : [],
+      accounts: [...new Set(rawAccounts.map((item) => item.trim()).filter((item) => item !== ""))],
     },
     acquaintances:
       typeof value.acquaintances === "object" && value.acquaintances !== null
@@ -65,6 +76,25 @@ export async function writeBindings(
     homePath(homeDir, HOME_PATHS.bindings),
     `${JSON.stringify(bindings, null, 2)}\n`,
   );
+}
+
+/** 旧绑定表落盘成 v2；已经是 v2 就什么都不做。返回是否改过。 */
+export async function migrateBindingsFile(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<boolean> {
+  const path = homePath(homeDir, HOME_PATHS.bindings);
+  if (!(await fs.exists(path))) return false;
+  let raw: { father?: { accounts?: unknown } } = {};
+  try {
+    raw = JSON.parse(await fs.readFile(path)) as typeof raw;
+  } catch {
+    return false;
+  }
+  if (Array.isArray(raw.father?.accounts)) return false;
+  const bindings = await readBindings(fs, homeDir);
+  await writeBindings(fs, homeDir, bindings);
+  return true;
 }
 
 /** 一次登录检查：这个通道上的这个人，她该当成谁。 */

@@ -458,12 +458,18 @@ export async function registerHerTools(
         const person =
           resolveByName(people, query) ??
           people.find((item) => item.identity?.qq === query) ??
+          people.find((item) =>
+            (item.accounts ?? []).some((account) => account.id === query || `${account.platform}:${account.id}` === query),
+          ) ??
           people.find((item) => item.names.some((name) => name.includes(query)));
         const parts: string[] = [];
         if (person !== undefined) {
           const relations = person.relations ?? [];
+          const accountText = (person.accounts ?? [])
+            .map((account) => `${account.platform === "qq" ? "QQ" : account.platform === "wechat" ? "微信" : account.platform} ${account.id}`)
+            .join("、");
           const lines = [
-            `记忆里的人：${person.preferred ?? person.names[0] ?? query}${person.identity?.qq === undefined ? "" : `（QQ ${person.identity.qq}）`}`,
+            `记忆里的人：${person.preferred ?? person.names[0] ?? query}${accountText === "" ? "" : `（${accountText}）`}`,
           ];
           if (person.names.length > 1) lines.push(`叫过的名字：${person.names.join("、")}`);
           if (relations.length > 0) lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
@@ -1568,7 +1574,10 @@ export async function registerHerTools(
         const entities = await readEntities(nodeFileSystem, homeDir);
         const find = (name: string) =>
           resolveByName(entities, name) ??
-          entities.find((entity) => String(entity.identity?.qq ?? "") === name);
+          entities.find((entity) => String(entity.identity?.qq ?? "") === name) ??
+          entities.find((entity) =>
+            (entity.accounts ?? []).some((account) => account.id === name || `${account.platform}:${account.id}` === name),
+          );
         const label = (entity: Entity) => entity.preferred ?? entity.names[0] ?? entity.id;
 
         if (action === "person") {

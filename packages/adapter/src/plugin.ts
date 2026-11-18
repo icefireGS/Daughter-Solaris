@@ -15,6 +15,7 @@ import {
   wakeThreshold,
   boredomOf,
   sadnessOf,
+  fatherAccountsOf,
   type PersonaPerson,
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
@@ -74,11 +75,13 @@ import {
   readWarmth,
   warmthForUser,
   readEntities,
+  migrateEntityAccounts,
   readPending,
   writePending,
   clearPending,
   isExpired as pendingExpired,
   readBindings,
+  migrateBindingsFile,
   readPrinciples,
   readHabits,
   readImportant,
@@ -374,6 +377,28 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // DSH 是窗口，不是她的身体。
   // reflect（默认）：只把她的近况读进来，**不跑循环、不连 QQ、不写她的家**。
+  // P0 迁移：旧 identity.qq → accounts[]，旧绑定表 v1 → v2。幂等。
+  void migrateEntityAccounts(nodeFileSystem, homeDir)
+    .then((count) => {
+      if (count > 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "entities-migrated-accounts",
+          count,
+        });
+      }
+    })
+    .catch(() => undefined);
+  void migrateBindingsFile(nodeFileSystem, homeDir)
+    .then((changed) => {
+      if (changed) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "bindings-migrated-v2",
+        });
+      }
+    })
+    .catch(() => undefined);
   appendLog(homeDir, "host.ndjson", {
     ts: new Date().toISOString(),
     event: "plugin-apply",
@@ -6329,7 +6354,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const backfill = async (): Promise<void> => {
     if (qqHandle === null) return;
     const bindings = await readBindings(nodeFileSystem, homeDir);
-    const fatherQq = bindings.father.qq[0];
+    const fatherQq = fatherAccountsOf(bindings, "qq")[0];
     if (fatherQq === undefined) return;
 
     const since = await lastInboundAt(nodeFileSystem, homeDir);
@@ -6380,7 +6405,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (port === null) return;
 
     const bindings = await readBindings(nodeFileSystem, homeDir);
-    const fatherQq = bindings.father.qq[0];
+    const fatherQq = fatherAccountsOf(bindings, "qq")[0];
     if (fatherQq === undefined) return;
 
     // 每天给"想要"催老一次

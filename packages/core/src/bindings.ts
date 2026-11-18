@@ -6,26 +6,49 @@
  *
  * 她做的不是"验证你是谁"。她做的是**认得**：
  * 这个通道上的这个号，是出生时就绑好的那个人。
+ *
+ * v2：一个平台账号写成 `channel:id`（qq:123 / wechat:wxid_xxx），
+ * 同一个人可以绑多个平台。v1 的 father.qq 由 home 的读入层迁移。
  */
 
-export type Channel = "local" | "qq";
+export type Channel = "local" | "qq" | "wechat";
+
+/** `channel:id`，例如 qq:700003 / wechat:wxid_abc。 */
+export type AccountKey = string;
+
+export interface FatherBindings {
+  local: boolean;
+  /** `channel:id` 列表。 */
+  accounts: AccountKey[];
+}
 
 export interface Bindings {
-  v: 1;
-  /** 父亲。本地通道默认算，QQ 号要显式绑。 */
-  father: {
-    local: boolean;
-    qq: string[];
-  };
-  /** 熟人：`qq:123456` → 关系库里的 person-id。 */
+  v: 2;
+  /** 父亲。本地通道默认算，外部账号要显式绑。 */
+  father: FatherBindings;
+  /** 熟人：`channel:id` → 关系库里的 person-id。 */
   acquaintances: Record<string, string>;
 }
 
 export const EMPTY_BINDINGS: Bindings = {
-  v: 1,
-  father: { local: true, qq: [] },
+  v: 2,
+  father: { local: true, accounts: [] },
   acquaintances: {},
 };
+
+export const accountKey = (channel: Channel, externalId: string): AccountKey =>
+  `${channel}:${externalId.trim()}`;
+
+/** 拆 `channel:id`；没有冒号就当 qq（兼容旧数据）。 */
+export function parseAccountKey(key: string): { channel: Channel; id: string } | null {
+  const at = key.indexOf(":");
+  if (at <= 0) return null;
+  const channel = key.slice(0, at);
+  const id = key.slice(at + 1);
+  if (channel !== "local" && channel !== "qq" && channel !== "wechat") return null;
+  if (id.trim() === "") return null;
+  return { channel, id };
+}
 
 export type ResolvedRole =
   | { role: "father" }
@@ -45,9 +68,11 @@ export function resolveRole(
   const id = externalId?.trim() ?? "";
   if (id === "") return { role: "stranger" };
 
-  if (bindings.father.qq.includes(id)) return { role: "father" };
+  if (bindings.father.accounts.includes(accountKey(channel, id))) {
+    return { role: "father" };
+  }
 
-  const personId = bindings.acquaintances[`${channel}:${id}`];
+  const personId = bindings.acquaintances[accountKey(channel, id)];
   if (personId !== undefined && personId.trim() !== "") {
     return { role: "acquaintance", personId };
   }
@@ -64,24 +89,25 @@ export interface BindingProblem {
 export function inspectBindings(bindings: Bindings): BindingProblem[] {
   const problems: BindingProblem[] = [];
 
-  if (!Array.isArray(bindings.father.qq)) {
-    problems.push({ path: "father.qq", message: "必须是数组" });
+  if (!Array.isArray(bindings.father.accounts)) {
+    problems.push({ path: "father.accounts", message: "必须是数组" });
   } else {
     const seen = new Set<string>();
-    for (const qq of bindings.father.qq) {
-      if (!/^\d{5,12}$/.test(qq)) {
-        problems.push({ path: "father.qq", message: `不是合法 QQ 号：${qq}` });
+    for (const key of bindings.father.accounts) {
+      const parsed = parseAccountKey(key);
+      if (parsed === null) {
+        problems.push({ path: "father.accounts", message: `不是合法账号：${key}` });
+      } else if (parsed.channel === "qq" && !/^\d{5,12}$/.test(parsed.id)) {
+        problems.push({ path: "father.accounts", message: `不是合法 QQ 号：${key}` });
       }
-      if (seen.has(qq)) {
-        problems.push({ path: "father.qq", message: `重复：${qq}` });
-      }
-      seen.add(qq);
+      if (seen.has(key)) problems.push({ path: "father.accounts", message: `重复：${key}` });
+      seen.add(key);
     }
   }
 
   for (const [key, personId] of Object.entries(bindings.acquaintances)) {
-    if (!key.includes(":")) {
-      problems.push({ path: `acquaintances.${key}`, message: "键必须形如 `qq:123456`" });
+    if (parseAccountKey(key) === null) {
+      problems.push({ path: `acquaintances.${key}`, message: "键必须形如 `qq:123456` / `wechat:wxid_xxx`" });
     }
     if (personId.trim() === "") {
       problems.push({ path: `acquaintances.${key}`, message: "person-id 不能为空" });
@@ -91,14 +117,34 @@ export function inspectBindings(bindings: Bindings): BindingProblem[] {
   return problems;
 }
 
-/** 加一个父亲的 QQ。**幂等。** */
-export function addFatherQq(bindings: Bindings, qq: string): Bindings {
-  const trimmed = qq.trim();
-  if (bindings.father.qq.includes(trimmed)) return bindings;
-  return { ...bindings, father: { ...bindings.father, qq: [...bindings.father.qq, trimmed] } };
+/** 给父亲加一个平台账号。**幂等。** */
+export function addFatherAccount(
+  bindings: Bindings,
+  channel: Channel,
+  externalId: string,
+): Bindings {
+  const key = accountKey(channel, externalId);
+  if (bindings.father.accounts.includes(key)) return bindings;
+  return {
+    ...bindings,
+    father: { ...bindings.father, accounts: [...bindings.father.accounts, key] },
+  };
 }
 
-/** 把一个 QQ 介绍成熟人（关联到关系库里的 person-id）。 */
+/** 兼容旧调用：加一个父亲的 QQ。 */
+export function addFatherQq(bindings: Bindings, qq: string): Bindings {
+  return addFatherAccount(bindings, "qq", qq);
+}
+
+/** 父亲在某个平台上的账号 id。 */
+export function fatherAccountsOf(bindings: Bindings, channel: Channel): string[] {
+  return bindings.father.accounts
+    .map(parseAccountKey)
+    .filter((parsed): parsed is { channel: Channel; id: string } => parsed !== null && parsed.channel === channel)
+    .map((parsed) => parsed.id);
+}
+
+/** 把一个账号介绍成熟人（关联到关系库里的 person-id）。 */
 export function addAcquaintance(
   bindings: Bindings,
   channel: Channel,
@@ -107,6 +153,6 @@ export function addAcquaintance(
 ): Bindings {
   return {
     ...bindings,
-    acquaintances: { ...bindings.acquaintances, [`${channel}:${externalId.trim()}`]: personId.trim() },
+    acquaintances: { ...bindings.acquaintances, [accountKey(channel, externalId)]: personId.trim() },
   };
 }

@@ -84,13 +84,19 @@ export {
 
 export {
   EMPTY_BINDINGS,
+  accountKey,
   addAcquaintance,
+  addFatherAccount,
   addFatherQq,
+  fatherAccountsOf,
   inspectBindings,
+  parseAccountKey,
   resolveRole,
+  type AccountKey,
   type BindingProblem,
   type Bindings,
   type Channel,
+  type FatherBindings,
   type ResolvedRole,
 } from "./bindings.js";
 

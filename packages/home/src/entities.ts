@@ -40,6 +40,17 @@ export interface EntityIdentity {
   saidNames?: string[];
 }
 
+/** 平台账号。同一个人可以有 QQ、微信等多个。 */
+export interface EntityAccount {
+  platform: "qq" | "wechat" | "local";
+  /** 平台内唯一 id：QQ 号 / wxid。 */
+  id: string;
+  nickname?: string;
+  remark?: string;
+  /** 该平台最后一次出现。 */
+  lastSeen?: string;
+}
+
 export interface EntityRelation {
   /** 关系名：是父亲于 / 是朋友于 / 工作于… */
   rel: string;
@@ -50,7 +61,9 @@ export interface EntityRelation {
 export interface Entity {
   id: string;
   kind: EntityKind;
-  /** 外部身份（结构化，不只一个名字）。 */
+  /** 多平台账号；新代码读写这里。 */
+  accounts?: EntityAccount[];
+  /** 外部身份（QQ 兼容视图，由 accounts 派生；旧代码仍可读）。 */
   identity?: EntityIdentity;
   /** 所有已知叫法。 */
   names: string[];
@@ -78,41 +91,122 @@ export function personEntityId(qq: string): string {
   return `entity:person:${qq}`;
 }
 
-/** 把 identity 里的名字都算进别名集。 */
-function withIdentityNames(entity: Entity): Entity {
-  const extra = [
+/** 取账号；不传平台就是全部。 */
+export function accountsOf(
+  entity: Entity,
+  platform?: EntityAccount["platform"],
+): EntityAccount[] {
+  const list = entity.accounts ?? [];
+  return platform === undefined ? list : list.filter((account) => account.platform === platform);
+}
+
+export function accountOf(
+  entity: Entity,
+  platform: EntityAccount["platform"],
+): EntityAccount | undefined {
+  return (entity.accounts ?? []).find((account) => account.platform === platform);
+}
+
+export function accountKeyOf(account: EntityAccount): string {
+  return `${account.platform}:${account.id}`;
+}
+
+export function findByAccount(
+  list: readonly Entity[],
+  platform: EntityAccount["platform"],
+  id: string,
+): Entity | undefined {
+  return list.find((entity) =>
+    (entity.accounts ?? []).some((account) => account.platform === platform && account.id === id),
+  );
+}
+
+/** 把 accounts 投影成旧的 identity 视图，让旧代码继续能读。 */
+function syncIdentity(entity: Entity): Entity {
+  const accounts = entity.accounts ?? [];
+  if (accounts.length === 0) return entity;
+  const qq = accounts.find((account) => account.platform === "qq");
+  const identity: EntityIdentity = {
+    ...(entity.identity ?? {}),
+    ...(qq === undefined
+      ? {}
+      : {
+          qq: qq.id,
+          ...(qq.nickname === undefined ? {} : { nickname: qq.nickname }),
+          ...(qq.remark === undefined ? {} : { remark: qq.remark }),
+        }),
+  };
+  return { ...entity, identity };
+}
+
+/** 把账号上的昵称/备注/号都算进别名集。 */
+function withAccountNames(entity: Entity): Entity {
+  const extra = (entity.accounts ?? []).flatMap((account) => [
+    account.nickname,
+    account.remark,
+    account.id,
+  ]);
+  const legacy = [
     entity.identity?.nickname,
     entity.identity?.remark,
     entity.identity?.qq,
     ...(entity.identity?.saidNames ?? []),
-  ].filter((value): value is string => typeof value === "string" && value.trim() !== "");
-
-  return { ...entity, names: [...new Set([...entity.names, ...extra])] };
+  ];
+  const names = [...new Set([...entity.names, ...extra, ...legacy].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  ))];
+  return syncIdentity({ ...entity, names });
 }
 
-/** 读旧格式也能用（v1 只有 names/preferred/bound）。 */
+/** 读旧格式也能用（v1 只有 names/preferred/bound；v2 只有 identity.qq）。 */
 function migrate(raw: unknown): Entity | null {
   if (typeof raw !== "object" || raw === null) return null;
   const item = raw as Partial<Entity> & { bound?: { qq?: string } };
 
   if (typeof item.id !== "string" || item.id === "") return null;
 
-  const qq = item.identity?.qq ?? item.bound?.qq;
   const legacy = item.identity as { selfCall?: string[] } | undefined;
+  const saidNames = [
+    ...new Set([...(item.identity?.saidNames ?? []), ...(legacy?.selfCall ?? [])]),
+  ];
+  const givenAccounts = Array.isArray(item.accounts)
+    ? item.accounts.filter(
+        (account): account is EntityAccount =>
+          typeof account === "object" &&
+          account !== null &&
+          (account.platform === "qq" || account.platform === "wechat" || account.platform === "local") &&
+          typeof account.id === "string" &&
+          account.id.trim() !== "",
+      )
+    : [];
+  const qq = item.identity?.qq ?? item.bound?.qq;
+  const accounts =
+    givenAccounts.length > 0
+      ? givenAccounts
+      : qq === undefined
+        ? []
+        : [
+            {
+              platform: "qq" as const,
+              id: qq,
+              ...(item.identity?.nickname === undefined ? {} : { nickname: item.identity.nickname }),
+              ...(item.identity?.remark === undefined ? {} : { remark: item.identity.remark }),
+            },
+          ];
+
   const identity: EntityIdentity = {
     ...(item.identity ?? {}),
-    ...(qq === undefined ? {} : { qq }),
-    // 旧字段 selfCall 并进来
-    ...(legacy?.selfCall === undefined
-      ? {}
-      : { saidNames: [...new Set([...(item.identity?.saidNames ?? []), ...legacy.selfCall])] }),
+    ...(saidNames.length === 0 ? {} : { saidNames }),
   };
 
-  const names = Array.isArray(item.names) ? item.names.filter((n): n is string => typeof n === "string") : [];
+  const names = Array.isArray(item.names)
+    ? item.names.filter((name): name is string => typeof name === "string")
+    : [];
 
-  return withIdentityNames({
+  return withAccountNames({
     id: item.id,
     kind: item.kind ?? "person",
+    ...(accounts.length === 0 ? {} : { accounts }),
     ...(Object.keys(identity).length === 0 ? {} : { identity }),
     names: names.length === 0 ? [item.id] : names,
     preferred:
@@ -154,7 +248,10 @@ export async function writeEntities(
 }
 
 export function findByQq(list: readonly Entity[], qq: string): Entity | undefined {
-  return list.find((item) => item.identity?.qq === qq || item.id === personEntityId(qq));
+  return (
+    findByAccount(list, "qq", qq) ??
+    list.find((item) => item.identity?.qq === qq || item.id === personEntityId(qq))
+  );
 }
 
 /**
@@ -182,31 +279,72 @@ export async function setGender(
   return next;
 }
 
-export async function ensurePerson(
+export interface AccountInput {
+  platform: EntityAccount["platform"];
+  id: string;
+  nickname?: string;
+  remark?: string;
+  sex?: string;
+}
+
+const sanitizeId = (value: string): string =>
+  value.trim().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+
+export function entityIdForAccount(platform: EntityAccount["platform"], id: string): string {
+  if (platform === "qq") return personEntityId(id);
+  if (platform === "wechat") return `entity:person:wx_${sanitizeId(id)}`;
+  return `entity:person:${platform}_${sanitizeId(id)}`;
+}
+
+/** 认人：有就补账号信息，没有就新建。 */
+export async function ensureAccount(
   fs: FileSystemPort,
   homeDir: string,
-  person: { qq: string; nickname?: string; remark?: string; sex?: string },
+  account: AccountInput,
   now: Date,
 ): Promise<Entity> {
   const list = await readEntities(fs, homeDir);
-  const found = findByQq(list, person.qq);
+  const id = account.id.trim();
+  const found =
+    findByAccount(list, account.platform, id) ??
+    (account.platform === "qq" ? findByQq(list, id) : undefined);
 
-  const identity: EntityIdentity = {
-    qq: person.qq,
-    ...(person.nickname === undefined ? {} : { nickname: person.nickname }),
-    ...(person.remark === undefined ? {} : { remark: person.remark }),
+  const nextAccount: EntityAccount = {
+    platform: account.platform,
+    id,
+    ...(account.nickname === undefined ? {} : { nickname: account.nickname }),
+    ...(account.remark === undefined ? {} : { remark: account.remark }),
+    lastSeen: now.toISOString(),
   };
 
   if (found !== undefined) {
-    const mergedIdentity: EntityIdentity = { ...found.identity, ...identity };
-    const next = withIdentityNames({
+    const accounts = found.accounts ?? [];
+    const index = accounts.findIndex(
+      (item) => item.platform === account.platform && item.id === id,
+    );
+    const existing = index < 0 ? undefined : accounts[index];
+    const merged: EntityAccount =
+      existing === undefined
+        ? nextAccount
+        : {
+            platform: existing.platform,
+            id: existing.id,
+            ...(account.nickname ?? existing.nickname) === undefined
+              ? {}
+              : { nickname: account.nickname ?? existing.nickname },
+            ...(account.remark ?? existing.remark) === undefined
+              ? {}
+              : { remark: account.remark ?? existing.remark },
+            lastSeen: now.toISOString(),
+          };
+    const next = withAccountNames({
       ...found,
-      identity: mergedIdentity,
+      accounts: index < 0 ? [...accounts, merged] : accounts.map((item, at) => (at === index ? merged : item)),
       lastSeen: now.toISOString(),
-      ...(person.sex === undefined
+      ...(account.sex === undefined
         ? {}
-        : genderOf(person.sex) !== "unknown"
-          ? { gender: genderOf(person.sex) }
+        : genderOf(account.sex) !== "unknown"
+          ? { gender: genderOf(account.sex) }
           : found.gender === undefined
             ? { gender: "unknown" as const }
             : {}),
@@ -220,20 +358,131 @@ export async function ensurePerson(
     return next;
   }
 
-  const created = withIdentityNames({
-    id: personEntityId(person.qq),
+  const created = withAccountNames({
+    id: entityIdForAccount(account.platform, id),
     kind: "person" as const,
-    identity,
-    names: [person.qq],
-    preferred: person.remark ?? person.nickname ?? person.qq,
+    accounts: [nextAccount],
+    names: [id],
+    preferred: account.remark ?? account.nickname ?? id,
     preferredBy: "derived" as const,
     since: now.toISOString(),
     lastSeen: now.toISOString(),
-    ...(person.sex === undefined ? {} : { gender: genderOf(person.sex) }),
+    ...(account.sex === undefined ? {} : { gender: genderOf(account.sex) }),
   });
 
   await writeEntities(fs, homeDir, [...list, created]);
   return created;
+}
+
+/** 兼容旧入口：认一个 QQ。 */
+export async function ensurePerson(
+  fs: FileSystemPort,
+  homeDir: string,
+  person: { qq: string; nickname?: string; remark?: string; sex?: string },
+  now: Date,
+): Promise<Entity> {
+  return ensureAccount(
+    fs,
+    homeDir,
+    {
+      platform: "qq",
+      id: person.qq,
+      ...(person.nickname === undefined ? {} : { nickname: person.nickname }),
+      ...(person.remark === undefined ? {} : { remark: person.remark }),
+      ...(person.sex === undefined ? {} : { sex: person.sex }),
+    },
+    now,
+  );
+}
+
+/** 给已有实体挂一个新平台账号。 */
+export async function addEntityAccount(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  account: { platform: EntityAccount["platform"]; id: string; nickname?: string; remark?: string },
+): Promise<Entity | null> {
+  const list = await readEntities(fs, homeDir);
+  const found = list.find((item) => item.id === entityId);
+  const id = account.id.trim();
+  if (found === undefined || id === "") return null;
+  const accounts = found.accounts ?? [];
+  if (accounts.some((item) => item.platform === account.platform && item.id === id)) return found;
+  const next = withAccountNames({
+    ...found,
+    accounts: [
+      ...accounts,
+      {
+        platform: account.platform,
+        id,
+        ...(account.nickname === undefined ? {} : { nickname: account.nickname }),
+        ...(account.remark === undefined ? {} : { remark: account.remark }),
+      },
+    ],
+  });
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => (item.id === entityId ? next : item)),
+  );
+  return next;
+}
+
+/** 摘掉一个平台账号（账号本身不会被删，只是不再挂在这个实体上）。 */
+export async function removeEntityAccount(
+  fs: FileSystemPort,
+  homeDir: string,
+  entityId: string,
+  platform: EntityAccount["platform"],
+  id: string,
+): Promise<Entity | null> {
+  const list = await readEntities(fs, homeDir);
+  const found = list.find((item) => item.id === entityId);
+  if (found === undefined) return null;
+  const next = withAccountNames({
+    ...found,
+    accounts: (found.accounts ?? []).filter(
+      (account) => !(account.platform === platform && account.id === id),
+    ),
+  });
+  await writeEntities(
+    fs,
+    homeDir,
+    list.map((item) => (item.id === entityId ? next : item)),
+  );
+  return next;
+}
+
+/** 把旧 entities.json 里 identity.qq 迁成 accounts[]；返回改了几个人。 */
+export async function migrateEntityAccounts(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<number> {
+  const path = homePath(homeDir, FILE);
+  if (!(await fs.exists(path))) return 0;
+  let raw: unknown[];
+  try {
+    raw = JSON.parse(await fs.readFile(path)) as unknown[];
+  } catch {
+    return 0;
+  }
+  const needsMigration = raw.some(
+    (item) =>
+      typeof item !== "object" ||
+      item === null ||
+      !Array.isArray((item as { accounts?: unknown }).accounts) ||
+      (item as { accounts?: unknown[] }).accounts?.length === 0,
+  );
+  if (!needsMigration) return 0;
+  const migrated = raw.flatMap((item) => {
+    const entity = migrate(item);
+    return entity === null ? [] : [entity];
+  });
+  const changed = migrated.filter(
+    (entity) => (entity.accounts ?? []).length > 0,
+  ).length;
+  await writeEntities(fs, homeDir, migrated);
+  return changed;
 }
 
 /** 她自己改称呼：原名字留在别名里。 */
@@ -247,7 +496,7 @@ export async function setPreferredName(
   const found = list.find((item) => item.id === entityId);
   if (found === undefined || name.trim() === "") return null;
 
-  const next = withIdentityNames({
+  const next = withAccountNames({
     ...found,
     preferred: name.trim(),
     preferredBy: "her" as const,
@@ -276,14 +525,14 @@ export async function addAlias(
   if (found === undefined || clean === "") return null;
 
   const next = claimed
-    ? withIdentityNames({
+    ? withAccountNames({
         ...found,
         identity: {
           ...found.identity,
           saidNames: [...new Set([...(found.identity?.saidNames ?? []), clean])],
         },
       })
-    : withIdentityNames({ ...found, names: [...new Set([...found.names, clean])] });
+    : withAccountNames({ ...found, names: [...new Set([...found.names, clean])] });
 
   await writeEntities(
     fs,
@@ -309,7 +558,7 @@ export async function addSaidName(
     saidNames: [...new Set([...(found.identity?.saidNames ?? []), call.trim()])],
   };
 
-  const next = withIdentityNames({ ...found, identity });
+  const next = withAccountNames({ ...found, identity });
   await writeEntities(
     fs,
     homeDir,

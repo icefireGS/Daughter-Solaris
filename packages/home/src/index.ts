@@ -79,6 +79,7 @@ export {
 export {
   BindingsError,
   readBindings,
+  migrateBindingsFile,
   whoIs,
   writeBindings,
 } from "./bindings.js";
@@ -390,14 +391,25 @@ export {
 } from "./contacts.js";
 
 export {
+  accountKeyOf,
+  accountOf,
+  accountsOf,
+  addEntityAccount,
+  ensureAccount,
   ensurePerson,
+  entityIdForAccount,
+  findByAccount,
   findByQq,
+  migrateEntityAccounts,
   personEntityId,
   readEntities,
+  removeEntityAccount,
   resolveByName,
   setPreferredName,
   writeEntities,
+  type AccountInput,
   type Entity,
+  type EntityAccount,
   type EntityKind,
 } from "./entities.js";
 
