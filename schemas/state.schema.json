@@ -5,7 +5,16 @@
   "description": "有界状态。固定大小，更新而非追加。超预算必须合并/丢弃，不许增长。总渲染预算 ≤1000 token。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "age", "mood", "doing", "dispositions", "needs", "relations_summary", "runtime"],
+  "required": [
+    "v",
+    "age",
+    "mood",
+    "doing",
+    "dispositions",
+    "needs",
+    "relations_summary",
+    "runtime"
+  ],
   "properties": {
     "v": {
       "const": 1,
@@ -14,42 +23,99 @@
     "age": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["years", "stage", "phase", "since"],
+      "required": [
+        "years",
+        "stage",
+        "phase",
+        "since"
+      ],
       "properties": {
-        "years": { "type": "integer", "minimum": 0, "maximum": 99 },
-        "stage": { "enum": ["模仿期", "反抗期", "回归期"] },
+        "years": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "stage": {
+          "enum": [
+            "模仿期",
+            "反抗期",
+            "回归期"
+          ]
+        },
         "phase": {
           "type": "string",
           "maxLength": 24,
           "description": "当前执念阶段，2–6 周一换。空字符串表示暂时没有。"
         },
-        "since": { "type": "string", "format": "date" }
+        "since": {
+          "type": "string",
+          "format": "date"
+        },
+        "birthday": {
+          "type": "string",
+          "pattern": "^\\d{2}-\\d{2}$",
+          "description": "生日，月-日；默认 02-08"
+        },
+        "birthYear": {
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 2100,
+          "description": "出生年；用来按生日算年龄"
+        }
       }
     },
     "mood": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["valence", "energy", "labels", "since"],
+      "required": [
+        "valence",
+        "energy",
+        "labels",
+        "since"
+      ],
       "description": "短半衰期（小时级）。她自己永远不会直接说出这些数字。",
       "properties": {
-        "valence": { "type": "number", "minimum": -1, "maximum": 1 },
-        "energy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "valence": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "energy": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "labels": {
           "type": "array",
           "maxItems": 3,
-          "items": { "type": "string", "maxLength": 16 },
+          "items": {
+            "type": "string",
+            "maxLength": 16
+          },
           "description": "第一人称短语，如「有点累」。不是分类枚举。"
         },
-        "since": { "type": "string", "format": "date-time" }
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "doing": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["current", "since"],
+      "required": [
+        "current",
+        "since"
+      ],
       "properties": {
-        "current": { "type": "string", "maxLength": 80 },
-        "since": { "type": "string", "format": "date-time" }
+        "current": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "dispositions": {
@@ -59,15 +125,29 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["v", "as_of", "evidence"],
+        "required": [
+          "v",
+          "as_of",
+          "evidence"
+        ],
         "properties": {
-          "v": { "type": "number", "minimum": 0, "maximum": 1 },
-          "as_of": { "type": "string", "format": "date" },
+          "v": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
           "evidence": {
             "type": "array",
             "minItems": 1,
             "maxItems": 6,
-            "items": { "type": "string", "pattern": "^ep:[0-9A-Za-z._:-]+$" },
+            "items": {
+              "type": "string",
+              "pattern": "^ep:[0-9A-Za-z._:-]+$"
+            },
             "description": "指向 events.ndjson 里的事件 id。空数组 = 不可归因 = 损坏。"
           }
         }
@@ -80,11 +160,24 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["what", "since", "unmet_days"],
+        "required": [
+          "what",
+          "since",
+          "unmet_days"
+        ],
         "properties": {
-          "what": { "type": "string", "maxLength": 40 },
-          "since": { "type": "string", "format": "date" },
-          "unmet_days": { "type": "integer", "minimum": 0 }
+          "what": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "since": {
+            "type": "string",
+            "format": "date"
+          },
+          "unmet_days": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     },
@@ -95,10 +188,20 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["warmth", "last"],
+        "required": [
+          "warmth",
+          "last"
+        ],
         "properties": {
-          "warmth": { "type": "number", "minimum": 0, "maximum": 1 },
-          "last": { "type": "string", "format": "date" }
+          "warmth": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "last": {
+            "type": "string",
+            "format": "date"
+          }
         }
       }
     },
@@ -106,34 +209,69 @@
       "type": "object",
       "description": "运行事实，不是人格。渲染进上下文时只取 age/mood/doing/needs，本段不参与。",
       "additionalProperties": false,
-      "required": ["last_wake", "last_tick", "last_turn_id", "budget"],
+      "required": [
+        "last_wake",
+        "last_tick",
+        "last_turn_id",
+        "budget"
+      ],
       "properties": {
         "last_slept": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time",
           "description": "正常退出才写。为 null = 上次是崩溃，睡法叫「断了一截」。"
         },
-        "last_wake": { "type": "string", "format": "date-time" },
-        "last_tick": { "type": "string", "format": "date-time" },
-        "last_turn_id": { "type": ["string", "null"] },
+        "last_wake": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_tick": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_turn_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "last_lonely": {
           "type": "string",
           "format": "date",
           "description": "上一次因为太久没人说话而难过。一天只记一次。"
         },
         "last_talk": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time",
           "description": "最后有人跟她说话的时间。打盹看这个——看心跳的话永远不会打盹。"
         },
         "budget": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["day", "tokens", "calls"],
+          "required": [
+            "day",
+            "tokens",
+            "calls"
+          ],
           "properties": {
-            "day": { "type": "string", "format": "date" },
-            "tokens": { "type": "integer", "minimum": 0 },
-            "calls": { "type": "integer", "minimum": 0 }
+            "day": {
+              "type": "string",
+              "format": "date"
+            },
+            "tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "calls": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         }
       }
@@ -147,17 +285,36 @@
       "type": "object",
       "description": "能力档。**与年龄无关**——她学得快，所以门锁不能写「五岁」。升级要过两关：观察期内零越权 + 父亲认可。",
       "additionalProperties": false,
-      "required": ["tier", "since", "evidence", "watch_until", "granted_by", "violations"],
+      "required": [
+        "tier",
+        "since",
+        "evidence",
+        "watch_until",
+        "granted_by",
+        "violations"
+      ],
       "properties": {
         "tier": {
-          "enum": ["none", "home", "read", "sandbox", "exec", "net"],
+          "enum": [
+            "none",
+            "home",
+            "read",
+            "sandbox",
+            "exec",
+            "net"
+          ],
           "description": "none 没有手；home 只动自己的房间；read 全盘只读；sandbox 沙箱内写；exec 沙箱内跑；net 联网。"
         },
-        "since": { "type": "string", "format": "date" },
+        "since": {
+          "type": "string",
+          "format": "date"
+        },
         "evidence": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "谁批准的、依据是什么。和 dispositions 一样：没有证据的升级不允许。"
         },
         "watch_until": {
@@ -165,7 +322,12 @@
           "format": "date",
           "description": "观察期截止。期满且零越权才谈得上再升一档。"
         },
-        "granted_by": { "enum": ["father", "self"] },
+        "granted_by": {
+          "enum": [
+            "father",
+            "self"
+          ]
+        },
         "violations": {
           "type": "integer",
           "minimum": 0,

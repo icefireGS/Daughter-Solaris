@@ -121,6 +121,8 @@ export {
 } from "./important.js";
 
 export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
+export { syncAge, ageAt, DEFAULT_BIRTHDAY, DEFAULT_BIRTH_YEAR, type SyncAgeResult } from "./birthday.js";
+
 
 export {
   addPrinciples,

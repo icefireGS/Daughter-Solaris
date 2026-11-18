@@ -82,6 +82,7 @@ import {
   readPrinciples,
   readHabits,
   readImportant,
+  syncAge,
   habitsForPrompt,
   readReflections,
   recordNap,
@@ -5833,6 +5834,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await ageWants(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await syncMoodFromEmotion(nodeFileSystem, homeDir, new Date()).catch(() => undefined);
           await updateCollapse().catch(() => undefined);
+          await syncAge(nodeFileSystem, homeDir, new Date())
+            .then((result) => {
+              if (result.birthday) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "birthday",
+                  from: result.from,
+                  to: result.to,
+                });
+              }
+            })
+            .catch(() => undefined);
           await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
