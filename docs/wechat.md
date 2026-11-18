@@ -1,6 +1,6 @@
 # 微信接入设计
 
-> 状态：调研完成。P0（实体 accounts + 绑定表 v2）已完成，下一步 P1（sidecar 文本私聊）。
+> 状态：调研完成。P0（实体 accounts + 绑定表 v2）已完成。P1（sidecar 文本私聊）暂不做，等排期。
 > 目标：不破坏 QQ 路径，把微信作为**第二个外部通道**接进同一个她；人物实体从“一个 QQ 号”升级为“一个人可以有多个平台账号”。
 
 ---
@@ -317,6 +317,58 @@ QQ 私聊：  QQ 700003（爸）
 
 不要写“你应该回”之类的指令。
 
+### 人格注入路径（关键）
+
+现在有两个注入点，接微信前必须看清：
+
+```text
+1. DSH 会话（她自己）
+   每回合 pre-step
+   → loadHome + renderPersona
+   → system prompt 的 <身体> 段
+
+2. QQ 消息
+   不走 DSH 会话
+   → onMessage 建 PersonaInput → converse()
+   → converse 内部装配人格：
+     core、character、style、state、原则、习惯、重要的事、
+     记忆、关系、当前说话人
+```
+
+QQ 这条路本来就是**每条消息重新装配一次人格**，不依赖 DSH 会话。
+
+微信接入推荐照 QQ 走：
+
+```text
+微信 sidecar → plugin.onWechatMessage → 同一个 converse()
+→ 人格自动注入
+```
+
+要补的通道差异：
+
+```text
+thread      wechat:<wxid> / wechat:<roomid>@chatroom
+source      father / foreign
+person.uin  wxid（QQ 路径放 QQ 号）
+meet()      channel: "wechat"
+提示词      说话人显示「微信 wxid_xxx（备注）」
+```
+
+**不能做的事**：不要同时让微信走 DSH 会话、QQ 走 converse。
+两条路都回，她可能对同一条微信说两遍。
+
+P1 的实现约定：
+
+```text
+QQ 和微信收进同一个 handleIncoming(channel, message)
+共用 MouthQueue 串行
+人格装配抽成一个函数
+DSH 会话仍然只负责窗口里的对话
+```
+
+结论：会注入，但注入点是 `converse()` 的人格装配，
+不是“微信消息触发她 DSH 会话的 pre-step”。
+
 ### 工具
 
 ```text
@@ -401,6 +453,7 @@ packages/adapter/src/tools.ts
 |---|---|---|
 | P0 | 实体 accounts[]、绑定表 v2、迁移；QQ 行为不变 | 645+ 测试通过；旧 entities.json 可读 |
 | P1 | port-wechat + sidecar 最小收发（文本私聊） | 新号能收到爸的私聊并回一句 |
+| — | **P1 暂缓**：先不接微信，等微信环境和独立号准备好 | — |
 | P2 | 图片/表情、好友申请、陌生人隔离 | 图片进视觉，陌生人只记录 |
 | P3 | 群聊 @ 唤醒、白名单 | 群里 @ 她能回，非白名单不醒 |
 | P4 | dashboard 微信状态、备份还原文档更新 | 网页能看到微信连接状态 |
