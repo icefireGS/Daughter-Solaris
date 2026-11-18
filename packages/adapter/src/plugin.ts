@@ -2374,54 +2374,61 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return { value, energy: emotion.energy, fatigue, anxiety: emotion.anxiety, idleHours };
   };
 
-  /** 调工具的体力成本：重活多花，轻活几乎不花，休息不花。 */
-  const TOOL_BODY_COST: Record<string, { stamina: number; fatigue: number; energy: number }> = {
-    draw_code: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    draw_child: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    draw_mermaid: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    send_image: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    web_search: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    web_fetch: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    observe: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    look_bili: { stamina: 0.006, fatigue: 0.010, energy: 0.006 },
-    recall: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    read_diary: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    qq_reply: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    save_sticker: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    send_sticker: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    custom_event: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    wonder: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    resolve_question: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    group_appraise: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    feel: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    adjust_personality: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    edit_profile: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    lookup_person: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    list_skills: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    use_skill: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    install_skill: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    accept_friend: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    reject_friend: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    set_image_receiving: { stamina: 0.002, fatigue: 0.004, energy: 0.002 },
-    remember: { stamina: 0, fatigue: 0, energy: 0 },
-    want: { stamina: 0, fatigue: 0, energy: 0 },
-    list_stickers: { stamina: 0, fatigue: 0, energy: 0 },
-    take_rest: { stamina: 0, fatigue: 0, energy: 0 },
+  /**
+   * 调工具只扣体力、加疲劳；精力不直接扣，
+   * 由「体力 × 疲劳 × 饱腹」的耦合目标自动算出来。
+   *
+   * 成本压得很小：一天几十次动作也不会把她耗干。
+   */
+  const TOOL_BODY_COST: Record<string, { stamina: number; fatigue: number }> = {
+    // 重活：画图、发图、搜索、抓网页、看屏幕、B站
+    draw_code: { stamina: 0.002, fatigue: 0.003 },
+    draw_child: { stamina: 0.002, fatigue: 0.003 },
+    draw_mermaid: { stamina: 0.002, fatigue: 0.003 },
+    send_image: { stamina: 0.002, fatigue: 0.003 },
+    web_search: { stamina: 0.002, fatigue: 0.003 },
+    web_fetch: { stamina: 0.002, fatigue: 0.003 },
+    observe: { stamina: 0.002, fatigue: 0.003 },
+    look_bili: { stamina: 0.002, fatigue: 0.003 },
+    // 普通：回忆、日记、回话、表情、事件、查人、改档案、技能
+    recall: { stamina: 0.0005, fatigue: 0.001 },
+    read_diary: { stamina: 0.0005, fatigue: 0.001 },
+    qq_reply: { stamina: 0.0005, fatigue: 0.001 },
+    save_sticker: { stamina: 0.0005, fatigue: 0.001 },
+    send_sticker: { stamina: 0.0005, fatigue: 0.001 },
+    custom_event: { stamina: 0.0005, fatigue: 0.001 },
+    wonder: { stamina: 0.0005, fatigue: 0.001 },
+    resolve_question: { stamina: 0.0005, fatigue: 0.001 },
+    group_appraise: { stamina: 0.0005, fatigue: 0.001 },
+    feel: { stamina: 0.0005, fatigue: 0.001 },
+    adjust_personality: { stamina: 0.0005, fatigue: 0.001 },
+    edit_profile: { stamina: 0.0005, fatigue: 0.001 },
+    lookup_person: { stamina: 0.0005, fatigue: 0.001 },
+    list_skills: { stamina: 0.0005, fatigue: 0.001 },
+    use_skill: { stamina: 0.0005, fatigue: 0.001 },
+    install_skill: { stamina: 0.0005, fatigue: 0.001 },
+    accept_friend: { stamina: 0.0005, fatigue: 0.001 },
+    reject_friend: { stamina: 0.0005, fatigue: 0.001 },
+    set_image_receiving: { stamina: 0.0005, fatigue: 0.001 },
+    // 轻活：几乎不出力
+    remember: { stamina: 0, fatigue: 0 },
+    want: { stamina: 0, fatigue: 0 },
+    list_stickers: { stamina: 0, fatigue: 0 },
+    take_rest: { stamina: 0, fatigue: 0 },
   };
 
   const applyToolBodyCost = async (tool: string, outcome: "ok" | "failed"): Promise<void> => {
     const cost = TOOL_BODY_COST[tool];
-    if (cost === undefined || (cost.stamina === 0 && cost.fatigue === 0 && cost.energy === 0)) return;
-    const failedExtra = outcome === "failed" ? 0.002 : 0;
+    if (cost === undefined || (cost.stamina === 0 && cost.fatigue === 0)) return;
     await adjustBody(
       nodeFileSystem,
       homeDir,
-      { stamina: -cost.stamina, fatigue: cost.fatigue + failedExtra },
+      {
+        stamina: -cost.stamina,
+        fatigue: cost.fatigue + (outcome === "failed" ? 0.0005 : 0),
+      },
       new Date(),
     ).catch(() => undefined);
-    if (cost.energy > 0) {
-      await applyEmotionDeltas({ energy: -cost.energy });
-    }
   };
 
   const onActionOutcome = (
