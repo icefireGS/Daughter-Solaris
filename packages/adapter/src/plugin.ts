@@ -5850,7 +5850,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               driftHeld = true;
             } else {
               await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
-              await advanceBody(nodeFileSystem, homeDir, now, false).catch(() => undefined);
+              await advanceBody(
+                nodeFileSystem,
+                homeDir,
+                now,
+                (await sleepKindNow(now).catch(() => null)) !== null,
+              ).catch(() => undefined);
             }
           }
           await restTick().catch(() => undefined);
@@ -7384,7 +7389,9 @@ const buildEntityNotes = (entity: { names: string[]; preferred?: string; identit
   if (entity.preferred !== undefined && entity.preferred !== "" && entity.preferred !== fallbackName) {
     notes.push("我习惯叫他：" + entity.preferred + "。");
   }
-  const toSelf = (entity.relations ?? []).filter((rel) => rel.to === "entity:self").map((rel) => rel.rel);
+  const toSelf = (entity.relations ?? [])
+    .filter((rel) => rel.to === "entity:self")
+    .map((rel) => rel.rel.replace(/于$/, ""));
   if (toSelf.length > 0) notes.push("他跟我：" + toSelf.join("、") + "。");
   const seen = typeof entity.lastSeen === "string" && entity.lastSeen !== ""
     ? new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" }).format(new Date(entity.lastSeen))
