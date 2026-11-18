@@ -375,6 +375,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
 
+  // 所有工具（插件工具 + DSH 自带工具）都从会话事件里扣体力。
+  // 只认她自己的会话，别把根 agent 的 read/grep 也算到她头上。
+  if (typeof ctx.on === "function") {
+    const normSessionId = (value: unknown): string => String(value ?? "").replace(/^session-/, "");
+    ctx.on("session/event", (session: unknown, event: unknown) => {
+      const record = event as { type?: unknown; data?: { name?: unknown } } | null;
+      if (record?.type !== "tool/call") return;
+      if (!stillCurrent()) return;
+      const expected = normSessionId(config.sessionId);
+      const actual = normSessionId((session as { id?: unknown } | null)?.id);
+      if (expected === "" || actual !== expected) return;
+      const tool = String(record.data?.name ?? "");
+      if (tool === "") return;
+      void applyToolBodyCost(tool).catch(() => undefined);
+    });
+  }
+
   // DSH 是窗口，不是她的身体。
   // reflect（默认）：只把她的近况读进来，**不跑循环、不连 QQ、不写她的家**。
   // P0 迁移：旧 identity.qq → accounts[]，旧绑定表 v1 → v2。幂等。
@@ -2415,18 +2432,32 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     want: { stamina: 0, fatigue: 0 },
     list_stickers: { stamina: 0, fatigue: 0 },
     take_rest: { stamina: 0, fatigue: 0 },
+    // DSH 自带工具：她真的会调这些
+    ops_bash: { stamina: 0.002, fatigue: 0.003 },
+    bash: { stamina: 0.002, fatigue: 0.003 },
+    pwsh: { stamina: 0.002, fatigue: 0.003 },
+    read: { stamina: 0.0005, fatigue: 0.001 },
+    write: { stamina: 0.0005, fatigue: 0.001 },
+    edit: { stamina: 0.0005, fatigue: 0.001 },
+    glob: { stamina: 0.0005, fatigue: 0.001 },
+    grep: { stamina: 0.0005, fatigue: 0.001 },
+    ops_read_files: { stamina: 0.0005, fatigue: 0.001 },
+    ops_discover_tools: { stamina: 0.0005, fatigue: 0.001 },
+    job_output: { stamina: 0.0005, fatigue: 0.001 },
+    skill: { stamina: 0.0005, fatigue: 0.001 },
+    todo_write: { stamina: 0, fatigue: 0 },
   };
 
-  const applyToolBodyCost = async (tool: string, outcome: "ok" | "failed"): Promise<void> => {
-    const cost = TOOL_BODY_COST[tool];
-    if (cost === undefined || (cost.stamina === 0 && cost.fatigue === 0)) return;
+  /** 表里没有的工具按普通小事算。 */
+  const DEFAULT_TOOL_COST = { stamina: 0.0005, fatigue: 0.001 };
+
+  const applyToolBodyCost = async (tool: string): Promise<void> => {
+    const cost = TOOL_BODY_COST[tool] ?? DEFAULT_TOOL_COST;
+    if (cost.stamina === 0 && cost.fatigue === 0) return;
     await adjustBody(
       nodeFileSystem,
       homeDir,
-      {
-        stamina: -cost.stamina,
-        fatigue: cost.fatigue + (outcome === "failed" ? 0.0005 : 0),
-      },
+      { stamina: -cost.stamina, fatigue: cost.fatigue },
       new Date(),
     ).catch(() => undefined);
   };
@@ -2478,10 +2509,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             irritation: 0.03 * penaltyScale,
             anxiety: 0.02 * penaltyScale,
           });
-          await applyToolBodyCost(tool, "failed");
           return;
         }
-        await applyToolBodyCost(tool, "ok");
         markAction();
         actionFailures.length = 0;
         const rewarded = ["remember", "want", "edit_profile", "send_sticker", "save_sticker"];
