@@ -520,6 +520,123 @@ wechat-ignored（陌生人/群未授权/急停）
 
 网页日志页的筛选里加 `wechat`，和 `qq` 并列。
 
+#### 登录二维码（远程帮忙登录）
+
+目标：QQ 或微信掉登录后，不用碰那台电脑，网页上直接出现二维码，远程扫码就能接上。
+
+```text
+掉登录
+→ 通道适配器拿到登录二维码
+→ 插件写入临时文件/内存
+→ dashboard 显示二维码 + 倒计时
+→ 远程扫码
+→ 登录成功，二维码自动消失，通道恢复
+```
+
+##### 二维码来源
+
+```text
+微信：WeChatFerry 的 get_qrcode()，返回二维码
+QQ：  由 NapCat 提供；NapCat 不直接暴露时，
+      加一个本地小代理读它的二维码文件/接口
+```
+
+统一成一个接口，不把差异漏到 dashboard：
+
+```text
+interface LoginQrProvider {
+  channel: "qq" | "wechat";
+  current(): Promise<{ png: Buffer; expiresAt: number } | null>;
+  refresh(): Promise<void>;
+}
+```
+
+##### 接口
+
+```text
+GET  /api/login/qr?channel=qq|wechat
+  → 200 image/png（当前二维码）
+  → 404 没有需要登录的二维码
+  → 410 二维码已过期
+
+POST /api/login/qr/refresh
+  {"channel":"qq"}
+  → 让适配器重新要一张码
+
+GET  /api/login/status?channel=qq|wechat
+  {"connected":bool,"loginOk":bool,"needQr":bool,"reason":"..."}
+```
+
+鉴权：沿用 dashboard token，二维码接口必须带 token；不带 token 一律 401。
+
+##### 网页显示
+
+渠道卡片加一块：
+
+```text
+微信  登录失效 · 等待扫码
+┌──────────────────────┐
+│       [二维码]        │
+│  2:47 后过期  [刷新]   │
+└──────────────────────┘
+扫码后自动继续，不用再点。
+```
+
+QQ 和微信各一块，互不遮挡；只有一个通道掉线时只显示那一块。
+
+##### 生命周期
+
+```text
+二维码只在“需要登录”时生成
+有效期由适配器给（通常 2–5 分钟）
+过期自动从页面消失，可手动刷新
+登录成功后立刻删除，不留在磁盘
+```
+
+存放：
+
+```text
+memory/qr/qq.png
+memory/qr/wechat.png
+```
+
+这两个文件：
+
+```text
+· 不进备份（备份时排除 memory/qr）
+· 不进向量索引（只索引 .md）
+· 启动时清空
+· 权限只允许本机进程读
+```
+
+##### 安全
+
+```text
+· 二维码就是登录凭证，等同密码，不能发到 QQ/微信里
+· 只通过 dashboard（带 token）显示
+· 每次查看写一条 login-qr-viewed 日志（谁、什么时间、哪个通道）
+· 不在日志里打印二维码内容
+· 远程访问依赖 dashboard 本身的鉴权/隧道，不额外开端口
+```
+
+##### 与现有 QQ 路径的关系
+
+```text
+QQ 现在由 NapCat 自己维持登录；
+插件只新增“读二维码 + 报告登录状态”，不动消息通道。
+微信 sidecar 同理：二维码归 sidecar，dashboard 只负责展示。
+```
+
+##### 验收
+
+```text
+1. 手动退出 QQ → 网页出现二维码 → 远程扫码 → 她恢复回消息
+2. 二维码过期 → 页面显示已过期 → 点刷新出新码
+3. 无 token 请求 /api/login/qr → 401
+4. 登录成功后 memory/qr/ 下文件被删除
+5. 备份包里没有二维码文件
+```
+
 #### 不需要变的
 
 ```text
