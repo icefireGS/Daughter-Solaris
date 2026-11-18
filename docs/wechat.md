@@ -423,6 +423,123 @@ packages/adapter/src/tools.ts
   召回、日记、情绪、关系图不需要知道平台
 ```
 
+### 8.5 状态网页（dashboard）
+
+微信接进来后，网页要和 QQ 一样能看见“这个通道现在是什么状态”。
+
+#### 运行状态字段
+
+`/api/status` 增加：
+
+```text
+wechatConnected      sidecar WebSocket 是否连着
+wechatReconnecting   是否正在重连
+wechatLoginOk        微信是否登录（sidecar 上报）
+wechatLoginUserId    登录的 wxid
+wechatSelfName       登录号昵称
+wechatLastInboundAt  最后一次收到微信消息
+wechatLastError      最近一次错误（最多 160 字）
+wechatVersion        sidecar / WeChatFerry 版本
+```
+
+健康快照（`host.ndjson` 的 `health` 事件）也加：
+
+```text
+wechatConnected
+wechatLoginOk
+wechatLastInboundAt
+```
+
+QQ 现有字段不变：
+
+```text
+qqConnected / qqLoginOk / qqLoginReason / qqLoginUserId / pendingQq
+```
+
+#### 网页卡片
+
+顶部渠道状态从一行变成两行：
+
+```text
+QQ    已连接 · 登录有效 · 700014
+微信  已连接 · 登录有效 · wxid_self
+```
+
+状态颜色沿用现有 pill：
+
+```text
+ok    已连接
+warn  重连中 / 还没检测
+bad   断开 / 登录失效
+```
+
+详细卡片：
+
+```text
+微信
+  连接：已连接 / 重连中 / 断开
+  登录：有效 / 失效（原因）
+  账号：wxid_self（昵称）
+  最后收到：2026-11-18 20:00
+  群白名单：0 个
+  最近错误：无
+```
+
+#### 群白名单
+
+和 QQ 的群白名单对齐：
+
+```text
+QQ：  memory/qq-groups.json    /api/groups GET/POST
+微信：memory/wechat-groups.json /api/wechat/groups GET/POST
+```
+
+行为：
+
+```text
+GET  返回当前白名单 + 运行中的群列表
+POST 替换白名单，立即生效，不用重启
+```
+
+#### 日志和事件
+
+新增事件名，写进 `host.ndjson` / `wechat.ndjson`：
+
+```text
+wechat-sidecar-start
+wechat-connected
+wechat-disconnected
+wechat-login-ok
+wechat-login-failed
+wechat-message-in
+wechat-message-out
+wechat-send-failed
+wechat-reconnecting
+wechat-ignored（陌生人/群未授权/急停）
+```
+
+网页日志页的筛选里加 `wechat`，和 `qq` 并列。
+
+#### 不需要变的
+
+```text
+/api/prompt      仍然只返回人格段和状态段，和通道无关
+人格段装配       不变
+记忆索引         不变
+备份             不变（微信消息进同一个 events.ndjson）
+```
+
+#### 失败时的显示
+
+```text
+sidecar 没起    微信卡片显示「未连接」，不显示假数据
+微信未登录      「登录失效 · 原因」
+二维码过期      「等待重新扫码」
+断线重连        「重连中 · 第 N 次」
+```
+
+第一版不做网页扫码登录，二维码由 sidecar 自己输出到日志/文件。
+
 ### 8.4 图片/表情/语音
 
 ```text
