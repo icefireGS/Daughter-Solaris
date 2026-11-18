@@ -184,7 +184,7 @@ export async function advanceBody(
   fs: FileSystemPort,
   homeDir: string,
   now: Date = new Date(),
-  forceSleeping = false,
+  sleeping?: boolean,
 ): Promise<{ body: BodyState }> {
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
   const { state } = await store.load();
@@ -201,16 +201,18 @@ export async function advanceBody(
     : 0;
   if (hours <= 0) return { body };
 
+  // 是否睡着由调用方用统一的睡眠判定传进来（夜睡 / 小憩 / 晕厥）。
+  // 不传时退回旧的按钟点判断，兼容命令行和测试。
   const hour = now.getHours();
-  const sleeping = forceSleeping || hour < 7 || hour >= 23;
+  const asleep = sleeping === undefined ? hour < 7 || hour >= 23 : sleeping;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
   // 饱腹不跟时间走：它只跟每日额度走（见 setBodyFullness / computeBody）。
   // 体力、疲劳才跟作息走。
   const next: BodyState = {
     ...body,
-    fatigue: clamp01(body.fatigue + (sleeping ? -0.1 : 0.05) * hours),
-    stamina: clamp01(body.stamina + (sleeping ? 0.08 : -0.02) * hours),
+    fatigue: clamp01(body.fatigue + (asleep ? -0.1 : 0.05) * hours),
+    stamina: clamp01(body.stamina + (asleep ? 0.08 : -0.02) * hours),
     since: now.toISOString(),
   };
 
