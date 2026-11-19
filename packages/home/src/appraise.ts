@@ -31,7 +31,7 @@ export const APPRAISE_PROMPT = [
   "",
   "可选事件（只能选一个，或 null）：",
   ...Object.keys(EFFECTS)
-    .filter((key) => key !== "answered" && key !== "reunited")
+    .filter((key) => key !== "answered" && key !== "reunited" && key !== "answered-late")
     .map((key) => `- ${key}`),
   "",
   "字段：",

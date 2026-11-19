@@ -121,6 +121,8 @@ export {
   type DemoteImportantResult,
 } from "./important.js";
 
+export { noteIgnored, takeIgnored, clearIgnored } from "./ignored-log.js";
+
 export { writeWeeklyReflection, type WeeklyResult } from "./weekly.js";
 export { syncAge, ageAt, DEFAULT_BIRTHDAY, DEFAULT_BIRTH_YEAR, type SyncAgeResult } from "./birthday.js";
 

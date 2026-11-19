@@ -78,6 +78,8 @@ import {
   migrateEntityAccounts,
   settlePendingReply,
   takeExpiredPending,
+  noteIgnored,
+  takeIgnored,
   type PendingReply,
   notePendingSend,
   readBindings,
@@ -4007,6 +4009,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
         const base = silenceScale("ignored", Math.max(0.05, warmth));
         await feelEvent("ignored", base * Math.pow(0.6, index));
+        await noteIgnored(nodeFileSystem, homeDir, personEntityId(qqId), Date.now()).catch(
+          () => undefined,
+        );
       }
       return;
     }
@@ -5401,6 +5406,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 正向回补：有人回了，清掉所有等待；
         // 多条等待同时被清掉时，后面的递减。
         const answeredAt = Date.now();
+        const lateIgnored =
+          message.kind === "private"
+            ? await takeIgnored(
+                nodeFileSystem,
+                homeDir,
+                personEntityId(message.userId),
+                answeredAt,
+              ).catch(() => null)
+            : null;
         const settledEligible = settledWaits
           .filter((wait) => answeredAt - wait.firstAt >= 15 * 60_000)
           .sort((a, b) => a.firstAt - b.firstAt);
@@ -5409,7 +5423,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const intensity = Math.min(1, waitedMinutes / 120) * Math.pow(0.6, index);
           await feelEvent("answered", intensity).catch(() => undefined);
         }
-        if (settledEligible.length === 0 && message.kind === "private" && qqConfig?.fatherId === message.userId) {
+        if (settledEligible.length === 0 && lateIgnored !== null) {
+          // 被晾过再回：补偿远低于正常等待，次数多也只是略高
+          const intensity = Math.min(0.3, 0.1 + 0.05 * lateIgnored.count);
+          await feelEvent("answered-late", intensity).catch(() => undefined);
+        } else if (settledEligible.length === 0 && message.kind === "private" && qqConfig?.fatherId === message.userId) {
           const gapMinutes = gapOf(privatePrior);
           if (gapMinutes !== null && gapMinutes >= 120) {
             await feelEvent("reunited", Math.min(1, 0.5 + gapMinutes / 600)).catch(() => undefined);
