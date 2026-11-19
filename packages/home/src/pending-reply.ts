@@ -21,6 +21,8 @@ export interface PendingReply {
   count: number;
   /** 等的那个线程。 */
   thread: string;
+  /** 等的是哪个人（实体 id）；清除时按人隔离。 */
+  person: string;
   /** 最近一条说了什么（留个证据）。 */
   said: string;
 }
@@ -50,6 +52,12 @@ const normalize = (raw: StoredPending): PendingReply | null => {
     lastAt,
     count: typeof raw.count === "number" && raw.count > 0 ? raw.count : 1,
     thread: typeof raw.thread === "string" ? raw.thread : "",
+    person:
+      typeof raw.person === "string" && raw.person !== ""
+        ? raw.person
+        : typeof raw.thread === "string"
+          ? raw.thread
+          : "",
     said: typeof raw.said === "string" ? raw.said : "",
   };
 };
@@ -113,12 +121,15 @@ export async function writePending(
 export async function notePendingSend(
   fs: FileSystemPort,
   homeDir: string,
-  input: { thread: string; said: string; now?: number },
+  input: { thread: string; said: string; person?: string; now?: number },
 ): Promise<void> {
   const now = input.now ?? Date.now();
   const waits = await readPendingWaits(fs, homeDir);
+  const person = input.person?.trim() || input.thread;
   const index = waits.findIndex(
-    (wait) => wait.thread === input.thread && now - wait.lastAt <= PENDING_WINDOW_MS,
+    (wait) =>
+      (wait.person === person || (wait.person === "" && wait.thread === input.thread)) &&
+      now - wait.lastAt <= PENDING_WINDOW_MS,
   );
   if (index >= 0) {
     const existing = waits[index]!;
@@ -126,6 +137,7 @@ export async function notePendingSend(
       ...existing,
       lastAt: now,
       count: existing.count + 1,
+      person: existing.person === "" ? person : existing.person,
       said: input.said,
     };
   } else {
@@ -134,20 +146,28 @@ export async function notePendingSend(
       lastAt: now,
       count: 1,
       thread: input.thread,
+      person,
       said: input.said,
     });
   }
   await writeWaits(fs, homeDir, waits);
 }
 
-/** 有人回了：清掉所有等待，把清掉的返回给调用方结算。 */
+/** 这个人回了：只清掉这个人的等待，按人实体隔离。 */
 export async function settlePendingReply(
   fs: FileSystemPort,
   homeDir: string,
+  person: string,
 ): Promise<PendingReply[]> {
   const waits = await readPendingWaits(fs, homeDir);
-  await clearPending(fs, homeDir);
-  return waits;
+  const target = person.trim();
+  const settled = waits.filter(
+    (wait) => target !== "" && (wait.person === target || wait.thread === target),
+  );
+  if (settled.length === 0) return [];
+  const alive = waits.filter((wait) => !settled.includes(wait));
+  await writeWaits(fs, homeDir, alive);
+  return settled;
 }
 
 /** 心跳用：取走已经超时的等待，剩下的留着。 */

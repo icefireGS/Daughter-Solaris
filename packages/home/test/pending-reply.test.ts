@@ -51,13 +51,15 @@ describe("等回音只算一轮", () => {
     expect(isExpired(pending!, t0 + REPLY_TIMEOUT_MS - 1)).toBe(false);
   });
 
-  it("有人回了：所有等待一起结算并清空", async () => {
+  it("有人回了：只清这个人的等待", async () => {
     const fs = new MemoryFileSystem();
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "a", now: 1_000 });
     await notePendingSend(fs, DIR, { thread: "qq:2", said: "b", now: 2_000 });
-    const settled = await settlePendingReply(fs, DIR);
-    expect(settled).toHaveLength(2);
-    expect(await readPendingWaits(fs, DIR)).toHaveLength(0);
+    const settled = await settlePendingReply(fs, DIR, "qq:1");
+    expect(settled).toHaveLength(1);
+    const alive = await readPendingWaits(fs, DIR);
+    expect(alive).toHaveLength(1);
+    expect(alive[0]?.thread).toBe("qq:2");
   });
 
   it("超时只取走过期的，没到期留着", async () => {

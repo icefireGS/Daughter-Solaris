@@ -99,6 +99,7 @@ import {
   stickerPath,
   tickLife,
   ensurePerson,
+  personEntityId,
   indexNewEvents,
   indexDocuments,
   listMemoryDocuments,
@@ -5370,7 +5371,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         let settledWaits: PendingReply[] = [];
         if (message.kind === "private") {
           rememberSender(message.userId, message.nickname ?? null);
-          settledWaits = await settlePendingReply(nodeFileSystem, homeDir).catch(() => []);
+          settledWaits = await settlePendingReply(
+            nodeFileSystem,
+            homeDir,
+            personEntityId(message.userId),
+          ).catch(() => []);
         }
         if (qqConfig?.fatherId === message.userId) await fulfilTalkWants();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
@@ -5398,7 +5403,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const answeredAt = Date.now();
         const settledEligible = settledWaits
           .filter((wait) => answeredAt - wait.firstAt >= 15 * 60_000)
-          .sort((a, b) => b.firstAt - a.firstAt);
+          .sort((a, b) => a.firstAt - b.firstAt);
         for (const [index, wait] of settledEligible.entries()) {
           const waitedMinutes = (answeredAt - wait.firstAt) / 60_000;
           const intensity = Math.min(1, waitedMinutes / 120) * Math.pow(0.6, index);
@@ -5755,6 +5760,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 if (result.ok && lastTarget?.kind === "private") {
                   await notePendingSend(nodeFileSystem, homeDir, {
                     thread: "qq:" + lastTarget.id,
+                    person: personEntityId(lastTarget.id),
                     said: text.slice(0, 60),
                   }).catch(() => undefined);
                 }
@@ -5772,6 +5778,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               if (result.ok && kind === "private") {
                 await notePendingSend(nodeFileSystem, homeDir, {
                   thread: "qq:" + targetId,
+                  person: personEntityId(targetId),
                   said: text.slice(0, 60),
                 }).catch(() => undefined);
               }
