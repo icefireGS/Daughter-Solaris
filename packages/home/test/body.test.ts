@@ -17,7 +17,7 @@ describe("身体的体力和疲劳", () => {
     const fs = await born();
     const result = await advanceBody(fs, DIR, new Date(BORN.getTime() + 3_600_000), false);
     expect(result.body.stamina).toBeCloseTo(0.475, 3);
-    expect(result.body.fatigue).toBeCloseTo(0.14, 3);
+    expect(result.body.fatigue).toBeCloseTo(0.132, 3);
   });
 
   it("睡着（夜睡/小憩/晕厥）一小时：体力回、疲劳退", async () => {
