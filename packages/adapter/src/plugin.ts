@@ -7029,8 +7029,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 微信私聊：sidecar 投进来，回复走 wechat_reply。 */
-  const startWechat = (): void => {
-    const wx = config.wechat;
+  const startWechat = async (): Promise<void> => {
+    let wx = config.wechat;
+    if (wx?.enabled !== true) {
+      // DSH 的配置在进程启动时就固化了；微信部署信息单独放家里，改完不用重启 DSH。
+      try {
+        wx = JSON.parse(await readFile(`${homeDir}/wechat.json`, "utf8")) as NonNullable<
+          typeof config.wechat
+        >;
+      } catch {
+        return;
+      }
+    }
     if (wx?.enabled !== true || wx.url === undefined || wx.url === "") return;
     wechatHandle = connectWechat({
       url: wx.url,
@@ -7644,7 +7654,7 @@ ${hostLine}`;
 
         startClock();
         startQq();
-        startWechat();
+        void startWechat();
         if (config.selfTest === true) void runSelfTest();
         if (config.selfTestImage === true) void runImageSelfTest();
         void runImport();
