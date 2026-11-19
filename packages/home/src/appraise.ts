@@ -30,7 +30,9 @@ export const APPRAISE_PROMPT = [
   "你在给一句对话做事件分类。只输出 JSON，不要解释。",
   "",
   "可选事件（只能选一个，或 null）：",
-  ...Object.keys(EFFECTS).map((key) => `- ${key}`),
+  ...Object.keys(EFFECTS)
+    .filter((key) => key !== "answered" && key !== "reunited")
+    .map((key) => `- ${key}`),
   "",
   "字段：",
   '  "event": 上面某一个，或 null（判断不了就 null）',

@@ -39,6 +39,8 @@ export const EMOTION_BASELINE: EmotionState = {
 
 export type EmotionEvent =
   | "talked" // 他跟我说话
+  | "answered" // 她等到了回音
+  | "reunited" // 很久没出现的人回来了
   | "ignored" // 叫了没应
   | "left-long" // 他很久没来
   | "praised" // 被夸
@@ -53,6 +55,8 @@ export type EmotionEvent =
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
   talked: { valence: 0.10, anxiety: -0.06, irritation: -0.04, loneliness: -0.06, security: 0.06 },
+  answered: { valence: 0.14, anxiety: -0.16, loneliness: -0.16, security: 0.08, irritation: -0.04 },
+  reunited: { valence: 0.12, anxiety: -0.14, loneliness: -0.20, security: 0.08, irritation: -0.04 },
   ignored: { valence: -0.12, anxiety: 0.12, irritation: 0.08, loneliness: 0.1, security: -0.08 },
   "left-long": { valence: -0.05, anxiety: 0.08, irritation: 0.03, loneliness: 0.15, security: -0.05 },
   praised: { valence: 0.18, anxiety: -0.06, irritation: -0.05, loneliness: -0.04, security: 0.10 },

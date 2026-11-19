@@ -5348,10 +5348,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
+        let answeredPendingMs: number | null = null;
         if (message.kind === "private") {
           rememberSender(message.userId, message.nickname ?? null);
           const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
           if (pending !== null && pending.thread === "qq:" + message.userId) {
+            answeredPendingMs = Math.max(0, Date.now() - pending.at);
             await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
           }
         }
@@ -5376,6 +5378,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         const privateThread = threadOf(message);
         const privatePrior = priorOf(privateThread, 4);
+        // 正向回补：等到回音、或很久没出现的人回来了
+        if (answeredPendingMs !== null) {
+          const waitedHours = Math.min(2, answeredPendingMs / 3_600_000);
+          await feelEvent("answered", Math.min(1, 0.45 + 0.25 * waitedHours)).catch(() => undefined);
+        } else if (message.kind === "private" && qqConfig?.fatherId === message.userId) {
+          const gapMinutes = gapOf(privatePrior);
+          if (gapMinutes !== null && gapMinutes >= 120) {
+            await feelEvent("reunited", Math.min(1, 0.5 + gapMinutes / 600)).catch(() => undefined);
+          }
+        }
         const privateImagesOn = imagePrefs.private;
         const privateText = privateImagesOn
           ? described.text
