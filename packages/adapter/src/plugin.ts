@@ -6781,6 +6781,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "dashboard-started", port: dashboard.port });
     const reflectHandle = applyReflect(ctx as never, { homeDir, log: shouldLog, refreshMs: config.reflect?.refreshMs });
     if (typeof reflectHandle.dispose === "function") stops.push(reflectHandle.dispose);
+    stops.push(() => {
+      wechatHandle?.stop();
+      wechatHandle = null;
+    });
+    // reflect 模式在这里就返回了；微信必须在返回前排到微任务里。
+    // startWechat 是函数声明，会提升，不会 TDZ。
+    queueMicrotask(() => {
+      void startWechat().catch((error: unknown) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-start-failed",
+          error: String(error).slice(0, 200),
+        });
+      });
+    });
     return mind;
   }
 
@@ -7031,7 +7046,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 微信私聊：sidecar 投进来，回复走 wechat_reply。 */
-  const startWechat = async (): Promise<void> => {
+  async function startWechat(): Promise<void> {
     let wx = config.wechat;
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -7102,7 +7117,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       event: "wechat-bridge-start",
       url: wx.url,
     });
-  };
+  }
 
   const startQq = (): void => {
     const qq = config.qq;

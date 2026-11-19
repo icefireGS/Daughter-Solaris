@@ -1,5 +1,5 @@
 import { Context } from "@deepseek-ai/cordis";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -42,11 +42,13 @@ describe("微信通道装配安全", () => {
     );
     const ctx = host();
     try {
-      const fork = ctx.plugin({ name, inject, apply }, { homeDir, log: false });
+      const fork = ctx.plugin({ name, inject, apply }, { homeDir, log: false, mode: "reflect" });
       await fork;
       expect(ctx.get(MIND_SERVICE)).toBeDefined();
       // 微任务里的 startWechat 要跑过一遍，没抛才算装配安全
       await new Promise((resolve) => setTimeout(resolve, 300));
+      const hostLog = await readFile(join(homeDir, "log", "host.ndjson"), "utf8").catch(() => "");
+      expect(hostLog).toContain('"event":"wechat-start"');
       await fork.dispose();
       expect(ctx.get(MIND_SERVICE)).toBeUndefined();
     } finally {
