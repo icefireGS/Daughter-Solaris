@@ -2658,6 +2658,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     text: string;
     prior: Array<{ speaker: string; text: string; at: number }>;
     addressed: boolean;
+    /** 群里真正带「叫我」标记的那几行；只有这些是对她说的。 */
+    addressedLines?: readonly string[];
     gapMinutes: number | null;
     /** 这条消息附带的图片地址；评估器会尝试看一眼。 */
     images?: readonly string[];
@@ -2906,6 +2908,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       "渠道：" + context.channel,
       "说话人：" + context.speaker,
       "是否在叫她：" + (context.addressed ? "是" : "不是"),
+      ...(context.addressedLines === undefined || context.addressedLines.length === 0
+        ? []
+        : ["真正在叫她的消息：", ...context.addressedLines.map((line, index) => index + 1 + ". " + line)]),
       "距上次说话：" + (context.gapMinutes === null ? "未知" : context.gapMinutes + " 分钟"),
       ...(context.prior.length === 0
         ? []
@@ -5032,6 +5037,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           text: buf.lines.join("\n"),
           prior: groupPrior,
           addressed: groupAddressed,
+          addressedLines: buf.lines.filter((line) => line.startsWith("【叫我】")),
           gapMinutes: gapOf(groupPrior),
           images: groupImages.map((img) => img.url),
           imageFiles: groupImages.map((img) => img.file ?? ""),
@@ -5177,7 +5183,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // 群里叫她的名字，等同于直接 @她
           const calledMe =
             message.mentionedSelf ||
-            /索拉里斯|小索拉|solaris/i.test(message.text) ||
+            /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text) ||
             (message.replyToId !== null && bridge?.isOwnMessageId(message.replyToId) === true);
           if (calledMe) {
             // 群里有人是在跟她说话（@ 或叫她名字）——这算陪伴
