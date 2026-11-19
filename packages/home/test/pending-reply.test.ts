@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isExpired, notePendingSend, PENDING_WINDOW_MS, readPending, REPLY_TIMEOUT_MS } from "@daughter/home";
+import { isExpired, notePendingSend, PENDING_WINDOW_MS, readPending, readPendingWaits, REPLY_TIMEOUT_MS, settlePendingReply, takeExpiredPending } from "@daughter/home";
 import { MemoryFileSystem } from "@daughter/state";
 
 const DIR = "/home/daughter";
@@ -11,11 +11,12 @@ describe("等回音只算一轮", () => {
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "第一条", now: t0 });
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "第二条", now: t0 + 60_000 });
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "第三条", now: t0 + 120_000 });
-    const pending = await readPending(fs, DIR);
-    expect(pending?.firstAt).toBe(t0);
-    expect(pending?.lastAt).toBe(t0 + 120_000);
-    expect(pending?.count).toBe(3);
-    expect(pending?.said).toBe("第三条");
+    const waits = await readPendingWaits(fs, DIR);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.firstAt).toBe(t0);
+    expect(waits[0]?.lastAt).toBe(t0 + 120_000);
+    expect(waits[0]?.count).toBe(3);
+    expect(waits[0]?.said).toBe("第三条");
   });
 
   it("间隔超过窗口就是新的一轮", async () => {
@@ -23,19 +24,21 @@ describe("等回音只算一轮", () => {
     const t0 = 1_000_000;
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "第一条", now: t0 });
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "隔了很久", now: t0 + PENDING_WINDOW_MS + 1 });
-    const pending = await readPending(fs, DIR);
-    expect(pending?.firstAt).toBe(t0 + PENDING_WINDOW_MS + 1);
-    expect(pending?.count).toBe(1);
+    const waits = await readPendingWaits(fs, DIR);
+    expect(waits).toHaveLength(2);
+    expect(waits[1]?.firstAt).toBe(t0 + PENDING_WINDOW_MS + 1);
+    expect(waits[1]?.count).toBe(1);
   });
 
   it("换了人就是新的一轮", async () => {
     const fs = new MemoryFileSystem();
     await notePendingSend(fs, DIR, { thread: "qq:1", said: "a", now: 1_000 });
     await notePendingSend(fs, DIR, { thread: "qq:2", said: "b", now: 2_000 });
-    const pending = await readPending(fs, DIR);
-    expect(pending?.thread).toBe("qq:2");
-    expect(pending?.firstAt).toBe(2_000);
-    expect(pending?.count).toBe(1);
+    const waits = await readPendingWaits(fs, DIR);
+    expect(waits).toHaveLength(2);
+    expect(waits[1]?.thread).toBe("qq:2");
+    expect(waits[1]?.firstAt).toBe(2_000);
+    expect(waits[1]?.count).toBe(1);
   });
 
   it("超时从第一次开口算，不从最后一条算", async () => {
@@ -46,6 +49,27 @@ describe("等回音只算一轮", () => {
     const pending = await readPending(fs, DIR);
     expect(isExpired(pending!, t0 + REPLY_TIMEOUT_MS + 1)).toBe(true);
     expect(isExpired(pending!, t0 + REPLY_TIMEOUT_MS - 1)).toBe(false);
+  });
+
+  it("有人回了：所有等待一起结算并清空", async () => {
+    const fs = new MemoryFileSystem();
+    await notePendingSend(fs, DIR, { thread: "qq:1", said: "a", now: 1_000 });
+    await notePendingSend(fs, DIR, { thread: "qq:2", said: "b", now: 2_000 });
+    const settled = await settlePendingReply(fs, DIR);
+    expect(settled).toHaveLength(2);
+    expect(await readPendingWaits(fs, DIR)).toHaveLength(0);
+  });
+
+  it("超时只取走过期的，没到期留着", async () => {
+    const fs = new MemoryFileSystem();
+    const t0 = 1_000_000;
+    await notePendingSend(fs, DIR, { thread: "qq:1", said: "老", now: t0 });
+    await notePendingSend(fs, DIR, { thread: "qq:2", said: "新", now: t0 + REPLY_TIMEOUT_MS });
+    const expired = await takeExpiredPending(fs, DIR, t0 + REPLY_TIMEOUT_MS + 1);
+    expect(expired).toHaveLength(1);
+    const alive = await readPendingWaits(fs, DIR);
+    expect(alive).toHaveLength(1);
+    expect(alive[0]?.thread).toBe("qq:2");
   });
 
   it("旧格式 at 能读出来", async () => {

@@ -76,10 +76,10 @@ import {
   warmthForUser,
   readEntities,
   migrateEntityAccounts,
-  readPending,
+  settlePendingReply,
+  takeExpiredPending,
+  type PendingReply,
   notePendingSend,
-  clearPending,
-  isExpired as pendingExpired,
   readBindings,
   migrateBindingsFile,
   readPrinciples,
@@ -3998,13 +3998,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 睡着的时候不结算“没人理”：等醒来再说，别在睡眠里砸她
     if ((await sleepKindNow(new Date()).catch(() => null)) !== null) return;
 
-    // 她开了口在等回音：等超时按那个人的亲密度算 ignored。
-    const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
-    if (pending !== null && pendingExpired(pending, Date.now())) {
-      const qqId = String(pending.thread).replace(/^qq:/, "");
-      const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
-      await feelEvent("ignored", silenceScale("ignored", Math.max(0.05, warmth)));
-      await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
+    // 她开了口在等回音：超时的等待一次取走，按条数递减结算。
+    const expiredWaits = await takeExpiredPending(nodeFileSystem, homeDir, Date.now()).catch(() => []);
+    if (expiredWaits.length > 0) {
+      for (const [index, wait] of expiredWaits.entries()) {
+        const qqId = String(wait.thread).replace(/^qq:/, "");
+        const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
+        const base = silenceScale("ignored", Math.max(0.05, warmth));
+        await feelEvent("ignored", base * Math.pow(0.6, index));
+      }
       return;
     }
     const last = await lastInboundAt(nodeFileSystem, homeDir).catch(() => null);
@@ -5365,14 +5367,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         bridge?.setTarget({ kind: "private", id: message.userId });
-        let answeredPendingMs: number | null = null;
+        let settledWaits: PendingReply[] = [];
         if (message.kind === "private") {
           rememberSender(message.userId, message.nickname ?? null);
-          const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
-          if (pending !== null && pending.thread === "qq:" + message.userId) {
-            answeredPendingMs = Math.max(0, Date.now() - pending.firstAt);
-            await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
-          }
+          settledWaits = await settlePendingReply(nodeFileSystem, homeDir).catch(() => []);
         }
         if (qqConfig?.fatherId === message.userId) await fulfilTalkWants();
         // 图片只给编号和来源：她要对上号，不需要看那串地址
@@ -5395,13 +5393,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         const privateThread = threadOf(message);
         const privatePrior = priorOf(privateThread, 4);
-        // 正向回补：等到回音、或很久没出现的人回来了
-        // 等到回音也要看等了多久：几分钟内回的只是正常对话，
-        // 至少等 15 分钟才算“终于等到”。
-        if (answeredPendingMs !== null && answeredPendingMs >= 15 * 60_000) {
-          const waitedMinutes = answeredPendingMs / 60_000;
-          await feelEvent("answered", Math.min(1, waitedMinutes / 120)).catch(() => undefined);
-        } else if (message.kind === "private" && qqConfig?.fatherId === message.userId) {
+        // 正向回补：有人回了，清掉所有等待；
+        // 多条等待同时被清掉时，后面的递减。
+        const answeredAt = Date.now();
+        const settledEligible = settledWaits
+          .filter((wait) => answeredAt - wait.firstAt >= 15 * 60_000)
+          .sort((a, b) => b.firstAt - a.firstAt);
+        for (const [index, wait] of settledEligible.entries()) {
+          const waitedMinutes = (answeredAt - wait.firstAt) / 60_000;
+          const intensity = Math.min(1, waitedMinutes / 120) * Math.pow(0.6, index);
+          await feelEvent("answered", intensity).catch(() => undefined);
+        }
+        if (settledEligible.length === 0 && message.kind === "private" && qqConfig?.fatherId === message.userId) {
           const gapMinutes = gapOf(privatePrior);
           if (gapMinutes !== null && gapMinutes >= 120) {
             await feelEvent("reunited", Math.min(1, 0.5 + gapMinutes / 600)).catch(() => undefined);

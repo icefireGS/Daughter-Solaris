@@ -3,12 +3,11 @@
  *
  * 关键：**她开口本身不降压**——降压的是别人回了她。
  *
+ * 每一轮等待是一条记录：
  *   挂起  她发出第一条；同一轮里再发几条，不重置起点
- *   更新  同一个人、同一线程的后续消息：lastAt 往后挪，count+1
- *   消掉  对方回了 → talked（真正的被回应）
+ *   更新  同一个人、同一线程、间隔在窗口内的后续消息：lastAt 往后挪，count+1
+ *   结算  有人回了 → 清掉所有等待；多条等待的正面效果递减
  *   超时  **从 firstAt 算**，一直没人回 → ignored
- *
- * 这样她连发三条，等待也只算一次，从第一句开始计时。
  */
 import type { FileSystemPort } from "@daughter/state";
 import { homePath } from "./layout.js";
@@ -26,7 +25,7 @@ export interface PendingReply {
   said: string;
 }
 
-/** 兼容旧格式：以前只有 at。 */
+/** 兼容旧格式：以前只有 at，后来只有一条等待。 */
 type StoredPending = Partial<PendingReply> & { at?: number };
 
 const FILE = "pending-reply.json";
@@ -37,35 +36,77 @@ export const REPLY_TIMEOUT_MS = 2 * 3_600_000;
 /** 两条消息间隔超过这么久，算新的一轮等待。 */
 export const PENDING_WINDOW_MS = 10 * 60_000;
 
+interface PendingStore {
+  v: 2;
+  waits: PendingReply[];
+}
+
+const normalize = (raw: StoredPending): PendingReply | null => {
+  const firstAt = typeof raw.firstAt === "number" ? raw.firstAt : raw.at;
+  if (typeof firstAt !== "number" || !Number.isFinite(firstAt)) return null;
+  const lastAt = typeof raw.lastAt === "number" && raw.lastAt >= firstAt ? raw.lastAt : firstAt;
+  return {
+    firstAt,
+    lastAt,
+    count: typeof raw.count === "number" && raw.count > 0 ? raw.count : 1,
+    thread: typeof raw.thread === "string" ? raw.thread : "",
+    said: typeof raw.said === "string" ? raw.said : "",
+  };
+};
+
+const pathOf = (homeDir: string): string => homePath(homeDir, FILE);
+
+export async function readPendingWaits(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<PendingReply[]> {
+  const path = pathOf(homeDir);
+  if (!(await fs.exists(path))) return [];
+  try {
+    const raw = JSON.parse(await fs.readFile(path)) as
+      | (PendingStore & { v?: number })
+      | StoredPending;
+    if (raw !== null && typeof raw === "object" && Array.isArray((raw as PendingStore).waits)) {
+      return (raw as PendingStore).waits
+        .map((item) => normalize(item))
+        .filter((item): item is PendingReply => item !== null);
+    }
+    const single = normalize(raw as StoredPending);
+    return single === null ? [] : [single];
+  } catch {
+    return [];
+  }
+}
+
+const writeWaits = async (
+  fs: FileSystemPort,
+  homeDir: string,
+  waits: readonly PendingReply[],
+): Promise<void> => {
+  if (waits.length === 0) {
+    await clearPending(fs, homeDir);
+    return;
+  }
+  const store: PendingStore = { v: 2, waits: [...waits].slice(-20) };
+  await fs.writeFile(pathOf(homeDir), `${JSON.stringify(store, null, 2)}\n`);
+};
+
+/** 兼容旧调用：返回第一条等待。 */
 export async function readPending(
   fs: FileSystemPort,
   homeDir: string,
 ): Promise<PendingReply | null> {
-  const path = homePath(homeDir, FILE);
-  if (!(await fs.exists(path))) return null;
-  try {
-    const raw = JSON.parse(await fs.readFile(path)) as StoredPending;
-    const firstAt = typeof raw.firstAt === "number" ? raw.firstAt : raw.at;
-    if (typeof firstAt !== "number" || !Number.isFinite(firstAt)) return null;
-    const lastAt = typeof raw.lastAt === "number" && raw.lastAt >= firstAt ? raw.lastAt : firstAt;
-    return {
-      firstAt,
-      lastAt,
-      count: typeof raw.count === "number" && raw.count > 0 ? raw.count : 1,
-      thread: typeof raw.thread === "string" ? raw.thread : "",
-      said: typeof raw.said === "string" ? raw.said : "",
-    };
-  } catch {
-    return null;
-  }
+  const waits = await readPendingWaits(fs, homeDir);
+  return waits[0] ?? null;
 }
 
+/** 兼容旧调用：只写一条等待。 */
 export async function writePending(
   fs: FileSystemPort,
   homeDir: string,
   pending: PendingReply,
 ): Promise<void> {
-  await fs.writeFile(homePath(homeDir, FILE), `${JSON.stringify(pending, null, 2)}\n`);
+  await writeWaits(fs, homeDir, [pending]);
 }
 
 /** 她发出一条私聊：同一轮里连续发，保留第一次的时间。 */
@@ -75,31 +116,56 @@ export async function notePendingSend(
   input: { thread: string; said: string; now?: number },
 ): Promise<void> {
   const now = input.now ?? Date.now();
-  const existing = await readPending(fs, homeDir);
-  if (
-    existing !== null &&
-    existing.thread === input.thread &&
-    now - existing.lastAt <= PENDING_WINDOW_MS
-  ) {
-    await writePending(fs, homeDir, {
+  const waits = await readPendingWaits(fs, homeDir);
+  const index = waits.findIndex(
+    (wait) => wait.thread === input.thread && now - wait.lastAt <= PENDING_WINDOW_MS,
+  );
+  if (index >= 0) {
+    const existing = waits[index]!;
+    waits[index] = {
       ...existing,
       lastAt: now,
       count: existing.count + 1,
       said: input.said,
+    };
+  } else {
+    waits.push({
+      firstAt: now,
+      lastAt: now,
+      count: 1,
+      thread: input.thread,
+      said: input.said,
     });
-    return;
   }
-  await writePending(fs, homeDir, {
-    firstAt: now,
-    lastAt: now,
-    count: 1,
-    thread: input.thread,
-    said: input.said,
-  });
+  await writeWaits(fs, homeDir, waits);
+}
+
+/** 有人回了：清掉所有等待，把清掉的返回给调用方结算。 */
+export async function settlePendingReply(
+  fs: FileSystemPort,
+  homeDir: string,
+): Promise<PendingReply[]> {
+  const waits = await readPendingWaits(fs, homeDir);
+  await clearPending(fs, homeDir);
+  return waits;
+}
+
+/** 心跳用：取走已经超时的等待，剩下的留着。 */
+export async function takeExpiredPending(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: number,
+): Promise<PendingReply[]> {
+  const waits = await readPendingWaits(fs, homeDir);
+  const expired = waits.filter((wait) => isExpired(wait, now));
+  if (expired.length === 0) return [];
+  const alive = waits.filter((wait) => !isExpired(wait, now));
+  await writeWaits(fs, homeDir, alive);
+  return expired;
 }
 
 export async function clearPending(fs: FileSystemPort, homeDir: string): Promise<void> {
-  const path = homePath(homeDir, FILE);
+  const path = pathOf(homeDir);
   if (await fs.exists(path)) await fs.remove(path);
 }
 

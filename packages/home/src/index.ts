@@ -366,8 +366,11 @@ export {
   clearPending,
   isExpired,
   readPending,
+  readPendingWaits,
   writePending,
   notePendingSend,
+  settlePendingReply,
+  takeExpiredPending,
   PENDING_WINDOW_MS,
   type PendingReply,
 } from "./pending-reply.js";
