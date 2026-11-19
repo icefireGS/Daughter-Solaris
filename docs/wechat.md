@@ -437,6 +437,39 @@ packages/adapter/src/tools.ts
   召回、日记、情绪、关系图不需要知道平台
 ```
 
+### 8.4 私聊投递与身份
+
+sidecar 的每条消息都带：
+
+```text
+sender      wxid
+senderName  微信昵称 / 备注
+kind        private / group
+```
+
+投给她时按是否已绑定分两种：
+
+已绑定（如爸）：
+
+```text
+（微信上爸说：……）
+```
+
+未绑定：
+
+```text
+（微信上「示例联系人B」说：……）
+（wxid：wxid_xxx，还没绑定。如果认识，用 edit_profile 绑。）
+```
+
+未绑定必须带 wxid 和微信名，由她自己判断是不是某个人，并调用：
+
+```text
+edit_profile(action="account", who="某人", platform="wechat", value="wxid_xxx")
+```
+
+绑定后，这个 wxid 的消息直接认成那个人，正文不再显示 wxid。系统不按昵称自动合并，避免把两个人并错。
+
 ### 8.5 状态网页（dashboard）
 
 微信接进来后，网页要和 QQ 一样能看见“这个通道现在是什么状态”。
