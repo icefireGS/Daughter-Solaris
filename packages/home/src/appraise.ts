@@ -18,6 +18,8 @@ export interface Appraisal {
   event: EmotionEvent | null;
   intensity: number;
   why: string;
+  /** 群聊专属：这批消息的一句话背景（谁在跟谁说什么）。 */
+  summary?: string;
 }
 
 const CACHE_FILE = "memory/appraise-cache.json";
@@ -84,6 +86,7 @@ export function parseAppraisal(text: string): Appraisal | null {
       event?: unknown;
       intensity?: unknown;
       why?: unknown;
+      summary?: unknown;
     };
 
     const event = typeof raw.event === "string" && raw.event in EFFECTS
@@ -96,9 +99,14 @@ export function parseAppraisal(text: string): Appraisal | null {
 
     // 强度不合格就整条丢弃——坏数据不凑
     if (intensity === null || intensity <= 0 || intensity > 1) return null;
-    if (event === null) return { event: null, intensity, why: String(raw.why ?? "") };
+    const summary =
+      typeof raw.summary === "string" && raw.summary.trim() !== ""
+        ? raw.summary.trim().slice(0, 120)
+        : "";
+    const extra = summary === "" ? {} : { summary };
+    if (event === null) return { event: null, intensity, why: String(raw.why ?? ""), ...extra };
 
-    return { event, intensity, why: String(raw.why ?? "").slice(0, 40) };
+    return { event, intensity, why: String(raw.why ?? "").slice(0, 40), ...extra };
   } catch {
     return null;
   }

@@ -2660,6 +2660,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     addressed: boolean;
     /** 群里真正带「叫我」标记的那几行；只有这些是对她说的。 */
     addressedLines?: readonly string[];
+    /** 群背景：之前评估过的消息摘要 + 最近几条，用来判断没 @ 的回复是不是在跟她说。 */
+    background?: string;
     gapMinutes: number | null;
     /** 这条消息附带的图片地址；评估器会尝试看一眼。 */
     images?: readonly string[];
@@ -2898,6 +2900,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     channel: string;
     speaker: string;
     after: EmotionSnapshot;
+    summary?: string;
   } | null> => {
     if (context === null) return null;
 
@@ -2911,6 +2914,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(context.addressedLines === undefined || context.addressedLines.length === 0
         ? []
         : ["真正在叫她的消息：", ...context.addressedLines.map((line, index) => index + 1 + ". " + line)]),
+      ...(context.background === undefined || context.background.trim() === ""
+        ? []
+        : ["群背景（之前聊过什么、谁在跟谁说话）：", context.background.trim().slice(0, 1200)]),
       "距上次说话：" + (context.gapMinutes === null ? "未知" : context.gapMinutes + " 分钟"),
       ...(context.prior.length === 0
         ? []
@@ -3013,6 +3019,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         why: result.why,
         channel: context.channel,
         speaker: context.speaker,
+        ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(imageCaption === "" ? {} : { image: imageCaption }),
       });
       return {
@@ -4975,6 +4982,59 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
     const groupLastDelivered = new Map<string, number>();
+
+  /** 群背景：之前评估过的消息摘要 + 最近几条，用来判断没 @ 的回复在跟谁说。 */
+  interface GroupBackground {
+    groupId: string;
+    summary: string;
+    recent: string[];
+    updatedAt: string;
+  }
+  const groupBgDir = joinPath(homeDir, "memory", "group-bg");
+  const groupBgPath = (groupId: string): string =>
+    joinPath(groupBgDir, groupId.replace(/[^a-zA-Z0-9_-]/g, "_") + ".json");
+  const loadGroupBackground = async (groupId: string): Promise<GroupBackground> => {
+    try {
+      const raw = JSON.parse(await readFile(groupBgPath(groupId), "utf8")) as Partial<GroupBackground>;
+      return {
+        groupId,
+        summary: typeof raw.summary === "string" ? raw.summary : "",
+        recent: Array.isArray(raw.recent) ? raw.recent.filter((line): line is string => typeof line === "string") : [],
+        updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+      };
+    } catch {
+      return { groupId, summary: "", recent: [], updatedAt: "" };
+    }
+  };
+  const groupBackgroundText = async (groupId: string): Promise<string> => {
+    const bg = await loadGroupBackground(groupId);
+    const lines = [
+      ...(bg.summary.trim() === "" ? [] : ["摘要：", bg.summary.trim()]),
+      ...(bg.recent.length === 0 ? [] : ["最近几条：", ...bg.recent]),
+    ];
+    return lines.join("\n").slice(0, 1500);
+  };
+  const mergeGroupBackground = async (
+    groupId: string,
+    batchLines: readonly string[],
+    batchSummary: string,
+  ): Promise<void> => {
+    const bg = await loadGroupBackground(groupId);
+    const summary = [bg.summary, batchSummary.trim()]
+      .filter((line) => line !== "")
+      .join("\n")
+      .split("\n")
+      .slice(-6)
+      .join("\n")
+      .slice(-800);
+    const recent = [...bg.recent, ...batchLines].slice(-12);
+    await mkdir(groupBgDir, { recursive: true }).catch(() => undefined);
+    await writeFile(
+      groupBgPath(groupId),
+      JSON.stringify({ groupId, summary, recent, updatedAt: new Date().toISOString() } satisfies GroupBackground, null, 2),
+      "utf8",
+    ).catch(() => undefined);
+  };
   const pendingFriendRequests = new Map<
     string,
     { flag: string; userId: string; nickname: string | null; comment: string; at: number }
@@ -5031,6 +5091,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const groupPrior = priorOf("qq:group:" + groupId, 3);
         const groupAddressed = buf.lines.some((line) => line.startsWith("【叫我】"));
         // 群消息投递前自动评估一次，不再需要她先调工具
+        const groupBackground = await groupBackgroundText(groupId).catch(() => "");
         const groupAppraisal = await appraiseContext({
           channel: groupTag(groupId),
           speaker: "群里的几个人",
@@ -5038,6 +5099,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prior: groupPrior,
           addressed: groupAddressed,
           addressedLines: buf.lines.filter((line) => line.startsWith("【叫我】")),
+          ...(groupBackground === "" ? {} : { background: groupBackground }),
           gapMinutes: gapOf(groupPrior),
           images: groupImages.map((img) => img.url),
           imageFiles: groupImages.map((img) => img.file ?? ""),
@@ -5049,7 +5111,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           eventKind: groupAppraisal === null ? null : groupAppraisal.event,
           intensity: groupAppraisal === null ? null : Number(groupAppraisal.intensity.toFixed(3)),
           why: groupAppraisal === null ? "" : groupAppraisal.why,
+          summary: groupAppraisal?.summary ?? "",
         });
+        await mergeGroupBackground(
+          groupId,
+          buf.lines,
+          groupAppraisal?.summary ?? "",
+        ).catch(() => undefined);
         for (const line of groupLines) rememberThreadUser("qq:group:" + groupId, "群友", line, now);
         const content = await withImages(text, groupImages.map((img) => ({ url: img.url, file: img.file })));
         target.followup({
