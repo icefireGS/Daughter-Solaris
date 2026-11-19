@@ -380,16 +380,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   if (typeof ctx.on === "function") {
     const normSessionId = (value: unknown): string => String(value ?? "").replace(/^session-/, "");
     ctx.on("session/event", (session: unknown, event: unknown) => {
-      const record = event as { type?: unknown; data?: { name?: unknown } } | null;
-      if (record?.type !== "tool/call") return;
+      const record = event as { type?: unknown; data?: Record<string, unknown> } | null;
+      if (record === null || record === undefined) return;
       if (!stillCurrent()) return;
       const expected = normSessionId(config.sessionId);
       const actual = normSessionId((session as { id?: unknown } | null)?.id);
       if (expected === "" || actual !== expected) return;
-      const tool = String(record.data?.name ?? "");
-      if (tool === "") return;
-      void applyToolBodyCost(tool).catch(() => undefined);
-      noteSoloActivity(tool, (record.data as { arguments?: unknown } | null)?.arguments);
+      const data = record.data ?? {};
+      if (record.type === "tool/call") {
+        const tool = String(data["name"] ?? "");
+        if (tool === "") return;
+        void applyToolBodyCost(tool).catch(() => undefined);
+        const callId = String(data["callId"] ?? "");
+        if (callId !== "") pendingToolCalls.set(callId, tool);
+        noteActivityTool(tool, data["arguments"]);
+        return;
+      }
+      if (record.type === "tool/result") {
+        noteActivityResult(data);
+        return;
+      }
+      if (record.type === "assistant/message") {
+        noteActivityText(data);
+      }
     });
   }
 
@@ -2464,144 +2477,111 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /**
-   * 她有时不先开 custom_event，直接用命令去托儿所。
-   * 这种自发的活动没有过程结算，情绪就漏了。
-   * 这里按命令特征认出来，安静 90 秒后补一次一次性评估。
+   * 活动片段：把一段时间里她实际做的事收在一起，片段结束时整体评估一次。
+   *
+   * 不认工具、不认命令——她做什么都行，系统只旁观动作和结果。
    */
-  const SOLO_ACTIVITY_MARKERS = [
-    "/api/checkin",
-    "/api/story",
-    "/api/inbox",
-    "/api/report",
-    "/api/guess",
-    "/api/draw",
-    "/api/tea",
-    "托儿所",
-    "fish_",
-  ];
-  let soloActivityLines: string[] = [];
-  let soloActivityTimer: ReturnType<typeof setTimeout> | undefined;
-  let soloSettling = false;
+  const EPISODE_IDLE_MS = 10 * 60_000;
+  interface ActivityEpisode {
+    id: string;
+    startedAt: number;
+    lastAt: number;
+    title: string;
+    lines: string[];
+    tools: number;
+    results: number;
+  }
+  let episode: ActivityEpisode | null = null;
+  let pendingEpisodeTitle: string | null = null;
+  let episodeSeq = 0;
+  let episodeTimer: ReturnType<typeof setTimeout> | undefined;
+  const pendingToolCalls = new Map<string, string>();
+  const EPISODE_CHAT_TOOLS = new Set(["qq_reply", "group_appraise", "send_sticker"]);
 
-  const noteSoloActivity = (tool: string, rawArguments: unknown): void => {
-    if (tool !== "bash" && tool !== "ops_bash" && tool !== "pwsh") return;
+  const activityLine = (text: string): void => {
+    if (episode === null) return;
+    episode.lines.push(text.replace(/\s+/g, " ").trim().slice(0, 220));
+    while (episode.lines.length > 80) episode.lines.shift();
+    episode.lastAt = Date.now();
+  };
+
+  const armEpisodeTimer = (): void => {
+    if (episodeTimer !== undefined) clearTimeout(episodeTimer);
+    episodeTimer = setTimeout(() => {
+      void flushEpisode("idle").catch(() => undefined);
+    }, EPISODE_IDLE_MS);
+  };
+
+  const noteActivityTool = (tool: string, rawArguments: unknown): void => {
+    if (EPISODE_CHAT_TOOLS.has(tool)) return;
     let text = "";
     if (typeof rawArguments === "string") text = rawArguments;
     else if (typeof rawArguments === "object" && rawArguments !== null) {
       const value = rawArguments as Record<string, unknown>;
-      text = String(value["command"] ?? value["script"] ?? value["description"] ?? JSON.stringify(value));
+      text = String(value["command"] ?? value["script"] ?? value["path"] ?? value["query"] ?? value["text"] ?? "");
+      if (text === "") text = Object.keys(value).slice(0, 4).join(", ");
+    }
+    text = text.replace(/\s+/g, " ").trim();
+    if (episode === null) {
+      episodeSeq += 1;
+      episode = {
+        id: "act-" + Date.now().toString(36) + "-" + episodeSeq,
+        startedAt: Date.now(),
+        lastAt: Date.now(),
+        title: pendingEpisodeTitle ?? "她自己做的事",
+        lines: [],
+        tools: 0,
+        results: 0,
+      };
+      pendingEpisodeTitle = null;
+    }
+    episode.tools += 1;
+    activityLine(tool + "：" + (text === "" ? "（无参数）" : text.slice(0, 180)));
+    armEpisodeTimer();
+  };
+
+  const noteActivityResult = (data: unknown): void => {
+    if (episode === null) return;
+    const record = (data ?? {}) as { message?: Record<string, unknown>; callId?: unknown; content?: unknown };
+    const message = (record.message ?? {}) as Record<string, unknown>;
+    const callId = String(message["callId"] ?? message["toolCallId"] ?? record.callId ?? "");
+    const tool = pendingToolCalls.get(callId) ?? "";
+    if (callId !== "") pendingToolCalls.delete(callId);
+    const isError = message["isError"] === true;
+    let content = "";
+    const rawContent = message["content"] ?? record["content"];
+    if (Array.isArray(rawContent)) {
+      content = rawContent
+        .map((item) => {
+          const part = (item ?? {}) as { type?: unknown; text?: unknown };
+          return part.type === "text" && typeof part.text === "string" ? part.text : "";
+        })
+        .join(" ");
+    } else if (typeof rawContent === "string") {
+      content = rawContent;
+    }
+    episode.results += 1;
+    activityLine("结果" + (tool === "" ? "" : "（" + tool + "）") + "：" + (isError ? "失败 " : "成功 ") + content.replace(/\s+/g, " ").slice(0, 160));
+    armEpisodeTimer();
+  };
+
+  const noteActivityText = (data: unknown): void => {
+    if (episode === null) return;
+    const record = (data ?? {}) as { message?: Record<string, unknown>; text?: unknown };
+    const message = (record.message ?? {}) as Record<string, unknown>;
+    let text = typeof record.text === "string" ? record.text : "";
+    if (text === "" && Array.isArray(message["content"])) {
+      text = message["content"]
+        .map((item) => {
+          const part = (item ?? {}) as { type?: unknown; text?: unknown };
+          return part.type === "text" && typeof part.text === "string" ? part.text : "";
+        })
+        .join(" ");
     }
     text = text.replace(/\s+/g, " ").trim();
     if (text === "") return;
-    if (!SOLO_ACTIVITY_MARKERS.some((marker) => text.includes(marker))) return;
-    soloActivityLines.push(tool + "：" + text.slice(0, 200));
-    while (soloActivityLines.length > 12) soloActivityLines.shift();
-    if (soloActivityTimer !== undefined) clearTimeout(soloActivityTimer);
-    soloActivityTimer = setTimeout(() => {
-      void settleSoloActivity().catch(() => undefined);
-    }, 90_000);
-  };
-
-  const settleSoloActivity = async (): Promise<void> => {
-    if (soloSettling) return;
-    const lines = soloActivityLines;
-    soloActivityLines = [];
-    if (lines.length === 0) return;
-    if (await isCustomEventRunning().catch(() => false)) return;
-    if ((await sleepKindNow(new Date()).catch(() => null)) !== null) return;
-    const llm = await buildSettlementLlm();
-    if (llm === null) return;
-    soloSettling = true;
-    try {
-      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
-      let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
-      try {
-        const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
-          body?: { stamina?: number; fullness?: number; fatigue?: number };
-        };
-        body = {
-          stamina: Number(raw.body?.stamina ?? body.stamina),
-          fullness: Number(raw.body?.fullness ?? body.fullness),
-          fatigue: Number(raw.body?.fatigue ?? body.fatigue),
-        };
-      } catch {
-        // 默认身体
-      }
-      const { ocean } = await readPersonality(nodeFileSystem, homeDir).catch(() => ({
-        ocean: { openness: 0.5, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.5, neuroticism: 0.5 },
-      }));
-      const answer = await llm.complete({
-        messages: [
-          {
-            role: "system",
-            content: "你在结算她刚刚自己去做的事对她情绪和身体的影响。只输出 JSON，不要解释。",
-          },
-          {
-            role: "user",
-            content:
-              "她没走自定义事件，直接去托儿所做了这些：\n" +
-              lines.join("\n") +
-              "\n此刻状态：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
-              " / 焦虑 " + current.anxiety.toFixed(3) + " / 烦躁 " + current.irritation.toFixed(3) +
-              " / 孤独 " + current.loneliness.toFixed(3) + " / 安心 " + current.security.toFixed(3) + "；" +
-              "体力 " + body.stamina.toFixed(3) + " / 饱腹 " + body.fullness.toFixed(3) + " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
-              "人格：开放性 " + ocean.openness.toFixed(2) + " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
-              " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
-              " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
-              "只对实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
-              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
-          },
-        ],
-      });
-      const text = answer.text;
-      const start = text.indexOf("{");
-      const end = text.lastIndexOf("}");
-      if (start < 0 || end <= start) throw new Error("no json");
-      const parsed = JSON.parse(text.slice(start, end + 1)) as {
-        why?: unknown;
-        total?: { emotion?: Record<string, unknown>; body?: Record<string, unknown> };
-      };
-      const totalEmotion = parsed.total?.emotion ?? {};
-      const totalBody = parsed.total?.body ?? {};
-      const clampTotal = (value: unknown, limit: number): number => {
-        const n = Number(value);
-        return Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0;
-      };
-      const negativeScale = 0.8 + 0.4 * ocean.neuroticism;
-      const emotion: Record<string, number> = {};
-      for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
-        let total = clampTotal(totalEmotion[key], 0.30);
-        const negative = key === "valence" || key === "security" ? total < 0 : total > 0;
-        if (negative) total *= negativeScale;
-        emotion[key] = total;
-      }
-      const bodyEffects = {
-        stamina: clampTotal(totalBody["stamina"], 0.25),
-        fatigue: clampTotal(totalBody["fatigue"], 0.25),
-      };
-      await applyOneTimeEffects(
-        emotion as Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>,
-        bodyEffects,
-        new Date(),
-      );
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "solo-activity-settle",
-        count: lines.length,
-        first: lines[0]?.slice(0, 120),
-        why: parsed.why,
-        emotion,
-        body: bodyEffects,
-      });
-    } catch (error) {
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "solo-activity-settle-failed",
-        error: String(error).slice(0, 200),
-      });
-    } finally {
-      soloSettling = false;
-    }
+    activityLine("她写：" + text.slice(0, 160));
+    armEpisodeTimer();
   };
 
   const onActionOutcome = (
@@ -3491,6 +3471,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const event = found.event;
     if (event.status === "running") return "这个事件已经在进行中。";
     if (event.status !== "approved") return "这个事件还没通过审核，不能开始。";
+    await flushEpisode("custom-event-start");
     const rechecked = await appraiseCustomEvent(event, true);
     if (rechecked.approved) {
       event.effects = rechecked.effects;
@@ -3499,6 +3480,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     event.status = "running";
     event.startedAt = Date.now();
     event.process = ["事件开始，提示词：" + event.prompt];
+    if (episode !== null) episode.title = "事件：" + event.title;
+    else pendingEpisodeTitle = "事件：" + event.title;
     await saveCustomEvent(event);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -3535,20 +3518,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const settleCustomEventProcess = async (
-    event: CustomEventFile,
-    summary: string,
-    elapsedMinutes: number,
+  /** 拿一个活动片段（或事件过程）去评估器结算一次。 */
+  const appraiseActivityDigest = async (
+    title: string,
+    lines: readonly string[],
   ): Promise<{ why: string; emotion: Record<string, number>; body: Record<string, number> }> => {
-    const lines = [...(event.process ?? [])];
-    if (summary.trim() !== "") lines.push("她结束时补充：" + summary.trim());
-    if (lines.length === 0) {
-      return { why: "事件过程没有留下可评估的内容", emotion: {}, body: {} };
-    }
+    if (lines.length === 0) return { why: "没有可评估的动作", emotion: {}, body: {} };
     const llm = await buildSettlementLlm();
-    if (llm === null) {
-      return { why: "评估器不可用，过程未结算", emotion: {}, body: {} };
-    }
+    if (llm === null) return { why: "评估器不可用，未结算", emotion: {}, body: {} };
     try {
       const current = await readEmotion(nodeFileSystem, homeDir, new Date());
       let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
@@ -3571,32 +3548,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         messages: [
           {
             role: "system",
-            content:
-              "你在结算一个自定义事件过程中实际发生的事对她情绪和身体的影响。只输出 JSON，不要解释。",
+            content: "你在结算她刚刚自己做过的一段时间对她情绪和身体的影响。只输出 JSON，不要解释。",
           },
           {
             role: "user",
             content:
-              "事件：" + event.title + "\n原提示词：" + event.prompt +
-              "\n实际持续：" + elapsedMinutes + " 分钟。\n" +
+              "片段：" + title + "\n" +
+              "她实际做了什么：\n" + lines.slice(-40).join("\n") + "\n" +
               "此刻状态：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
               " / 焦虑 " + current.anxiety.toFixed(3) + " / 烦躁 " + current.irritation.toFixed(3) +
               " / 孤独 " + current.loneliness.toFixed(3) + " / 安心 " + current.security.toFixed(3) + "；" +
               "体力 " + body.stamina.toFixed(3) + " / 饱腹 " + body.fullness.toFixed(3) + " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
-              "过程记录：\n" + lines.slice(-30).join("\n") + "\n" +
               "人格：开放性 " + ocean.openness.toFixed(2) + " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
               " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
               " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
-              "只对过程里实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
-              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；每项是总变化，情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
+              "只对实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
+              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
           },
         ],
       });
       const text = answer.text;
-      const start = text.indexOf("{");
-      const end = text.lastIndexOf("}");
-      if (start < 0 || end <= start) throw new Error("no json");
-      const parsed = JSON.parse(text.slice(start, end + 1)) as {
+      const firstBrace = text.indexOf("{");
+      const lastBrace = text.lastIndexOf("}");
+      if (firstBrace < 0 || lastBrace <= firstBrace) throw new Error("no json");
+      const parsed = JSON.parse(text.slice(firstBrace, lastBrace + 1)) as {
         why?: unknown;
         total?: { emotion?: Record<string, unknown>; body?: Record<string, unknown> };
       };
@@ -3619,27 +3594,101 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         fatigue: clampTotal(totalBody["fatigue"], 0.25),
       };
       await applyOneTimeEffects(emotion as never, bodyEffects, new Date());
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "custom-event-settle",
-        id: event.id,
-        why: parsed.why,
-        emotion,
-        body: bodyEffects,
-      });
       return {
-        why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按过程结算",
+        why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按活动结算",
         emotion,
         body: bodyEffects,
       };
     } catch (error) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
-        event: "custom-event-settle-failed",
-        id: event.id,
-        error: String(error).slice(0, 300),
+        event: "activity-settle-failed",
+        title,
+        error: String(error).slice(0, 200),
       });
-      return { why: "过程评估失败，未结算", emotion: {}, body: {} };
+      return { why: "评估失败，未结算", emotion: {}, body: {} };
+    }
+  };
+
+  let episodeFlushing = false;
+  let lastEpisodeAppraisedAt = 0;
+  const flushEpisode = async (reason: string): Promise<void> => {
+    if (episode === null || episodeFlushing) return;
+    if (episodeTimer !== undefined) {
+      clearTimeout(episodeTimer);
+      episodeTimer = undefined;
+    }
+    const current = episode;
+    // 自定义事件还在进行：等事件结束再结算，别把一次外出切成两段
+    if (reason === "idle" && await isCustomEventRunning().catch(() => false)) {
+      armEpisodeTimer();
+      return;
+    }
+    episode = null;
+    if (current.lines.length === 0) return;
+    episodeFlushing = true;
+    try {
+      // 原始活动记录只留本机（备份排除 memory/traces）
+      try {
+        await mkdir(joinPath(homeDir, "memory", "traces"), { recursive: true });
+        await appendFile(
+          joinPath(homeDir, "memory", "traces", "activity.ndjson"),
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            id: current.id,
+            title: current.title,
+            reason,
+            startedAt: new Date(current.startedAt).toISOString(),
+            endedAt: new Date().toISOString(),
+            tools: current.tools,
+            results: current.results,
+            lines: current.lines,
+          }) + "\n",
+          "utf8",
+        );
+      } catch {
+        // 原始记录失败不影响评估
+      }
+      // 至少有点内容才值得花一次评估
+      if (current.tools < 2 && current.lines.length < 3) return;
+      if ((await sleepKindNow(new Date()).catch(() => null)) !== null) return;
+      // 两次评估至少隔 5 分钟，避免短时间反复花评估钱
+      if (Date.now() - lastEpisodeAppraisedAt < 5 * 60_000) return;
+      lastEpisodeAppraisedAt = Date.now();
+      const settled = await appraiseActivityDigest(current.title, current.lines);
+      if (settled.why === "评估器不可用，未结算") return;
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "activity-episode",
+        id: current.id,
+        title: current.title,
+        reason,
+        tools: current.tools,
+        lines: current.lines.length,
+        why: settled.why,
+        emotion: settled.emotion,
+        body: settled.body,
+      });
+      await appendEventSafe(
+        nodeFileSystem,
+        joinPath(homeDir, "memory", "events.ndjson"),
+        { now: new Date(), timezone: "Asia/Shanghai" },
+        (id, ts) => ({
+          v: 1,
+          id,
+          ts,
+          type: "note",
+          source: "self",
+          data: {
+            kind: "activity",
+            text: ("我做了：" + current.title + "。" + current.lines.slice(0, 2).join("；")).slice(0, 200),
+            why: settled.why,
+            tools: current.tools,
+          },
+        }),
+      );
+    } finally {
+      episodeFlushing = false;
     }
   };
 
@@ -3755,7 +3804,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       title: event.title,
       actualMinutes: elapsed,
     });
-    const settled = await settleCustomEventProcess(event, summary, elapsed);
+    if (summary.trim() !== "") activityLine("她结束时补的：" + summary.trim());
+    await flushEpisode("custom-event-end");
     let nextNote = "";
     const recurrence = event.recurrence ?? "none";
     if (recurrence !== "none") {
@@ -3778,7 +3828,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       event.status = "done";
       await saveCustomEvent(event);
     }
-    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。\n过程结算：" + settled.why + nextNote;
+    return "事件已结束：" + event.title + "。实际持续约 " + elapsed + " 分钟。" + nextNote;
   };
 
   const isCustomEventRunning = async (): Promise<boolean> => {
