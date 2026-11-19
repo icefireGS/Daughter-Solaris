@@ -571,7 +571,6 @@ const PLUGIN_TOOL_NAMES = [
   "want",
   "look_bili",
   "solaris_peek",
-  "group_appraise",
   "observe",
   "set_image_receiving",
   "take_rest",

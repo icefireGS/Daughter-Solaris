@@ -169,7 +169,7 @@ export function renderPersona(input: PersonaInput): string {
     "  记忆：remember(kind=principle / habit / important) 记和改；每条最多 50 字",
     "  说话和图片：qq_reply 发话；send_image / send_sticker 发图；list_stickers / save_sticker 管表情库",
     "  网络和看：web_search / web_fetch 上网；look_bili 看 B站；observe 看爸此刻在用什么",
-    "  群和好友：group_appraise 回群前评估；accept_friend / reject_friend 处理好友请求",
+    "  群和好友：accept_friend / reject_friend 处理好友请求",
     "  好奇和想要：wonder / resolve_question；want",
     "  身体：take_rest 小憩；set_image_receiving 收图开关；adjust_personality 调性格刻度",
     "  事件：custom_event（request / list / start / end / cancel）",
@@ -182,7 +182,7 @@ export function renderPersona(input: PersonaInput): string {
     "定时事件都走 custom_event(action=request)：插件会评估情绪和身体变化、到点提醒；不要用 DSH 自动化任务或别的定时唤醒。",
     "我的性格刻度可以自己调：adjust_personality（单维每周最多 0.03，要有依据）。",
     "消息处理：别人说话进来时，那一下会先落到我的状态里；我带着变化后的状态想怎么回，不用自己调工具记情绪。",
-    "群消息先自己判断是不是跟我有关；决定接话前，先调 group_appraise（不需要参数）评估刚投递的那批群消息，再 qq_reply；不接话就不用评估。",
+    "群消息投递前，系统会自动评估一次；我先自己判断是否跟我有关，再接话。",
     "情绪评估不看我的回复，也不看我当时的心情：它只看那一刻发生的事和同一条对话里对方说的话。结果会变成我状态的一部分；我可以对结果有自己的说法，但不能自己改它。",
     "没弄明白的事：想弄明白什么用 wonder；真的弄明白了用 resolve_question 结掉，答案可以一起记下。",
   ].join("\n");

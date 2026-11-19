@@ -331,7 +331,6 @@ export interface ToolExtras {
   /** 她自己的事后情绪评估（每条消息后必须先记一次）。 */
   onFeel?: () => Promise<string>;
   /** 群消息：她自己判断相关、准备接话前，调用独立评估。 */
-  onGroupAppraise?: () => Promise<string>;
   /** 她自己决定观察爸在用什​​么程序，持续 minutes 分钟。 */
   onObserve?: () => Promise<string>;
   /** 收图开关：group 群图，private 私聊图。 */
@@ -1024,20 +1023,6 @@ export async function registerHerTools(
           const text = await onFeel();
           return { text };
         },
-      }),
-    );
-  }
-
-  if (extras.onGroupAppraise !== undefined) {
-    const onGroupAppraise = extras.onGroupAppraise;
-    registerWrapped(
-      defineTool({
-        name: "group_appraise",
-        description:
-          "群消息先自己判断是否跟我有关。决定要接话、发到群里之前，先调用这个（不需要参数）：独立评估器会看刚投递的那批群消息，给出情绪事件和完整六维状态。",
-        parameters: {},
-        output: textOut,
-        execute: async () => ({ text: await onGroupAppraise() }),
       }),
     );
   }
