@@ -3630,7 +3630,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
               " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
               "只对实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
-              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
+              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25，疲劳一次最多 +0.05。只输出 JSON。",
           },
         ],
       });
@@ -3658,7 +3658,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       const bodyEffects = {
         stamina: clampTotal(totalBody["stamina"], 0.25),
-        fatigue: clampTotal(totalBody["fatigue"], 0.25),
+        // 一次活动最多加 0.05 疲劳：约等于正常清醒 1.25 小时，
+        // 防止评估器把“技术操作”写成 +0.15 一步顶掉半天。
+        fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.05),
       };
       await applyOneTimeEffects(emotion as never, bodyEffects, new Date());
       return {
