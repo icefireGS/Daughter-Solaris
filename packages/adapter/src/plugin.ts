@@ -3948,13 +3948,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   } catch {
     lastLeftLongAt = 0;
   }
+  /**
+   * 同一种“没人回”反复出现要递减：
+   * 12 小时内第二次 ×0.6，第三次 ×0.36。
+   * 中间只要有人跟她说过话，就重新算。
+   */
+  const silenceStreaks = new Map<string, { count: number; lastAt: number }>();
+  const SILENCE_STREAK_WINDOW_MS = 12 * 3_600_000;
+  const silenceScale = (event: string, base: number): number => {
+    const now = Date.now();
+    const prev = silenceStreaks.get(event);
+    const talkedSince = prev !== undefined && lastTalkAt > prev.lastAt;
+    const count =
+      prev !== undefined && !talkedSince && now - prev.lastAt <= SILENCE_STREAK_WINDOW_MS
+        ? prev.count + 1
+        : 1;
+    silenceStreaks.set(event, { count, lastAt: now });
+    const factor = Math.pow(0.6, count - 1);
+    if (factor < 1) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "silence-streak",
+        what: event,
+        count,
+        original: Number(base.toFixed(3)),
+        applied: Number((base * factor).toFixed(3)),
+        scale: Number(factor.toFixed(3)),
+      });
+    }
+    return base * factor;
+  };
+
   const silenceFeel = async (): Promise<void> => {
+    // 睡着的时候不结算“没人理”：等醒来再说，别在睡眠里砸她
+    if ((await sleepKindNow(new Date()).catch(() => null)) !== null) return;
+
     // 她开了口在等回音：等超时按那个人的亲密度算 ignored。
     const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
     if (pending !== null && pendingExpired(pending, Date.now())) {
       const qqId = String(pending.thread).replace(/^qq:/, "");
       const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
-      await feelEvent("ignored", Math.max(0.05, warmth));
+      await feelEvent("ignored", silenceScale("ignored", Math.max(0.05, warmth)));
       await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
       return;
     }
@@ -3967,7 +4001,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     void writeFile(leftLongFile, String(lastLeftLongAt), "utf8").catch(() => undefined);
     // 同样"很久没回"，感受由关系亲密度决定：越亲近，砸得越重。
     const warmth = await readWarmth(nodeFileSystem, homeDir, "father").catch(() => 0.5);
-    await feelEvent("left-long", Math.max(0.05, warmth));
+    await feelEvent("left-long", silenceScale("left-long", Math.max(0.05, warmth)));
   };
 
   /** 欠着的事：她说"我这就去"之后，过一阵把这事递回给她。 */
