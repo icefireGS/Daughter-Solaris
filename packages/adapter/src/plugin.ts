@@ -77,7 +77,7 @@ import {
   readEntities,
   migrateEntityAccounts,
   readPending,
-  writePending,
+  notePendingSend,
   clearPending,
   isExpired as pendingExpired,
   readBindings,
@@ -5370,7 +5370,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           rememberSender(message.userId, message.nickname ?? null);
           const pending = await readPending(nodeFileSystem, homeDir).catch(() => null);
           if (pending !== null && pending.thread === "qq:" + message.userId) {
-            answeredPendingMs = Math.max(0, Date.now() - pending.at);
+            answeredPendingMs = Math.max(0, Date.now() - pending.firstAt);
             await clearPending(nodeFileSystem, homeDir).catch(() => undefined);
           }
         }
@@ -5750,8 +5750,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 const result = await bridgeRef.reply(text);
                 const lastTarget = bridgeRef.lastTarget();
                 if (result.ok && lastTarget?.kind === "private") {
-                  await writePending(nodeFileSystem, homeDir, {
-                    at: Date.now(),
+                  await notePendingSend(nodeFileSystem, homeDir, {
                     thread: "qq:" + lastTarget.id,
                     said: text.slice(0, 60),
                   }).catch(() => undefined);
@@ -5768,8 +5767,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               });
               const result = await bridgeRef.replyTo(kind, targetId, text);
               if (result.ok && kind === "private") {
-                await writePending(nodeFileSystem, homeDir, {
-                  at: Date.now(),
+                await notePendingSend(nodeFileSystem, homeDir, {
                   thread: "qq:" + targetId,
                   said: text.slice(0, 60),
                 }).catch(() => undefined);

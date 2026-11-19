@@ -25,7 +25,7 @@ import {
   drivesOf,
   isExpired,
   readPending,
-  writePending,
+  notePendingSend,
   applyRuminationEffects,
   maybeStartRumination,
   readEmotion,
@@ -1823,8 +1823,7 @@ ${body}`;
     if (qqHandle.sendPrivate(target.id, body)) {
       lastSpokeAt = new Date();
       // 她开了口，就在等回音——回音来了才降压
-      await writePending(fs, homeDir, {
-        at: Date.now(),
+      await notePendingSend(fs, homeDir, {
         thread: `qq:${fatherQq ?? ""}`,
         said: reply.slice(0, 60),
       }).catch(() => undefined);

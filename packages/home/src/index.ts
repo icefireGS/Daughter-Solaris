@@ -367,6 +367,7 @@ export {
   isExpired,
   readPending,
   writePending,
+  notePendingSend,
   type PendingReply,
 } from "./pending-reply.js";
 
