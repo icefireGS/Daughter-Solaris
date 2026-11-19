@@ -5769,13 +5769,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ? {}
         : {
             sendQq: async (text: string, to?: string) => {
+              // 只有“她主动开口”才挂等待；正在一来一回时，她的话不算等回音。
+              // 收尾的话（晚安/好/知道了）也不挂——她本来就不指望再回。
+              const shouldWaitForReply = (id: string, replyText: string): boolean => {
+                const clean = replyText.trim().replace(/[。！!，,～~]+$/g, "");
+                if (/^(嗯|好|好的|知道了|晚安|睡了|去睡|拜拜|再见|先这样|没事|我去睡了?)$/.test(clean)) {
+                  return false;
+                }
+                const prior = priorOf("qq:" + id, 1);
+                const lastAt = prior[prior.length - 1]?.at ?? 0;
+                return Date.now() - lastAt >= 10 * 60_000;
+              };
               if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
               rememberTurn("assistant", text);
               const targetId = (to ?? "").trim();
               if (targetId === "") {
                 const result = await bridgeRef.reply(text);
                 const lastTarget = bridgeRef.lastTarget();
-                if (result.ok && lastTarget?.kind === "private") {
+                if (result.ok && lastTarget?.kind === "private" && shouldWaitForReply(lastTarget.id, text)) {
                   await notePendingSend(nodeFileSystem, homeDir, {
                     thread: "qq:" + lastTarget.id,
                     person: personEntityId(lastTarget.id),
@@ -5793,7 +5804,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 id: targetId,
               });
               const result = await bridgeRef.replyTo(kind, targetId, text);
-              if (result.ok && kind === "private") {
+              if (result.ok && kind === "private" && shouldWaitForReply(targetId, text)) {
                 await notePendingSend(nodeFileSystem, homeDir, {
                   thread: "qq:" + targetId,
                   person: personEntityId(targetId),

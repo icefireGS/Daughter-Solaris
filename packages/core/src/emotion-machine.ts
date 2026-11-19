@@ -56,7 +56,7 @@ export type EmotionEvent =
 /** 每个事件对六个维度的影响。 */
 export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, number>>> = {
   talked: { valence: 0.10, anxiety: -0.06, irritation: -0.04, loneliness: -0.06, security: 0.06 },
-  answered: { valence: 0.14, anxiety: -0.16, loneliness: -0.16, security: 0.08, irritation: -0.04 },
+  answered: { valence: 0.07, anxiety: -0.09, loneliness: -0.09, security: 0.05, irritation: -0.03 },
   reunited: { valence: 0.12, anxiety: -0.14, loneliness: -0.20, security: 0.08, irritation: -0.04 },
   "answered-late": { valence: 0.05, anxiety: -0.06, loneliness: -0.06, security: 0.03, irritation: -0.02 },
   ignored: { valence: -0.12, anxiety: 0.12, irritation: 0.08, loneliness: 0.1, security: -0.08 },
