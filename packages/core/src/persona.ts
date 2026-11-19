@@ -168,6 +168,7 @@ export function renderPersona(input: PersonaInput): string {
     "  记忆：recall 翻账本；read_diary 翻日记",
     "  记忆：remember(kind=principle / habit / important) 记和改；每条最多 50 字",
     "  说话和图片：qq_reply 发话；expect_reply=true 表示我在等对方回话，false/不写表示话题说完了；send_image / send_sticker 发图；list_stickers / save_sticker 管表情库",
+    "  微信：微信消息用 wechat_reply 回；收到微信消息就用它，没绑定的人消息里会带 wxid",
     "  网络和看：web_search / web_fetch 上网；look_bili 看 B站；observe 看爸此刻在用什么",
     "  群和好友：accept_friend / reject_friend 处理好友请求",
     "  好奇和想要：wonder / resolve_question；want",

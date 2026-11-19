@@ -160,6 +160,10 @@ import {
   threadOf,
   type ClientHandle,
 } from "@daughter/port-qq";
+import {
+  connect as connectWechat,
+  type ClientHandle as WechatClientHandle,
+} from "@daughter/port-wechat";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { startDashboard } from "./dashboard.js";
 import { applyReflect } from "./reflect.js";
@@ -235,6 +239,15 @@ export interface MindPluginConfig {
     allowAllGroups?: boolean;
     /** 群里的发言节流。 */
     groupRate?: { maxPerHour?: number; minIntervalSec?: number };
+  };
+  /** 微信端口：连外部 sidecar（wxauto / WeChatFerry），协议见 port-wechat。 */
+  wechat?: {
+    enabled?: boolean;
+    url?: string;
+    token?: string;
+    selfId?: string;
+    /** 监听的私聊对象（微信备注名）。 */
+    listen?: string[];
   };
   /**
    * 单次回复的 token 上限。**默认不设**——
@@ -456,6 +469,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{ text: string; at: number; userId?: string }> = [];
+
+  // 微信通道：外部 sidecar 收发，回复走 wechat_reply
+  let wechatHandle: WechatClientHandle | null = null;
+  let lastWechatThread: { sender: string; senderName: string } | null = null;
+  const pendingWechat: Array<{ text: string; at: number }> = [];
 
   /** 收图开关：她自己控制，关掉后只收文字，不收图，省额度。 */
   const imagePrefsFile = joinPath(homeDir, "memory", "image-prefs.json");
@@ -877,6 +895,42 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         chars: text.length,
         heldMinutes,
         sentAt: new Date(item.at).toISOString(),
+      });
+    }
+  };
+
+  /** 微信消息攒着，等她醒着/在场再投。 */
+  const flushWechat = async (): Promise<void> => {
+    if (pendingWechat.length === 0) return;
+    if (await isCustomEventRunning()) return;
+    const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if ((sleeping !== null && sleeping.sleepUntil > Date.now()) || isFixedSleep()) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-sleep-hold",
+        queued: pendingWechat.length,
+      });
+      return;
+    }
+    const target = await resumeHer();
+    if (target === undefined) return;
+    for (const item of pendingWechat.splice(0, pendingWechat.length)) {
+      const heldMinutes = Math.round((Date.now() - item.at) / 60_000);
+      const text =
+        heldMinutes >= 2
+          ? item.text + "\n（发送时间：" + sentAtLabel(item.at) + "）"
+          : item.text;
+      target.followup({
+        id: `wx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-delivered",
+        chars: text.length,
+        heldMinutes,
       });
     }
   };
@@ -5812,6 +5866,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               return result;
             },
           }),
+      sendWechat: async (text: string, to?: string) => {
+        if (wechatHandle === null || !wechatHandle.connected()) {
+          return { ok: false, reason: "微信没连着" };
+        }
+        const target =
+          (to ?? "").trim() ||
+          lastWechatThread?.sender ||
+          lastWechatThread?.senderName ||
+          "";
+        if (target === "") return { ok: false, reason: "没有可回的微信联系人" };
+        return await wechatHandle.sendText("private", target, text);
+      },
       listStickers: async () => {
         try {
           const names = (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
@@ -6322,6 +6388,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await silenceFeel().catch(() => undefined);
           // QQ 投递先走：记账再慢也不能挡住消息
           void flushQq();
+          void flushWechat();
           void flushGroups().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           // 不 await：大会话记账很慢，不能拖住后面的事
@@ -6961,6 +7028,60 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 微信私聊：sidecar 投进来，回复走 wechat_reply。 */
+  const startWechat = (): void => {
+    const wx = config.wechat;
+    if (wx?.enabled !== true || wx.url === undefined || wx.url === "") return;
+    wechatHandle = connectWechat({
+      url: wx.url,
+      ...(wx.token === undefined ? {} : { token: wx.token }),
+      onLog: (entry) => appendLog(homeDir, "wechat.ndjson", entry),
+      onStatus: (status) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-status",
+          connected: status.connected,
+          loginOk: status.loginOk,
+          selfId: status.selfId,
+        });
+      },
+      onMessage: async (message) => {
+        if (await halted()) return;
+        await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+        lastWechatThread = { sender: message.sender, senderName: message.senderName };
+        const bindings = await readBindings(nodeFileSystem, homeDir);
+        const who = whoIs(bindings, "wechat", message.sender);
+        const bound = who.role !== "stranger";
+        const name = who.role === "father" ? "爸" : message.senderName;
+        const unboundNote =
+          bound || message.sender === ""
+            ? ""
+            : "\n（wxid：" +
+              message.sender +
+              "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
+        const text =
+          "（微信上" + name + "说：" + message.text + "）" +
+          unboundNote +
+          "\n（要回，就用 wechat_reply 把话发到微信。）";
+        pendingWechat.push({ text, at: Date.now() });
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-inbound",
+          sender: message.sender,
+          name: message.senderName,
+          bound,
+          chars: message.text.length,
+        });
+        void flushWechat();
+      },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-bridge-start",
+      url: wx.url,
+    });
+  };
+
   const startQq = (): void => {
     const qq = config.qq;
     if (qq?.enabled !== true || qq.url === undefined || qq.url === "") return;
@@ -7523,6 +7644,7 @@ ${hostLine}`;
 
         startClock();
         startQq();
+        startWechat();
         if (config.selfTest === true) void runSelfTest();
         if (config.selfTestImage === true) void runImageSelfTest();
         void runImport();

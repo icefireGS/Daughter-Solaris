@@ -25,7 +25,8 @@
     "@daughter/home": "workspace:*",
     "@daughter/state": "workspace:*",
     "@daughter/llm": "workspace:*",
-    "@daughter/port-qq": "workspace:*"
+    "@daughter/port-qq": "workspace:*",
+    "@daughter/port-wechat": "workspace:*"
   },
   "dependencies": {
     "@daughter/senses": "workspace:*"

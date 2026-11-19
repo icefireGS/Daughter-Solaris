@@ -306,6 +306,8 @@ async function loadDefineTool(): Promise<DefineTool> {
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
   sendQq?: (text: string, to?: string, expectReply?: boolean) => Promise<{ ok: boolean; reason?: string }>;
+  /** 往微信发一句话。没有微信通道时不注册这个工具。 */
+  sendWechat?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 按名字或 QQ 号查一个人的实体档案。 */
   lookupPerson?: (query: string) => Promise<string | null>;
   /** 按 QQ 号查资料性别（male/female/unknown）。 */
@@ -1392,6 +1394,36 @@ export async function registerHerTools(
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length, reason: result.reason ?? "" });
           return {
             text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
+          };
+        },
+      }),
+    );
+  }
+
+  if (extras.sendWechat !== undefined) {
+    const sendWechat = extras.sendWechat;
+    registerWrapped(
+      defineTool({
+        name: "wechat_reply",
+        description: "把话发回微信私聊。她收到微信消息后，用这个回。",
+        parameters: {
+          text: { type: "string", required: true, description: "要发回微信的话" },
+          to: { type: "string", description: "发给谁：微信备注名或 wxid；不写就回最近一条微信消息的人" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2000);
+          if (text === "") return { text: "没有要发的话。" };
+          const to = String(args.to ?? "").trim();
+          const result = await sendWechat(text, to === "" ? undefined : to);
+          extras.onActionOutcome?.("wechat_reply", result.ok ? "ok" : "failed", {
+            chars: text.length,
+            reason: result.reason ?? "",
+          });
+          return {
+            text: result.ok
+              ? "发到微信了。"
+              : "没发出去（" + (result.reason ?? "微信 sidecar 没连着") + "）。",
           };
         },
       }),
