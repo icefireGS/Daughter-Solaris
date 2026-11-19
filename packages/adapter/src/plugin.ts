@@ -5430,8 +5430,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await feelEvent("answered-late", intensity).catch(() => undefined);
         } else if (settledEligible.length === 0 && message.kind === "private" && qqConfig?.fatherId === message.userId) {
           const gapMinutes = gapOf(privatePrior);
-          if (gapMinutes !== null && gapMinutes >= 120) {
-            await feelEvent("reunited", Math.min(1, 0.5 + gapMinutes / 600)).catch(() => undefined);
+          // “很久没出现”至少 8 小时；2 小时只够上一趟班，不算重逢。
+          if (gapMinutes !== null && gapMinutes >= 8 * 60) {
+            const intensity = Math.min(1, 0.7 + (gapMinutes - 8 * 60) / 1200);
+            await feelEvent("reunited", intensity).catch(() => undefined);
           }
         }
         const privateImagesOn = imagePrefs.private;
