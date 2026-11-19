@@ -7031,13 +7031,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 微信私聊：sidecar 投进来，回复走 wechat_reply。 */
   const startWechat = async (): Promise<void> => {
     let wx = config.wechat;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-start",
+      hasConfig: wx !== undefined,
+    });
     if (wx?.enabled !== true) {
       // DSH 的配置在进程启动时就固化了；微信部署信息单独放家里，改完不用重启 DSH。
       try {
         wx = JSON.parse(await readFile(`${homeDir}/wechat.json`, "utf8")) as NonNullable<
           typeof config.wechat
         >;
-      } catch {
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-config-failed",
+          error: String(error).slice(0, 200),
+        });
         return;
       }
     }
@@ -7654,7 +7664,6 @@ ${hostLine}`;
 
         startClock();
         startQq();
-        void startWechat();
         if (config.selfTest === true) void runSelfTest();
         if (config.selfTestImage === true) void runImageSelfTest();
         void runImport();
@@ -7663,6 +7672,8 @@ ${hostLine}`;
     onDispose: (value) => {
       qqHandle?.stop();
       qqHandle = null;
+      wechatHandle?.stop();
+      wechatHandle = null;
       void releaseLock(nodeFileSystem, homeDir, value.instanceId).catch(() => undefined);
       // 写遗嘱：尽力而为，5 秒预算里可能来不及——来不及就下次按"断了"处理
       void closeEyes(nodeFileSystem, { homeDir }).catch(() => undefined);
@@ -7845,6 +7856,17 @@ ${hostLine}`;
     }
 
     return decision;
+  });
+
+  // 微信通道最后启动：apply 里所有 const 都已初始化，避免 TDZ 把 Host 打挂
+  queueMicrotask(() => {
+    void startWechat().catch((error: unknown) => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-start-failed",
+        error: String(error).slice(0, 200),
+      });
+    });
   });
 
   return mind;
