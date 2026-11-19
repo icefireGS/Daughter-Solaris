@@ -34,6 +34,9 @@ const FILE = "pending-reply.json";
 /** 从第一次开口算，等超过这么久还没回音，就当没被回。 */
 export const REPLY_TIMEOUT_MS = 2 * 3_600_000;
 
+/** 两条消息间隔超过这么久，算新的一轮等待。 */
+export const PENDING_WINDOW_MS = 10 * 60_000;
+
 export async function readPending(
   fs: FileSystemPort,
   homeDir: string,
@@ -73,7 +76,11 @@ export async function notePendingSend(
 ): Promise<void> {
   const now = input.now ?? Date.now();
   const existing = await readPending(fs, homeDir);
-  if (existing !== null && existing.thread === input.thread) {
+  if (
+    existing !== null &&
+    existing.thread === input.thread &&
+    now - existing.lastAt <= PENDING_WINDOW_MS
+  ) {
     await writePending(fs, homeDir, {
       ...existing,
       lastAt: now,

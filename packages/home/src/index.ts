@@ -368,6 +368,7 @@ export {
   readPending,
   writePending,
   notePendingSend,
+  PENDING_WINDOW_MS,
   type PendingReply,
 } from "./pending-reply.js";
 
