@@ -5396,9 +5396,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const privateThread = threadOf(message);
         const privatePrior = priorOf(privateThread, 4);
         // 正向回补：等到回音、或很久没出现的人回来了
-        if (answeredPendingMs !== null) {
-          const waitedHours = Math.min(2, answeredPendingMs / 3_600_000);
-          await feelEvent("answered", Math.min(1, 0.45 + 0.25 * waitedHours)).catch(() => undefined);
+        // 等到回音也要看等了多久：几分钟内回的只是正常对话，
+        // 至少等 15 分钟才算“终于等到”。
+        if (answeredPendingMs !== null && answeredPendingMs >= 15 * 60_000) {
+          const waitedMinutes = answeredPendingMs / 60_000;
+          await feelEvent("answered", Math.min(1, waitedMinutes / 120)).catch(() => undefined);
         } else if (message.kind === "private" && qqConfig?.fatherId === message.userId) {
           const gapMinutes = gapOf(privatePrior);
           if (gapMinutes !== null && gapMinutes >= 120) {
