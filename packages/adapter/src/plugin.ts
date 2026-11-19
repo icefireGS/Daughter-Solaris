@@ -5421,7 +5421,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           (urlNote === "" ? "" : "\n" + urlNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
         const where = herAgent();
-        if (privateRefs.length > 0 && where !== undefined && attachmentsService !== undefined) {
+        const privateSleep = await sleepKindNow(new Date()).catch(() => null);
+        const privateEventRunning = await isCustomEventRunning().catch(() => false);
+        if (
+          privateRefs.length > 0 &&
+          where !== undefined &&
+          attachmentsService !== undefined &&
+          privateSleep === null &&
+          !privateEventRunning
+        ) {
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
             const content = await withImages(incoming, privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
@@ -5443,6 +5451,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             from: message.nickname ?? message.userId,
             chars: message.text.length,
             image: true,
+          });
+          return true;
+        }
+        if (privateRefs.length > 0 && privateSleep === null && !privateEventRunning) {
+          // 图送不进去（没有附件库/她不在场）：先留文字
+        } else if (privateRefs.length > 0) {
+          pendingQq.push({
+            text: incoming + "\n（有图片；醒来后要看就再让他发一次。）",
+            at: Date.now(),
+            userId: message.userId,
+          });
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "qq-held-sleep-image",
+            from: message.nickname ?? message.userId,
+            images: privateRefs.length,
+            why: privateEventRunning ? "事件中" : privateSleep === "rest" ? "小憩" : "睡眠",
           });
           return true;
         }
