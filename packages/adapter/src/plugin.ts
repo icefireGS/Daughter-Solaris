@@ -389,6 +389,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const tool = String(record.data?.name ?? "");
       if (tool === "") return;
       void applyToolBodyCost(tool).catch(() => undefined);
+      noteSoloActivity(tool, (record.data as { arguments?: unknown } | null)?.arguments);
     });
   }
 
@@ -2460,6 +2461,147 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       { stamina: -cost.stamina, fatigue: cost.fatigue },
       new Date(),
     ).catch(() => undefined);
+  };
+
+  /**
+   * 她有时不先开 custom_event，直接用命令去托儿所。
+   * 这种自发的活动没有过程结算，情绪就漏了。
+   * 这里按命令特征认出来，安静 90 秒后补一次一次性评估。
+   */
+  const SOLO_ACTIVITY_MARKERS = [
+    "/api/checkin",
+    "/api/story",
+    "/api/inbox",
+    "/api/report",
+    "/api/guess",
+    "/api/draw",
+    "/api/tea",
+    "托儿所",
+    "fish_",
+  ];
+  let soloActivityLines: string[] = [];
+  let soloActivityTimer: ReturnType<typeof setTimeout> | undefined;
+  let soloSettling = false;
+
+  const noteSoloActivity = (tool: string, rawArguments: unknown): void => {
+    if (tool !== "bash" && tool !== "ops_bash" && tool !== "pwsh") return;
+    let text = "";
+    if (typeof rawArguments === "string") text = rawArguments;
+    else if (typeof rawArguments === "object" && rawArguments !== null) {
+      const value = rawArguments as Record<string, unknown>;
+      text = String(value["command"] ?? value["script"] ?? value["description"] ?? JSON.stringify(value));
+    }
+    text = text.replace(/\s+/g, " ").trim();
+    if (text === "") return;
+    if (!SOLO_ACTIVITY_MARKERS.some((marker) => text.includes(marker))) return;
+    soloActivityLines.push(tool + "：" + text.slice(0, 200));
+    while (soloActivityLines.length > 12) soloActivityLines.shift();
+    if (soloActivityTimer !== undefined) clearTimeout(soloActivityTimer);
+    soloActivityTimer = setTimeout(() => {
+      void settleSoloActivity().catch(() => undefined);
+    }, 90_000);
+  };
+
+  const settleSoloActivity = async (): Promise<void> => {
+    if (soloSettling) return;
+    const lines = soloActivityLines;
+    soloActivityLines = [];
+    if (lines.length === 0) return;
+    if (await isCustomEventRunning().catch(() => false)) return;
+    if ((await sleepKindNow(new Date()).catch(() => null)) !== null) return;
+    const llm = await buildSettlementLlm();
+    if (llm === null) return;
+    soloSettling = true;
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, new Date());
+      let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
+      try {
+        const raw = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
+          body?: { stamina?: number; fullness?: number; fatigue?: number };
+        };
+        body = {
+          stamina: Number(raw.body?.stamina ?? body.stamina),
+          fullness: Number(raw.body?.fullness ?? body.fullness),
+          fatigue: Number(raw.body?.fatigue ?? body.fatigue),
+        };
+      } catch {
+        // 默认身体
+      }
+      const { ocean } = await readPersonality(nodeFileSystem, homeDir).catch(() => ({
+        ocean: { openness: 0.5, conscientiousness: 0.5, extraversion: 0.5, agreeableness: 0.5, neuroticism: 0.5 },
+      }));
+      const answer = await llm.complete({
+        messages: [
+          {
+            role: "system",
+            content: "你在结算她刚刚自己去做的事对她情绪和身体的影响。只输出 JSON，不要解释。",
+          },
+          {
+            role: "user",
+            content:
+              "她没走自定义事件，直接去托儿所做了这些：\n" +
+              lines.join("\n") +
+              "\n此刻状态：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
+              " / 焦虑 " + current.anxiety.toFixed(3) + " / 烦躁 " + current.irritation.toFixed(3) +
+              " / 孤独 " + current.loneliness.toFixed(3) + " / 安心 " + current.security.toFixed(3) + "；" +
+              "体力 " + body.stamina.toFixed(3) + " / 饱腹 " + body.fullness.toFixed(3) + " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
+              "人格：开放性 " + ocean.openness.toFixed(2) + " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
+              " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
+              " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
+              "只对实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
+              "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25。只输出 JSON。",
+          },
+        ],
+      });
+      const text = answer.text;
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start < 0 || end <= start) throw new Error("no json");
+      const parsed = JSON.parse(text.slice(start, end + 1)) as {
+        why?: unknown;
+        total?: { emotion?: Record<string, unknown>; body?: Record<string, unknown> };
+      };
+      const totalEmotion = parsed.total?.emotion ?? {};
+      const totalBody = parsed.total?.body ?? {};
+      const clampTotal = (value: unknown, limit: number): number => {
+        const n = Number(value);
+        return Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0;
+      };
+      const negativeScale = 0.8 + 0.4 * ocean.neuroticism;
+      const emotion: Record<string, number> = {};
+      for (const key of ["valence", "energy", "anxiety", "irritation", "loneliness", "security"] as const) {
+        let total = clampTotal(totalEmotion[key], 0.30);
+        const negative = key === "valence" || key === "security" ? total < 0 : total > 0;
+        if (negative) total *= negativeScale;
+        emotion[key] = total;
+      }
+      const bodyEffects = {
+        stamina: clampTotal(totalBody["stamina"], 0.25),
+        fatigue: clampTotal(totalBody["fatigue"], 0.25),
+      };
+      await applyOneTimeEffects(
+        emotion as Partial<Record<"valence" | "energy" | "anxiety" | "irritation" | "loneliness" | "security", number>>,
+        bodyEffects,
+        new Date(),
+      );
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "solo-activity-settle",
+        count: lines.length,
+        first: lines[0]?.slice(0, 120),
+        why: parsed.why,
+        emotion,
+        body: bodyEffects,
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "solo-activity-settle-failed",
+        error: String(error).slice(0, 200),
+      });
+    } finally {
+      soloSettling = false;
+    }
   };
 
   const onActionOutcome = (
