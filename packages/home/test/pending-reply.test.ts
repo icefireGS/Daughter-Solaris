@@ -19,6 +19,17 @@ describe("等回音只算一轮", () => {
     expect(waits[0]?.said).toBe("第三条");
   });
 
+  it("她自己连续标记等待，窗口内只算同一轮", async () => {
+    const fs = new MemoryFileSystem();
+    const t0 = 1_000_000;
+    await notePendingSend(fs, DIR, { thread: "qq:1", person: "entity:person:1", said: "在等", now: t0 });
+    await notePendingSend(fs, DIR, { thread: "qq:1", person: "entity:person:1", said: "还在等", now: t0 + 4 * 60_000 });
+    const waits = await readPendingWaits(fs, DIR);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]?.firstAt).toBe(t0);
+    expect(waits[0]?.count).toBe(2);
+  });
+
   it("间隔超过窗口就是新的一轮", async () => {
     const fs = new MemoryFileSystem();
     const t0 = 1_000_000;
