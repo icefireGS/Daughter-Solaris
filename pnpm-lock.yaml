@@ -57,6 +57,9 @@ importers:
       '@daughter/port-qq':
         specifier: workspace:*
         version: link:../port-qq
+      '@daughter/port-wechat':
+        specifier: workspace:*
+        version: link:../port-wechat
       '@daughter/state':
         specifier: workspace:*
         version: link:../state
@@ -101,6 +104,8 @@ importers:
       '@daughter/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/port-wechat: {}
 
   packages/runtime:
     dependencies:
