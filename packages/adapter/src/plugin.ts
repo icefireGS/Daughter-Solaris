@@ -819,6 +819,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 消息真正发来的时间；睡着/小憩后补投时用。 */
+  const sentAtLabel = (ms: number): string => {
+    const iso = isoZoned(new Date(ms), "Asia/Shanghai");
+    const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
+    return iso.slice(0, 10) === today ? iso.slice(11, 16) : iso.slice(5, 16);
+  };
+
   const flushQq = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
     if (await isCustomEventRunning()) {
@@ -848,16 +855,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
     for (const item of pendingQq.splice(0, pendingQq.length)) {
+      const heldMinutes = Math.round((Date.now() - item.at) / 60_000);
+      // 睡着/小憩/事件中攒下来的消息：补投时带上原发送时间
+      const text =
+        heldMinutes >= 2
+          ? item.text + "\n（发送时间：" + sentAtLabel(item.at) + "）"
+          : item.text;
       target.followup({
         id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text: item.text }],
+        content: [{ type: "text", text }],
         source: { kind: "user" },
       });
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "qq-delivered",
-        chars: item.text.length,
+        chars: text.length,
+        heldMinutes,
+        sentAt: new Date(item.at).toISOString(),
       });
     }
   };
@@ -5112,10 +5127,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const extraNotes = imagePrefs.group
           ? buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）")
           : [];
+        const groupHeldMinutes = Math.round((now - buf.firstAt) / 60_000);
         const text = [
           `（${groupTag(groupId)} 刚才这些话：`,
           ...groupLines.map((line, index) => `${index + 1}. ${line}`),
           "）",
+          ...(groupHeldMinutes >= 2 ? ["（这些消息的发送时间：" + sentAtLabel(buf.firstAt) + " 起。）"] : []),
           ...(notes.length > 0 ? ["（图片：" + notes.join("；") + "）"] : []),
           ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
           ...extraNotes,
