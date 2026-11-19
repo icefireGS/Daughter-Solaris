@@ -1,0 +1,14 @@
+{
+  "name": "@daughter/port-wechat",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "微信端口：sidecar 的 JSON 协议、WebSocket 客户端。",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts"
+}

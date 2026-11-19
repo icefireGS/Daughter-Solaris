@@ -37,6 +37,8 @@ import {
   addRelation,
   addAlias,
   ensurePerson,
+  addEntityAccount,
+  removeEntityAccount,
   removeEntityRelation,
   addWant,
   readEntities,
@@ -1568,12 +1570,12 @@ export async function registerHerTools(
     defineTool({
       name: "edit_profile",
       description:
-        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / gender 改性别 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
+        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / gender 改性别 / account 挂平台账号 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
       parameters: {
         action: {
           type: "string",
           required: true,
-          description: "call / alias / gender / person / relation / drop / link / unlink",
+          description: "call / alias / gender / account / person / relation / drop / link / unlink",
         },
         who: { type: "string", required: true, description: "谁：名字或 QQ 号（person 时填 QQ 号）" },
         value: {
@@ -1581,6 +1583,8 @@ export async function registerHerTools(
           description: "call=新称呼；alias=别名；person=名字（可选）；relation/drop/link/unlink=关系，比如 朋友",
         },
         other: { type: "string", description: "link/unlink 时的另一方：名字或 QQ 号" },
+        platform: { type: "string", description: "account 时：qq / wechat" },
+        remove: { type: "boolean", description: "account 时：摘掉这个平台账号" },
         from_self: { type: "boolean", description: "alias 时：是不是他/她自己说可以这么叫" },
       },
       output: textOut,
@@ -1628,6 +1632,23 @@ export async function registerHerTools(
           if (value === "" || target === undefined) return { text: "要写清加什么别名。" };
           const result = await addAlias(nodeFileSystem, homeDir, target.id, value, args.from_self === true);
           return { text: result === null ? "没记上。" : `记下了：${label(result)} 也叫 ${value}。` };
+        }
+        if (action === "account") {
+          if (target === undefined) return { text: `档案里没有「${who}」。` };
+          const platform = String(args.platform ?? "").trim();
+          if (platform !== "qq" && platform !== "wechat") {
+            return { text: "platform 要写 qq 或 wechat。" };
+          }
+          if (value === "") return { text: "要写平台账号 id，比如 QQ 号或 wxid。" };
+          const updated = args.remove === true
+            ? await removeEntityAccount(nodeFileSystem, homeDir, target.id, platform, value)
+            : await addEntityAccount(nodeFileSystem, homeDir, target.id, { platform, id: value });
+          if (updated === null) return { text: "没改上。" };
+          return {
+            text:
+              (args.remove === true ? "摘掉了：" : "挂上了：") +
+              " " + (platform === "qq" ? "QQ " : "微信 ") + value + " → " + label(updated),
+          };
         }
         if (action === "gender") {
           if (value === "" || target === undefined) return { text: "要写清男 / 女 / 未知。" };
