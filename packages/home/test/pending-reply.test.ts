@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isExpired, notePendingSend, PENDING_WINDOW_MS, readPending, readPendingWaits, REPLY_TIMEOUT_MS, settlePendingReply, takeExpiredPending } from "@daughter/home";
+import { clearPendingForPerson, isExpired, notePendingSend, PENDING_WINDOW_MS, readPending, readPendingWaits, REPLY_TIMEOUT_MS, settlePendingReply, takeExpiredPending } from "@daughter/home";
 import { MemoryFileSystem } from "@daughter/state";
 
 const DIR = "/home/daughter";
@@ -72,6 +72,17 @@ describe("等回音只算一轮", () => {
     const alive = await readPendingWaits(fs, DIR);
     expect(alive).toHaveLength(1);
     expect(alive[0]?.thread).toBe("qq:2");
+  });
+
+  it("她自己说话题完了：只清这个人的等待，不结算", async () => {
+    const fs = new MemoryFileSystem();
+    await notePendingSend(fs, DIR, { thread: "qq:1", person: "entity:person:1", said: "a", now: 1_000 });
+    await notePendingSend(fs, DIR, { thread: "qq:2", person: "entity:person:2", said: "b", now: 2_000 });
+    const removed = await clearPendingForPerson(fs, DIR, "entity:person:1");
+    expect(removed).toBe(1);
+    const alive = await readPendingWaits(fs, DIR);
+    expect(alive).toHaveLength(1);
+    expect(alive[0]?.person).toBe("entity:person:2");
   });
 
   it("旧格式 at 能读出来", async () => {

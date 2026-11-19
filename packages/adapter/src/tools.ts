@@ -303,7 +303,7 @@ async function loadDefineTool(): Promise<DefineTool> {
 
 export interface ToolExtras {
   /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
-  sendQq?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  sendQq?: (text: string, to?: string, expectReply?: boolean) => Promise<{ ok: boolean; reason?: string }>;
   /** 按名字或 QQ 号查一个人的实体档案。 */
   lookupPerson?: (query: string) => Promise<string | null>;
   /** 按 QQ 号查资料性别（male/female/unknown）。 */
@@ -1371,6 +1371,11 @@ export async function registerHerTools(
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
           to: { type: "string", description: "发给谁：群号或 QQ 号；不写就回最近跟她说话的地方" },
+          expect_reply: {
+            type: "boolean",
+            description:
+              "发完以后自己判断：这个话题是不是还没说完、是不是在等对方回话。是就写 true，会挂等待；false 或不写表示这个话题说完了。",
+          },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -1381,7 +1386,7 @@ export async function registerHerTools(
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
-          const result = await sendQq(text, to === "" ? undefined : to);
+          const result = await sendQq(text, to === "" ? undefined : to, args.expect_reply === true);
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length, reason: result.reason ?? "" });
           return {
             text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",

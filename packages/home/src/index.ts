@@ -372,6 +372,7 @@ export {
   writePending,
   notePendingSend,
   settlePendingReply,
+  clearPendingForPerson,
   takeExpiredPending,
   PENDING_WINDOW_MS,
   type PendingReply,

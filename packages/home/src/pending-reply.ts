@@ -170,6 +170,21 @@ export async function settlePendingReply(
   return settled;
 }
 
+/** 她判断这个话题说完了：清掉这个人的等待，不结算。 */
+export async function clearPendingForPerson(
+  fs: FileSystemPort,
+  homeDir: string,
+  person: string,
+): Promise<number> {
+  const target = person.trim();
+  if (target === "") return 0;
+  const waits = await readPendingWaits(fs, homeDir);
+  const alive = waits.filter((wait) => wait.person !== target && wait.thread !== target);
+  const removed = waits.length - alive.length;
+  if (removed > 0) await writeWaits(fs, homeDir, alive);
+  return removed;
+}
+
 /** 心跳用：取走已经超时的等待，剩下的留着。 */
 export async function takeExpiredPending(
   fs: FileSystemPort,
