@@ -1570,16 +1570,27 @@ export async function registerHerTools(
               };
             }
             try {
-              let base64: string;
-              if (localFile !== null) {
+              // 优先原始 URL：本地文件有时是 QQ 的静态缩略图，会吞掉动图帧
+              let base64: string | null = null;
+              let source = "";
+              if (url !== null) {
+                try {
+                  const response = await fetch(url as string);
+                  if (response.ok) {
+                    base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
+                    source = "url";
+                  }
+                } catch {
+                  // URL 下载失败再退回本地文件
+                }
+              }
+              if (base64 === null) {
+                if (localFile === null) return { text: "图没下载下来。" };
                 base64 = Buffer.from(await readFile(localFile)).toString("base64");
-              } else {
-                const response = await fetch(url as string);
-                if (!response.ok) return { text: `图没下载下来（${response.status}）。` };
-                base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
+                source = "local";
               }
               const file = await saveSticker(name, base64);
-              extras.logTool?.("save-sticker-ok", { name, file, bytes: base64.length });
+              extras.logTool?.("save-sticker-ok", { name, file, bytes: base64.length, source });
               extras.onActionOutcome?.("save_sticker", "ok", { name });
               return { text: `存好了：${file}` };
             } catch (error) {
