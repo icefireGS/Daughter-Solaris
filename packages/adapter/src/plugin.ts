@@ -37,6 +37,7 @@ import {
   mostUrgent,
   proactiveSituation,
   splitMessage,
+  EFFECTS,
   type EmotionEvent,
   type Observation,
   EMOTION_BASELINE,
@@ -3286,6 +3287,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return 1 / (1 + factor * (count - 1));
   };
 
+  /** 正向愉悦预算：一小时内所有正向事件加起来最多 +0.25，防止密集夸奖叠出阶跃。 */
+  const POSITIVE_VALENCE_LIMIT = 0.25;
+  const POSITIVE_VALENCE_WINDOW_MS = 60 * 60_000;
+  const positiveValenceSpent: Array<{ at: number; amount: number }> = [];
+  const consumePositiveValence = (desired: number): number => {
+    if (!(desired > 0)) return desired;
+    const now = Date.now();
+    while (positiveValenceSpent.length > 0 && now - (positiveValenceSpent[0]?.at ?? 0) > POSITIVE_VALENCE_WINDOW_MS) {
+      positiveValenceSpent.shift();
+    }
+    const used = positiveValenceSpent.reduce((sum, item) => sum + item.amount, 0);
+    const allowed = Math.max(0, Math.min(desired, POSITIVE_VALENCE_LIMIT - used));
+    if (allowed > 0) positiveValenceSpent.push({ at: now, amount: allowed });
+    return allowed;
+  };
+  /** 按事件的实际 valence 效应算出这次会加多少，再按预算缩 intensity。 */
+  const capPositiveEventIntensity = (event: EmotionEvent, intensity: number): number => {
+    const effects = EFFECTS[event];
+    const valence = effects.valence ?? 0;
+    if (valence <= 0 || intensity <= 0) return intensity;
+    const total = Object.values(effects).reduce((sum, value) => sum + Math.abs(value), 0);
+    const positiveCap = 0.35;
+    const scale = total * intensity > positiveCap ? positiveCap / total : intensity;
+    const desired = valence * scale;
+    const allowed = consumePositiveValence(desired);
+    if (desired <= 0) return intensity;
+    return intensity * (allowed / desired);
+  };
+
   const appraiseContext = async (context: AppraisalContext | null): Promise<{
     event: EmotionEvent;
     intensity: number;
@@ -3392,7 +3422,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
       }
-      const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, appliedIntensity, new Date());
+      const finalIntensity = capPositiveEventIntensity(result.event, appliedIntensity);
+      const beforeValence = (await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null))?.valence ?? null;
+      const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, finalIntensity, new Date());
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
@@ -3408,10 +3440,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ts: new Date().toISOString(),
         event: "appraised",
         what: result.event,
-        intensity: Number(appliedIntensity.toFixed(3)),
+        intensity: Number(finalIntensity.toFixed(3)),
+        ...(finalIntensity === appliedIntensity
+          ? {}
+          : { intensityBeforeCap: Number(appliedIntensity.toFixed(3)) }),
         why: result.why,
         channel: context.channel,
         speaker: context.speaker,
+        beforeValence: beforeValence === null ? null : Number(beforeValence.toFixed(4)),
+        afterValence: Number(after.valence.toFixed(4)),
+        deltaValence: beforeValence === null ? null : Number((after.valence - beforeValence).toFixed(4)),
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(imageCaption === "" ? {} : { image: imageCaption }),
       });
@@ -3975,6 +4013,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 防止评估器把“技术操作”写成 +0.15 一步顶掉半天。
         fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.05),
       };
+      // 活动给的正向愉悦也走同一个小时预算
+      const activityValence = Number(emotion.valence ?? 0);
+      if (activityValence > 0) emotion.valence = consumePositiveValence(activityValence);
       await applyOneTimeEffects(emotion as never, bodyEffects, new Date());
       return {
         why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按活动结算",
@@ -4297,12 +4338,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const feelEvent = async (event: EmotionEvent, intensity: number): Promise<void> => {
     try {
       // 走 home 的事件入口：会带人格敏感度（她越敏感，负面事件砸得越重）
-      await feelEventScaled(nodeFileSystem, homeDir, event, intensity, new Date());
+      const finalIntensity = capPositiveEventIntensity(event, intensity);
+      const beforeValence = (await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null))?.valence ?? null;
+      const after = await feelEventScaled(nodeFileSystem, homeDir, event, finalIntensity, new Date());
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "emotion-event",
         what: event,
-        intensity,
+        intensity: finalIntensity,
+        ...(finalIntensity === intensity ? {} : { intensityBeforeCap: intensity }),
+        beforeValence: beforeValence === null ? null : Number(beforeValence.toFixed(4)),
+        afterValence: Number(after.valence.toFixed(4)),
+        deltaValence: beforeValence === null ? null : Number((after.valence - beforeValence).toFixed(4)),
       });
     } catch {
       // 情绪写失败不影响别的
