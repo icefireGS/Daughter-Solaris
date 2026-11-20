@@ -786,6 +786,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (isNightSleep(now)) return "night";
     return null;
   };
+  /** 上一拍处于哪种睡眠：用于醒来时诊断情绪有没有被一次性结算。 */
+  let lastSleepKindObserved: keyof typeof SLEEP_PER_TICK | null = null;
 
   const applySleepTick = async (kind: keyof typeof SLEEP_PER_TICK, now: Date): Promise<void> => {
     const profile = SLEEP_PER_TICK[kind];
@@ -6658,25 +6660,51 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
           const now = new Date();
           const eventRunning = await isCustomEventRunning().catch(() => false);
+          const sleepKind = await sleepKindNow(now).catch(() => null);
+          const wokeFromSleep =
+            lastSleepKindObserved !== null && sleepKind === null ? lastSleepKindObserved : null;
+          if (wokeFromSleep !== null) {
+            const before = await readEmotion(nodeFileSystem, homeDir, now).catch(() => null);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "wake-emotion-before",
+              fromSleep: wokeFromSleep,
+              valence: before === null ? null : Number(before.valence.toFixed(4)),
+              irritation: before === null ? null : Number(before.irritation.toFixed(4)),
+              at: before === null ? null : new Date(before.at).toISOString(),
+              hoursSinceAt:
+                before === null ? null : Number(((now.getTime() - before.at) / 3_600_000).toFixed(3)),
+            });
+          }
+          lastSleepKindObserved = sleepKind;
           let driftHeld = false;
           if (eventRunning) {
             // 事件进行中：平常漂移停掉，只由 customEventTick 的事件增量和胃/睡眠无关的那部分接手。
             driftHeld = true;
+          } else if (sleepKind !== null) {
+            // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
+            await applySleepTick(sleepKind, now);
+            driftHeld = true;
           } else {
-            const sleepKind = await sleepKindNow(now);
-            if (sleepKind !== null) {
-              // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
-              await applySleepTick(sleepKind, now);
-              driftHeld = true;
-            } else {
-              await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
-              await advanceBody(
-                nodeFileSystem,
-                homeDir,
-                now,
-                (await sleepKindNow(now).catch(() => null)) !== null,
-              ).catch(() => undefined);
-            }
+            await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
+            await advanceBody(
+              nodeFileSystem,
+              homeDir,
+              now,
+              false,
+            ).catch(() => undefined);
+          }
+          if (wokeFromSleep !== null) {
+            const after = await readEmotion(nodeFileSystem, homeDir, now).catch(() => null);
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "wake-emotion-after",
+              fromSleep: wokeFromSleep,
+              valence: after === null ? null : Number(after.valence.toFixed(4)),
+              irritation: after === null ? null : Number(after.irritation.toFixed(4)),
+              at: after === null ? null : new Date(after.at).toISOString(),
+              tickHeld: driftHeld,
+            });
           }
           await restTick().catch(() => undefined);
           await customEventTick(now).catch(() => undefined);
