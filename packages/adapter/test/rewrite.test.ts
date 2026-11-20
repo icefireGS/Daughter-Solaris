@@ -17,13 +17,17 @@ describe("重写层配置", () => {
       enabled: true,
       baseURL: "https://example.test/v1/",
       model: "test-model",
+      protocol: "gemini",
       fallbackApiKeyEnv: "FALLBACK_KEY",
+      thinkingBudget: 0,
       timeoutMs: 999,
     });
     expect(config.enabled).toBe(true);
+    expect(config.protocol).toBe("gemini");
     expect(config.baseURL).toBe("https://example.test/v1");
     expect(config.model).toBe("test-model");
     expect(config.fallbackApiKeyEnv).toBe("FALLBACK_KEY");
+    expect(config.thinkingBudget).toBe(0);
     expect(config.timeoutMs).toBe(999);
   });
 });
@@ -84,6 +88,43 @@ describe("重写请求", () => {
       config: DEFAULT_REWRITE_CONFIG,
     });
     expect(result).toMatchObject({ final: "嗯", rewritten: false, attempted: false });
+  });
+
+  it("Gemini 原生接口发 x-goog-api-key，并关闭 thinking", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: "18:30 见。" }] } }],
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await rewriteChatText({
+      text: "今天 18:30 见。",
+      style: "句子短。",
+      channel: "qq",
+      apiKey: "test",
+      config: {
+        ...DEFAULT_REWRITE_CONFIG,
+        enabled: true,
+        protocol: "gemini",
+        baseURL: "https://apinebula.ai/v1",
+        model: "gemini-3.8-flash",
+      },
+    });
+    expect(result.rewritten).toBe(true);
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toBe(
+      "https://apinebula.ai/v1beta/models/gemini-3.8-flash:generateContent",
+    );
+    const init = fetchMock.mock.calls[0]?.[1] as {
+      headers?: Record<string, string>;
+      body?: string;
+    };
+    expect(init.headers?.["x-goog-api-key"]).toBe("test");
+    const body = JSON.parse(init.body ?? "{}") as {
+      generationConfig?: { thinkingConfig?: { thinkingBudget?: number } };
+    };
+    expect(body.generationConfig?.thinkingConfig?.thinkingBudget).toBe(0);
   });
 
   it("HTTP 失败时回退原稿", async () => {

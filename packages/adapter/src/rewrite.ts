@@ -9,6 +9,8 @@
 
 export interface RewriteConfig {
   enabled: boolean;
+  /** openai = /v1/chat/completions；gemini = /v1beta/models/<model>:generateContent */
+  protocol: "openai" | "gemini";
   baseURL: string;
   model: string;
   apiKeyEnv: string;
@@ -20,11 +22,14 @@ export interface RewriteConfig {
   temperature: number;
   maxTokens: number;
   minChars: number;
+  /** Gemini 原生接口的思考预算；0 = 尽量关闭，避免 5 秒超时。 */
+  thinkingBudget: number;
 }
 
 export const DEFAULT_REWRITE_CONFIG: RewriteConfig = {
   enabled: false,
   // Gemini 的 OpenAI-compatible 入口；也可以换成中转站地址
+  protocol: "openai",
   baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
   model: "gemini-3.8-flash",
   apiKeyEnv: "GEMINI_API_KEY",
@@ -34,6 +39,7 @@ export const DEFAULT_REWRITE_CONFIG: RewriteConfig = {
   temperature: 0.8,
   maxTokens: 300,
   minChars: 0,
+  thinkingBudget: 0,
 };
 
 export interface RewriteOutcome {
@@ -70,6 +76,7 @@ export function normalizeRewriteConfig(raw: unknown): RewriteConfig {
   };
   return {
     enabled: base.enabled === true,
+    protocol: base.protocol === "gemini" ? "gemini" : "openai",
     baseURL:
       typeof base.baseURL === "string" && base.baseURL.trim() !== ""
         ? base.baseURL.trim().replace(/\/+$/, "")
@@ -90,6 +97,12 @@ export function normalizeRewriteConfig(raw: unknown): RewriteConfig {
     temperature: number(base.temperature, DEFAULT_REWRITE_CONFIG.temperature, 0, 1.5),
     maxTokens: number(base.maxTokens, DEFAULT_REWRITE_CONFIG.maxTokens, 32, 1_000),
     minChars: number(base.minChars, DEFAULT_REWRITE_CONFIG.minChars, 0, 100),
+    thinkingBudget: number(
+      base.thinkingBudget,
+      DEFAULT_REWRITE_CONFIG.thinkingBudget,
+      0,
+      2_048,
+    ),
   };
 }
 
@@ -189,19 +202,45 @@ async function requestRewrite(
   const timer = setTimeout(() => controller.abort(), options.config.timeoutMs);
   try {
     const base = options.config.baseURL.replace(/\/+$/, "");
-    const endpoint = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
+    const messages = buildMessages(options);
+    let endpoint: string;
+    let headers: Record<string, string>;
+    let requestBody: unknown;
+    if (options.config.protocol === "gemini") {
+      const root = base.replace(/\/v1(?:beta)?$/, "").replace(/\/chat\/completions$/, "");
+      endpoint = root + "/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+      headers = {
+        "content-type": "application/json",
+        "x-goog-api-key": apiKey,
+      };
+      const systemText = messages.find((message) => message.role === "system")?.content ?? "";
+      const userText = messages.find((message) => message.role === "user")?.content ?? "";
+      requestBody = {
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents: [{ role: "user", parts: [{ text: userText }] }],
+        generationConfig: {
+          temperature: options.config.temperature,
+          maxOutputTokens: options.config.maxTokens,
+          thinkingConfig: { thinkingBudget: options.config.thinkingBudget },
+        },
+      };
+    } else {
+      endpoint = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+      headers = {
         "content-type": "application/json",
         authorization: "Bearer " + apiKey,
-      },
-      body: JSON.stringify({
+      };
+      requestBody = {
         model,
-        messages: buildMessages(options),
+        messages,
         temperature: options.config.temperature,
         max_tokens: options.config.maxTokens,
-      }),
+      };
+    }
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
     if (!response.ok) {
@@ -214,9 +253,19 @@ async function requestRewrite(
     }
     const payload = (await response.json()) as {
       choices?: Array<{ message?: { content?: unknown } }>;
+      candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>;
     };
-    const content = payload.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
+    let content: unknown;
+    if (options.config.protocol === "gemini") {
+      const parts = payload.candidates?.[0]?.content?.parts ?? [];
+      content = parts
+        .filter((part) => part.thought !== true && typeof part.text === "string")
+        .map((part) => String(part.text))
+        .join("");
+    } else {
+      content = payload.choices?.[0]?.message?.content;
+    }
+    if (typeof content !== "string" || content.trim() === "") {
       return { final: original, rewritten: false, attempted: true, reason: "empty-response" };
     }
     const final = content
