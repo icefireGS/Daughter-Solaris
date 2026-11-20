@@ -4831,27 +4831,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
-  // ── 身体提醒：疲劳高了主动劝她休息，不替她决定 ──
-  const fatigueNudgeFile = joinPath(homeDir, "memory", "fatigue-nudge.json");
-  interface FatigueNudgeState {
-    highSince: number;
+  // ── 身体提醒：疲劳高 / 体力低 / 饱腹低，合并成一条 ──
+  const bodyNudgeFile = joinPath(homeDir, "memory", "body-nudge.json");
+  interface BodyNudgeState {
+    since: Record<string, number>;
     lastNudgeAt: number;
     count: number;
   }
-  const readFatigueNudgeState = (): FatigueNudgeState => {
+  const readBodyNudgeState = (): BodyNudgeState => {
     try {
-      const raw = JSON.parse(readFileSync(fatigueNudgeFile, "utf8")) as Partial<FatigueNudgeState>;
+      const raw = JSON.parse(readFileSync(bodyNudgeFile, "utf8")) as {
+        since?: unknown;
+        lastNudgeAt?: unknown;
+        count?: unknown;
+      };
+      const since: Record<string, number> = {};
+      if (raw.since !== null && typeof raw.since === "object") {
+        for (const [key, value] of Object.entries(raw.since as Record<string, unknown>)) {
+          if (typeof value === "number" && Number.isFinite(value)) since[key] = value;
+        }
+      }
       return {
-        highSince: typeof raw.highSince === "number" ? raw.highSince : 0,
+        since,
         lastNudgeAt: typeof raw.lastNudgeAt === "number" ? raw.lastNudgeAt : 0,
         count: typeof raw.count === "number" ? raw.count : 0,
       };
     } catch {
-      return { highSince: 0, lastNudgeAt: 0, count: 0 };
+      return { since: {}, lastNudgeAt: 0, count: 0 };
     }
   };
-  const writeFatigueNudgeState = (state: FatigueNudgeState): void => {
-    void writeFile(fatigueNudgeFile, JSON.stringify(state), "utf8").catch(() => undefined);
+  const writeBodyNudgeState = (state: BodyNudgeState): void => {
+    void writeFile(bodyNudgeFile, JSON.stringify(state), "utf8").catch(() => undefined);
   };
   const readBodyNow = async (): Promise<{ fatigue: number; stamina: number; fullness: number } | null> => {
     try {
@@ -4870,10 +4880,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return null;
     }
   };
-  const FATIGUE_NUDGE_THRESHOLD = 0.8;
-  const FATIGUE_HIGH_MIN_MS = 30 * 60_000;
-  const FATIGUE_NUDGE_COOLDOWN_MS = 2 * 3_600_000;
-  const fatigueNudge = async (): Promise<void> => {
+  const BODY_ALERTS = [
+    ["fatigue", "疲劳", "high", 0.8, 0.2],
+    ["stamina", "体力", "low", 0.2, 0.2],
+    ["fullness", "饱腹", "low", 0.2, 0.2],
+  ] as const;
+  const BODY_PERSIST_MS = 30 * 60_000;
+  const bodyNudge = async (): Promise<void> => {
     if (isFixedSleep()) return;
     if (await isCustomEventRunning().catch(() => false)) return;
     const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
@@ -4881,47 +4894,89 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (Date.now() - lastTalkAt < 2 * 60_000) return;
 
     const body = await readBodyNow();
-    const state = readFatigueNudgeState();
-    if (body === null || body.fatigue < FATIGUE_NUDGE_THRESHOLD) {
-      if (state.highSince !== 0) writeFatigueNudgeState({ ...state, highSince: 0 });
-      return;
-    }
-
+    if (body === null) return;
     const now = Date.now();
-    if (state.highSince === 0) {
-      state.highSince = now;
-      writeFatigueNudgeState(state);
-      return;
+    const state = readBodyNudgeState();
+    const active: Array<{
+      key: string;
+      label: string;
+      kind: "low" | "high";
+      value: number;
+      since: number;
+      severity: number;
+    }> = [];
+    let changed = false;
+    for (const [key, label, kind, threshold, span] of BODY_ALERTS) {
+      const value = body[key];
+      const hit = kind === "high" ? value >= threshold : value <= threshold;
+      if (!hit) {
+        if (state.since[key] !== undefined) {
+          delete state.since[key];
+          changed = true;
+        }
+        continue;
+      }
+      const since = state.since[key] ?? now;
+      if (state.since[key] === undefined) {
+        state.since[key] = since;
+        changed = true;
+      }
+      active.push({
+        key,
+        label,
+        kind,
+        value,
+        since,
+        severity: Math.max(0, Math.min(1, Math.abs(value - threshold) / span)),
+      });
     }
-    if (now - state.highSince < FATIGUE_HIGH_MIN_MS) return;
-    if (now - state.lastNudgeAt < FATIGUE_NUDGE_COOLDOWN_MS) return;
+    if (changed) writeBodyNudgeState(state);
+    const persistent = active.filter((item) => now - item.since >= BODY_PERSIST_MS);
+    if (persistent.length === 0) return;
+
+    const severity = Math.max(...persistent.map((item) => item.severity));
+    const cooldown = severity >= 0.66 ? 60 * 60_000 : 2 * 60 * 60_000;
+    if (now - state.lastNudgeAt < cooldown) return;
 
     const target = await resumeHer();
     if (target === undefined) return;
-    markProactiveWake("fatigue-nudge");
-    const heldMinutes = Math.max(1, Math.round((now - state.highSince) / 60_000));
+    markProactiveWake("body-nudge");
+    const parts = persistent.map(
+      (item) =>
+        item.label + " " + item.value.toFixed(2) + "（0~1，" +
+        (item.kind === "high" ? "偏高" : "偏低") + "，已持续 " +
+        Math.max(1, Math.round((now - item.since) / 60_000)) + " 分钟）",
+    );
+    const needsFood = persistent.some((item) => item.key === "fullness");
+    const needsRest = persistent.some((item) => item.key === "fatigue" || item.key === "stamina");
+    const advice = needsFood && needsRest
+      ? "要不要先休息或吃点东西？"
+      : needsFood
+        ? "要不要吃点东西？"
+        : "要不要 take_rest 60 分钟？";
     target.followup({
-      id: "fatigue-" + now.toString(36),
+      id: "body-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
-          text:
-            "（身体：疲劳 " + body.fatigue.toFixed(2) + "，已经持续 " + heldMinutes +
-            " 分钟；体力 " + body.stamina.toFixed(2) + "。要不要 take_rest 60 分钟？不用现在回我。）",
+          text: "（身体：" + parts.join("、") + "。" + advice + "不用现在回我。）",
         },
       ],
       source: { kind: "user" },
     });
     state.count += 1;
     state.lastNudgeAt = now;
-    writeFatigueNudgeState(state);
+    writeBodyNudgeState(state);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
-      event: "fatigue-nudged",
-      fatigue: Number(body.fatigue.toFixed(3)),
-      stamina: Number(body.stamina.toFixed(3)),
-      heldMinutes,
+      event: "body-nudged",
+      severity: Number(severity.toFixed(3)),
+      cooldownMinutes: Math.round(cooldown / 60_000),
+      dimensions: persistent.map((item) => item.key),
+      values: Object.fromEntries(
+        persistent.map((item) => [item.key, Number(item.value.toFixed(3))]),
+      ),
       count: state.count,
     });
   };
@@ -6958,7 +7013,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await emotionNudge().catch(() => undefined);
           await moodAlertNudge().catch(() => undefined);
           await positiveMoodNudge().catch(() => undefined);
-          await fatigueNudge().catch(() => undefined);
+          await bodyNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
