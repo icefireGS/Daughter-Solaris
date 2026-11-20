@@ -7,6 +7,7 @@ import {
   decay,
   feedback,
   deriveDrives,
+  labelsOf,
   tick,
   wakeThreshold,
 } from "../src/emotion-machine.js";
@@ -160,5 +161,25 @@ describe("基线漂移", () => {
     const current = { ...EMOTION_BASELINE, anxiety: 0.9 };
     const after = driftBaseline(baseline, current, 1);
     expect(after.anxiety).toBeLessThan(0.3);
+  });
+});
+
+describe("安心标签", () => {
+  const at = T0;
+  it("0.7 左右是平稳，不再叫安心", () => {
+    const labels = labelsOf({ ...EMOTION_BASELINE, security: 0.7, anxiety: 0.1, at });
+    expect(labels).toContain("平稳");
+    expect(labels).not.toContain("安心");
+  });
+
+  it("0.8 才是安心", () => {
+    const labels = labelsOf({ ...EMOTION_BASELINE, security: 0.8, anxiety: 0.1, at });
+    expect(labels).toContain("安心");
+  });
+
+  it("低于 0.55 不叫安心，也不会冒充平稳", () => {
+    const labels = labelsOf({ ...EMOTION_BASELINE, security: 0.5, anxiety: 0.1, valence: 0.1, at });
+    expect(labels).not.toContain("安心");
+    expect(labels).not.toContain("平稳");
   });
 });
