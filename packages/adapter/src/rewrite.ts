@@ -12,6 +12,10 @@ export interface RewriteConfig {
   baseURL: string;
   model: string;
   apiKeyEnv: string;
+  /** 主 key 失败时尝试的备用 key；空字符串表示不启用 fallback。 */
+  fallbackApiKeyEnv: string;
+  /** 备用模型；空字符串表示沿用 model。 */
+  fallbackModel: string;
   timeoutMs: number;
   temperature: number;
   maxTokens: number;
@@ -24,6 +28,8 @@ export const DEFAULT_REWRITE_CONFIG: RewriteConfig = {
   baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
   model: "gemini-3.8-flash",
   apiKeyEnv: "GEMINI_API_KEY",
+  fallbackApiKeyEnv: "",
+  fallbackModel: "",
   timeoutMs: 5_000,
   temperature: 0.8,
   maxTokens: 300,
@@ -39,6 +45,10 @@ export interface RewriteOutcome {
   attempted: boolean;
   /** 失败/跳过原因，用于日志和 tool result */
   reason?: string;
+  /** 这次是不是备用 key 救回来的 */
+  usedFallback?: boolean;
+  /** 主 key 失败的原因 */
+  primaryReason?: string;
 }
 
 export interface RewriteOptions {
@@ -47,6 +57,8 @@ export interface RewriteOptions {
   channel: "qq" | "wechat";
   to?: string;
   apiKey: string;
+  /** 主 key 失败时用；没配就不重试 */
+  fallbackApiKey?: string;
   config: RewriteConfig;
 }
 
@@ -70,6 +82,10 @@ export function normalizeRewriteConfig(raw: unknown): RewriteConfig {
       typeof base.apiKeyEnv === "string" && base.apiKeyEnv.trim() !== ""
         ? base.apiKeyEnv.trim()
         : DEFAULT_REWRITE_CONFIG.apiKeyEnv,
+    fallbackApiKeyEnv:
+      typeof base.fallbackApiKeyEnv === "string" ? base.fallbackApiKeyEnv.trim() : "",
+    fallbackModel:
+      typeof base.fallbackModel === "string" ? base.fallbackModel.trim() : "",
     timeoutMs: number(base.timeoutMs, DEFAULT_REWRITE_CONFIG.timeoutMs, 500, 20_000),
     temperature: number(base.temperature, DEFAULT_REWRITE_CONFIG.temperature, 0, 1.5),
     maxTokens: number(base.maxTokens, DEFAULT_REWRITE_CONFIG.maxTokens, 32, 1_000),
@@ -149,7 +165,11 @@ function buildMessages(options: RewriteOptions): Array<{ role: "system" | "user"
 }
 
 /** 调一次重写模型；失败/超时都返回原稿，不抛给工具层。 */
-export async function rewriteChatText(options: RewriteOptions): Promise<RewriteOutcome> {
+async function requestRewrite(
+  options: RewriteOptions,
+  apiKey: string,
+  model: string,
+): Promise<RewriteOutcome> {
   const original = options.text;
   if (!options.config.enabled) {
     return { final: original, rewritten: false, attempted: false, reason: "disabled" };
@@ -174,10 +194,10 @@ export async function rewriteChatText(options: RewriteOptions): Promise<RewriteO
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer " + options.apiKey,
+        authorization: "Bearer " + apiKey,
       },
       body: JSON.stringify({
-        model: options.config.model,
+        model,
         messages: buildMessages(options),
         temperature: options.config.temperature,
         max_tokens: options.config.maxTokens,
@@ -222,4 +242,29 @@ export async function rewriteChatText(options: RewriteOptions): Promise<RewriteO
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 主 key 失败时才用备用 key。
+ * 不在 unchanged / 配置关闭 / 太短 / 代码 这些情况重试。
+ */
+export async function rewriteChatText(options: RewriteOptions): Promise<RewriteOutcome> {
+  const primary = await requestRewrite(options, options.apiKey, options.config.model);
+  if (primary.rewritten || !primary.attempted || primary.reason === "unchanged") return primary;
+  if (options.fallbackApiKey === undefined || options.fallbackApiKey === "") return primary;
+
+  const fallback = await requestRewrite(
+    options,
+    options.fallbackApiKey,
+    options.config.fallbackModel === "" ? options.config.model : options.config.fallbackModel,
+  );
+  if (fallback.rewritten) {
+    return { ...fallback, usedFallback: true, primaryReason: primary.reason };
+  }
+  return {
+    ...fallback,
+    usedFallback: true,
+    primaryReason: primary.reason,
+    reason: "fallback:" + (fallback.reason ?? "failed"),
+  };
 }

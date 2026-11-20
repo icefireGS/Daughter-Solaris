@@ -6183,6 +6183,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         style = "";
       }
       if (style === "") return null;
+      const fallbackApiKey =
+        config.fallbackApiKeyEnv === "" ? null : await readCredential(config.fallbackApiKeyEnv);
       const startedAt = Date.now();
       const outcome = await rewriteChatText({
         text,
@@ -6190,6 +6192,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         channel: context.channel,
         ...(context.to === undefined ? {} : { to: context.to }),
         apiKey,
+        ...(fallbackApiKey === null ? {} : { fallbackApiKey }),
         config,
       });
       appendLog(homeDir, "host.ndjson", {
@@ -6199,6 +6202,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         to: context.to ?? null,
         attempted: outcome.attempted,
         rewritten: outcome.rewritten,
+        ...(outcome.usedFallback === true ? { usedFallback: true } : {}),
+        ...(outcome.primaryReason === undefined ? {} : { primaryReason: outcome.primaryReason }),
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         latencyMs: Date.now() - startedAt,
         original: text,

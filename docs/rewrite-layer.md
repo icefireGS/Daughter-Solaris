@@ -329,7 +329,12 @@ packages/adapter/src/plugin.ts
   提供 style、Gemini 配置、日志、超时、回退
 
 home/rewrite.json
-  enabled / provider / model / apiKeyEnv / timeoutMs
+  enabled / provider / model / apiKeyEnv / fallbackApiKeyEnv / fallbackModel / timeoutMs
+
+主 key：APINEBULA_API_KEY（Gemini-反重力）
+备用 key：APINEBULA_ULTRA_API_KEY（Gemini-Ultra）
+主 key 401/403/404/429/5xx/timeout/空响应/事实检查失败时自动试备用
+备用也失败：发原稿，日志记录 primaryReason 和 fallback reason
 ```
 
 ### 工具返回格式

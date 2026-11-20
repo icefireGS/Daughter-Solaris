@@ -17,11 +17,13 @@ describe("重写层配置", () => {
       enabled: true,
       baseURL: "https://example.test/v1/",
       model: "test-model",
+      fallbackApiKeyEnv: "FALLBACK_KEY",
       timeoutMs: 999,
     });
     expect(config.enabled).toBe(true);
     expect(config.baseURL).toBe("https://example.test/v1");
     expect(config.model).toBe("test-model");
+    expect(config.fallbackApiKeyEnv).toBe("FALLBACK_KEY");
     expect(config.timeoutMs).toBe(999);
   });
 });
@@ -98,5 +100,37 @@ describe("重写请求", () => {
     });
     expect(result.final).toBe("今天 18:30 见。");
     expect(result.reason).toBe("http-500");
+  });
+
+  it("主 key 失败后自动用备用 key", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: "18:30 见。" } }],
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await rewriteChatText({
+      text: "今天 18:30 见。",
+      style: "句子短。",
+      channel: "qq",
+      apiKey: "primary",
+      fallbackApiKey: "fallback",
+      config: {
+        ...DEFAULT_REWRITE_CONFIG,
+        enabled: true,
+        fallbackModel: "fallback-model",
+      },
+    });
+    expect(result.attempted).toBe(true);
+    expect(result.rewritten).toBe(true);
+    expect(result.usedFallback).toBe(true);
+    expect(result.primaryReason).toBe("http-401");
+    expect(result.final).toBe("18:30 见。");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(fetchMock.mock.calls[1]?.[1])).toContain("fallback-model");
   });
 });
