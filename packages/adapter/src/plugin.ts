@@ -682,7 +682,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         security: -0.12 / 120,
         energy: -0.12 / 120,
       },
-      body: { stamina: 0.35 / 120, fatigue: -0.525 / 120 },
+      body: { stamina: 0.35 / 120, fatigue: -0.35 / 120 },
     },
   } as const;
 

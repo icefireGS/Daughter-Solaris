@@ -365,7 +365,7 @@ export async function recoverBodyFromFaint(
   const next: BodyState = {
     stamina: clamp01(body.stamina + 0.35),
     fullness: clamp01(body.fullness - 0.1),
-    fatigue: clamp01(body.fatigue - 0.525),
+    fatigue: clamp01(body.fatigue - 0.35),
     since: now.toISOString(),
   };
   await store.save({
