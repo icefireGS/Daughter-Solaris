@@ -18,6 +18,7 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
+import type { RewriteOutcome } from "./rewrite.js";
 import {
   addPrinciples,
   addHabits,
@@ -308,6 +309,11 @@ export interface ToolExtras {
   sendQq?: (text: string, to?: string, expectReply?: boolean) => Promise<{ ok: boolean; reason?: string }>;
   /** 往微信发一句话。没有微信通道时不注册这个工具。 */
   sendWechat?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 发送前把台词改成她的口吻；返回 null 表示不润色。 */
+  rewriteChat?: (
+    text: string,
+    context: { channel: "qq" | "wechat"; to?: string },
+  ) => Promise<RewriteOutcome | null>;
   /** 按名字或 QQ 号查一个人的实体档案。 */
   lookupPerson?: (query: string) => Promise<string | null>;
   /** 按 QQ 号查资料性别（male/female/unknown）。 */
@@ -1371,7 +1377,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "qq_reply",
-        description: "把话发回 QQ。爸在 QQ 上跟她说话时，回答用这个发出去。",
+        description: "把话发回 QQ。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
           to: { type: "string", description: "发给谁：群号或 QQ 号；不写就回最近跟她说话的地方" },
@@ -1380,21 +1386,46 @@ export async function registerHerTools(
             description:
               "发完以后自己判断：这个话题是不是还没说完、是不是在等对方回话。是就写 true，会挂等待；false 或不写表示这个话题说完了。",
           },
+          raw: {
+            type: "boolean",
+            description: "原样发送，不润色。代码、精确链接、原样转述时用。",
+          },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
-          const raw = String(args.text ?? "").trim().slice(0, 2000);
+          const textArg = String(args.text ?? "").trim().slice(0, 2000);
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
-          const text = stripLegacyTags(raw).trim();
+          const text = stripLegacyTags(textArg).trim();
           if (text === "") return { text: "没有要发的话。" };
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
-          const result = await sendQq(text, to === "" ? undefined : to, args.expect_reply === true);
-          extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", { chars: text.length, reason: result.reason ?? "" });
-          return {
-            text: result.ok ? "发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。",
-          };
+          let rewrite: RewriteOutcome | null = null;
+          if (args.raw !== true && extras.rewriteChat !== undefined) {
+            rewrite = await extras
+              .rewriteChat(text, { channel: "qq", ...(to === "" ? {} : { to }) })
+              .catch(() => null);
+          }
+          const final = rewrite?.final.trim() ?? text;
+          const result = await sendQq(
+            final === "" ? text : final,
+            to === "" ? undefined : to,
+            args.expect_reply === true,
+          );
+          extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", {
+            chars: final.length,
+            reason: result.reason ?? "",
+          });
+          if (!result.ok) {
+            return { text: "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。" };
+          }
+          const label =
+            rewrite?.rewritten === true
+              ? "发出去（润色后）"
+              : rewrite?.attempted === true && rewrite.reason !== undefined && rewrite.reason !== "unchanged"
+                ? "发出去（原稿，润色失败）"
+                : "发出去（原稿）";
+          return { text: label + "：\n" + (final === "" ? text : final) };
         },
       }),
     );
@@ -1405,26 +1436,42 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "wechat_reply",
-        description: "把话发回微信私聊。她收到微信消息后，用这个回。",
+        description: "把话发回微信私聊。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回微信的话" },
           to: { type: "string", description: "发给谁：微信备注名或 wxid；不写就回最近一条微信消息的人" },
+          raw: {
+            type: "boolean",
+            description: "原样发送，不润色。代码、精确链接、原样转述时用。",
+          },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
           const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2000);
           if (text === "") return { text: "没有要发的话。" };
           const to = String(args.to ?? "").trim();
-          const result = await sendWechat(text, to === "" ? undefined : to);
+          let rewrite: RewriteOutcome | null = null;
+          if (args.raw !== true && extras.rewriteChat !== undefined) {
+            rewrite = await extras
+              .rewriteChat(text, { channel: "wechat", ...(to === "" ? {} : { to }) })
+              .catch(() => null);
+          }
+          const final = rewrite?.final.trim() ?? text;
+          const result = await sendWechat(final === "" ? text : final, to === "" ? undefined : to);
           extras.onActionOutcome?.("wechat_reply", result.ok ? "ok" : "failed", {
-            chars: text.length,
+            chars: final.length,
             reason: result.reason ?? "",
           });
-          return {
-            text: result.ok
-              ? "发到微信了。"
-              : "没发出去（" + (result.reason ?? "微信 sidecar 没连着") + "）。",
-          };
+          if (!result.ok) {
+            return { text: "没发出去（" + (result.reason ?? "微信 sidecar 没连着") + "）。" };
+          }
+          const label =
+            rewrite?.rewritten === true
+              ? "发到微信（润色后）"
+              : rewrite?.attempted === true && rewrite.reason !== undefined && rewrite.reason !== "unchanged"
+                ? "发到微信（原稿，润色失败）"
+                : "发到微信（原稿）";
+          return { text: label + "：\n" + (final === "" ? text : final) };
         },
       }),
     );

@@ -148,6 +148,12 @@ import {
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
 import { registerHerTools } from "./tools.js";
+import {
+  normalizeRewriteConfig,
+  rewriteChatText,
+  type RewriteConfig,
+  type RewriteOutcome,
+} from "./rewrite.js";
 import { createHttpLlm } from "@daughter/llm";
 import { startQqBridge, type QqBridge } from "./qq-bridge.js";
 import { startHeartbeat } from "./heartbeat.js";
@@ -6141,6 +6147,65 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       },
     };
+    const rewriteConfigFile = joinPath(homeDir, "rewrite.json");
+    const readRewriteConfig = (): RewriteConfig => {
+      try {
+        return normalizeRewriteConfig(JSON.parse(readFileSync(rewriteConfigFile, "utf8")));
+      } catch {
+        return normalizeRewriteConfig({});
+      }
+    };
+    const rewriteChatForTools = async (
+      text: string,
+      context: { channel: "qq" | "wechat"; to?: string },
+    ): Promise<RewriteOutcome | null> => {
+      const config = readRewriteConfig();
+      if (!config.enabled) return null;
+      const apiKey = await readCredential(config.apiKeyEnv);
+      if (apiKey === null) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "chat-rewrite",
+          channel: context.channel,
+          to: context.to ?? null,
+          attempted: true,
+          rewritten: false,
+          reason: "no-key",
+          original: text,
+          final: text,
+        });
+        return { final: text, rewritten: false, attempted: true, reason: "no-key" };
+      }
+      let style = "";
+      try {
+        style = (await readFile(joinPath(homeDir, "style.md"), "utf8")).trim();
+      } catch {
+        style = "";
+      }
+      if (style === "") return null;
+      const startedAt = Date.now();
+      const outcome = await rewriteChatText({
+        text,
+        style,
+        channel: context.channel,
+        ...(context.to === undefined ? {} : { to: context.to }),
+        apiKey,
+        config,
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "chat-rewrite",
+        channel: context.channel,
+        to: context.to ?? null,
+        attempted: outcome.attempted,
+        rewritten: outcome.rewritten,
+        ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+        latencyMs: Date.now() - startedAt,
+        original: text,
+        final: outcome.final,
+      });
+      return outcome;
+    };
     void registerHerTools(toolRegistry, homeDir, {
       onToolCall: (name) =>
         appendLog(homeDir, "host.ndjson", {
@@ -6260,6 +6325,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (target === "") return { ok: false, reason: "没有可回的微信联系人" };
         return await wechatHandle.sendText("private", target, text);
       },
+      rewriteChat: rewriteChatForTools,
       listStickers: async () => {
         try {
           const names = (await readdir(joinPath(homeDir, "stickers"))).filter((name) =>
