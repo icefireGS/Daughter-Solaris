@@ -468,7 +468,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let lastQqLoginNudgeAt = 0;
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
-  const pendingQq: Array<{ text: string; at: number; userId?: string; seq?: number }> = [];
+  const pendingQq: Array<{
+    text: string;
+    at: number;
+    userId?: string;
+    seq?: number;
+    images?: Array<{ url: string; file?: string }>;
+  }> = [];
 
   // 微信通道：外部 sidecar 收发，回复走 wechat_reply
   let wechatHandle: WechatClientHandle | null = null;
@@ -492,19 +498,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     };
     const load = (
       value: unknown,
-      target: Array<{ text: string; at: number; userId?: string; seq?: number }>,
+      target: Array<{
+        text: string;
+        at: number;
+        userId?: string;
+        seq?: number;
+        images?: Array<{ url: string; file?: string }>;
+      }>,
     ): number => {
       if (!Array.isArray(value)) return 0;
       let count = 0;
       for (const item of value) {
         if (typeof item !== "object" || item === null) continue;
-        const row = item as { text?: unknown; at?: unknown; userId?: unknown; seq?: unknown };
+        const row = item as {
+          text?: unknown;
+          at?: unknown;
+          userId?: unknown;
+          seq?: unknown;
+          images?: unknown;
+        };
         if (typeof row.text !== "string" || typeof row.at !== "number") continue;
+        const images: Array<{ url: string; file?: string }> = [];
+        if (Array.isArray(row.images)) {
+          for (const image of row.images) {
+            if (typeof image !== "object" || image === null) continue;
+            const ref = image as { url?: unknown; file?: unknown };
+            if (typeof ref.url !== "string" || ref.url === "") continue;
+            images.push({
+              url: ref.url,
+              ...(typeof ref.file === "string" && ref.file !== "" ? { file: ref.file } : {}),
+            });
+          }
+        }
         target.push({
           text: row.text,
           at: row.at,
           ...(typeof row.userId === "string" ? { userId: row.userId } : {}),
           ...(typeof row.seq === "number" ? { seq: row.seq } : {}),
+          ...(images.length > 0 ? { images } : {}),
         });
         count += 1;
       }
@@ -948,10 +979,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         heldMinutes >= 2
           ? item.text + "\n（发送时间：" + sentAtLabel(item.at) + "）"
           : item.text;
+      const content =
+        item.images !== undefined && item.images.length > 0
+          ? await withImages(text, item.images)
+          : [{ type: "text", text }];
       target.followup({
         id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text }],
+        content,
         source: { kind: "user" },
       });
       appendLog(homeDir, "host.ndjson", {
@@ -959,6 +994,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         event: "qq-delivered",
         chars: text.length,
         heldMinutes,
+        images: item.images?.length ?? 0,
         sentAt: new Date(item.at).toISOString(),
       });
     }
@@ -1362,6 +1398,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             event: "image-fetch-curl-failed",
             error: String(error).slice(0, 120),
           });
+        }
+      }
+
+      if ((bytes === null || bytes.length === 0) && ref.file !== undefined) {
+        // 本地已下载过的图（手动补投/缓存）不再依赖会过期的 URL
+        const local = await resolveLocalImageFile(ref.file).catch(() => null);
+        if (local !== null) {
+          try {
+            bytes = await readFile(local);
+            mediaType = guessMediaType(local) ?? mediaType;
+          } catch {
+            bytes = null;
+          }
         }
       }
 
@@ -5774,40 +5823,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           (privateNote === "" ? "" : "\n" + privateNote) +
           (urlNote === "" ? "" : "\n" + urlNote) +
           "\n（要回他，就用 qq_reply 把话发到 QQ。）";
-        const where = herAgent();
         const privateSleep = await sleepKindNow(new Date()).catch(() => null);
         const privateEventRunning = await isCustomEventRunning().catch(() => false);
         if (
           privateRefs.length > 0 &&
-          where !== undefined &&
           attachmentsService !== undefined &&
           privateSleep === null &&
           !privateEventRunning
         ) {
-          // 有图：先把前面攒的文字投出去，再投图，保持顺序
+          // 有图：先把前面攒的文字投出去，再按 seq 入队，保证块/单条顺序
           await flushQqPrivate(message.userId);
           await appraiseContext(appraisalContext).catch(() => null);
-          // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
-          void (async () => {
-            const content = await withImages(incoming, privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
-            where.followup({
-              id: `qq-image-${Date.now().toString(36)}`,
-              role: "user",
-              content,
-              source: { kind: "user" },
-            });
-            appendLog(homeDir, "host.ndjson", {
-              ts: new Date().toISOString(),
-              event: "qq-delivered-image",
-              images: privateRefs.length,
-            });
-          })();
+          pendingQq.push({
+            text: incoming,
+            at: Date.now(),
+            userId: message.userId,
+            seq: inboundSeq,
+            images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
+              url: ref.url,
+              ...(ref.file === undefined ? {} : { file: ref.file }),
+            })),
+          });
+          persistPendingQueues();
+          void flushQq();
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "qq-inbound",
             from: message.nickname ?? message.userId,
             chars: message.text.length,
             image: true,
+            images: privateRefs.length,
+            buffered: true,
           });
           return true;
         }
@@ -5816,10 +5862,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         } else if (privateRefs.length > 0) {
           await appraiseContext(appraisalContext).catch(() => null);
           pendingQq.push({
-            text: incoming + "\n（有图片；醒来后要看就再让他发一次。）",
+            text: incoming,
             at: Date.now(),
             userId: message.userId,
             seq: inboundSeq,
+            images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
+              url: ref.url,
+              ...(ref.file === undefined ? {} : { file: ref.file }),
+            })),
           });
           persistPendingQueues();
           appendLog(homeDir, "host.ndjson", {
