@@ -936,6 +936,127 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** 私聊短时缓冲：同一个人连着发几条，合成一次投递。 */
+  const PRIVATE_BUFFER_MS = 6_000;
+  interface QqPrivateBuffer {
+    timer: ReturnType<typeof setTimeout>;
+    texts: string[];
+    notes: string[];
+    urls: string[];
+    sender: string;
+    userId: string;
+    firstAt: number;
+  }
+  interface WechatPrivateBuffer {
+    timer: ReturnType<typeof setTimeout>;
+    texts: string[];
+    sender: string;
+    senderName: string;
+    unboundNote: string;
+    firstAt: number;
+  }
+  const qqPrivateBuffers = new Map<string, QqPrivateBuffer>();
+  const wechatPrivateBuffers = new Map<string, WechatPrivateBuffer>();
+
+  const flushQqPrivate = async (userId: string): Promise<boolean> => {
+    const buf = qqPrivateBuffers.get(userId);
+    if (buf === undefined) return false;
+    qqPrivateBuffers.delete(userId);
+    clearTimeout(buf.timer);
+    const quoted = buf.texts.map((text) => `（QQ 上${buf.sender}说：${text}）`).join("\n");
+    const notes = [...new Set(buf.notes.filter((note) => note !== ""))].join("\n");
+    const urls = [...new Set(buf.urls.filter((url) => url !== ""))].join("\n");
+    pendingQq.push({
+      text:
+        quoted +
+        (notes === "" ? "" : "\n" + notes) +
+        (urls === "" ? "" : "\n" + urls) +
+        "\n（要回他，就用 qq_reply 把话发到 QQ。）",
+      at: buf.firstAt,
+      userId: buf.userId,
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "qq-inbound-batched",
+      from: buf.sender,
+      count: buf.texts.length,
+    });
+    await flushQq();
+    return true;
+  };
+
+  const bufferQqPrivate = (
+    userId: string,
+    sender: string,
+    text: string,
+    note: string,
+    url: string,
+  ): void => {
+    let buf = qqPrivateBuffers.get(userId);
+    if (buf === undefined) {
+      buf = { timer: setTimeout(() => undefined, 0), texts: [], notes: [], urls: [], sender, userId, firstAt: Date.now() };
+      qqPrivateBuffers.set(userId, buf);
+    }
+    buf.sender = sender;
+    buf.texts.push(text);
+    if (note !== "") buf.notes.push(note);
+    if (url !== "") buf.urls.push(url);
+    clearTimeout(buf.timer);
+    buf.timer = setTimeout(() => {
+      void flushQqPrivate(userId);
+    }, PRIVATE_BUFFER_MS);
+    buf.timer.unref?.();
+  };
+
+  const flushWechatPrivate = async (sender: string): Promise<boolean> => {
+    const buf = wechatPrivateBuffers.get(sender);
+    if (buf === undefined) return false;
+    wechatPrivateBuffers.delete(sender);
+    clearTimeout(buf.timer);
+    const quoted = buf.texts.map((text) => `（微信上${buf.senderName}说：${text}）`).join("\n");
+    pendingWechat.push({
+      text: quoted + buf.unboundNote + "\n（要回，就用 wechat_reply 把话发到微信。）",
+      at: buf.firstAt,
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-inbound-batched",
+      sender,
+      count: buf.texts.length,
+    });
+    await flushWechat();
+    return true;
+  };
+
+  const bufferWechatPrivate = (
+    sender: string,
+    senderName: string,
+    text: string,
+    unboundNote: string,
+  ): void => {
+    let buf = wechatPrivateBuffers.get(sender);
+    if (buf === undefined) {
+      buf = { timer: setTimeout(() => undefined, 0), texts: [], sender, senderName, unboundNote, firstAt: Date.now() };
+      wechatPrivateBuffers.set(sender, buf);
+    }
+    buf.senderName = senderName;
+    buf.texts.push(text);
+    if (unboundNote !== "") buf.unboundNote = unboundNote;
+    clearTimeout(buf.timer);
+    buf.timer = setTimeout(() => {
+      void flushWechatPrivate(sender);
+    }, PRIVATE_BUFFER_MS);
+    buf.timer.unref?.();
+  };
+
+  const clearPrivateBuffers = (): void => {
+    for (const buf of qqPrivateBuffers.values()) clearTimeout(buf.timer);
+    qqPrivateBuffers.clear();
+    for (const buf of wechatPrivateBuffers.values()) clearTimeout(buf.timer);
+    wechatPrivateBuffers.clear();
+  };
+  stops.push(clearPrivateBuffers);
+
   /** 装配时抓：图片要先经它收进会话。 */
   const pickService = (name: string): unknown => {
     try {
@@ -5535,6 +5656,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           privateSleep === null &&
           !privateEventRunning
         ) {
+          // 有图：先把前面攒的文字投出去，再投图，保持顺序
+          await flushQqPrivate(message.userId);
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
             const content = await withImages(incoming, privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
@@ -5576,19 +5699,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
           return true;
         }
-        pendingQq.push({
-          text: incoming,
-          at: Date.now(),
-          userId: message.userId,
-        });
+        bufferQqPrivate(
+          message.userId,
+          senderLabel(message.userId, message.nickname ?? "他"),
+          privateText,
+          privateNote,
+          urlNote,
+        );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "qq-inbound",
           from: message.nickname ?? message.userId,
           chars: message.text.length,
           preview: message.text.slice(0, 160),
+          buffered: true,
         });
-        void flushQq();
         return true;
       },
       onLog: (entry) => appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), ...entry }),
@@ -7097,11 +7222,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : "\n（wxid：" +
               message.sender +
               "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
-        const text =
-          "（微信上" + name + "说：" + message.text + "）" +
-          unboundNote +
-          "\n（要回，就用 wechat_reply 把话发到微信。）";
-        pendingWechat.push({ text, at: Date.now() });
+        bufferWechatPrivate(message.sender, name, message.text, unboundNote);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "wechat-inbound",
@@ -7109,8 +7230,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           name: message.senderName,
           bound,
           chars: message.text.length,
+          buffered: true,
         });
-        void flushWechat();
+        return;
       },
     });
     appendLog(homeDir, "host.ndjson", {
