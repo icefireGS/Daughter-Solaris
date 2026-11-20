@@ -665,11 +665,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const SLEEP_PER_TICK = {
     night: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
-      body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
+      // 2026-11-20：疲劳恢复 -0.40 -> -0.60（-0.10/h -> -0.15/h）
+      body: { stamina: 0.32 / 240, fatigue: -0.60 / 240 },
     },
     rest: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
-      body: { stamina: 0.32 / 240, fatigue: -0.40 / 240 },
+      body: { stamina: 0.32 / 240, fatigue: -0.60 / 240 },
     },
     faint: {
       // 崩溃时六维一起往下掉：正向维也不再维持，负向维额外衰减。
@@ -681,7 +682,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         security: -0.12 / 120,
         energy: -0.12 / 120,
       },
-      body: { stamina: 0.35 / 120, fatigue: -0.35 / 120 },
+      body: { stamina: 0.35 / 120, fatigue: -0.525 / 120 },
     },
   } as const;
 
