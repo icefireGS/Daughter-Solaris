@@ -486,13 +486,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const pendingPrivateFile = joinPath(homeDir, "memory", "pending-private.json");
   let pendingPersistChain: Promise<void> = Promise.resolve();
   const persistPendingQueues = (): void => {
-    const snapshot = JSON.stringify({ v: 1, qq: pendingQq, wechat: pendingWechat });
+    const snapshot = JSON.stringify({
+      v: 1,
+      seq: privateInboundSeq,
+      qq: pendingQq,
+      wechat: pendingWechat,
+    });
     pendingPersistChain = pendingPersistChain
       .then(() => writeFile(pendingPrivateFile, snapshot, "utf8"))
       .catch(() => undefined);
   };
   try {
     const raw = JSON.parse(readFileSync(pendingPrivateFile, "utf8")) as {
+      seq?: unknown;
       qq?: unknown;
       wechat?: unknown;
     };
@@ -543,6 +549,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     };
     const qqRestored = load(raw.qq, pendingQq);
     const wechatRestored = load(raw.wechat, pendingWechat);
+    // 重载后计数器不能归零，否则新消息会排到旧待投前面
+    privateInboundSeq = Math.max(
+      privateInboundSeq,
+      typeof raw.seq === "number" && Number.isFinite(raw.seq) ? raw.seq : 0,
+      ...pendingQq.map((item) => item.seq ?? 0),
+      ...pendingWechat.map((item) => item.seq ?? 0),
+    );
     if (qqRestored + wechatRestored > 0) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
