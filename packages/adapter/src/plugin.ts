@@ -748,11 +748,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
   const isResting = (): boolean => readRest() !== null;
 
-  /** 真正的每日固定睡眠窗口。 */
+  /** 真正的每日固定睡眠窗口（默认 01:00–07:00）。 */
   const isNightSleep = (now: Date = new Date()): boolean => {
     if (config.life?.fixedSleep === false) return false;
-    const start = config.life?.sleepStartHour ?? 2;
-    const end = config.life?.sleepEndHour ?? 6;
+    const start = config.life?.sleepStartHour ?? 1;
+    const end = config.life?.sleepEndHour ?? 7;
     if (start === end) return false;
     const hour = shanghaiHour(now);
     return start < end ? hour >= start && hour < end : hour >= start || hour < end;
