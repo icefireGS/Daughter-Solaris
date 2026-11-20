@@ -1036,6 +1036,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     texts: Array<{ seq: number; text: string }>;
     notes: string[];
     urls: string[];
+    contexts: AppraisalContext[];
     sender: string;
     userId: string;
     firstAt: number;
@@ -1062,6 +1063,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const quoted = buf.texts.map((item) => `（QQ 上${buf.sender}说：${item.text}）`).join("\n");
     const notes = [...new Set(buf.notes.filter((note) => note !== ""))].join("\n");
     const urls = [...new Set(buf.urls.filter((url) => url !== ""))].join("\n");
+    // 情绪评估按投递块做一次：把这一批的文字/图片合在一起交给评估器
+    const firstContext = buf.contexts[0];
+    if (firstContext !== undefined) {
+      const merged: AppraisalContext = {
+        ...firstContext,
+        text: buf.contexts.map((context) => context.text).join("\n"),
+        addressed: buf.contexts.some((context) => context.addressed),
+        addressedLines: buf.contexts.flatMap((context) => context.addressedLines ?? []),
+        images: buf.contexts.flatMap((context) => context.images ?? []),
+        imageFiles: buf.contexts.flatMap((context) => context.imageFiles ?? []),
+      };
+      await appraiseContext(merged).catch(() => null);
+    }
     pendingQq.push({
       text:
         quoted +
@@ -1090,6 +1104,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     note: string,
     url: string,
     seq: number,
+    context: AppraisalContext,
   ): void => {
     let buf = qqPrivateBuffers.get(userId);
     if (buf === undefined) {
@@ -1098,6 +1113,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         texts: [],
         notes: [],
         urls: [],
+        contexts: [],
         sender,
         userId,
         firstAt: Date.now(),
@@ -1107,6 +1123,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     buf.sender = sender;
     buf.texts.push({ seq, text });
+    buf.contexts.push(context);
     if (note !== "") buf.notes.push(note);
     if (url !== "") buf.urls.push(url);
     clearTimeout(buf.timer);
@@ -2996,10 +3013,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const last = prior[prior.length - 1];
     return last === undefined ? null : Math.max(0, Math.round((Date.now() - last.at) / 60_000));
   };
-  let pendingAppraisal: AppraisalContext | null = null;
-  const rememberAppraisal = (context: AppraisalContext): void => {
-    pendingAppraisal = context;
-  };
+
   let appraiserLlm: ReturnType<typeof createHttpLlm> | null = null;
   let appraiserTried = false;
 
@@ -3355,13 +3369,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     } catch {
       return null;
     }
-  };
-
-  const appraisePending = async (): Promise<Awaited<ReturnType<typeof appraiseContext>>> => {
-    const context = pendingAppraisal;
-    if (context === null) return null;
-    pendingAppraisal = null;
-    return appraiseContext(context);
   };
 
   // ── 自定义事件：工具申请 → 插件内评估 → 到点开始/每拍结算/结束 ──
@@ -5742,7 +5749,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           : described.text.replace(/\[[^\]]*图[^\]]*\]/g, "[图（已关）]");
         const privateRefs = privateImagesOn ? described.refs : [];
         const privateNote = privateImagesOn ? described.note : "（我把私聊收图关了，图片没看。）";
-        rememberAppraisal({
+        const appraisalContext: AppraisalContext = {
           channel: "QQ 私聊",
           speaker: senderLabel(message.userId, message.nickname ?? "他"),
           text: privateText,
@@ -5751,9 +5758,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           gapMinutes: gapOf(privatePrior),
           images: privateRefs.map((ref) => ref.url),
           imageFiles: privateRefs.map((ref) => ref.file ?? ""),
-        });
+        };
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), privateText, Date.now());
-        await appraisePending();
         const imageExtras = privateRefs.slice(1);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : privateRefs)
@@ -5780,6 +5786,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ) {
           // 有图：先把前面攒的文字投出去，再投图，保持顺序
           await flushQqPrivate(message.userId);
+          await appraiseContext(appraisalContext).catch(() => null);
           // 有图：下载后和文字一起投，她真的能看见（最多 MAX_MESSAGE_IMAGES 张）
           void (async () => {
             const content = await withImages(incoming, privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({ url: ref.url, file: ref.file })));
@@ -5807,6 +5814,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (privateRefs.length > 0 && privateSleep === null && !privateEventRunning) {
           // 图送不进去（没有附件库/她不在场）：先留文字
         } else if (privateRefs.length > 0) {
+          await appraiseContext(appraisalContext).catch(() => null);
           pendingQq.push({
             text: incoming + "\n（有图片；醒来后要看就再让他发一次。）",
             at: Date.now(),
@@ -5830,6 +5838,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           privateNote,
           urlNote,
           inboundSeq,
+          appraisalContext,
         );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
