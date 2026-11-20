@@ -1177,6 +1177,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await appraiseContext(merged).catch(() => null);
     }
     const heldForSleep = (await sleepKindNow(new Date()).catch(() => null)) !== null;
+    const heldForEvent = await isCustomEventRunning().catch(() => false);
     pendingQq.push({
       text:
         quoted +
@@ -1186,7 +1187,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       at: buf.firstAt,
       userId: buf.userId,
       seq: buf.firstSeq,
-      ...(heldForSleep ? { sleepHeld: true } : {}),
+      ...(heldForSleep || heldForEvent ? { sleepHeld: true } : {}),
     });
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
@@ -6138,7 +6139,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             at: Date.now(),
             userId: message.userId,
             seq: inboundSeq,
-            ...(privateSleep === null ? {} : { sleepHeld: true }),
+            ...(privateSleep === null && !privateEventRunning ? {} : { sleepHeld: true }),
             images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
               url: ref.url,
               ...(ref.file === undefined ? {} : { file: ref.file }),
