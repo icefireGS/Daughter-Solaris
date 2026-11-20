@@ -476,6 +476,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const pendingWechat: Array<{ text: string; at: number; seq?: number }> = [];
   /** 私聊入站序号：异步评估会让先到的消息后 push，用它稳住顺序。 */
   let privateInboundSeq = 0;
+  /** 待投队列落盘：插件重载/宿主重启后还能补投。 */
+  const pendingPrivateFile = joinPath(homeDir, "memory", "pending-private.json");
+  let pendingPersistChain: Promise<void> = Promise.resolve();
+  const persistPendingQueues = (): void => {
+    const snapshot = JSON.stringify({ v: 1, qq: pendingQq, wechat: pendingWechat });
+    pendingPersistChain = pendingPersistChain
+      .then(() => writeFile(pendingPrivateFile, snapshot, "utf8"))
+      .catch(() => undefined);
+  };
+  try {
+    const raw = JSON.parse(readFileSync(pendingPrivateFile, "utf8")) as {
+      qq?: unknown;
+      wechat?: unknown;
+    };
+    const load = (
+      value: unknown,
+      target: Array<{ text: string; at: number; userId?: string; seq?: number }>,
+    ): number => {
+      if (!Array.isArray(value)) return 0;
+      let count = 0;
+      for (const item of value) {
+        if (typeof item !== "object" || item === null) continue;
+        const row = item as { text?: unknown; at?: unknown; userId?: unknown; seq?: unknown };
+        if (typeof row.text !== "string" || typeof row.at !== "number") continue;
+        target.push({
+          text: row.text,
+          at: row.at,
+          ...(typeof row.userId === "string" ? { userId: row.userId } : {}),
+          ...(typeof row.seq === "number" ? { seq: row.seq } : {}),
+        });
+        count += 1;
+      }
+      return count;
+    };
+    const qqRestored = load(raw.qq, pendingQq);
+    const wechatRestored = load(raw.wechat, pendingWechat);
+    if (qqRestored + wechatRestored > 0) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "private-pending-restored",
+        qq: qqRestored,
+        wechat: wechatRestored,
+      });
+    }
+  } catch {
+    // 没有落盘文件或文件坏了：从空队列开始
+  }
 
   /** 收图开关：她自己控制，关掉后只收文字，不收图，省额度。 */
   const imagePrefsFile = joinPath(homeDir, "memory", "image-prefs.json");
@@ -886,6 +933,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const sleepAfterResume = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if ((sleepAfterResume !== null && sleepAfterResume.sleepUntil > Date.now()) || isFixedSleep()) {
       pendingQq.unshift(...items);
+      persistPendingQueues();
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "qq-delivery-held-sleep",
@@ -914,6 +962,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         sentAt: new Date(item.at).toISOString(),
       });
     }
+    persistPendingQueues();
   };
 
   /** 微信消息攒着，等她醒着/在场再投。 */
@@ -936,6 +985,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const sleepAfterResume = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if ((sleepAfterResume !== null && sleepAfterResume.sleepUntil > Date.now()) || isFixedSleep()) {
       pendingWechat.unshift(...items);
+      persistPendingQueues();
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "wechat-delivery-held-sleep",
@@ -962,6 +1012,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         heldMinutes,
       });
     }
+    persistPendingQueues();
   };
 
   // 同一个队列只允许一个 flush 在跑，避免两个 flush 抢 splice 导致倒序
@@ -1021,6 +1072,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       userId: buf.userId,
       seq: buf.firstSeq,
     });
+    persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "qq-inbound-batched",
@@ -1076,6 +1128,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       at: buf.firstAt,
       seq: buf.firstSeq,
     });
+    persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "wechat-inbound-batched",
@@ -5640,6 +5693,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (described.refs.length > 0) heldParts.push("（有图片；醒来后要看就再让他发一次。）");
           const held = heldParts.join("\n");
           pendingQq.push({ text: held, at: Date.now(), userId: message.userId, seq: inboundSeq });
+          persistPendingQueues();
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "qq-held-empty",
@@ -5759,6 +5813,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             userId: message.userId,
             seq: inboundSeq,
           });
+          persistPendingQueues();
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "qq-held-sleep-image",
