@@ -3287,22 +3287,29 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return 1 / (1 + factor * (count - 1));
   };
 
-  /** 正向愉悦预算：一小时内所有正向事件加起来最多 +0.25，防止密集夸奖叠出阶跃。 */
-  const POSITIVE_VALENCE_LIMIT = 0.25;
-  const POSITIVE_VALENCE_WINDOW_MS = 60 * 60_000;
-  const positiveValenceSpent: Array<{ at: number; amount: number }> = [];
+  /**
+   * 正向愉悦的连续边际递减：没有硬上限。
+   * 最近累积的正向愉悦越多，下一次正向事件的增量越小；
+   * 这个“累积量”按 1 小时半衰期慢慢退掉，过去了就恢复全额。
+   */
+  const POSITIVE_VALENCE_SOFT_CAP = 0.30;
+  const POSITIVE_VALENCE_HALF_LIFE_MS = 60 * 60_000;
+  let positiveValenceLoad = 0;
+  let positiveValenceLoadAt = Date.now();
   const consumePositiveValence = (desired: number): number => {
     if (!(desired > 0)) return desired;
     const now = Date.now();
-    while (positiveValenceSpent.length > 0 && now - (positiveValenceSpent[0]?.at ?? 0) > POSITIVE_VALENCE_WINDOW_MS) {
-      positiveValenceSpent.shift();
+    const elapsed = Math.max(0, now - positiveValenceLoadAt);
+    if (elapsed > 0) {
+      positiveValenceLoad *= Math.pow(0.5, elapsed / POSITIVE_VALENCE_HALF_LIFE_MS);
+      positiveValenceLoadAt = now;
     }
-    const used = positiveValenceSpent.reduce((sum, item) => sum + item.amount, 0);
-    const allowed = Math.max(0, Math.min(desired, POSITIVE_VALENCE_LIMIT - used));
-    if (allowed > 0) positiveValenceSpent.push({ at: now, amount: allowed });
+    const damp = 1 / (1 + positiveValenceLoad / POSITIVE_VALENCE_SOFT_CAP);
+    const allowed = desired * damp;
+    positiveValenceLoad += allowed;
     return allowed;
   };
-  /** 按事件的实际 valence 效应算出这次会加多少，再按预算缩 intensity。 */
+  /** 按事件的实际 valence 效应算出这次会加多少，再按边际递减缩 intensity。 */
   const capPositiveEventIntensity = (event: EmotionEvent, intensity: number): number => {
     const effects = EFFECTS[event];
     const valence = effects.valence ?? 0;
@@ -3450,6 +3457,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         beforeValence: beforeValence === null ? null : Number(beforeValence.toFixed(4)),
         afterValence: Number(after.valence.toFixed(4)),
         deltaValence: beforeValence === null ? null : Number((after.valence - beforeValence).toFixed(4)),
+        positiveValenceLoad: Number(positiveValenceLoad.toFixed(4)),
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(imageCaption === "" ? {} : { image: imageCaption }),
       });
