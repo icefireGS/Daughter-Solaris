@@ -4831,6 +4831,101 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   };
 
+  // ── 身体提醒：疲劳高了主动劝她休息，不替她决定 ──
+  const fatigueNudgeFile = joinPath(homeDir, "memory", "fatigue-nudge.json");
+  interface FatigueNudgeState {
+    highSince: number;
+    lastNudgeAt: number;
+    count: number;
+  }
+  const readFatigueNudgeState = (): FatigueNudgeState => {
+    try {
+      const raw = JSON.parse(readFileSync(fatigueNudgeFile, "utf8")) as Partial<FatigueNudgeState>;
+      return {
+        highSince: typeof raw.highSince === "number" ? raw.highSince : 0,
+        lastNudgeAt: typeof raw.lastNudgeAt === "number" ? raw.lastNudgeAt : 0,
+        count: typeof raw.count === "number" ? raw.count : 0,
+      };
+    } catch {
+      return { highSince: 0, lastNudgeAt: 0, count: 0 };
+    }
+  };
+  const writeFatigueNudgeState = (state: FatigueNudgeState): void => {
+    void writeFile(fatigueNudgeFile, JSON.stringify(state), "utf8").catch(() => undefined);
+  };
+  const readBodyNow = async (): Promise<{ fatigue: number; stamina: number; fullness: number } | null> => {
+    try {
+      const raw = await readFile(joinPath(homeDir, "state.json"), "utf8");
+      const state = JSON.parse(raw.replace(/^\uFEFF/, "")) as {
+        body?: { fatigue?: unknown; stamina?: unknown; fullness?: unknown };
+      };
+      const fatigue = Number(state.body?.fatigue);
+      if (!Number.isFinite(fatigue)) return null;
+      return {
+        fatigue,
+        stamina: Number.isFinite(Number(state.body?.stamina)) ? Number(state.body?.stamina) : 0.5,
+        fullness: Number.isFinite(Number(state.body?.fullness)) ? Number(state.body?.fullness) : 0.7,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const FATIGUE_NUDGE_THRESHOLD = 0.8;
+  const FATIGUE_HIGH_MIN_MS = 30 * 60_000;
+  const FATIGUE_NUDGE_COOLDOWN_MS = 2 * 3_600_000;
+  const fatigueNudge = async (): Promise<void> => {
+    if (isFixedSleep()) return;
+    if (await isCustomEventRunning().catch(() => false)) return;
+    const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if (collapse !== null && collapse.sleepUntil > Date.now()) return;
+    if (Date.now() - lastTalkAt < 2 * 60_000) return;
+
+    const body = await readBodyNow();
+    const state = readFatigueNudgeState();
+    if (body === null || body.fatigue < FATIGUE_NUDGE_THRESHOLD) {
+      if (state.highSince !== 0) writeFatigueNudgeState({ ...state, highSince: 0 });
+      return;
+    }
+
+    const now = Date.now();
+    if (state.highSince === 0) {
+      state.highSince = now;
+      writeFatigueNudgeState(state);
+      return;
+    }
+    if (now - state.highSince < FATIGUE_HIGH_MIN_MS) return;
+    if (now - state.lastNudgeAt < FATIGUE_NUDGE_COOLDOWN_MS) return;
+
+    const target = await resumeHer();
+    if (target === undefined) return;
+    markProactiveWake("fatigue-nudge");
+    const heldMinutes = Math.max(1, Math.round((now - state.highSince) / 60_000));
+    target.followup({
+      id: "fatigue-" + now.toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            "（身体：疲劳 " + body.fatigue.toFixed(2) + "，已经持续 " + heldMinutes +
+            " 分钟；体力 " + body.stamina.toFixed(2) + "。要不要 take_rest 60 分钟？不用现在回我。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    state.count += 1;
+    state.lastNudgeAt = now;
+    writeFatigueNudgeState(state);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "fatigue-nudged",
+      fatigue: Number(body.fatigue.toFixed(3)),
+      stamina: Number(body.stamina.toFixed(3)),
+      heldMinutes,
+      count: state.count,
+    });
+  };
+
   const healthSnapshot = async (): Promise<void> => {
     if (Date.now() - lastHealthAt < 10 * 60_000) return;
     lastHealthAt = Date.now();
@@ -6863,6 +6958,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await emotionNudge().catch(() => undefined);
           await moodAlertNudge().catch(() => undefined);
           await positiveMoodNudge().catch(() => undefined);
+          await fatigueNudge().catch(() => undefined);
           await curiosityNudge().catch(() => undefined);
           await boredomNudge().catch(() => undefined);
           await commitmentNudge().catch(() => undefined);
