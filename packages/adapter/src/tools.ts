@@ -1419,10 +1419,14 @@ export async function registerHerTools(
           if (!result.ok) {
             return { text: "没发出去（" + (result.reason ?? "QQ 没连着或没人可发") + "）。" };
           }
+          // 没润色就不回显全文，省上下文；只报告投递结果
+          if (rewrite === null || rewrite.attempted !== true) {
+            return { text: "发出去了。" };
+          }
           const label =
-            rewrite?.rewritten === true
+            rewrite.rewritten === true
               ? "发出去（润色后）"
-              : rewrite?.attempted === true && rewrite.reason !== undefined && rewrite.reason !== "unchanged"
+              : rewrite.reason !== undefined && rewrite.reason !== "unchanged"
                 ? "发出去（原稿，润色失败）"
                 : "发出去（原稿）";
           return { text: label + "：\n" + (final === "" ? text : final) };
@@ -1465,10 +1469,14 @@ export async function registerHerTools(
           if (!result.ok) {
             return { text: "没发出去（" + (result.reason ?? "微信 sidecar 没连着") + "）。" };
           }
+          // 没润色就不回显全文，省上下文；只报告投递结果
+          if (rewrite === null || rewrite.attempted !== true) {
+            return { text: "发到微信了。" };
+          }
           const label =
-            rewrite?.rewritten === true
+            rewrite.rewritten === true
               ? "发到微信（润色后）"
-              : rewrite?.attempted === true && rewrite.reason !== undefined && rewrite.reason !== "unchanged"
+              : rewrite.reason !== undefined && rewrite.reason !== "unchanged"
                 ? "发到微信（原稿，润色失败）"
                 : "发到微信（原稿）";
           return { text: label + "：\n" + (final === "" ? text : final) };
