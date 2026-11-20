@@ -6670,7 +6670,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               event: "wake-emotion-before",
               fromSleep: wokeFromSleep,
               valence: before === null ? null : Number(before.valence.toFixed(4)),
+              energy: before === null ? null : Number(before.energy.toFixed(4)),
+              anxiety: before === null ? null : Number(before.anxiety.toFixed(4)),
               irritation: before === null ? null : Number(before.irritation.toFixed(4)),
+              loneliness: before === null ? null : Number(before.loneliness.toFixed(4)),
+              security: before === null ? null : Number(before.security.toFixed(4)),
               at: before === null ? null : new Date(before.at).toISOString(),
               hoursSinceAt:
                 before === null ? null : Number(((now.getTime() - before.at) / 3_600_000).toFixed(3)),
@@ -6701,7 +6705,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               event: "wake-emotion-after",
               fromSleep: wokeFromSleep,
               valence: after === null ? null : Number(after.valence.toFixed(4)),
+              energy: after === null ? null : Number(after.energy.toFixed(4)),
+              anxiety: after === null ? null : Number(after.anxiety.toFixed(4)),
               irritation: after === null ? null : Number(after.irritation.toFixed(4)),
+              loneliness: after === null ? null : Number(after.loneliness.toFixed(4)),
+              security: after === null ? null : Number(after.security.toFixed(4)),
               at: after === null ? null : new Date(after.at).toISOString(),
               tickHeld: driftHeld,
             });
