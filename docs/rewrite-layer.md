@@ -1,7 +1,7 @@
 # 聊天重写层设计
 
 > 状态：设计完成，暂不实现。
-> 已定（2026-11-20）：Phase 1 用 **Gemini 3.8 Flash** 做重写，主模型保持 DeepSeek 不变；全量文字消息都过重写，图片/表情/语音除外；事实检查失败回退原稿。
+> 已定（2026-11-20）：重写层直接嵌进插件的 `qq_reply` / `wechat_reply`；工具发送润色版，并把润色结果返回给她看。主模型保持 DeepSeek 不变，重写用 Gemini 3.8 Flash；图片/表情/语音不重写。
 > 目标：不换主模型、不牺牲干活能力，在**发到 QQ/微信之前**把她的台词重写一遍，降低人机味。
 > 参考：[B 站视频：鱼八股？没人味？终于可以改善大肥鱼的人机腔了](https://www.bilibili.com/video/BV1yYsU63Ejh/)
 
@@ -36,21 +36,26 @@
 
 ## 2. 总架构
 
+重写层不做独立发送钩子，直接嵌进 reply 工具：
+
 ```text
-她生成回复
+她调用 qq_reply / wechat_reply(text, to?, raw?)
   ↓
-qq_reply / wechat_reply 准备发送
-  ↓
-重写层
-  1. 判断要不要重写
-  2. 提取事实要点
-  3. 用 style 重新说
+工具层
+  1. 清理旧标签
+  2. raw=true 或太短 → 跳过重写
+  3. 调 Gemini 重写
   4. 事实保真检查
-  ↓
-通过：发重写版
-失败/超时：发原稿
+  5. 通过：发润色版
+     失败/超时：发原稿
+  6. 把实际发出去的版本作为 tool result 返回给她
   ↓
 QQ / 微信
+  ↓
+她看到：
+  “发出去（润色后）：……”
+  或
+  “发出去（原稿）：……”
 ```
 
 关键原则：
@@ -59,6 +64,32 @@ QQ / 微信
 思考、工具、事实由主模型负责
 重写层只负责语气和断句
 重写层不能新增事实、不能删条件、不能改数字/链接
+发送和返回都在同一个 reply 工具里完成
+```
+
+### 为什么放在 reply 工具里
+
+```text
+1. 发送点唯一，不会漏掉主动消息
+2. 她知道实际发出去的是什么
+3. 不需要第二套发送接口
+4. 重写失败可以直接回退原稿
+5. 以后加 raw / polish 参数很自然
+```
+
+### 不做的方案
+
+```text
+qq_reply 先返回润色结果但不发送
+再让她调一次 send_qq
+```
+
+原因：
+
+```text
+多一轮工具调用
+多一次延迟
+容易出现“润色了但忘了发”
 ```
 
 ---
@@ -240,13 +271,14 @@ reason: missing-fact / too-long / timeout / empty
 
 ## 9. 与上下文的关系
 
-重写发生在发送前，**原稿已经进入 agent 的会话上下文**。
+重写发生在 reply 工具内部。原稿是 tool call 参数，润色版作为 tool result 回到她眼前。
 
-这有两个后果：
+这带来：
 
 ```text
-1. 她下一轮会看到自己的原稿，可能继续模仿
-2. 重写版没有进入上下文，她不知道自己实际发了什么
+1. 她能看到实际发出去的润色版
+2. 原稿仍然留在 tool call 参数里，下一轮可能被模仿
+3. 润色版进入上下文，成为下一轮的“她自己说过的话”
 ```
 
 第一阶段接受这个差异，只记录：
@@ -262,8 +294,8 @@ chat-rewrite
 第二阶段再考虑：
 
 ```text
-发送后用重写版替换上下文里的原稿
-或把重写结果作为 tool result 返回
+把“实际发出去的版本”单独记成一条 assistant/turn
+或在后续上下文里只引用润色版
 ```
 
 ---
@@ -272,16 +304,61 @@ chat-rewrite
 
 ```text
 packages/adapter/src/tools.ts
-  qq_reply / wechat_reply 的 execute
-  发送前调用 rewriteChatText()
+  qq_reply / wechat_reply:
+    - 新增 raw?: boolean 参数
+    - stripLegacyTags
+    - raw=true、表情、太短 → 不重写
+    - 调 extras.rewriteChat(text, { channel, to })
+    - 发送“最终版”
+    - tool result 返回“发出去（润色后）：<最终版>”
 
-新增 packages/adapter/src/rewrite.ts
+  ToolExtras:
+    rewriteChat?: (text, context) => Promise<{
+      final: string;
+      rewritten: boolean;
+      reason?: string;
+    } | null>
+
+packages/adapter/src/rewrite.ts（新增）
   buildRewritePrompt()
-  rewriteChatText()
+  rewriteChatText()   // Gemini 3.8 Flash
   checkFacts()
 
 packages/adapter/src/plugin.ts
-  提供 LLM、style、日志、超时
+  registerHerTools 时注入 rewriteChat
+  提供 style、Gemini 配置、日志、超时、回退
+
+home/rewrite.json
+  enabled / provider / model / apiKeyEnv / timeoutMs
+```
+
+### 工具返回格式
+
+```text
+润色成功：
+  发出去（润色后）：<最终版>
+
+原稿发送：
+  发出去（原稿）：<原稿>
+
+润色失败但发送成功：
+  发出去（原稿，润色失败）：<原稿>
+```
+
+### raw 参数
+
+```text
+qq_reply(text, raw=true)
+wechat_reply(text, raw=true)
+```
+
+用途：
+
+```text
+代码
+精确链接
+原样转述
+不想改语气的重要句子
 ```
 
 不改：
@@ -353,10 +430,14 @@ chat-rewrite 日志
 
 ```text
 只做 QQ/微信文字
-同一模型
-原稿 + style + “重新说”指令
+嵌进 qq_reply / wechat_reply
+Gemini 3.8 Flash 重写
+完整 style 注入
+原稿 + 事实 + “重新说”指令
 数字/链接/长度检查
 超时回退
+tool result 返回润色结果
+raw=true 跳过
 ```
 
 ### Phase 2
