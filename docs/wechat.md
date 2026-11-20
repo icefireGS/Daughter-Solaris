@@ -2,6 +2,7 @@
 
 > 状态：P0（实体 accounts + 绑定表 v2）已完成。P1 进行中：port-wechat 协议/客户端已完成，下一步 sidecar 与插件接线。
 > 当前 sidecar 路线见 [微信 4.x 零焦点收发设计](wechat-4x-bridge.md)：3.9 + wcferry 只能发，改用 4.x 本地数据库收 + PostMessage 发。
+> 发送前的人味重写层设计见 [聊天重写层设计](rewrite-layer.md)。
 > 目标：不破坏 QQ 路径，把微信作为**第二个外部通道**接进同一个她；人物实体从“一个 QQ 号”升级为“一个人可以有多个平台账号”。
 
 ---
