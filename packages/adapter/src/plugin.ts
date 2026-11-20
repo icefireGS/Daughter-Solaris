@@ -480,6 +480,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     at: number;
     userId?: string;
     seq?: number;
+    sleepHeld?: boolean;
     images?: Array<{ url: string; file?: string }>;
   }> = [];
 
@@ -516,6 +517,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         at: number;
         userId?: string;
         seq?: number;
+        sleepHeld?: boolean;
         images?: Array<{ url: string; file?: string }>;
       }>,
     ): number => {
@@ -528,6 +530,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           at?: unknown;
           userId?: unknown;
           seq?: unknown;
+          sleepHeld?: unknown;
           images?: unknown;
         };
         if (typeof row.text !== "string" || typeof row.at !== "number") continue;
@@ -548,6 +551,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           at: row.at,
           ...(typeof row.userId === "string" ? { userId: row.userId } : {}),
           ...(typeof row.seq === "number" ? { seq: row.seq } : {}),
+          ...(row.sleepHeld === true ? { sleepHeld: true } : {}),
           ...(images.length > 0 ? { images } : {}),
         });
         count += 1;
@@ -994,16 +998,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       return;
     }
+    const groups: Array<{ items: typeof items }> = [];
+    const bySender = new Map<string, { items: typeof items }>();
     for (const item of items) {
-      const heldMinutes = Math.round((Date.now() - item.at) / 60_000);
-      // 睡着/小憩/事件中攒下来的消息：补投时带上原发送时间
-      const text =
-        heldMinutes >= 2
-          ? item.text + "\n（发送时间：" + sentAtLabel(item.at) + "）"
-          : item.text;
+      // 睡眠/小憩期间同一人的所有块，醒来合并成一条
+      if (item.sleepHeld === true && item.userId !== undefined) {
+        const key = "sleep:" + item.userId;
+        let group = bySender.get(key);
+        if (group === undefined) {
+          group = { items: [] };
+          bySender.set(key, group);
+          groups.push(group);
+        }
+        group.items.push(item);
+      } else {
+        groups.push({ items: [item] });
+      }
+    }
+
+    for (const group of groups) {
+      const first = group.items[0];
+      if (first === undefined) continue;
+      const last = group.items[group.items.length - 1] ?? first;
+      const heldMinutes = Math.round((Date.now() - first.at) / 60_000);
+      let text: string;
+      let images: Array<{ url: string; file?: string }>;
+      if (group.items.length === 1) {
+        text =
+          heldMinutes >= 2
+            ? first.text + "\n（发送时间：" + sentAtLabel(first.at) + "）"
+            : first.text;
+        images = first.images ?? [];
+      } else {
+        const parts = group.items.map((item) =>
+          item.text.replace(/\n（要回他，就用 qq_reply 把话发到 QQ。）\s*$/, "").trim(),
+        );
+        const start = sentAtLabel(first.at);
+        const end = sentAtLabel(last.at);
+        text =
+          parts.join("\n\n") +
+          "\n（这些是睡觉期间收到的，发送时间：" +
+          (start === end ? start : start + "–" + end) +
+          "。）";
+        images = group.items.flatMap((item) => item.images ?? []);
+      }
       const content =
-        item.images !== undefined && item.images.length > 0
-          ? await withImages(text, item.images)
+        images.length > 0
+          ? await withImages(text, images)
           : [{ type: "text", text }];
       target.followup({
         id: `qq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1016,8 +1057,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         event: "qq-delivered",
         chars: text.length,
         heldMinutes,
-        images: item.images?.length ?? 0,
-        sentAt: new Date(item.at).toISOString(),
+        images: images.length,
+        mergedCount: group.items.length,
+        sentAt: new Date(first.at).toISOString(),
       });
     }
     persistPendingQueues();
@@ -1134,6 +1176,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       };
       await appraiseContext(merged).catch(() => null);
     }
+    const heldForSleep = (await sleepKindNow(new Date()).catch(() => null)) !== null;
     pendingQq.push({
       text:
         quoted +
@@ -1143,6 +1186,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       at: buf.firstAt,
       userId: buf.userId,
       seq: buf.firstSeq,
+      ...(heldForSleep ? { sleepHeld: true } : {}),
     });
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
@@ -6094,6 +6138,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             at: Date.now(),
             userId: message.userId,
             seq: inboundSeq,
+            ...(privateSleep === null ? {} : { sleepHeld: true }),
             images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
               url: ref.url,
               ...(ref.file === undefined ? {} : { file: ref.file }),
