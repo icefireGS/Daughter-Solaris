@@ -204,8 +204,8 @@ export async function advanceBody(
   // 是否睡着由调用方用统一的睡眠判定传进来（夜睡 / 小憩 / 晕厥）。
   // 不传时退回旧的按钟点判断，兼容命令行和测试。
   const hour = now.getHours();
-  // 没有调用方判定时按固定睡眠窗口 02:00–06:00 兜底
-  const asleep = sleeping === undefined ? hour >= 2 && hour < 6 : sleeping;
+  // 没有调用方判定时按固定睡眠窗口 01:00–07:00 兜底
+  const asleep = sleeping === undefined ? hour >= 1 && hour < 7 : sleeping;
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 
   // 饱腹不跟时间走：它只跟每日额度走（见 setBodyFullness / computeBody）。

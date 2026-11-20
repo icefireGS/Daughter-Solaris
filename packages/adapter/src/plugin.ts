@@ -7037,7 +7037,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await weeklyPrompt().catch(() => undefined);
           await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
-          // 梦：22:00–06:00 之间、今天还没写过，就跑一次
+          // 梦：22:00–07:00 之间、今天还没写过，就跑一次
           await maybeDream().catch(() => undefined);
 
           // 备份：每天 03:00 之后跑一次（含她的对话文件）
