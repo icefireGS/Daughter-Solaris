@@ -27,7 +27,8 @@ export async function pendingDreamDay(
   timezone = "Asia/Shanghai",
 ): Promise<string | null> {
   const hour = Number(isoZoned(now, timezone).slice(11, 13));
-  const quiet = hour >= 22 || hour < 6;
+  // 夜睡 01:00–07:00；醒来后的 07–08 点仍允许补做昨晚的梦
+  const quiet = hour >= 22 || hour < 8;
   if (!quiet) return null;
 
   const day = isoZoned(now, timezone).slice(0, 10);

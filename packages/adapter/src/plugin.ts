@@ -5454,6 +5454,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             sleepingDay +
             ".md；不想写也没关系。）",
         ).catch(() => undefined);
+        // 醒来后补一次自动梦；pendingDreamDay 会按日期去重
+        await maybeDream().catch(() => undefined);
       }
       await writeFile(marker, "", "utf8").catch(() => undefined);
     } catch {
@@ -7621,9 +7623,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    *
    * 和日记分开：日记是记账（发生了什么事），梦是**消化**（那些事让我松了一点）。
    */
+  let lastDreamSkipLogAt = 0;
   const maybeDream = async (): Promise<void> => {
     const port = buildLlm();
-    if (port === null) return;
+    if (port === null) {
+      if (Date.now() - lastDreamSkipLogAt > 60 * 60_000) {
+        lastDreamSkipLogAt = Date.now();
+        appendLog(homeDir, "dream.ndjson", {
+          ts: new Date().toISOString(),
+          event: "dream-skipped",
+          reason: "no-llm",
+        });
+      }
+      return;
+    }
 
     const now = new Date();
     const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
