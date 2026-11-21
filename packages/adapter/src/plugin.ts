@@ -165,7 +165,6 @@ import {
   MouthQueue,
   connect,
   filterMissed,
-  formatMissed,
   threadOf,
   type ClientHandle,
 } from "@daughter/port-qq";
@@ -7763,21 +7762,48 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
 
     try {
-      const response = (await qqHandle.call("get_friend_msg_history", {
-        user_id: Number(fatherQq),
-        count: 20,
-      })) as { data?: { messages?: unknown[] } };
+      const names = new Map<string, string>([[fatherQq, "爸"]]);
+      try {
+        const listed = (await qqHandle.call("get_friend_list", {})) as {
+          data?: Array<{ user_id?: number | string; nickname?: string; remark?: string }>;
+        };
+        for (const friend of listed.data ?? []) {
+          const id = friend.user_id === undefined ? "" : String(friend.user_id);
+          if (id === "") continue;
+          const label = (friend.remark ?? "").trim() || (friend.nickname ?? "").trim() || id;
+          names.set(id, label);
+          if (names.size >= 30) break;
+        }
+      } catch {
+        // 好友列表拿不到就只补爸
+      }
 
-      const raw = Array.isArray(response.data?.messages) ? response.data.messages : [];
-      const missed = filterMissed(raw as never[], { sinceMs: since, fromUserId: fatherQq });
-      const line = formatMissed(missed);
-      if (line === null) return;
+      const archive: string[] = [];
+      for (const [friendId, label] of names) {
+        try {
+          const response = (await qqHandle.call("get_friend_msg_history", {
+            user_id: Number(friendId),
+            count: 20,
+          })) as { data?: { messages?: unknown[] } };
+          const raw = Array.isArray(response.data?.messages) ? response.data.messages : [];
+          const missed = filterMissed(raw as never[], { sinceMs: since, fromUserId: friendId });
+          const lines = missed.slice(-6).map((message) => `- ${message.text.replace(/\s+/g, " ").slice(0, 80)}`);
+          if (lines.length > 0) archive.push(`【${label}】\n${lines.join("\n")}`);
+        } catch {
+          // 单个好友查不到就跳过
+        }
+      }
+      if (archive.length === 0) return;
 
-      await rememberAway(nodeFileSystem, homeDir, line);
+      await rememberAway(
+        nodeFileSystem,
+        homeDir,
+        "我不在的时候，QQ 上错过了这些消息（没有重新投递，只是存档）：\n" + archive.join("\n"),
+      );
       appendLog(homeDir, "qq.ndjson", {
         ts: new Date().toISOString(),
         event: "backfill",
-        count: missed.length,
+        friends: archive.length,
       });
     } catch (error) {
       appendLog(homeDir, "qq.ndjson", {
