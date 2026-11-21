@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { connect, parseIncoming, threadOf, type WebSocketLike } from "@daughter/port-wechat";
+import {
+  connect,
+  parseFriendRequest,
+  parseIncoming,
+  threadOf,
+  type WebSocketLike,
+} from "@daughter/port-wechat";
 
 function fakeSocket(): { socket: WebSocketLike; sent: string[] } {
   const sent: string[] = [];
@@ -52,6 +58,18 @@ describe("微信协议", () => {
     expect(parseIncoming({ kind: "system" })).toBeNull();
     expect(parseIncoming(null)).toBeNull();
   });
+
+  it("好友请求归一化", () => {
+    expect(
+      parseFriendRequest({
+        flag: "wxf-1",
+        userId: "wxid_new",
+        nickname: "新朋友",
+        comment: "我是小明",
+      }),
+    ).toEqual({ flag: "wxf-1", userId: "wxid_new", nickname: "新朋友", comment: "我是小明" });
+    expect(parseFriendRequest({ flag: "" })).toBeNull();
+  });
 });
 
 describe("微信客户端", () => {
@@ -91,6 +109,47 @@ describe("微信客户端", () => {
     const promise = handle.sendText("private", "wxid_abc", "好");
     const frame = JSON.parse(sent[sent.length - 1]!) as { requestId: string; type: string };
     expect(frame.type).toBe("send");
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "ack", requestId: frame.requestId, ok: true }),
+    });
+    await expect(promise).resolves.toEqual({ ok: true });
+    handle.stop();
+  });
+
+  it("好友请求能交出去，审批要等 ack", async () => {
+    const { socket, sent } = fakeSocket();
+    const onFriendRequest = vi.fn();
+    const handle = connect({
+      url: "ws://x",
+      transport: () => socket,
+      onMessage: () => undefined,
+      onFriendRequest,
+    });
+    socket.onopen?.();
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "friend_request",
+        data: { flag: "wxf-1", userId: "wxid_new", nickname: "新朋友", comment: "加一下" },
+      }),
+    });
+    await Promise.resolve();
+    expect(onFriendRequest).toHaveBeenCalledWith({
+      flag: "wxf-1",
+      userId: "wxid_new",
+      nickname: "新朋友",
+      comment: "加一下",
+    });
+
+    const promise = handle.respondFriendRequest("wxf-1", true);
+    const frame = JSON.parse(sent[sent.length - 1]!) as {
+      requestId: string;
+      type: string;
+      flag: string;
+      approve: boolean;
+    };
+    expect(frame.type).toBe("friend_respond");
+    expect(frame.flag).toBe("wxf-1");
+    expect(frame.approve).toBe(true);
     socket.onmessage?.({
       data: JSON.stringify({ type: "ack", requestId: frame.requestId, ok: true }),
     });

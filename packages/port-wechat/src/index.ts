@@ -1,9 +1,12 @@
 export {
+  buildFriendRespond,
   buildSend,
+  parseFriendRequest,
   parseIncoming,
   parseStatus,
   threadOf,
   type WechatFrame,
+  type WechatFriendRequest,
   type WechatIncoming,
   type WechatKind,
   type WechatSendResult,

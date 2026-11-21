@@ -37,12 +37,17 @@ FORCE_TARGET = os.environ.get("WECHAT_FORCE_TARGET", "0") == "1"
 # 1 = 会话列表有未读时自动打开并投递（多人私聊）；0 = 只看当前聊天
 MULTI_CHAT = os.environ.get("WECHAT_MULTI_CHAT", "1") == "1"
 SKIP_CHAT_NAMES = {"订阅号消息", "腾讯新闻", "微信团队", "文件传输助手"}
+# 好友请求轮询间隔；0 = 关闭。只在微信前台、屏幕亮着时轮询。
+FRIEND_POLL_SEC = float(os.environ.get("WECHAT_FRIEND_POLL", "20"))
+FRIEND_BUTTON_TEXTS = {"接受", "通过", "拒绝", "不通过"}
 
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
 device: u2.Device | None = None
 send_lock = threading.Lock()
 log_lock = threading.Lock()
+pending_friend_rows: dict[str, dict[str, Any]] = {}
+seen_friend_signatures: set[str] = set()
 
 
 def log(event: str, **extra: Any) -> None:
@@ -242,6 +247,185 @@ def _sender_wxid(name: str) -> str:
     return TARGET_WXID if name == TARGET_NAME else name
 
 
+def _page_has_title(title: str) -> bool:
+    try:
+        root = ET.fromstring(d().dump_hierarchy())
+    except Exception:
+        return False
+    for node in root.iter("node"):
+        if (node.get("text") or "").strip() == title and node.get("resource-id") == "android:id/text1":
+            return True
+    return False
+
+
+def _click_node(node: ET.Element) -> None:
+    _click_bounds(_bounds(node))
+
+
+def _find_text_node(root: ET.Element, text: str) -> ET.Element | None:
+    for node in root.iter("node"):
+        if (node.get("text") or "").strip() == text:
+            return node
+    return None
+
+
+def _open_new_friends_page() -> bool:
+    """打开 通讯录 → 新的朋友。"""
+    _foreground()
+    if _page_has_title("新的朋友"):
+        return True
+    width, height = d().window_size()
+    # 底部“通讯录”tab：用坐标，文本节点本身不可点
+    d().click(int(width * 0.375), int(height - 45))
+    time.sleep(0.8)
+    root = ET.fromstring(d().dump_hierarchy())
+    node = _find_text_node(root, "新的朋友")
+    if node is None:
+        return False
+    _click_node(node)
+    time.sleep(0.8)
+    return _page_has_title("新的朋友")
+
+
+def _leave_new_friends_page() -> None:
+    try:
+        d().press("back")
+        time.sleep(0.6)
+        root = ET.fromstring(d().dump_hierarchy())
+        tab = _find_text_node(root, "微信")
+        if tab is not None:
+            _click_node(tab)
+        else:
+            width, height = d().window_size()
+            d().click(int(width * 0.125), int(height - 45))
+        time.sleep(0.6)
+    except Exception:
+        pass
+
+
+def _friend_request_rows() -> list[dict[str, Any]]:
+    """从“新的朋友”页面提取待处理请求。
+
+    WeChat 的节点 id 不稳定，这里以按钮文本为锚点：
+    接受/通过/拒绝/不通过 的最近可点祖先 = 一条请求。
+    """
+    root = ET.fromstring(d().dump_hierarchy())
+    parent: dict[ET.Element, ET.Element] = {}
+    for p in root.iter("node"):
+        for c in p:
+            parent[c] = p
+    rows: list[dict[str, Any]] = []
+    for button in root.iter("node"):
+        label = (button.get("text") or "").strip()
+        if label not in FRIEND_BUTTON_TEXTS:
+            continue
+        row = button
+        for _ in range(6):
+            up = parent.get(row)
+            if up is None:
+                break
+            row = up
+            if row.get("clickable") == "true" and _bounds(row)[2] - _bounds(row)[0] > 300:
+                break
+        texts: list[str] = []
+        for child in row.iter("node"):
+            value = (child.get("text") or "").strip()
+            if value and value not in FRIEND_BUTTON_TEXTS:
+                texts.append(value)
+        # 名字优先取不是时间/附言的首个短文本
+        name = "微信好友"
+        for value in texts:
+            if len(value) <= 30 and "：" not in value and ":" not in value:
+                name = value
+                break
+        comment = " ".join(v for v in texts if v != name)[:160]
+        signature = name + "|" + comment
+        rows.append(
+            {
+                "signature": signature,
+                "name": name,
+                "comment": comment,
+                "button": label,
+                "buttonBounds": _bounds(button),
+                "rowBounds": _bounds(row),
+            }
+        )
+    # 去重：同一请求只保留“接受/通过”那一行
+    unique: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = row["signature"]
+        if key not in unique or row["button"] in ("接受", "通过"):
+            unique[key] = row
+    return list(unique.values())
+
+
+def scan_friend_requests() -> None:
+    with send_lock:
+        if not _open_new_friends_page():
+            return
+        rows = _friend_request_rows()
+        if not rows:
+            # 页面清空后允许同一个人以后重新申请
+            seen_friend_signatures.clear()
+        for row in rows:
+            signature = str(row["signature"])
+            if signature in seen_friend_signatures:
+                continue
+            seen_friend_signatures.add(signature)
+            flag = "wxf-" + str(int(time.time() * 1000)) + "-" + str(len(pending_friend_rows))
+            pending_friend_rows[flag] = row
+            frame = {
+                "type": "friend_request",
+                "data": {
+                    "flag": flag,
+                    "userId": str(row["name"]),
+                    "nickname": str(row["name"]),
+                    "comment": str(row["comment"]),
+                },
+            }
+            broadcast(frame)
+            log("friend-request", name=row["name"], comment=str(row["comment"])[:80])
+        _leave_new_friends_page()
+
+
+def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, str]:
+    with send_lock:
+        row = pending_friend_rows.get(flag)
+        if row is None:
+            return False, "unknown_request"
+        if not _open_new_friends_page():
+            return False, "new_friends_page_not_found"
+        rows = _friend_request_rows()
+        target = next((r for r in rows if r["signature"] == row["signature"]), None)
+        if target is None:
+            return False, "request_not_found"
+        labels = ("接受", "通过") if approve else ("拒绝", "不通过")
+        button_bounds = target["buttonBounds"]
+        # 在同一行里找本次要点的那个按钮，避免把“接受”和“拒绝”点反
+        root = ET.fromstring(d().dump_hierarchy())
+        rb = target.get("rowBounds") or (0, 0, 0, 0)
+        for node in root.iter("node"):
+            if (node.get("text") or "").strip() not in labels:
+                continue
+            nb = _bounds(node)
+            if nb[0] >= rb[0] and nb[2] <= rb[2] and nb[1] >= rb[1] and nb[3] <= rb[3] + 20:
+                button_bounds = nb
+                break
+        _click_bounds(button_bounds)
+        time.sleep(0.8)
+        # 某些版本点接受后进入验证页，有“完成/确定/发送”就点一下
+        if approve:
+            for text in ("完成", "确定", "发送"):
+                if d()(text=text).exists:
+                    d()(text=text).click()
+                    time.sleep(0.5)
+                    break
+        _leave_new_friends_page()
+        pending_friend_rows.pop(flag, None)
+        log("friend-respond", flag=flag, approve=approve, remark=remark[:40])
+        return True, "ok"
+
+
 def _emit(chat_name: str, text: str) -> None:
     frame = {
         "type": "message",
@@ -264,6 +448,7 @@ def _emit(chat_name: str, text: str) -> None:
 
 def monitor() -> None:
     baselines: dict[str, tuple[str, ...]] = {}
+    last_friend_check = 0.0
 
     def handle(chat_name: str, incoming: list[str], initial_unread: bool = False) -> None:
         current = tuple(incoming)
@@ -319,6 +504,9 @@ def monitor() -> None:
                     opened = _snapshot()
                     if opened["title"] == row["name"]:
                         handle(row["name"], opened["incoming"], initial_unread=True)
+                elif FRIEND_POLL_SEC > 0 and time.time() - last_friend_check >= FRIEND_POLL_SEC:
+                    last_friend_check = time.time()
+                    scan_friend_requests()
             time.sleep(POLL_SEC)
         except Exception as exc:
             log("monitor-error", error=str(exc)[:160])
@@ -359,6 +547,22 @@ async def handler(ws: ServerConnection) -> None:
                 continue
             if frame.get("type") == "ping":
                 await ws.send(json.dumps({"type": "pong"}))
+                continue
+            if frame.get("type") == "friend_respond":
+                rid = str(frame.get("requestId", ""))
+                ok, reason = await asyncio.to_thread(
+                    respond_friend,
+                    str(frame.get("flag", "")),
+                    frame.get("approve") is True,
+                    str(frame.get("remark", "")),
+                )
+                await ws.send(
+                    json.dumps(
+                        {"type": "ack", "requestId": rid, "ok": ok, **({"reason": reason} if reason and reason != "ok" else {})},
+                        ensure_ascii=False,
+                    )
+                )
+                log("friend-respond", flag=frame.get("flag"), approve=frame.get("approve"), ok=ok, reason=reason)
                 continue
             if frame.get("type") != "send":
                 continue

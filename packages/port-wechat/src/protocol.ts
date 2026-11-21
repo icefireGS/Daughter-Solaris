@@ -41,6 +41,15 @@ export interface WechatSendResult {
   reason?: string;
 }
 
+/** 有人申请加好友。flag 由 sidecar 生成，审批时原样带回。 */
+export interface WechatFriendRequest {
+  flag: string;
+  /** 微信显示名或 wxid；页面拿不到 wxid 时就是显示名。 */
+  userId: string;
+  nickname: string | null;
+  comment: string;
+}
+
 type Json = Record<string, unknown>;
 
 /** sidecar → DSH 的一条原始帧。 */
@@ -48,6 +57,7 @@ export type WechatFrame =
   | { type: "ready"; selfId?: unknown; nickname?: unknown; version?: unknown }
   | { type: "login"; ok?: unknown; selfId?: unknown; name?: unknown; reason?: unknown }
   | { type: "message"; data?: unknown }
+  | { type: "friend_request"; data?: unknown }
   | { type: "ack"; requestId?: unknown; ok?: unknown; reason?: unknown }
   | { type: "pong" }
   | { type: "error"; message?: unknown };
@@ -78,6 +88,38 @@ export function parseIncoming(raw: unknown): WechatIncoming | null {
     replyToId: asText(data["replyToId"]) || null,
     ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
     images: asImages(data["images"]),
+  };
+}
+
+/** 把 sidecar 的 friend_request.data 归一化。认不出就返回 null。 */
+export function parseFriendRequest(raw: unknown): WechatFriendRequest | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const data = raw as Json;
+  const flag = asText(data["flag"]);
+  const userId = asText(data["userId"]);
+  if (flag === "" || userId === "") return null;
+  const nicknameRaw = data["nickname"];
+  return {
+    flag,
+    userId,
+    nickname: typeof nicknameRaw === "string" && nicknameRaw.trim() !== "" ? nicknameRaw.trim() : null,
+    comment: asText(data["comment"]),
+  };
+}
+
+/** 审批好友请求。flag 用 sidecar 发来的原值。 */
+export function buildFriendRespond(
+  flag: string,
+  approve: boolean,
+  requestId: string,
+  remark?: string,
+): Json {
+  return {
+    type: "friend_respond",
+    requestId,
+    flag,
+    approve,
+    ...(remark === undefined || remark.trim() === "" ? {} : { remark: remark.trim().slice(0, 120) }),
   };
 }
 

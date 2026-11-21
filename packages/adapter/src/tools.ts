@@ -1491,7 +1491,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "accept_friend",
-        description: "通过最近一个加好友请求。看完对方是谁、附言再决定。",
+        description: "通过最近一个加好友请求（QQ 或微信）。看完对方是谁、附言再决定。",
         parameters: {},
         output: textOut,
         execute: async () => ({ text: await respondFriendRequest(true) }),
@@ -1500,7 +1500,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "reject_friend",
-        description: "拒绝最近一个加好友请求。",
+        description: "拒绝最近一个加好友请求（QQ 或微信）。",
         parameters: {},
         output: textOut,
         execute: async () => ({ text: await respondFriendRequest(false) }),

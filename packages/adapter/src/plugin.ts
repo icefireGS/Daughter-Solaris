@@ -103,6 +103,7 @@ import {
   stickerPath,
   tickLife,
   ensurePerson,
+  ensureAccount,
   personEntityId,
   indexNewEvents,
   indexDocuments,
@@ -170,6 +171,7 @@ import {
 import {
   connect as connectWechat,
   type ClientHandle as WechatClientHandle,
+  type WechatFriendRequest,
 } from "@daughter/port-wechat";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { startDashboard } from "./dashboard.js";
@@ -487,6 +489,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 微信通道：外部 sidecar 收发，回复走 wechat_reply
   let wechatHandle: WechatClientHandle | null = null;
   let lastWechatThread: { sender: string; senderName: string } | null = null;
+  const pendingWechatFriendRequests = new Map<
+    string,
+    WechatFriendRequest & { at: number }
+  >();
   const pendingWechat: Array<{ text: string; at: number; seq?: number }> = [];
   /** 私聊入站序号：异步评估会让先到的消息后 push，用它稳住顺序。 */
   let privateInboundSeq = 0;
@@ -6417,9 +6423,42 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           name,
         }),
       respondFriendRequest: async (approve: boolean) => {
+        const qqEntries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
+        const wxEntries = [...pendingWechatFriendRequests.values()].sort((a, b) => a.at - b.at);
+        const latestQq = qqEntries[qqEntries.length - 1];
+        const latestWx = wxEntries[wxEntries.length - 1];
+        const useWechat =
+          latestWx !== undefined &&
+          (latestQq === undefined || latestWx.at >= latestQq.at);
+
+        if (useWechat) {
+          if (wechatHandle === null) return "微信现在没连着。";
+          pendingWechatFriendRequests.delete(latestWx.flag);
+          if (Date.now() - latestWx.at > 10 * 60_000) return "那个请求已经过期了。";
+          const result = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
+          if (!result.ok) return "没处理成（" + (result.reason ?? "微信没回应") + "）。";
+          if (approve) {
+            await ensureAccount(
+              nodeFileSystem,
+              homeDir,
+              {
+                platform: "wechat",
+                id: latestWx.userId,
+                ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
+              },
+              new Date(),
+            ).catch(() => undefined);
+          }
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: approve ? "wechat-friend-accepted" : "wechat-friend-rejected",
+            userId: latestWx.userId,
+          });
+          return approve ? "加了。" : "拒绝了。";
+        }
+
         if (bridge === null) return "QQ 现在没连着。";
-        const entries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
-        const latest = entries[entries.length - 1];
+        const latest = latestQq;
         if (latest === undefined) return "现在没有待处理的好友请求。";
         pendingFriendRequests.delete(latest.flag);
         if (Date.now() - latest.at > 10 * 60_000) return "那个请求已经过期了。";
@@ -7775,6 +7814,45 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           connected: status.connected,
           loginOk: status.loginOk,
           selfId: status.selfId,
+        });
+      },
+      onFriendRequest: async (request) => {
+        pendingWechatFriendRequests.set(request.flag, { ...request, at: Date.now() });
+        if (pendingWechatFriendRequests.size > 5) {
+          const oldest = [...pendingWechatFriendRequests.entries()].sort(
+            (a, b) => a[1].at - b[1].at,
+          )[0];
+          if (oldest !== undefined && oldest[0] !== request.flag) {
+            pendingWechatFriendRequests.delete(oldest[0]);
+          }
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-friend-request",
+          userId: request.userId,
+          nickname: request.nickname,
+          comment: request.comment.slice(0, 80),
+        });
+        const target = await resumeHer().catch(() => undefined);
+        if (target === undefined) return;
+        markProactiveWake("wechat-friend-request");
+        target.followup({
+          id: "wechat-friend-request-" + Date.now().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text:
+                "（微信上有人申请加好友：" +
+                (request.nickname ?? request.userId) +
+                "（微信 " +
+                request.userId +
+                "）" +
+                (request.comment === "" ? "" : "，附言：" + request.comment.slice(0, 120)) +
+                "。要加就用 accept_friend，不加就用 reject_friend。）",
+            },
+          ],
+          source: { kind: "user" },
         });
       },
       onMessage: async (message) => {
