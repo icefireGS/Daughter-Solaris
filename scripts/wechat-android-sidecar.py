@@ -31,6 +31,7 @@ TARGET_NAME = os.environ.get("WECHAT_TARGET_NAME", "爸")
 TARGET_WXID = os.environ.get("WECHAT_TARGET_WXID", "wxid_demo_1")
 ADB_KEYBOARD = "com.github.uiautomator/.AdbKeyboard"
 POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
+DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
 
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
@@ -314,7 +315,7 @@ async def main() -> None:
     global loop, device
     loop = asyncio.get_running_loop()
     log("android-init")
-    device = u2.connect()
+    device = u2.connect(DEVICE_SERIAL) if DEVICE_SERIAL else u2.connect()
     log("android-device", serial=device.serial, size=device.window_size())
     try:
         device.shell(f"ime enable {ADB_KEYBOARD}")
