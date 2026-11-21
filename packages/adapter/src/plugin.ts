@@ -4638,7 +4638,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             due.from +
             " 在 " +
             new Date(due.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) +
-            " 交代的）。做完了跟爸说一声；不用做了也告诉我。）",
+            " 交代的）。做完了跟爸说一声，并在回复里写 <交差>" +
+            due.what.slice(0, 40) +
+            "</交差>，这样这件事才会真正销掉；不用做了也告诉我。）",
         },
       ],
       source: { kind: "user" },

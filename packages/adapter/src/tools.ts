@@ -17,7 +17,7 @@
  */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
+import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT, extractReport } from "@daughter/core";
 import type { RewriteOutcome } from "./rewrite.js";
 import {
   addPrinciples,
@@ -46,6 +46,7 @@ import {
   readEntities,
   setPreferredName,
   setGender,
+  markReported,
   type Entity,
 } from "@daughter/home";
 import {
@@ -189,6 +190,15 @@ function stripLegacyTags(text: string): string {
     .replace(/<[^<>\n]{1,40}\/?>/g, " ")
     .replace(/[ \t]+/g, " ")
     .trim();
+}
+
+/** 从要发出去的话里认出 <交差>，把欠着的事真正销掉。 */
+async function consumeReportMarkers(homeDir: string, text: string): Promise<string> {
+  const extracted = extractReport(text);
+  for (const item of extracted.reported) {
+    await markReported(nodeFileSystem, homeDir, item).catch(() => undefined);
+  }
+  return extracted.reply;
 }
 
 /** 语义检索：BM25 + 向量融合（有 embedding 配置才算，没有就跳过）。 */
@@ -1408,7 +1418,7 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const textArg = String(args.text ?? "").trim().slice(0, 2000);
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
-          const text = stripLegacyTags(textArg).trim();
+          const text = stripLegacyTags(await consumeReportMarkers(homeDir, textArg)).trim();
           if (text === "") return { text: "没有要发的话。" };
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
@@ -1464,7 +1474,9 @@ export async function registerHerTools(
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
-          const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2000);
+          const text = stripLegacyTags(
+            await consumeReportMarkers(homeDir, String(args.text ?? "").trim()),
+          ).slice(0, 2000);
           if (text === "") return { text: "没有要发的话。" };
           const to = String(args.to ?? "").trim();
           let rewrite: RewriteOutcome | null = null;
