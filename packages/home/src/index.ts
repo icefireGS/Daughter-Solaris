@@ -408,6 +408,7 @@ export {
   entityIdForAccount,
   findByAccount,
   findByQq,
+  mergeEntities,
   migrateEntityAccounts,
   personEntityId,
   readEntities,

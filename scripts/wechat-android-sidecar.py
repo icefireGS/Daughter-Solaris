@@ -42,6 +42,7 @@ SKIP_CHAT_NAMES = {"订阅号消息", "腾讯新闻", "微信团队", "文件传
 # 好友请求轮询间隔；0 = 关闭。只在微信前台、屏幕亮着时轮询。
 FRIEND_POLL_SEC = float(os.environ.get("WECHAT_FRIEND_POLL", "20"))
 FRIEND_BUTTON_TEXTS = {"接受", "通过", "拒绝", "不通过"}
+FRIEND_HEADER_TEXTS = {"近三天", "昨天", "今天", "朋友推荐", "新的朋友"}
 
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
@@ -50,6 +51,8 @@ send_lock = threading.Lock()
 log_lock = threading.Lock()
 pending_friend_rows: dict[str, dict[str, Any]] = {}
 seen_friend_signatures: set[str] = set()
+pending_friend_frames: list[dict[str, Any]] = []
+pending_message_frames: list[dict[str, Any]] = []
 recent_sends: dict[tuple[str, str], float] = {}
 
 
@@ -142,6 +145,25 @@ def _foreground() -> bool:
         pass
     time.sleep(1.0)
     return True
+
+
+def _return_to_chat_list() -> None:
+    """从请求详情/联系人资料页退回到微信会话列表。"""
+    for _ in range(4):
+        activity = str(d().app_current().get("activity") or "")
+        if activity.endswith(".ui.LauncherUI"):
+            break
+        d().press("back")
+        time.sleep(0.5)
+    try:
+        if not str(d().app_current().get("activity") or "").endswith(".ui.LauncherUI"):
+            d().app_start("com.tencent.mm", wait=True, stop=False)
+            time.sleep(0.6)
+    except Exception:
+        pass
+    width, height = d().window_size()
+    d().click(int(width * 0.125), int(height - 45))
+    time.sleep(0.6)
 
 
 def _back_to_list() -> None:
@@ -303,17 +325,31 @@ def _open_new_friends_page() -> bool:
     time.sleep(0.8)
     root = ET.fromstring(d().dump_hierarchy())
     node = _find_text_node(root, "新的朋友")
-    if node is None:
-        return False
-    _click_node(node)
-    time.sleep(0.8)
-    return _page_has_title("新的朋友")
+    if node is not None:
+        _click_node(node)
+        time.sleep(0.8)
+        return _page_has_title("新的朋友")
+    # 新版微信通讯录可能不显示“新的朋友”入口，而是在“朋友推荐”卡片里
+    # 直接点推荐/请求的名字，会打开 FMessageConversationUI。
+    for candidate in root.iter("node"):
+        rid = candidate.get("resource-id") or ""
+        text = (candidate.get("text") or "").strip()
+        if rid.endswith("g_d") and text:
+            _click_node(candidate)
+            time.sleep(0.8)
+            return _page_has_title("新的朋友")
+    return False
 
 
 def _leave_new_friends_page() -> None:
     try:
-        d().press("back")
-        time.sleep(0.6)
+        # 先一路退回，直到离开“新的朋友”/请求详情
+        for _ in range(4):
+            activity = str(d().app_current().get("activity") or "")
+            if "FMessageConversationUI" not in activity and not _page_has_title("新的朋友"):
+                break
+            d().press("back")
+            time.sleep(0.6)
         root = ET.fromstring(d().dump_hierarchy())
         tab = _find_text_node(root, "微信")
         if tab is not None:
@@ -355,13 +391,18 @@ def _friend_request_rows() -> list[dict[str, Any]]:
             value = (child.get("text") or "").strip()
             if value and value not in FRIEND_BUTTON_TEXTS:
                 texts.append(value)
-        # 名字优先取不是时间/附言的首个短文本
-        name = "微信好友"
-        for value in texts:
-            if len(value) <= 30 and "：" not in value and ":" not in value:
-                name = value
-                break
-        comment = " ".join(v for v in texts if v != name)[:160]
+        # 名字优先取不是时间/分组标题的首个短文本
+        candidates = [
+            value for value in texts
+            if value not in FRIEND_HEADER_TEXTS
+            and len(value) <= 40
+            and "：" not in value
+            and ":" not in value
+        ]
+        name = candidates[0] if candidates else "微信好友"
+        comment = " ".join(candidates[1:])[:160]
+        if comment == "":
+            comment = " ".join(v for v in texts if v != name)[:160]
         signature = name + "|" + comment
         rows.append(
             {
@@ -385,11 +426,18 @@ def _friend_request_rows() -> list[dict[str, Any]]:
 def scan_friend_requests() -> None:
     with send_lock:
         if not _open_new_friends_page():
+            # 没有新的朋友入口/请求：别把手机留在通讯录页
+            _leave_new_friends_page()
             return
         rows = _friend_request_rows()
         if not rows:
             # 页面清空后允许同一个人以后重新申请
             seen_friend_signatures.clear()
+        if rows and not clients:
+            # 插件还没连上：先别标记已读，等它连上后的下一轮再投
+            log("friend-request-waiting", count=len(rows))
+            _leave_new_friends_page()
+            return
         for row in rows:
             signature = str(row["signature"])
             if signature in seen_friend_signatures:
@@ -406,8 +454,9 @@ def scan_friend_requests() -> None:
                     "comment": str(row["comment"]),
                 },
             }
+            pending_friend_frames.append(frame)
             broadcast(frame)
-            log("friend-request", name=row["name"], comment=str(row["comment"])[:80])
+            log("friend-request", name=row["name"], comment=str(row["comment"])[:80], clients=len(clients))
         _leave_new_friends_page()
 
 
@@ -466,7 +515,11 @@ def _emit(chat_name: str, text: str) -> None:
             "images": [],
         },
     }
-    broadcast(frame)
+    if clients:
+        broadcast(frame)
+    else:
+        pending_message_frames.append(frame)
+        log("message-queued", sender=chat_name, chars=len(text))
     log("message", sender=chat_name, chars=len(text))
 
 
@@ -493,6 +546,7 @@ def monitor() -> None:
         for text in new:
             _emit(chat_name, text)
 
+    log("monitor-start")
     while True:
         try:
             if FORCE_TARGET:
@@ -515,11 +569,14 @@ def monitor() -> None:
                 handle(snap["title"], snap["incoming"])
             elif MULTI_CHAT:
                 rows = _chat_rows()
+                if not rows:
+                    # 停在通讯录/好友页/联系人资料页：先退回会话列表，
+                    # 否则新消息永远不会被扫描到。
+                    _return_to_chat_list()
+                    continue
                 unread = [
                     r for r in rows
-                    if r["unread"]
-                    and r["name"] not in SKIP_CHAT_NAMES
-                    and "(" not in r["name"] and "（" not in r["name"]
+                    if r["unread"] and r["name"] not in SKIP_CHAT_NAMES
                 ]
                 if unread:
                     row = unread[0]
@@ -564,6 +621,19 @@ async def handler(ws: ServerConnection) -> None:
             ensure_ascii=False,
         )
     )
+    # 侧车扫描好友请求时插件可能还没连上；连上后补发一次
+    for frame in list(pending_friend_frames):
+        try:
+            await ws.send(json.dumps(frame, ensure_ascii=False))
+        except Exception:
+            break
+    if pending_message_frames:
+        for frame in list(pending_message_frames):
+            try:
+                await ws.send(json.dumps(frame, ensure_ascii=False))
+            except Exception:
+                break
+        pending_message_frames.clear()
     log("client-authed")
     try:
         async for raw in ws:

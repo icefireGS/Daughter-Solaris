@@ -395,9 +395,93 @@ export async function ensurePerson(
   );
 }
 
-/** 给已有实体挂一个新平台账号。 */
-export async function addEntityAccount(
+/**
+ * 把 source 合并进 target：账号、别名、关系都并过去，然后删掉 source。
+ * 用于「新加的微信其实是我已经认识的姑姑」这种场景。
+ */
+export async function mergeEntities(
   fs: FileSystemPort,
+  homeDir: string,
+  sourceId: string,
+  targetId: string,
+  now: Date = new Date(),
+): Promise<Entity | null> {
+  if (sourceId === targetId) return null;
+  const list = await readEntities(fs, homeDir);
+  const source = list.find((item) => item.id === sourceId);
+  const target = list.find((item) => item.id === targetId);
+  if (source === undefined || target === undefined) return null;
+
+  const accountKey = (account: EntityAccount): string => `${account.platform}:${account.id}`;
+  const accounts = [...(target.accounts ?? [])];
+  for (const account of source.accounts ?? []) {
+    if (!accounts.some((item) => accountKey(item) === accountKey(account))) accounts.push(account);
+  }
+
+  const names = [...new Set([...target.names, ...source.names].filter((name) => name.trim() !== ""))];
+  const relationKey = (relation: EntityRelation): string => `${relation.rel}\u0000${relation.to}`;
+  const relations = [...(target.relations ?? [])];
+  for (const relation of source.relations ?? []) {
+    if (relation.to === target.id) continue;
+    const next = relation.to === source.id ? { ...relation, to: target.id } : relation;
+    if (!relations.some((item) => relationKey(item) === relationKey(next))) relations.push(next);
+  }
+  const claims = [...(target.claims ?? [])];
+  for (const claim of source.claims ?? []) {
+    if (!claims.some((item) => item.rel === claim.rel && item.to === claim.to)) claims.push(claim);
+  }
+
+  const pickEarlier = (a: string, b: string): string => {
+    const ta = Date.parse(a);
+    const tb = Date.parse(b);
+    return Number.isFinite(ta) && Number.isFinite(tb) ? (ta <= tb ? a : b) : a;
+  };
+  const pickLater = (a: string | undefined, b: string | undefined): string | undefined => {
+    const ta = a === undefined ? NaN : Date.parse(a);
+    const tb = b === undefined ? NaN : Date.parse(b);
+    if (!Number.isFinite(ta) && !Number.isFinite(tb)) return a ?? b;
+    if (!Number.isFinite(ta)) return b;
+    if (!Number.isFinite(tb)) return a;
+    return ta >= tb ? a : b;
+  };
+
+  const lastSeen = pickLater(target.lastSeen, source.lastSeen) ?? now.toISOString();
+  const merged = withAccountNames(
+    syncIdentity({
+      ...target,
+      accounts,
+      names,
+      relations,
+      ...(claims.length === 0 ? {} : { claims }),
+      preferred: target.preferred || source.preferred,
+      ...(target.preferredBy === undefined && source.preferredBy === undefined
+        ? {}
+        : { preferredBy: target.preferredBy ?? source.preferredBy }),
+      ...(target.gender === undefined && source.gender === undefined
+        ? {}
+        : { gender: target.gender ?? source.gender }),
+      since: pickEarlier(target.since, source.since),
+      lastSeen,
+    }),
+  );
+
+  // 其他实体指向 source 的关系改指 target，然后删掉 source
+  const nextList = list
+    .filter((item) => item.id !== source.id)
+    .map((item) => {
+      if (item.id === target.id) return merged;
+      if (item.relations === undefined) return item;
+      const nextRelations = item.relations.map((relation) =>
+        relation.to === source.id ? { ...relation, to: target.id } : relation,
+      );
+      return { ...item, relations: nextRelations };
+    });
+  await writeEntities(fs, homeDir, nextList);
+  return merged;
+}
+
+/** 给已有实体挂一个新平台账号。 */
+export async function addEntityAccount(  fs: FileSystemPort,
   homeDir: string,
   entityId: string,
   account: { platform: EntityAccount["platform"]; id: string; nickname?: string; remark?: string },

@@ -3,6 +3,7 @@ import {
   addEntityAccount,
   ensureAccount,
   findByAccount,
+  mergeEntities,
   migrateEntityAccounts,
   readEntities,
 } from "@daughter/home";
@@ -75,5 +76,31 @@ describe("人物实体多平台账号", () => {
     );
     expect(created.id).toMatch(/^entity:person:wx_wxid_new$/);
     expect(created.accounts?.[0]).toMatchObject({ platform: "wechat", id: "wxid_new" });
+  });
+
+  it("能把微信新档案合并回已有的人，并删掉重复实体", async () => {
+    const fs = await withLegacy();
+    await migrateEntityAccounts(fs, DIR);
+    const aunt = await ensureAccount(
+      fs,
+      DIR,
+      { platform: "qq", id: "700019", nickname: "示例昵称" },
+      new Date("2026-11-18T00:00:00Z"),
+    );
+    const duplicate = await ensureAccount(
+      fs,
+      DIR,
+      { platform: "wechat", id: "甜甜", nickname: "甜甜" },
+      new Date("2026-11-21T00:00:00Z"),
+    );
+    const merged = await mergeEntities(fs, DIR, duplicate.id, aunt.id);
+    expect(merged?.id).toBe(aunt.id);
+    expect(merged?.accounts?.map((account) => `${account.platform}:${account.id}`).sort()).toEqual([
+      "qq:700019",
+      "wechat:甜甜",
+    ]);
+    const list = await readEntities(fs, DIR);
+    expect(list.some((entity) => entity.id === duplicate.id)).toBe(false);
+    expect(list.find((entity) => entity.id === aunt.id)?.names).toContain("甜甜");
   });
 });

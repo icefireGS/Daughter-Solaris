@@ -38,6 +38,7 @@ import {
   addRelation,
   addAlias,
   ensurePerson,
+  mergeEntities,
   addEntityAccount,
   removeEntityAccount,
   removeEntityRelation,
@@ -1668,19 +1669,19 @@ export async function registerHerTools(
     defineTool({
       name: "edit_profile",
       description:
-        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / gender 改性别 / account 挂平台账号 / person 给新人建档 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
+        "维护档案和关系图，一个工具管完。action：call 改称呼 / alias 加别名 / gender 改性别 / account 挂平台账号 / person 给新人建档 / merge 把重复档案合并成一个 / relation 认「我和谁」的关系 / drop 删「我和谁」的关系 / link 记别人之间的关系 / unlink 删别人之间的关系。",
       parameters: {
         action: {
           type: "string",
           required: true,
-          description: "call / alias / gender / account / person / relation / drop / link / unlink",
+          description: "call / alias / gender / account / person / merge / relation / drop / link / unlink",
         },
-        who: { type: "string", required: true, description: "谁：名字或 QQ 号（person 时填 QQ 号）" },
+        who: { type: "string", required: true, description: "谁：名字或 QQ 号（person 时填 QQ 号；merge 时填要并掉的那份）" },
         value: {
           type: "string",
           description: "call=新称呼；alias=别名；person=名字（可选）；relation/drop/link/unlink=关系，比如 朋友",
         },
-        other: { type: "string", description: "link/unlink 时的另一方：名字或 QQ 号" },
+        other: { type: "string", description: "link/unlink 时的另一方；merge 时填合并到谁：名字或 QQ 号" },
         platform: { type: "string", description: "account 时：qq / wechat" },
         remove: { type: "boolean", description: "account 时：摘掉这个平台账号" },
         from_self: { type: "boolean", description: "alias 时：是不是他/她自己说可以这么叫" },
@@ -1717,6 +1718,27 @@ export async function registerHerTools(
         }
 
         const target = find(who);
+        if (action === "merge") {
+          if (other === "") return { text: "要说清合并到谁：other 填已有的人。" };
+          const source = find(who);
+          const keep = find(other);
+          if (source === undefined) return { text: `档案里没有「${who}」。` };
+          if (keep === undefined) return { text: `档案里没有「${other}」。` };
+          if (source.id === keep.id) return { text: "这两个是同一个档案，不用合并。" };
+          if (source.id === "entity:self" || keep.id === "entity:self") {
+            return { text: "不能把自己的档案合并掉。" };
+          }
+          const merged = await mergeEntities(nodeFileSystem, homeDir, source.id, keep.id);
+          if (merged === null) return { text: "没合并上。" };
+          return {
+            text:
+              "合并了：「" +
+              label(source) +
+              "」并进「" +
+              label(merged) +
+              "」。现在账号、别名和关系都在同一份档案里。",
+          };
+        }
         if (target === undefined && action !== "link" && action !== "unlink") {
           return { text: `档案里没有「${who}」。要建新档用 action=person。` };
         }
@@ -1786,7 +1808,7 @@ export async function registerHerTools(
               : await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id, rel: relationWord(value) });
           return { text: removed.removed > 0 ? "那条关系删掉了。" : "档案里没有这条关系。" };
         }
-        return { text: "action 不认识：用 call / alias / person / relation / drop / link / unlink。" };
+        return { text: "action 不认识：用 call / alias / gender / account / person / merge / relation / drop / link / unlink。" };
       },
     }),
   );

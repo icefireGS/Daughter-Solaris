@@ -7853,6 +7853,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
       },
       onFriendRequest: async (request) => {
+        // sidecar 重连会补发未处理的好友请求；同一 flag 只叫醒一次
+        if (pendingWechatFriendRequests.has(request.flag)) return;
         pendingWechatFriendRequests.set(request.flag, { ...request, at: Date.now() });
         if (pendingWechatFriendRequests.size > 5) {
           const oldest = [...pendingWechatFriendRequests.entries()].sort(
@@ -7885,7 +7887,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 request.userId +
                 "）" +
                 (request.comment === "" ? "" : "，附言：" + request.comment.slice(0, 120)) +
-                "。要加就用 accept_friend，不加就用 reject_friend。）",
+                "。如果这是已经认识的人（比如爸说这是姑姑），用 edit_profile(action=merge, who=微信显示名, other=已有的人名) 合并档案。要加就用 accept_friend，不加就用 reject_friend。）",
             },
           ],
           source: { kind: "user" },

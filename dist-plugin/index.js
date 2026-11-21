@@ -26879,6 +26879,7 @@ ${quietSituation()}` : proactiveSituation(need),
         });
       },
       onFriendRequest: async (request) => {
+        if (pendingWechatFriendRequests.has(request.flag)) return;
         pendingWechatFriendRequests.set(request.flag, { ...request, at: Date.now() });
         if (pendingWechatFriendRequests.size > 5) {
           const oldest = [...pendingWechatFriendRequests.entries()].sort(
@@ -26944,6 +26945,10 @@ ${quietSituation()}` : proactiveSituation(need),
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       event: "wechat-bridge-start",
       url: wx.url
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "wechat-debug-v2"
     });
   }
   const startQq = () => {
