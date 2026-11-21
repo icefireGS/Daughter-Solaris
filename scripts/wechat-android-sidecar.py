@@ -316,7 +316,7 @@ def _friend_request_rows() -> list[dict[str, Any]]:
             parent[c] = p
     rows: list[dict[str, Any]] = []
     for button in root.iter("node"):
-        label = (button.get("text") or "").strip()
+        label = ((button.get("text") or "") or (button.get("content-desc") or "")).strip()
         if label not in FRIEND_BUTTON_TEXTS:
             continue
         row = button
@@ -405,7 +405,8 @@ def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, st
         root = ET.fromstring(d().dump_hierarchy())
         rb = target.get("rowBounds") or (0, 0, 0, 0)
         for node in root.iter("node"):
-            if (node.get("text") or "").strip() not in labels:
+            label = ((node.get("text") or "") or (node.get("content-desc") or "")).strip()
+            if label not in labels:
                 continue
             nb = _bounds(node)
             if nb[0] >= rb[0] and nb[2] <= rb[2] and nb[1] >= rb[1] and nb[3] <= rb[3] + 20:
