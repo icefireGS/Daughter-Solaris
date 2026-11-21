@@ -104,6 +104,7 @@ import {
   tickLife,
   ensurePerson,
   ensureAccount,
+  addEntityAccount,
   personEntityId,
   indexNewEvents,
   indexDocuments,
@@ -6438,16 +6439,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const result = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
           if (!result.ok) return "没处理成（" + (result.reason ?? "微信没回应") + "）。";
           if (approve) {
-            await ensureAccount(
-              nodeFileSystem,
-              homeDir,
-              {
-                platform: "wechat",
-                id: latestWx.userId,
-                ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
-              },
-              new Date(),
-            ).catch(() => undefined);
+            // 微信请求里只有显示名/昵称。她已经认识的人（比如姑姑）要把
+            // 微信账号挂回同一个人，不能新建一个“姑姑二号”。
+            const wanted = [latestWx.nickname, latestWx.userId]
+              .map((value) => (value ?? "").trim())
+              .filter((value) => value !== "");
+            const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+            const known = entities.find(
+              (entity) =>
+                entity.id !== "entity:self" &&
+                (wanted.includes(entity.preferred ?? "") ||
+                  wanted.some((value) => entity.names.includes(value)) ||
+                  (entity.accounts ?? []).some(
+                    (account) =>
+                      (account.nickname ?? "").trim() !== "" &&
+                      wanted.includes((account.nickname ?? "").trim()),
+                  )),
+            );
+            if (known !== undefined) {
+              await addEntityAccount(
+                nodeFileSystem,
+                homeDir,
+                known.id,
+                {
+                  platform: "wechat",
+                  id: latestWx.userId,
+                  ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
+                },
+              ).catch(() => undefined);
+            } else {
+              await ensureAccount(
+                nodeFileSystem,
+                homeDir,
+                {
+                  platform: "wechat",
+                  id: latestWx.userId,
+                  ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
+                },
+                new Date(),
+              ).catch(() => undefined);
+            }
           }
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
@@ -7864,8 +7895,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         lastWechatThread = { sender: message.sender, senderName: message.senderName };
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "wechat", message.sender);
-        const bound = who.role !== "stranger";
-        const name = who.role === "father" ? "爸" : message.senderName;
+        const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+        const display = (message.senderName ?? "").trim();
+        const knownEntity =
+          display === ""
+            ? undefined
+            : entities.find(
+                (entity) =>
+                  entity.id !== "entity:self" &&
+                  (entity.preferred === display ||
+                    entity.names.includes(display) ||
+                    (entity.accounts ?? []).some(
+                      (account) => (account.nickname ?? "").trim() === display,
+                    )),
+              );
+        const bound = who.role !== "stranger" || knownEntity !== undefined;
+        const name =
+          who.role === "father"
+            ? "爸"
+            : knownEntity?.preferred ?? message.senderName;
         const unboundNote =
           bound || message.sender === ""
             ? ""

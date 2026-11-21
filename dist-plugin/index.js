@@ -25689,16 +25689,36 @@ function apply2(ctx, config = {}) {
           const result2 = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
           if (!result2.ok) return "\u6CA1\u5904\u7406\u6210\uFF08" + (result2.reason ?? "\u5FAE\u4FE1\u6CA1\u56DE\u5E94") + "\uFF09\u3002";
           if (approve) {
-            await ensureAccount(
-              nodeFileSystem,
-              homeDir,
-              {
-                platform: "wechat",
-                id: latestWx.userId,
-                ...latestWx.nickname === null ? {} : { nickname: latestWx.nickname }
-              },
-              /* @__PURE__ */ new Date()
-            ).catch(() => void 0);
+            const wanted = [latestWx.nickname, latestWx.userId].map((value) => (value ?? "").trim()).filter((value) => value !== "");
+            const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+            const known = entities.find(
+              (entity) => entity.id !== "entity:self" && (wanted.includes(entity.preferred ?? "") || wanted.some((value) => entity.names.includes(value)) || (entity.accounts ?? []).some(
+                (account) => (account.nickname ?? "").trim() !== "" && wanted.includes((account.nickname ?? "").trim())
+              ))
+            );
+            if (known !== void 0) {
+              await addEntityAccount(
+                nodeFileSystem,
+                homeDir,
+                known.id,
+                {
+                  platform: "wechat",
+                  id: latestWx.userId,
+                  ...latestWx.nickname === null ? {} : { nickname: latestWx.nickname }
+                }
+              ).catch(() => void 0);
+            } else {
+              await ensureAccount(
+                nodeFileSystem,
+                homeDir,
+                {
+                  platform: "wechat",
+                  id: latestWx.userId,
+                  ...latestWx.nickname === null ? {} : { nickname: latestWx.nickname }
+                },
+                /* @__PURE__ */ new Date()
+              ).catch(() => void 0);
+            }
           }
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -26896,8 +26916,15 @@ ${quietSituation()}` : proactiveSituation(need),
         lastWechatThread = { sender: message.sender, senderName: message.senderName };
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "wechat", message.sender);
-        const bound = who.role !== "stranger";
-        const name2 = who.role === "father" ? "\u7238" : message.senderName;
+        const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+        const display = (message.senderName ?? "").trim();
+        const knownEntity = display === "" ? void 0 : entities.find(
+          (entity) => entity.id !== "entity:self" && (entity.preferred === display || entity.names.includes(display) || (entity.accounts ?? []).some(
+            (account) => (account.nickname ?? "").trim() === display
+          ))
+        );
+        const bound = who.role !== "stranger" || knownEntity !== void 0;
+        const name2 = who.role === "father" ? "\u7238" : knownEntity?.preferred ?? message.senderName;
         const unboundNote = bound || message.sender === "" ? "" : "\n\uFF08wxid\uFF1A" + message.sender + "\uFF0C\u8FD8\u6CA1\u7ED1\u5B9A\u3002\u5982\u679C\u8BA4\u8BC6\uFF0C\u5C31\u7528 edit_profile \u628A\u5FAE\u4FE1\u8D26\u53F7\u7ED1\u5230\u5BF9\u5E94\u7684\u4EBA\u3002\uFF09";
         bufferWechatPrivate(message.sender, name2, message.text, unboundNote, inboundSeq);
         appendLog(homeDir, "host.ndjson", {
