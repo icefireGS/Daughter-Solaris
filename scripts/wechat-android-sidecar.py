@@ -96,10 +96,11 @@ def _snapshot() -> dict[str, Any]:
             input_text = text
         if rid.endswith("bkl") and text:
             left, top, right, bottom = _bounds(n)
-            if left < width * 0.35:
-                incoming.append(text)
-            elif right > width * 0.65:
+            # 先看右边界：自己的长消息也可能从屏幕左半边开始，不能只看左边
+            if right > width * 0.80:
                 outgoing.append(text)
+            elif left < width * 0.35:
+                incoming.append(text)
     return {
         "title": title,
         "incoming": incoming,
