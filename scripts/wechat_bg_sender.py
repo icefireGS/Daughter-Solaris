@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import os
 import time
 from ctypes import wintypes
 from typing import Any
@@ -282,6 +283,10 @@ def send(text: str, chat: str | None = None) -> tuple[bool, str]:
     info = _ensure(hwnd)
     if len(info["nodes"]) < 20 or info["input"] is None:
         return False, "tree_not_ready"
+    if chat and _norm_name(info.get("chat")) != _norm_name(chat):
+        # 4.2.0.53 上点会话行会激活微信；严格零焦点模式宁可回报失败，也不偷前台
+        if os.environ.get("WECHAT_ZERO_FOCUS_ONLY", "0") == "1":
+            return False, "chat_switch_needed"
     if chat and not _open_chat(hwnd, chat):
         return False, "chat_not_found"
     info = _read(hwnd)
