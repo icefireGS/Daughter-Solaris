@@ -27,6 +27,11 @@ from wechatauto import WeChatGUI
 from wechatauto.db import Listener, WeChatDB
 from websockets.asyncio.server import ServerConnection, serve
 
+try:
+    from wechat_bg_sender import send as bg_send
+except Exception:  # 零焦点模块不可用时退回 UI 发送
+    bg_send = None
+
 PORT = int(os.environ.get("WECHAT_WS_PORT", "3002"))
 TOKEN = os.environ.get("WECHAT_TOKEN", "")
 SELF_OVERRIDE = os.environ.get("WECHAT_SELF_ID", "").strip()
@@ -121,19 +126,35 @@ def on_message(msg: dict[str, Any], _listener: Listener) -> None:
 def _send_text(receiver: str, text: str) -> tuple[bool, str]:
     global gui
     with gui_lock:
-        if gui is None:
-            gui = WeChatGUI()
         who = receiver
         username = receiver
         try:
             if receiver.startswith("wxid_") or receiver.endswith("@chatroom"):
                 who = _db().get_nickname(receiver)
+            elif receiver in ("filehelper", "文件传输助手"):
+                who = "文件传输助手"
             else:
                 resolved = _db().username_by_nickname(receiver)
                 if resolved:
                     username = resolved
+                who = _db().get_nickname(receiver) or receiver
         except Exception:
             who = receiver
+        # 第一优先：零焦点 WM_CHAR + PostMessage
+        if bg_send is not None and os.environ.get("WECHAT_BG_SEND", "1") != "0":
+            try:
+                ok, reason = bg_send(text, who)
+                log("bg-send", receiver=receiver, ok=ok, reason=reason)
+                if ok:
+                    return True, "已发送（零焦点）"
+                if os.environ.get("WECHAT_ZERO_FOCUS_ONLY", "0") == "1":
+                    return False, reason
+            except Exception as exc:
+                log("bg-send-failed", receiver=receiver, error=str(exc)[:160])
+                if os.environ.get("WECHAT_ZERO_FOCUS_ONLY", "0") == "1":
+                    return False, "zero-focus:" + type(exc).__name__
+        if gui is None:
+            gui = WeChatGUI()
         resp = gui.send_msg(text, who, verify=False)
         if bool(resp.is_success):
             return True, str(resp.get("message", ""))
