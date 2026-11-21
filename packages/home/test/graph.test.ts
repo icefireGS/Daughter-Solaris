@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph, findEntities, neighborhood, renderNeighborhood, toJsonl, fromJsonl } from "../src/graph.js";
+import type { GraphEdge, GraphNode } from "../src/graph.js";
+import {
+  buildGraph,
+  findEntities,
+  neighborhood,
+  renderNeighborhood,
+  resolveQuestion,
+  toJsonl,
+  fromJsonl,
+} from "../src/graph.js";
 
 const events = [
   { id: "e1", ts: "2026-11-08T04:50:00Z", type: "note", data: { kind: "watched", what: "近十几年的梗都在这里了" } },
@@ -51,5 +60,67 @@ describe("从账本派生图", () => {
     const piece = neighborhood(graph, found[0]!.id, 2);
     expect(piece.nodes.length).toBeGreaterThan(1);
     expect(renderNeighborhood(graph, found[0]!.id, 2)).toContain("看过");
+  });
+});
+
+describe("好奇结案", () => {
+  it("优先结掉仍然开着的「想知道」，而不是已解的同名旧话题", async () => {
+    const nodes: GraphNode[] = [
+      {
+        id: "n:topic:打抛肉",
+        type: "topic" as const,
+        name: "打抛肉",
+        first_seen: "2026-11-19T22:00:20.767Z",
+        last_seen: "2026-11-19T22:00:20.767Z",
+        attrs: { status: "已解" },
+      },
+      {
+        id: "n:topic:打抛肉是什么味道",
+        type: "topic" as const,
+        name: "打抛肉是什么味道",
+        first_seen: "2026-11-20T23:00:36.051Z",
+        last_seen: "2026-11-20T23:00:36.051Z",
+      },
+    ];
+    const edges: GraphEdge[] = [
+      {
+        from: "n:person:我",
+        rel: "想知道",
+        to: "n:topic:打抛肉",
+        when: "2026-11-19T22:00:20.767Z",
+        valid_to: "2026-11-19T23:32:05.081Z",
+        provenance: "inferred",
+        source: "extract",
+      },
+      {
+        from: "n:person:我",
+        rel: "想知道",
+        to: "n:topic:打抛肉是什么味道",
+        when: "2026-11-20T23:00:36.051Z",
+        valid_to: null,
+        provenance: "inferred",
+        source: "extract",
+      },
+    ];
+    const { nodes: nodeLines, edges: edgeLines } = toJsonl({ nodes, edges });
+    const files = new Map<string, string>([
+      ["C:/home/memory/graph/nodes.jsonl", nodeLines],
+      ["C:/home/memory/graph/edges.jsonl", edgeLines],
+    ]);
+    const fs = {
+      exists: async (path: string) => files.has(path),
+      readFile: async (path: string) => files.get(path) ?? "",
+      writeFile: async (path: string, text: string) => {
+        files.set(path, text);
+      },
+    };
+
+    const result = await resolveQuestion(fs, "C:/home", "打抛肉", "辣、酸。爸说的。", new Date("2026-11-21T09:18:41Z"));
+
+    expect(result.resolved).toBe(true);
+    expect(result.topic).toBe("打抛肉是什么味道");
+    const after = fromJsonl(files.get("C:/home/memory/graph/nodes.jsonl") ?? "", files.get("C:/home/memory/graph/edges.jsonl") ?? "");
+    const open = after.edges.filter((edge) => edge.rel === "想知道" && edge.valid_to === null);
+    expect(open).toHaveLength(0);
   });
 });

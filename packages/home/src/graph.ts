@@ -483,13 +483,26 @@ export async function resolveQuestion(
       ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath))
       : { nodes: [], edges: [] };
 
-  const normalize = (text: string): string => text.replace(/[s，。？！、：；「」（）,.?!:;]/g, "");
+  const normalize = (text: string): string => text.replace(/\s+|[，。？！、：；「」（）,.?!:;]/g, "");
   const key = normalize(wanted);
-  const target = graph.nodes.find((node) => {
+  if (key === "") return { resolved: false };
+  const openTopicIds = new Set(
+    graph.edges
+      .filter((edge) => edge.rel === "想知道" && (edge.valid_to === null || edge.valid_to === undefined))
+      .map((edge) => edge.to),
+  );
+  const match = (node: (typeof graph.nodes)[number]): boolean => {
     if (node.type !== "topic") return false;
     const name = normalize(node.name);
     return name === key || name.includes(key) || key.includes(name);
-  });
+  };
+  const topics = graph.nodes.filter(match);
+  // 先找仍然开着的「想知道」；同名旧话题已解时不能抢走这次结案
+  const target =
+    topics.find((node) => openTopicIds.has(node.id) && normalize(node.name) === key) ??
+    topics.find((node) => openTopicIds.has(node.id)) ??
+    topics.find((node) => normalize(node.name) === key) ??
+    topics[0];
   if (target === undefined) return { resolved: false };
 
   const at = now.toISOString();
