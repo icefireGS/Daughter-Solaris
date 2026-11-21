@@ -57,12 +57,10 @@ export function computeBody(body: BodyState, facts: BodyFacts): BodyState {
   const fullness =
     facts.limitCalls <= 0 ? 0 : Math.max(0, Math.min(1, facts.remainingCalls / facts.limitCalls));
 
-  // 2. 疲劳：醒着就累，一小时 0.06。
-  const wokeAt = Date.parse(facts.lastWake ?? "");
-  const awakeHours = Number.isFinite(wokeAt)
-    ? Math.max(0, (facts.now.getTime() - wokeAt) / 3_600_000)
-    : 0;
-  const fatigue = Math.max(0, Math.min(1, 0.06 * Math.min(awakeHours, 16) + (body.fatigue ?? 0) * 0.3));
+  // 2. 疲劳：以 body 里持续维护的疲劳为准。
+  //    以前这里还会按 lastWake 再叠加 0.06×清醒小时，但 lastWake 不保证每天刷新，
+  //    结果每轮对话都把疲劳重算到接近 1，休息降下来的值下一句话又被顶回去。
+  const fatigue = Math.max(0, Math.min(1, body.fatigue ?? 0));
 
   // 3. 体力：**上限由饭和睡眠决定**。吃不下、睡不着，就到不了满。
   //    只往下压，不往上抬——吃饱不会突然变有力气，那得真睡一觉（restBody）。

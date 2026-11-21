@@ -212,8 +212,8 @@ export async function advanceBody(
   // 体力、疲劳才跟作息走。
   const next: BodyState = {
     ...body,
-    // 醒着：体力掉得略快、疲劳涨得略慢（2026-11-18 调；2026-11-19 再降到 0.032/h）
-    fatigue: clamp01(body.fatigue + (asleep ? -0.1 : 0.032) * hours),
+    // 醒着：体力掉得略快、疲劳涨得略慢（2026-11-21 再降到 0.020/h）
+    fatigue: clamp01(body.fatigue + (asleep ? -0.1 : 0.020) * hours),
     stamina: clamp01(body.stamina + (asleep ? 0.08 : -0.025) * hours),
     since: now.toISOString(),
   };

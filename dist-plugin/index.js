@@ -9449,9 +9449,7 @@ function bodyOf(state) {
 }
 function computeBody(body, facts) {
   const fullness = facts.limitCalls <= 0 ? 0 : Math.max(0, Math.min(1, facts.remainingCalls / facts.limitCalls));
-  const wokeAt = Date.parse(facts.lastWake ?? "");
-  const awakeHours = Number.isFinite(wokeAt) ? Math.max(0, (facts.now.getTime() - wokeAt) / 36e5) : 0;
-  const fatigue = Math.max(0, Math.min(1, 0.06 * Math.min(awakeHours, 16) + (body.fatigue ?? 0) * 0.3));
+  const fatigue = Math.max(0, Math.min(1, body.fatigue ?? 0));
   const ceiling = fullness * 0.7 + (1 - fatigue) * 0.3;
   const stamina = Math.max(0, Math.min(1, Math.min(body.stamina, ceiling)));
   return {
@@ -12497,8 +12495,8 @@ async function advanceBody(fs, homeDir, now = /* @__PURE__ */ new Date(), sleepi
   const clamp013 = (value) => Math.max(0, Math.min(1, value));
   const next = {
     ...body,
-    // 醒着：体力掉得略快、疲劳涨得略慢（2026-11-18 调；2026-11-19 再降到 0.032/h）
-    fatigue: clamp013(body.fatigue + (asleep ? -0.1 : 0.032) * hours),
+    // 醒着：体力掉得略快、疲劳涨得略慢（2026-11-21 再降到 0.020/h）
+    fatigue: clamp013(body.fatigue + (asleep ? -0.1 : 0.02) * hours),
     stamina: clamp013(body.stamina + (asleep ? 0.08 : -0.025) * hours),
     since: now.toISOString()
   };
@@ -21066,12 +21064,12 @@ function apply2(ctx, config = {}) {
   const SLEEP_PER_TICK = {
     night: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.2 / 240 },
-      // 2026-11-20：疲劳恢复 -0.40 -> -0.60（-0.10/h -> -0.15/h）
-      body: { stamina: 0.32 / 240, fatigue: -0.6 / 240 }
+      // 2026-11-21：疲劳恢复 -0.15/h -> -0.36/h；醒着已经降到 0.020/h。
+      body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 }
     },
     rest: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
-      body: { stamina: 0.32 / 240, fatigue: -0.6 / 240 }
+      body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 }
     },
     faint: {
       // 崩溃时六维一起往下掉：正向维也不再维持，负向维额外衰减。
@@ -23706,7 +23704,7 @@ function apply2(ctx, config = {}) {
           },
           {
             role: "user",
-            content: "\u7247\u6BB5\uFF1A" + title + "\n\u5979\u5B9E\u9645\u505A\u4E86\u4EC0\u4E48\uFF1A\n" + lines.slice(-40).join("\n") + "\n\u6B64\u523B\u72B6\u6001\uFF1A\u6109\u60A6 " + current.valence.toFixed(3) + " / \u7CBE\u529B " + current.energy.toFixed(3) + " / \u7126\u8651 " + current.anxiety.toFixed(3) + " / \u70E6\u8E81 " + current.irritation.toFixed(3) + " / \u5B64\u72EC " + current.loneliness.toFixed(3) + " / \u5B89\u5FC3 " + current.security.toFixed(3) + "\uFF1B\u4F53\u529B " + body.stamina.toFixed(3) + " / \u9971\u8179 " + body.fullness.toFixed(3) + " / \u75B2\u52B3 " + body.fatigue.toFixed(3) + "\u3002\n\u4EBA\u683C\uFF1A\u5F00\u653E\u6027 " + ocean.openness.toFixed(2) + " / \u5C3D\u8D23\u6027 " + ocean.conscientiousness.toFixed(2) + " / \u5916\u5411\u6027 " + ocean.extraversion.toFixed(2) + " / \u5B9C\u4EBA\u6027 " + ocean.agreeableness.toFixed(2) + " / \u795E\u7ECF\u8D28 " + ocean.neuroticism.toFixed(2) + '\u3002\n\u53EA\u5BF9\u5B9E\u9645\u53D1\u751F\u7684\u4E8B\u505A\u4E00\u6B21\u6027\u8865\u507F\uFF1B\u6CA1\u6709\u660E\u663E\u5F71\u54CD\u5C31\u7ED9 0\u3002\n\u8F93\u51FA\uFF1A{"why":"\u4E00\u53E5\u4F9D\u636E","total":{"emotion":{"valence":0,"energy":0,"anxiety":0,"irritation":0,"loneliness":0,"security":0},"body":{"stamina":0,"fatigue":0}}}\uFF1B\u60C5\u7EEA -0.30~0.30\uFF0C\u8EAB\u4F53 -0.25~0.25\uFF0C\u75B2\u52B3\u4E00\u6B21\u6700\u591A +0.05\u3002\u53EA\u8F93\u51FA JSON\u3002'
+            content: "\u7247\u6BB5\uFF1A" + title + "\n\u5979\u5B9E\u9645\u505A\u4E86\u4EC0\u4E48\uFF1A\n" + lines.slice(-40).join("\n") + "\n\u6B64\u523B\u72B6\u6001\uFF1A\u6109\u60A6 " + current.valence.toFixed(3) + " / \u7CBE\u529B " + current.energy.toFixed(3) + " / \u7126\u8651 " + current.anxiety.toFixed(3) + " / \u70E6\u8E81 " + current.irritation.toFixed(3) + " / \u5B64\u72EC " + current.loneliness.toFixed(3) + " / \u5B89\u5FC3 " + current.security.toFixed(3) + "\uFF1B\u4F53\u529B " + body.stamina.toFixed(3) + " / \u9971\u8179 " + body.fullness.toFixed(3) + " / \u75B2\u52B3 " + body.fatigue.toFixed(3) + "\u3002\n\u4EBA\u683C\uFF1A\u5F00\u653E\u6027 " + ocean.openness.toFixed(2) + " / \u5C3D\u8D23\u6027 " + ocean.conscientiousness.toFixed(2) + " / \u5916\u5411\u6027 " + ocean.extraversion.toFixed(2) + " / \u5B9C\u4EBA\u6027 " + ocean.agreeableness.toFixed(2) + " / \u795E\u7ECF\u8D28 " + ocean.neuroticism.toFixed(2) + '\u3002\n\u53EA\u5BF9\u5B9E\u9645\u53D1\u751F\u7684\u4E8B\u505A\u4E00\u6B21\u6027\u8865\u507F\uFF1B\u6CA1\u6709\u660E\u663E\u5F71\u54CD\u5C31\u7ED9 0\u3002\n\u8F93\u51FA\uFF1A{"why":"\u4E00\u53E5\u4F9D\u636E","total":{"emotion":{"valence":0,"energy":0,"anxiety":0,"irritation":0,"loneliness":0,"security":0},"body":{"stamina":0,"fatigue":0}}}\uFF1B\u60C5\u7EEA -0.30~0.30\uFF0C\u8EAB\u4F53 -0.25~0.25\uFF0C\u75B2\u52B3\u4E00\u6B21\u6700\u591A +0.03\u3002\u53EA\u8F93\u51FA JSON\u3002'
           }
         ]
       });
@@ -23731,9 +23729,9 @@ function apply2(ctx, config = {}) {
       }
       const bodyEffects = {
         stamina: clampTotal(totalBody["stamina"], 0.25),
-        // 一次活动最多加 0.05 疲劳：约等于正常清醒 1.25 小时，
+        // 一次活动最多加 0.03 疲劳：约等于 1.5 小时正常清醒，
         // 防止评估器把“技术操作”写成 +0.15 一步顶掉半天。
-        fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.05)
+        fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.03)
       };
       const activityValence = Number(emotion.valence ?? 0);
       if (activityValence > 0) emotion.valence = consumePositiveValence(activityValence);

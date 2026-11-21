@@ -34,10 +34,11 @@ describe("身体是独立的一套", () => {
     expect(out.stamina).toBeLessThan(0.5);
   });
 
-  it("醒得越久越累", () => {
-    const short = computeBody(body(), facts({ lastWake: "2026-11-07T17:30:00+08:00" }));
-    const long = computeBody(body(), facts({ lastWake: "2026-11-07T06:00:00+08:00" }));
+  it("身体里记录的疲劳就是刻度，不再按过期的 lastWake 重算", () => {
+    const short = computeBody(body({ fatigue: 0.2 }), facts());
+    const long = computeBody(body({ fatigue: 0.8 }), facts());
     expect(long.fatigue).toBeGreaterThan(short.fatigue);
+    expect(long.fatigue).toBe(0.8);
   });
 
   it("睡一觉就回来", () => {
