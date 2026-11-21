@@ -50,6 +50,23 @@ export interface WechatFriendRequest {
   comment: string;
 }
 
+/** 停机期间收到、只归档不重投的历史消息。 */
+export interface WechatHistoryMessage {
+  id: string;
+  kind: WechatKind;
+  sender: string;
+  senderName: string;
+  content: string;
+  roomId: string | null;
+  ts: number;
+}
+
+export interface WechatHistory {
+  since: number;
+  until: number;
+  messages: WechatHistoryMessage[];
+}
+
 type Json = Record<string, unknown>;
 
 /** sidecar → DSH 的一条原始帧。 */
@@ -58,6 +75,7 @@ export type WechatFrame =
   | { type: "login"; ok?: unknown; selfId?: unknown; name?: unknown; reason?: unknown }
   | { type: "message"; data?: unknown }
   | { type: "friend_request"; data?: unknown }
+  | { type: "history"; data?: unknown }
   | { type: "ack"; requestId?: unknown; ok?: unknown; reason?: unknown }
   | { type: "pong" }
   | { type: "error"; message?: unknown };
@@ -91,7 +109,7 @@ export function parseIncoming(raw: unknown): WechatIncoming | null {
   };
 }
 
-/** 把 sidecar 的 friend_request.data 归一化。认不出就返回 null。 */
+/** 内部线程 id：和 QQ 的 `qq:` 平行。 */
 export function parseFriendRequest(raw: unknown): WechatFriendRequest | null {
   if (typeof raw !== "object" || raw === null) return null;
   const data = raw as Json;
@@ -104,6 +122,39 @@ export function parseFriendRequest(raw: unknown): WechatFriendRequest | null {
     userId,
     nickname: typeof nicknameRaw === "string" && nicknameRaw.trim() !== "" ? nicknameRaw.trim() : null,
     comment: asText(data["comment"]),
+  };
+}
+
+/** 停机历史：只归档，不投递。 */
+export function parseHistory(raw: unknown): WechatHistory | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const data = raw as Json;
+  const rawMessages = data["messages"];
+  if (!Array.isArray(rawMessages)) return null;
+  const messages: WechatHistoryMessage[] = [];
+  for (const item of rawMessages) {
+    if (typeof item !== "object" || item === null) continue;
+    const row = item as Json;
+    const kind = row["kind"];
+    if (kind !== "private" && kind !== "group") continue;
+    const sender = asText(row["sender"]);
+    const content = asText(row["content"]);
+    if (sender === "" || content === "") continue;
+    const tsRaw = Number(row["ts"]);
+    messages.push({
+      id: asText(row["id"]) || `${kind}:${sender}:${asText(row["ts"])}`,
+      kind,
+      sender,
+      senderName: asText(row["senderName"]) || sender,
+      content,
+      roomId: kind === "group" ? asText(row["roomId"]) || null : null,
+      ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
+    });
+  }
+  return {
+    since: Number(data["since"]) || 0,
+    until: Number(data["until"]) || 0,
+    messages,
   };
 }
 
@@ -140,6 +191,16 @@ export function buildSend(
     kind,
     receiver,
     text: text.slice(0, 2000),
+  };
+}
+
+/** 发一张本机图片：sidecar 自己 push 到手机再走相册发送。 */
+export function buildSendImage(receiver: string, file: string, requestId: string): Json {
+  return {
+    type: "send_image",
+    requestId,
+    receiver,
+    file,
   };
 }
 

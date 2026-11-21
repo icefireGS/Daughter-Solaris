@@ -173,6 +173,7 @@ import {
   connect as connectWechat,
   type ClientHandle as WechatClientHandle,
   type WechatFriendRequest,
+  type WechatHistory,
 } from "@daughter/port-wechat";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { startDashboard } from "./dashboard.js";
@@ -490,6 +491,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 微信通道：外部 sidecar 收发，回复走 wechat_reply
   let wechatHandle: WechatClientHandle | null = null;
   let lastWechatThread: { sender: string; senderName: string } | null = null;
+  let lastInboundChannel: "qq" | "wechat" | null = null;
   const pendingWechatFriendRequests = new Map<
     string,
     WechatFriendRequest & { at: number }
@@ -500,6 +502,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     seq?: number;
     sender?: string;
     senderName?: string;
+    images?: Array<{ url: string; file?: string }>;
   }> = [];
   /** 私聊入站序号：异步评估会让先到的消息后 push，用它稳住顺序。 */
   let privateInboundSeq = 0;
@@ -1128,10 +1131,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         heldMinutes >= 2
           ? mergedText + "\n（发送时间：" + sentAtLabel(first.at) + "）"
           : mergedText;
+      const groupImages = group.flatMap((item) => item.images ?? []).slice(0, MAX_MESSAGE_IMAGES);
+      const content = await withImages(text, groupImages);
       target.followup({
         id: `wx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text }],
+        content: content,
         source: { kind: "user" },
       });
       if (first.sender !== undefined && first.sender !== "") {
@@ -1188,6 +1193,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     firstAt: number;
     firstSeq: number;
     context?: AppraisalContext;
+    images: Array<{ url: string; file?: string }>;
   }
   const qqPrivateBuffers = new Map<string, QqPrivateBuffer>();
   const wechatPrivateBuffers = new Map<string, WechatPrivateBuffer>();
@@ -1293,6 +1299,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       seq: buf.firstSeq,
       sender: buf.sender,
       senderName: buf.senderName,
+      ...(buf.images.length === 0 ? {} : { images: buf.images }),
     });
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
@@ -1312,6 +1319,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     unboundNote: string,
     seq: number,
     context: AppraisalContext,
+    images: Array<{ url: string; file?: string }> = [],
   ): void => {
     let buf = wechatPrivateBuffers.get(sender);
     if (buf === undefined) {
@@ -1324,6 +1332,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         firstAt: Date.now(),
         firstSeq: seq,
         context,
+        images: [],
       };
       wechatPrivateBuffers.set(sender, buf);
     }
@@ -1331,6 +1340,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     buf.texts.push({ seq, text });
     if (unboundNote !== "") buf.unboundNote = unboundNote;
     buf.context = context;
+    for (const image of images) {
+      if (buf.images.length < MAX_MESSAGE_IMAGES) buf.images.push(image);
+    }
     clearTimeout(buf.timer);
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
@@ -1467,7 +1479,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const url = ref.url.replace(/&amp;/g, "&");
       let bytes: Buffer | null = null;
       let mediaType = "image/jpeg";
-      try {
+      // 微信 DB 下载器给的是本机文件路径，不走网络
+      if (existsSync(url)) {
+        try {
+          bytes = await readFile(url);
+          mediaType = imageMediaType(bytes);
+        } catch {
+          bytes = null;
+        }
+      }
+      if (bytes === null) {
+        try {
         const response = await fetch(url, {
           headers: { "user-agent": ua, referer: "https://q.qq.com/" },
         });
@@ -1487,6 +1509,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "image-fetch-error",
           error: String(error).slice(0, 120),
         });
+      }
       }
 
       if (bytes === null || bytes.length === 0) {
@@ -6669,7 +6692,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       readSkill,
       installSkill,
       renderCode,
-      sendImageFile: async (path: string, to?: string) => {
+      sendImageFile: async (path: string, to?: string, channel?: "qq" | "wechat") => {
         if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
         try {
           const full = path.startsWith(homeDir) || path.includes(":") || path.startsWith("/")
@@ -6677,8 +6700,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : joinPath(homeDir, "made", path);
           const bytes = await readFile(full);
           if (bytes.length === 0) return { ok: false, reason: "图是空的" };
-          if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
           const targetId = (to ?? "").trim();
+          const wechatHint =
+            targetId.startsWith("wxid_") ||
+            targetId.endsWith("@chatroom") ||
+            targetId === lastWechatThread?.sender ||
+            targetId === lastWechatThread?.senderName;
+          const useWechat = channel === "wechat" || (channel === undefined && (wechatHint || lastInboundChannel === "wechat"));
+          if (useWechat) {
+            if (wechatHandle === null || !wechatHandle.connected()) {
+              return { ok: false, reason: "微信没连着" };
+            }
+            const target = targetId || lastWechatThread?.sender || lastWechatThread?.senderName || "";
+            if (target === "") return { ok: false, reason: "没有可发的微信联系人" };
+            return await wechatHandle.sendImage(target, full);
+          }
+          if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
           if (targetId === "") return bridgeRef.replyImage(bytes.toString("base64"), full);
           const groups = allowedGroups;
           const kind = groups.includes(targetId) ? "group" : "private";
@@ -7935,10 +7972,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           source: { kind: "user" },
         });
       },
+      onHistory: async (history: WechatHistory) => {
+        const lines = history.messages.slice(-80).map((message) => {
+          const where = message.kind === "group" ? "群「" + (message.roomId ?? "?") + "」" : "";
+          const when = isoZoned(new Date(message.ts), "Asia/Shanghai").slice(5, 16);
+          return when + " " + where + message.senderName + "：" + message.content.replace(/\n/g, " ").slice(0, 200);
+        });
+        if (lines.length === 0) return;
+        await rememberAway(
+          nodeFileSystem,
+          homeDir,
+          "我不在的时候，微信上错过了这些消息（没有重新投递，只是存档）：\n" + lines.join("\n"),
+        );
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-history-archived",
+          count: history.messages.length,
+          since: history.since,
+          until: history.until,
+        });
+      },
       onMessage: async (message) => {
         const inboundSeq = ++privateInboundSeq;
         if (await halted()) return;
         await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+        lastInboundChannel = "wechat";
         lastWechatThread = { sender: message.sender, senderName: message.senderName };
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "wechat", message.sender);
@@ -7981,7 +8039,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           images: [],
           imageFiles: [],
         };
-        bufferWechatPrivate(message.sender, name, message.text, unboundNote, inboundSeq, context);
+        bufferWechatPrivate(
+          message.sender,
+          name,
+          message.text,
+          unboundNote,
+          inboundSeq,
+          context,
+          message.images.map((path) => ({ url: path, file: path })),
+        );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "wechat-inbound",
@@ -8047,6 +8113,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
           return null;
         }
+        lastInboundChannel = "qq";
         const bindings = await readBindings(nodeFileSystem, homeDir);
         await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
         const who = whoIs(bindings, "qq", message.userId);

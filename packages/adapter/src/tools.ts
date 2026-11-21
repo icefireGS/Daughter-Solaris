@@ -389,7 +389,11 @@ export interface ToolExtras {
   /** 执行她自己写的画图代码（HTML/JS）并截图。 */
   renderCode?: (code: string, name: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
   /** 把本地图片发到 QQ。 */
-  sendImageFile?: (path: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  sendImageFile?: (
+    path: string,
+    to?: string,
+    channel?: "qq" | "wechat",
+  ) => Promise<{ ok: boolean; reason?: string }>;
   /** 她自己决定想弄明白什么。 */
   onWonder?: (topic: string) => Promise<{ added: boolean; topic: string }>;
   /** 她自己判定弄明白了，结掉一条未解话题。 */
@@ -960,10 +964,11 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "send_image",
-        description: "把家里的一张图（比如 draw_mermaid 画好的 PNG）发到 QQ。",
+        description: "把家里的一张图（比如画好的 PNG）发到 QQ 或微信。",
         parameters: {
           path: { type: "string", required: true, description: "图片路径" },
-          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
+          to: { type: "string", description: "发给谁；不写就发最近说话的地方" },
+          channel: { type: "string", description: "qq / wechat；不写按最近来信渠道" },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
@@ -972,8 +977,15 @@ export async function registerHerTools(
           const gate = await feelReady("评估还没结束，先等一下再发图。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
-          const result = await sendImageFile(path, to === "" ? undefined : to);
-          return { text: result.ok ? "图发出去了。" : "没发出去（" + (result.reason ?? "QQ 没连着") + "）。" };
+          const rawChannel = String(args.channel ?? "").trim().toLowerCase();
+          const channel =
+            rawChannel === "wechat" || rawChannel === "微信"
+              ? ("wechat" as const)
+              : rawChannel === "qq"
+                ? ("qq" as const)
+                : undefined;
+          const result = await sendImageFile(path, to === "" ? undefined : to, channel);
+          return { text: result.ok ? "图发出去了。" : "没发出去（" + (result.reason ?? "通道没连着") + "）。" };
         },
       }),
     );

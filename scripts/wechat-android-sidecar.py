@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -54,12 +55,17 @@ db: Any = None
 db_listener: Any = None
 db_start_ts = 0.0
 db_seen: set[str] = set()
+db_downloader: Any = None
+DB_MEDIA_DIR = os.environ.get("WECHAT_DB_MEDIA_DIR", r"D:\daughter-wechat\wechat-media")
+HISTORY_FILE = os.environ.get("WECHAT_HISTORY_FILE", r"D:\daughter-wechat\wechat-history.json")
+HISTORY_ZONE = os.environ.get("WECHAT_HISTORY_SECONDS", "86400")
 send_lock = threading.Lock()
 log_lock = threading.Lock()
 pending_friend_rows: dict[str, dict[str, Any]] = {}
 seen_friend_signatures: set[str] = set()
 pending_friend_frames: list[dict[str, Any]] = []
 pending_message_frames: list[dict[str, Any]] = []
+pending_history_frames: list[dict[str, Any]] = []
 recent_sends: dict[tuple[str, str], float] = {}
 
 
@@ -555,6 +561,67 @@ def _db_display_name(username: str) -> str:
         return username
 
 
+def _find_and_click_text(text: str) -> bool:
+    try:
+        root = ET.fromstring(d().dump_hierarchy())
+    except Exception:
+        return False
+    for node in root.iter("node"):
+        if (node.get("text") or "").strip() != text:
+            continue
+        _click_node(node)
+        return True
+    return False
+
+
+def send_image(receiver: str, file_path: str) -> tuple[bool, str]:
+    """把本机图片 push 到手机，再走 微信聊天 → + → 相册 → 发送。"""
+    with send_lock:
+        target = TARGET_NAME if receiver in (TARGET_WXID, TARGET_NAME) else _resolve_send_name(receiver)
+        if not _open_chat(target):
+            return False, "chat_not_found"
+        if not os.path.exists(file_path):
+            return False, "image_not_found"
+        ext = os.path.splitext(file_path)[1].lower() or ".png"
+        remote = f"/sdcard/DCIM/wx-out-{int(time.time() * 1000)}{ext}"
+        try:
+            d().push(file_path, remote)
+            uri = "file://" + remote
+            d().shell(
+                f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d {uri}"
+            )
+        except Exception as exc:
+            return False, "push_failed:" + type(exc).__name__
+        time.sleep(0.8)
+        # 聊天输入栏右侧的“+”
+        plus = d()(resourceId="com.tencent.mm:id/bjz")
+        if not plus.exists:
+            return False, "plus_not_found"
+        plus.click()
+        time.sleep(0.6)
+        if not _find_and_click_text("相册"):
+            return False, "album_menu_not_found"
+        time.sleep(1.2)
+        width, height = d().window_size()
+        # 相册按时间倒序，刚 push 的图在第一格
+        d().click(int(width * 0.13), int(height * 0.18))
+        time.sleep(1.0)
+        activity = str(d().app_current().get("activity") or "")
+        if "ImagePreviewUI" in activity:
+            if not _find_and_click_text("发送"):
+                return False, "preview_send_not_found"
+        elif "AlbumPreviewUI" in activity:
+            if not _find_and_click_text("发送"):
+                return False, "album_send_not_found"
+        else:
+            # 有的版本点第一格直接进入发送预览页，再找一次
+            _find_and_click_text("发送")
+        time.sleep(1.0)
+        _auto_return_to_list()
+        recent_sends[("image", remote)] = time.time()
+        return True, "sent"
+
+
 def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     username = str(message.get("username", "") or "")
     if username == "":
@@ -579,7 +646,32 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     # Listener 启动时会回放历史；只收启动之后的新消息
     if db_start_ts > 0 and ts_raw > 0 and ts_raw < db_start_ts - 5:
         return
-    if msg_type not in ("文本", "Text"):
+    images: list[str] = []
+    if msg_type in ("图片", "Image"):
+        content = "[图片]"
+        if db_downloader is not None:
+            try:
+                local_id = int(message.get("local_id", 0) or 0)
+                path = db_downloader.download_image(
+                    username,
+                    local_id,
+                    save_dir=DB_MEDIA_DIR,
+                    shard=message.get("shard"),
+                )
+                if path:
+                    images = [str(path)]
+            except Exception as exc:
+                log("db-image-failed", user=username, error=str(exc)[:160])
+    elif msg_type in ("动画表情", "表情", "Emoji"):
+        content = "[表情]"
+        matched = re.search(r'(?:cdnurl|thumburl)="([^"]+)"', str(message.get("content", "") or ""))
+        if matched:
+            images = [matched.group(1).replace("&amp;", "&")]
+    elif msg_type in ("文本", "Text"):
+        content = str(message.get("content", "") or "").strip()
+    else:
+        return
+    if content == "":
         return
     key = f"{username}:{message.get('local_id', '')}"
     if key in db_seen:
@@ -594,21 +686,124 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
         kind="private",
         message_id="db:private:" + key,
         ts=int(ts_raw * 1000) if ts_raw > 0 else int(time.time() * 1000),
+        images=images,
     )
 
 
+def _history_since() -> float:
+    # 优先用 DSH 记的最后一句入站时间；没有就用本地文件；再没有只回看 1 小时
+    try:
+        state = json.loads(open(r"C:\Users\USER\daughter\state.json", encoding="utf-8").read())
+        raw = state.get("runtime", {}).get("last_inbound_at")
+        if isinstance(raw, str) and raw:
+            from datetime import datetime
+
+            return datetime.fromisoformat(raw).timestamp()
+    except Exception:
+        pass
+    try:
+        raw = json.loads(open(HISTORY_FILE, encoding="utf-8").read())
+        value = float(raw.get("at", 0))
+        if value > 0:
+            return value
+    except Exception:
+        pass
+    return time.time() - 3600
+
+
+def scan_history() -> None:
+    """开机时把停机期间的消息写成一帧历史，不投递、不逐条回。"""
+    if db is None:
+        return
+    since = _history_since()
+    now = time.time()
+    messages: list[dict[str, Any]] = []
+    try:
+        sessions = db.get_sessions()
+    except Exception as exc:
+        log("history-sessions-failed", error=str(exc)[:160])
+        return
+    for session in sessions:
+        username = str(session.get("username", "") or "")
+        if username == "":
+            continue
+        try:
+            rows = db.get_messages(username, limit=300)
+        except Exception:
+            continue
+        for row in rows:
+            created = float(row.get("create_time", 0) or 0)
+            if created < since or created > now + 5:
+                continue
+            sender = str(row.get("sender_username", "") or "") or username
+            try:
+                self_id = str(db.wxid)
+            except Exception:
+                self_id = SELF_ID
+            if sender == self_id:
+                continue
+            msg_type = str(row.get("type", "") or "")
+            if msg_type in ("文本", "Text"):
+                content = str(row.get("content", "") or "").strip()
+            elif msg_type in ("图片", "Image"):
+                content = "[图片]"
+            else:
+                continue
+            if content == "":
+                continue
+            kind = "group" if username.endswith("@chatroom") else "private"
+            messages.append(
+                {
+                    "id": f"history:{username}:{row.get('local_id', '')}",
+                    "kind": kind,
+                    "sender": sender,
+                    "senderName": _db_display_name(sender),
+                    "content": content,
+                    "roomId": username if kind == "group" else None,
+                    "ts": int(created * 1000),
+                }
+            )
+    messages.sort(key=lambda item: item["ts"])
+    if messages:
+        frame = {
+            "type": "history",
+            "data": {
+                "since": int(since * 1000),
+                "until": int(now * 1000),
+                "messages": messages[:2000],
+            },
+        }
+        if clients:
+            broadcast(frame)
+        else:
+            pending_history_frames.append(frame)
+        log("history-archived", count=len(messages))
+    try:
+        with open(HISTORY_FILE, "w", encoding="utf-8") as handle:
+            json.dump({"at": now}, handle)
+    except Exception:
+        pass
+
+
 def start_db_listener() -> None:
-    global db, db_listener, db_start_ts
+    global db, db_listener, db_start_ts, db_downloader
     from wechatauto.db import Listener, WeChatDB
+    from wechatauto.media import MediaDownloader
 
     db = WeChatDB()
     db_start_ts = time.time()
+    try:
+        os.makedirs(DB_MEDIA_DIR, exist_ok=True)
+        db_downloader = MediaDownloader(db, save_dir=DB_MEDIA_DIR)
+    except Exception as exc:
+        log("db-media-init-failed", error=str(exc)[:160])
     info = db.get_self_info()
     log("db-login", selfId=info.get("username"), name=info.get("nick_name"))
     db_listener = Listener(db, interval=0.8)
     db_listener.add_all(_on_db_message, discover=True)
     db_listener.start()
     log("db-listener-started")
+    threading.Thread(target=scan_history, daemon=True, name="wx-history").start()
 
 
 def _resolve_send_name(receiver: str) -> str:
@@ -736,6 +931,13 @@ async def handler(ws: ServerConnection) -> None:
             except Exception:
                 break
         pending_message_frames.clear()
+    if pending_history_frames:
+        for frame in list(pending_history_frames):
+            try:
+                await ws.send(json.dumps(frame, ensure_ascii=False))
+            except Exception:
+                break
+        pending_history_frames.clear()
     log("client-authed")
     try:
         async for raw in ws:
@@ -761,6 +963,21 @@ async def handler(ws: ServerConnection) -> None:
                     )
                 )
                 log("friend-respond", flag=frame.get("flag"), approve=frame.get("approve"), ok=ok, reason=reason)
+                continue
+            if frame.get("type") == "send_image":
+                rid = str(frame.get("requestId", ""))
+                ok, reason = await asyncio.to_thread(
+                    send_image,
+                    str(frame.get("receiver", "")),
+                    str(frame.get("file", "")),
+                )
+                await ws.send(
+                    json.dumps(
+                        {"type": "ack", "requestId": rid, "ok": ok, **({"reason": reason} if reason else {})},
+                        ensure_ascii=False,
+                    )
+                )
+                log("send-image", receiver=frame.get("receiver"), ok=ok, reason=reason)
                 continue
             if frame.get("type") != "send":
                 continue

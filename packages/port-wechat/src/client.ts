@@ -7,11 +7,14 @@
 import {
   buildFriendRespond,
   buildSend,
+  buildSendImage,
   parseFriendRequest,
+  parseHistory,
   parseIncoming,
   parseStatus,
   type WechatFrame,
   type WechatFriendRequest,
+  type WechatHistory,
   type WechatIncoming,
   type WechatKind,
   type WechatSendResult,
@@ -35,6 +38,8 @@ export interface ClientOptions {
   onMessage: (message: WechatIncoming) => Promise<void> | void;
   /** 有人申请加好友。 */
   onFriendRequest?: (request: WechatFriendRequest) => Promise<void> | void;
+  /** 停机期间的微信历史，只归档。 */
+  onHistory?: (history: WechatHistory) => Promise<void> | void;
   onStatus?: (status: WechatStatus) => void;
   onLog?: (entry: Record<string, unknown>) => void;
   transport?: Transport;
@@ -52,6 +57,8 @@ export interface ClientHandle {
     receiver: string,
     text: string,
   ) => Promise<WechatSendResult>;
+  /** 发一张本机图片。 */
+  sendImage: (receiver: string, file: string) => Promise<WechatSendResult>;
   /** 通过或拒绝一个好友请求。 */
   respondFriendRequest: (flag: string, approve: boolean, remark?: string) => Promise<WechatSendResult>;
 }
@@ -132,6 +139,15 @@ export function connect(options: ClientOptions): ClientHandle {
       if (request !== null) {
         void Promise.resolve(options.onFriendRequest?.(request)).catch((error: unknown) => {
           log({ event: "wechat-friend-handler-failed", error: String(error).slice(0, 200) });
+        });
+      }
+      return;
+    }
+    if (frame.type === "history") {
+      const history = parseHistory(frame.data);
+      if (history !== null && history.messages.length > 0) {
+        void Promise.resolve(options.onHistory?.(history)).catch((error: unknown) => {
+          log({ event: "wechat-history-handler-failed", error: String(error).slice(0, 200) });
         });
       }
       return;
@@ -228,6 +244,27 @@ export function connect(options: ClientOptions): ClientHandle {
         pending.set(requestId, { resolve, timer });
         try {
           socket.send(JSON.stringify(buildSend(kind, receiver, text, requestId)));
+        } catch (error) {
+          pending.delete(requestId);
+          clearTimeout(timer);
+          resolve({ ok: false, reason: String(error).slice(0, 120) });
+        }
+      }),
+    sendImage: (receiver, file) =>
+      new Promise<WechatSendResult>((resolve) => {
+        if (!status.connected || socket === null) {
+          resolve({ ok: false, reason: "微信没连着" });
+          return;
+        }
+        const requestId = "wxi-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+        const timer = setTimeout(() => {
+          pending.delete(requestId);
+          resolve({ ok: false, reason: "微信没回应" });
+        }, ackTimeout);
+        timer.unref?.();
+        pending.set(requestId, { resolve, timer });
+        try {
+          socket.send(JSON.stringify(buildSendImage(receiver, file, requestId)));
         } catch (error) {
           pending.delete(requestId);
           clearTimeout(timer);
