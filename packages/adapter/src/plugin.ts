@@ -6923,6 +6923,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
 
 
+  /** 急停中：她不跳、不回、不主动。**这是父亲的手刹。** */
+  const halted = async (): Promise<boolean> => {
+    try {
+      return (await readStop(nodeFileSystem, homeDir)).stopped;
+    } catch {
+      return false;
+    }
+  };
+
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
@@ -7540,15 +7549,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    *
    * 说什么也由她自己定——我们只把"你有件事"告诉她。
    */
-  /** 急停中：她不跳、不回、不主动。**这是父亲的手刹。** */
-  const halted = async (): Promise<boolean> => {
-    try {
-      return (await readStop(nodeFileSystem, homeDir)).stopped;
-    } catch {
-      return false;
-    }
-  };
-
   /**
    * 补历史：她不在的时候，爸说过的话。
    *
