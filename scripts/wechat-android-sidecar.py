@@ -34,6 +34,9 @@ POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
 DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
 # 0 = 不抢手机：用户退出聊天/微信时不自动点回去；1 = 强制保持目标聊天页
 FORCE_TARGET = os.environ.get("WECHAT_FORCE_TARGET", "0") == "1"
+# 1 = 会话列表有未读时自动打开并投递（多人私聊）；0 = 只看当前聊天
+MULTI_CHAT = os.environ.get("WECHAT_MULTI_CHAT", "1") == "1"
+SKIP_CHAT_NAMES = {"订阅号消息", "腾讯新闻", "微信团队", "文件传输助手"}
 
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
@@ -145,36 +148,65 @@ def _back_to_list() -> None:
         time.sleep(0.5)
 
 
-def ensure_target_chat() -> bool:
+def _chat_rows() -> list[dict[str, Any]]:
+    """读会话列表：名字 / 摘要 / 是否未读 / 行坐标。"""
+    root = ET.fromstring(d().dump_hierarchy())
+    rows: list[dict[str, Any]] = []
+    for node in root.iter("node"):
+        rid = node.get("resource-id") or ""
+        if not rid.endswith("cj1") or node.get("clickable") != "true":
+            continue
+        name = ""
+        summary = ""
+        unread = False
+        for child in node.iter():
+            crid = child.get("resource-id") or ""
+            text = (child.get("text") or "").strip()
+            if crid.endswith("kbq") and text:
+                name = text
+            elif crid.endswith("ht5") and text:
+                summary = text
+            elif crid.endswith("a_h") or crid.endswith("osw"):
+                unread = True
+        if name == "":
+            continue
+        rows.append({"name": name, "summary": summary, "unread": unread,
+                     "bounds": _bounds(node)})
+    return rows
+
+
+def _click_bounds(bounds: tuple[int, int, int, int]) -> None:
+    left, top, right, bottom = bounds
+    d().click((left + right) // 2, (top + bottom) // 2)
+
+
+def _open_chat(name: str) -> bool:
     _foreground()
-    snap = _snapshot()
-    if snap["title"] == TARGET_NAME:
+    if _snapshot()["title"] == name:
         return True
-    # 先回会话列表，再点目标
     _back_to_list()
     for _ in range(3):
-        if d()(text=TARGET_NAME).exists:
-            d()(text=TARGET_NAME).click()
+        rows = _chat_rows()
+        row = next((r for r in rows if r["name"] == name), None)
+        if row is None:
+            row = next((r for r in rows if name in r["name"] or r["name"] in name), None)
+        if row is not None:
+            _click_bounds(row["bounds"])
             time.sleep(0.8)
-            if _snapshot()["title"] == TARGET_NAME:
+            if _snapshot()["title"] == name:
                 return True
-        # 可能不在微信页：点底部“微信”tab
-        try:
-            d()(text="微信").click()
-            time.sleep(0.5)
-        except Exception:
-            pass
         time.sleep(0.5)
     return False
+
+
+def ensure_target_chat() -> bool:
+    return _open_chat(TARGET_NAME)
 
 
 def send_text(receiver: str, text: str) -> tuple[bool, str]:
     with send_lock:
         target = TARGET_NAME if receiver in (TARGET_WXID, TARGET_NAME) else receiver
-        # 只支持当前主目标；其他名字先按显示名找人
-        if target != TARGET_NAME:
-            return False, "unsupported_target"
-        if not ensure_target_chat():
+        if not _open_chat(target):
             return False, "chat_not_found"
         try:
             box = d()(resourceId="com.tencent.mm:id/bkk")
@@ -210,9 +242,48 @@ def _sender_wxid(name: str) -> str:
     return TARGET_WXID if name == TARGET_NAME else name
 
 
+def _emit(chat_name: str, text: str) -> None:
+    frame = {
+        "type": "message",
+        "data": {
+            "id": f"android-{int(time.time() * 1000)}",
+            "kind": "private",
+            "sender": TARGET_WXID if chat_name == TARGET_NAME else chat_name,
+            "senderName": chat_name,
+            "content": text,
+            "mentionedSelf": False,
+            "roomId": None,
+            "replyToId": None,
+            "ts": int(time.time() * 1000),
+            "images": [],
+        },
+    }
+    broadcast(frame)
+    log("message", sender=chat_name, chars=len(text))
+
+
 def monitor() -> None:
-    baseline: tuple[str, ...] = ()
-    initialized = False
+    baselines: dict[str, tuple[str, ...]] = {}
+
+    def handle(chat_name: str, incoming: list[str], initial_unread: bool = False) -> None:
+        current = tuple(incoming)
+        previous = baselines.get(chat_name)
+        baselines[chat_name] = current
+        if previous is None:
+            if not initial_unread or not current:
+                log("baseline", chat=chat_name, count=len(current))
+                return
+            new = [current[-1]]
+        elif current[: len(previous)] == previous:
+            new = list(current[len(previous):])
+        elif current and previous and current[-1] == previous[-1]:
+            new = []
+        else:
+            # 列表被清空、滚动或切换会话：重启基线，不重放旧消息
+            new = []
+        for text in new:
+            _emit(chat_name, text)
+
     while True:
         try:
             if FORCE_TARGET:
@@ -221,49 +292,33 @@ def monitor() -> None:
                     time.sleep(2.0)
                     continue
                 snap = _snapshot()
-            else:
-                # 被动模式：用户退出微信/聊天后不自动点回去
-                cur = d().app_current()
-                if cur.get("package") != "com.tencent.mm":
-                    time.sleep(POLL_SEC)
-                    continue
-                snap = _snapshot()
-                if snap["title"] != TARGET_NAME:
-                    time.sleep(POLL_SEC)
-                    continue
-            incoming = tuple(snap["incoming"])
-            if not initialized:
-                baseline = incoming
-                initialized = True
-                log("monitor-baseline", count=len(incoming))
+                if snap["title"] != "":
+                    handle(snap["title"], snap["incoming"])
                 time.sleep(POLL_SEC)
                 continue
-            if incoming[: len(baseline)] == baseline:
-                new = incoming[len(baseline) :]
-            elif incoming and baseline and incoming[-1] == baseline[-1]:
-                new = ()
-            else:
-                # 列表被清空/滚动/切换，重建基线，不重放旧消息
-                new = ()
-            baseline = incoming
-            for text in new:
-                frame = {
-                    "type": "message",
-                    "data": {
-                        "id": f"android-{int(time.time() * 1000)}",
-                        "kind": "private",
-                        "sender": _sender_wxid(TARGET_NAME),
-                        "senderName": TARGET_NAME,
-                        "content": text,
-                        "mentionedSelf": False,
-                        "roomId": None,
-                        "replyToId": None,
-                        "ts": int(time.time() * 1000),
-                        "images": [],
-                    },
-                }
-                broadcast(frame)
-                log("message", sender=TARGET_NAME, chars=len(text))
+
+            cur = d().app_current()
+            if cur.get("package") != "com.tencent.mm":
+                time.sleep(POLL_SEC)
+                continue
+            snap = _snapshot()
+            if snap["title"] != "":
+                handle(snap["title"], snap["incoming"])
+            elif MULTI_CHAT:
+                rows = _chat_rows()
+                unread = [
+                    r for r in rows
+                    if r["unread"]
+                    and r["name"] not in SKIP_CHAT_NAMES
+                    and "(" not in r["name"] and "（" not in r["name"]
+                ]
+                if unread:
+                    row = unread[0]
+                    _click_bounds(row["bounds"])
+                    time.sleep(0.8)
+                    opened = _snapshot()
+                    if opened["title"] == row["name"]:
+                        handle(row["name"], opened["incoming"], initial_unread=True)
             time.sleep(POLL_SEC)
         except Exception as exc:
             log("monitor-error", error=str(exc)[:160])
