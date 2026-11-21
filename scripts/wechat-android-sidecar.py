@@ -32,6 +32,8 @@ TARGET_WXID = os.environ.get("WECHAT_TARGET_WXID", "wxid_demo_1")
 ADB_KEYBOARD = "com.github.uiautomator/.AdbKeyboard"
 POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
 DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
+# 0 = 不抢手机：用户退出聊天/微信时不自动点回去；1 = 强制保持目标聊天页
+FORCE_TARGET = os.environ.get("WECHAT_FORCE_TARGET", "0") == "1"
 
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
@@ -213,11 +215,22 @@ def monitor() -> None:
     initialized = False
     while True:
         try:
-            _foreground()
-            if not ensure_target_chat():
-                time.sleep(2.0)
-                continue
-            snap = _snapshot()
+            if FORCE_TARGET:
+                _foreground()
+                if not ensure_target_chat():
+                    time.sleep(2.0)
+                    continue
+                snap = _snapshot()
+            else:
+                # 被动模式：用户退出微信/聊天后不自动点回去
+                cur = d().app_current()
+                if cur.get("package") != "com.tencent.mm":
+                    time.sleep(POLL_SEC)
+                    continue
+                snap = _snapshot()
+                if snap["title"] != TARGET_NAME:
+                    time.sleep(POLL_SEC)
+                    continue
             incoming = tuple(snap["incoming"])
             if not initialized:
                 baseline = incoming
