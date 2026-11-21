@@ -17,7 +17,7 @@
  */
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT, extractReport } from "@daughter/core";
+import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
 import type { RewriteOutcome } from "./rewrite.js";
 import {
   addPrinciples,
@@ -47,6 +47,7 @@ import {
   setPreferredName,
   setGender,
   markReported,
+  readCommitments,
   type Entity,
 } from "@daughter/home";
 import {
@@ -190,15 +191,6 @@ function stripLegacyTags(text: string): string {
     .replace(/<[^<>\n]{1,40}\/?>/g, " ")
     .replace(/[ \t]+/g, " ")
     .trim();
-}
-
-/** 从要发出去的话里认出 <交差>，把欠着的事真正销掉。 */
-async function consumeReportMarkers(homeDir: string, text: string): Promise<string> {
-  const extracted = extractReport(text);
-  for (const item of extracted.reported) {
-    await markReported(nodeFileSystem, homeDir, item).catch(() => undefined);
-  }
-  return extracted.reply;
 }
 
 /** 语义检索：BM25 + 向量融合（有 embedding 配置才算，没有就跳过）。 */
@@ -1257,6 +1249,40 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
+      name: "finish_commitment",
+      description:
+        "把一件已经做完、或者不用再做的事从欠着清单里销掉。做完了先跟爸说，再调用这个。",
+      parameters: {
+        what: {
+          type: "string",
+          required: true,
+          description: "哪件事：抄欠着清单里的原句，或者写一句能对上的关键词",
+        },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const what = String(args.what ?? "").trim();
+        if (what === "") return { text: "没有说要销哪件事。" };
+        const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
+        const pending = list.filter((item) => item.doneAt === undefined);
+        if (pending.length === 0) return { text: "现在没有欠着的事。" };
+        const target =
+          pending.find((item) => item.what === what) ??
+          pending.find((item) => item.what.includes(what) || what.includes(item.what));
+        if (target === undefined) {
+          return {
+            text: "没找到对得上的欠着的事。现在欠着：" + pending.map((item) => item.what).join("、"),
+          };
+        }
+        const ok = await markReported(nodeFileSystem, homeDir, target.what).catch(() => false);
+        extras.logTool?.("commitment-finished", { what: target.what, ok });
+        return { text: ok ? "销掉了：" + target.what : "没销掉，清单可能刚被改过。" };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
       name: "look_bili",
       description:
         "看 B站：传 首页 / 热榜 看列表；传标题、序号或 BV 号看一条视频的详情（简介、字幕开头）。",
@@ -1418,7 +1444,7 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const textArg = String(args.text ?? "").trim().slice(0, 2000);
           // 旧标签（<记下>…</记下> 之类）不该出现在发出去的话里
-          const text = stripLegacyTags(await consumeReportMarkers(homeDir, textArg)).trim();
+          const text = stripLegacyTags(textArg).trim();
           if (text === "") return { text: "没有要发的话。" };
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
@@ -1474,9 +1500,7 @@ export async function registerHerTools(
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
-          const text = stripLegacyTags(
-            await consumeReportMarkers(homeDir, String(args.text ?? "").trim()),
-          ).slice(0, 2000);
+          const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2000);
           if (text === "") return { text: "没有要发的话。" };
           const to = String(args.to ?? "").trim();
           let rewrite: RewriteOutcome | null = null;
