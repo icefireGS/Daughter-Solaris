@@ -173,7 +173,7 @@ def _chat_rows() -> list[dict[str, Any]]:
                 name = text
             elif crid.endswith("ht5") and text:
                 summary = text
-            elif crid.endswith("a_h") or crid.endswith("osw"):
+            elif crid.endswith("a_h") or crid.endswith("osw") or crid.endswith("o_u"):
                 unread = True
         if name == "":
             continue
