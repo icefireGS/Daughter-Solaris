@@ -7806,6 +7806,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     wechatHandle = connectWechat({
       url: wx.url,
       ...(wx.token === undefined ? {} : { token: wx.token }),
+      // 手机 UI 自动化一次发送可能超过 20 秒；太短会被她的重试打成两条
+      ackTimeoutMs: 120_000,
       onLog: (entry) => appendLog(homeDir, "wechat.ndjson", entry),
       onStatus: (status) => {
         appendLog(homeDir, "host.ndjson", {

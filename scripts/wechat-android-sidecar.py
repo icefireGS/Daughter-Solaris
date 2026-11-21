@@ -50,6 +50,7 @@ send_lock = threading.Lock()
 log_lock = threading.Lock()
 pending_friend_rows: dict[str, dict[str, Any]] = {}
 seen_friend_signatures: set[str] = set()
+recent_sends: dict[tuple[str, str], float] = {}
 
 
 def log(event: str, **extra: Any) -> None:
@@ -212,6 +213,14 @@ def ensure_target_chat() -> bool:
 
 def send_text(receiver: str, text: str) -> tuple[bool, str]:
     with send_lock:
+        now = time.time()
+        for key, at in list(recent_sends.items()):
+            if now - at > 120:
+                recent_sends.pop(key, None)
+        key = (receiver, text.strip())
+        if key in recent_sends:
+            log("send-duplicate-suppressed", receiver=receiver, chars=len(text))
+            return True, "duplicate_suppressed"
         target = TARGET_NAME if receiver in (TARGET_WXID, TARGET_NAME) else receiver
         if not _open_chat(target):
             return False, "chat_not_found"
@@ -236,12 +245,15 @@ def send_text(receiver: str, text: str) -> tuple[bool, str]:
             while time.time() < deadline:
                 snap = _snapshot()
                 if any(text in item or item in text for item in snap["outgoing"][-4:]):
+                    recent_sends[key] = time.time()
                     _auto_return_to_list()
                     return True, "sent"
                 if snap["hasInput"] and snap["inputText"].strip() == "":
+                    recent_sends[key] = time.time()
                     _auto_return_to_list()
                     return True, "sent"
                 time.sleep(0.35)
+            recent_sends[key] = time.time()
             _auto_return_to_list()
             return False, "unverified"
         except Exception as exc:

@@ -26847,6 +26847,8 @@ ${quietSituation()}` : proactiveSituation(need),
     wechatHandle = connect2({
       url: wx.url,
       ...wx.token === void 0 ? {} : { token: wx.token },
+      // 手机 UI 自动化一次发送可能超过 20 秒；太短会被她的重试打成两条
+      ackTimeoutMs: 12e4,
       onLog: (entry) => appendLog(homeDir, "wechat.ndjson", entry),
       onStatus: (status) => {
         appendLog(homeDir, "host.ndjson", {
