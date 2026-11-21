@@ -494,7 +494,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     string,
     WechatFriendRequest & { at: number }
   >();
-  const pendingWechat: Array<{ text: string; at: number; seq?: number }> = [];
+  const pendingWechat: Array<{
+    text: string;
+    at: number;
+    seq?: number;
+    sender?: string;
+    senderName?: string;
+  }> = [];
   /** 私聊入站序号：异步评估会让先到的消息后 push，用它稳住顺序。 */
   let privateInboundSeq = 0;
   /** 待投队列落盘：插件重载/宿主重启后还能补投。 */
@@ -525,6 +531,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         userId?: string;
         seq?: number;
         sleepHeld?: boolean;
+        sender?: string;
+        senderName?: string;
         images?: Array<{ url: string; file?: string }>;
       }>,
     ): number => {
@@ -538,6 +546,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           userId?: unknown;
           seq?: unknown;
           sleepHeld?: unknown;
+          sender?: unknown;
+          senderName?: unknown;
           images?: unknown;
         };
         if (typeof row.text !== "string" || typeof row.at !== "number") continue;
@@ -559,6 +569,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ...(typeof row.userId === "string" ? { userId: row.userId } : {}),
           ...(typeof row.seq === "number" ? { seq: row.seq } : {}),
           ...(row.sleepHeld === true ? { sleepHeld: true } : {}),
+          ...(typeof row.sender === "string" ? { sender: row.sender } : {}),
+          ...(typeof row.senderName === "string" ? { senderName: row.senderName } : {}),
           ...(images.length > 0 ? { images } : {}),
         });
         count += 1;
@@ -1100,22 +1112,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       return;
     }
+    const grouped = new Map<string, typeof items>();
     for (const item of items) {
-      const heldMinutes = Math.round((Date.now() - item.at) / 60_000);
+      const key = item.sender ?? "";
+      const bucket = grouped.get(key);
+      if (bucket === undefined) grouped.set(key, [item]);
+      else bucket.push(item);
+    }
+    for (const group of grouped.values()) {
+      const first = group[0];
+      if (first === undefined) continue;
+      const heldMinutes = Math.round((Date.now() - first.at) / 60_000);
+      const mergedText = group.map((item) => item.text).join("\n\n");
       const text =
         heldMinutes >= 2
-          ? item.text + "\n（发送时间：" + sentAtLabel(item.at) + "）"
-          : item.text;
+          ? mergedText + "\n（发送时间：" + sentAtLabel(first.at) + "）"
+          : mergedText;
       target.followup({
         id: `wx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
         content: [{ type: "text", text }],
         source: { kind: "user" },
       });
+      if (first.sender !== undefined && first.sender !== "") {
+        lastWechatThread = {
+          sender: first.sender,
+          senderName: first.senderName ?? first.sender,
+        };
+      }
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "wechat-delivered",
+        sender: first.sender ?? "",
         chars: text.length,
+        mergedCount: group.length,
         heldMinutes,
       });
     }
@@ -1157,6 +1187,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     unboundNote: string;
     firstAt: number;
     firstSeq: number;
+    context?: AppraisalContext;
   }
   const qqPrivateBuffers = new Map<string, QqPrivateBuffer>();
   const wechatPrivateBuffers = new Map<string, WechatPrivateBuffer>();
@@ -1250,10 +1281,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     clearTimeout(buf.timer);
     buf.texts.sort((a, b) => a.seq - b.seq);
     const quoted = buf.texts.map((item) => `（微信上${buf.senderName}说：${item.text}）`).join("\n");
+    if (buf.context !== undefined) {
+      await appraiseContext({
+        ...buf.context,
+        text: buf.texts.map((item) => item.text).join("\n"),
+      }).catch(() => null);
+    }
     pendingWechat.push({
       text: quoted + buf.unboundNote + "\n（要回，就用 wechat_reply 把话发到微信。）",
       at: buf.firstAt,
       seq: buf.firstSeq,
+      sender: buf.sender,
+      senderName: buf.senderName,
     });
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
@@ -1272,6 +1311,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     text: string,
     unboundNote: string,
     seq: number,
+    context: AppraisalContext,
   ): void => {
     let buf = wechatPrivateBuffers.get(sender);
     if (buf === undefined) {
@@ -1283,12 +1323,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         unboundNote,
         firstAt: Date.now(),
         firstSeq: seq,
+        context,
       };
       wechatPrivateBuffers.set(sender, buf);
     }
     buf.senderName = senderName;
     buf.texts.push({ seq, text });
     if (unboundNote !== "") buf.unboundNote = unboundNote;
+    buf.context = context;
     clearTimeout(buf.timer);
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
@@ -7927,7 +7969,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : "\n（wxid：" +
               message.sender +
               "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
-        bufferWechatPrivate(message.sender, name, message.text, unboundNote, inboundSeq);
+        const wechatThread = "wechat:" + message.sender;
+        const prior = priorOf(wechatThread, 4);
+        const context: AppraisalContext = {
+          channel: "微信私聊",
+          speaker: name,
+          text: message.text,
+          prior,
+          addressed: true,
+          gapMinutes: gapOf(prior),
+          images: [],
+          imageFiles: [],
+        };
+        bufferWechatPrivate(message.sender, name, message.text, unboundNote, inboundSeq, context);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "wechat-inbound",
