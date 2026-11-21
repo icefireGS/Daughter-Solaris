@@ -1591,27 +1591,54 @@ export async function registerHerTools(
               };
             }
             try {
-              // 优先原始 URL：本地文件有时是 QQ 的静态缩略图，会吞掉动图帧
-              let base64: string | null = null;
-              let source = "";
+              // 优先原始 URL；但如果是动图，URL/本地文件谁保留动画就用谁
+              const isAnimated = (bytes: Buffer): boolean => {
+                if (bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a") {
+                  let frames = 0;
+                  for (let i = 13; i < bytes.length - 1; i += 1) {
+                    if (bytes[i] === 0x2c && bytes[i + 1] === 0xf9) frames += 1;
+                  }
+                  return frames > 1;
+                }
+                return (
+                  bytes.subarray(0, 4).toString() === "RIFF" &&
+                  bytes.subarray(8, 12).toString() === "WEBP" &&
+                  bytes.subarray(12, 16).toString() === "VP8X" &&
+                  (bytes[20]! & 0x02) !== 0
+                );
+              };
+              let urlBytes: Buffer | null = null;
               if (url !== null) {
                 try {
                   const response = await fetch(url as string);
-                  if (response.ok) {
-                    base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
-                    source = "url";
-                  }
+                  if (response.ok) urlBytes = Buffer.from(await response.arrayBuffer());
                 } catch {
-                  // URL 下载失败再退回本地文件
+                  urlBytes = null;
                 }
               }
-              if (base64 === null) {
-                if (localFile === null) return { text: "图没下载下来。" };
-                base64 = Buffer.from(await readFile(localFile)).toString("base64");
-                source = "local";
+              let localBytes: Buffer | null = null;
+              if (localFile !== null) {
+                try {
+                  localBytes = await readFile(localFile);
+                } catch {
+                  localBytes = null;
+                }
               }
-              const file = await saveSticker(name, base64);
-              extras.logTool?.("save-sticker-ok", { name, file, bytes: base64.length, source });
+              let chosen: Buffer | null = null;
+              let source = "";
+              if (urlBytes !== null && isAnimated(urlBytes)) {
+                chosen = urlBytes;
+                source = "url-animated";
+              } else if (localBytes !== null && isAnimated(localBytes)) {
+                chosen = localBytes;
+                source = "local-animated";
+              } else {
+                chosen = urlBytes ?? localBytes;
+                source = urlBytes !== null ? "url" : "local";
+              }
+              if (chosen === null) return { text: "图没下载下来。" };
+              const file = await saveSticker(name, chosen.toString("base64"));
+              extras.logTool?.("save-sticker-ok", { name, file, bytes: chosen.length, source });
               extras.onActionOutcome?.("save_sticker", "ok", { name });
               return { text: `存好了：${file}` };
             } catch (error) {
