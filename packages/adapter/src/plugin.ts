@@ -1621,6 +1621,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
   const recentImages: Array<{ url: string; thread: string; label: string; token?: string; at: number; file?: string }> = [];
+  /** 最近收到的图落盘：插件重载后 save_sticker 还能找到上一张。 */
+  const recentImagesFile = joinPath(homeDir, "memory", "recent-images.json");
+  try {
+    const raw = JSON.parse(readFileSync(recentImagesFile, "utf8")) as unknown;
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (typeof item !== "object" || item === null) continue;
+        const row = item as {
+          url?: unknown;
+          thread?: unknown;
+          label?: unknown;
+          token?: unknown;
+          at?: unknown;
+          file?: unknown;
+        };
+        if (typeof row.url !== "string" || row.url === "") continue;
+        if (typeof row.thread !== "string" || typeof row.label !== "string") continue;
+        recentImages.push({
+          url: row.url,
+          thread: row.thread,
+          label: row.label,
+          ...(typeof row.token === "string" ? { token: row.token } : {}),
+          at: typeof row.at === "number" ? row.at : Date.now(),
+          ...(typeof row.file === "string" && row.file !== "" ? { file: row.file } : {}),
+        });
+      }
+      if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+    }
+  } catch {
+    // 没有落盘或文件坏了：从空开始
+  }
+  const persistRecentImages = (): void => {
+    void writeFile(recentImagesFile, JSON.stringify(recentImages.slice(-30)), "utf8").catch(() => undefined);
+  };
 
   /** 最近一张图的发件人标签。 */
   /** 群的可读标签：有群名用群名，没有用群号。 */
@@ -5992,6 +6026,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           });
         }
         if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+        persistRecentImages();
 
         const groups = allowedGroups;
         const groupOpen = qqConfig.allowAllGroups === true;
