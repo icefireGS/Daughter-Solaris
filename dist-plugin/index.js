@@ -25689,10 +25689,11 @@ function apply2(ctx, config = {}) {
           const result2 = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
           if (!result2.ok) return "\u6CA1\u5904\u7406\u6210\uFF08" + (result2.reason ?? "\u5FAE\u4FE1\u6CA1\u56DE\u5E94") + "\uFF09\u3002";
           if (approve) {
+            const comment = latestWx.comment.trim();
             const wanted = [latestWx.nickname, latestWx.userId].map((value) => (value ?? "").trim()).filter((value) => value !== "");
             const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
             const known = entities.find(
-              (entity) => entity.id !== "entity:self" && (wanted.includes(entity.preferred ?? "") || wanted.some((value) => entity.names.includes(value)) || (entity.accounts ?? []).some(
+              (entity) => entity.id !== "entity:self" && (wanted.includes(entity.preferred ?? "") || wanted.some((value) => entity.names.includes(value)) || comment !== "" && entity.names.some((value) => value.length >= 2 && comment.includes(value)) || (entity.accounts ?? []).some(
                 (account) => (account.nickname ?? "").trim() !== "" && wanted.includes((account.nickname ?? "").trim())
               ))
             );

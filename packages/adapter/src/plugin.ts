@@ -6441,6 +6441,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (approve) {
             // 微信请求里只有显示名/昵称。她已经认识的人（比如姑姑）要把
             // 微信账号挂回同一个人，不能新建一个“姑姑二号”。
+            const comment = latestWx.comment.trim();
             const wanted = [latestWx.nickname, latestWx.userId]
               .map((value) => (value ?? "").trim())
               .filter((value) => value !== "");
@@ -6450,6 +6451,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 entity.id !== "entity:self" &&
                 (wanted.includes(entity.preferred ?? "") ||
                   wanted.some((value) => entity.names.includes(value)) ||
+                  (comment !== "" &&
+                    entity.names.some((value) => value.length >= 2 && comment.includes(value))) ||
                   (entity.accounts ?? []).some(
                     (account) =>
                       (account.nickname ?? "").trim() !== "" &&
