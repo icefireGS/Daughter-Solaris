@@ -7911,7 +7911,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   (entity.preferred === display ||
                     entity.names.includes(display) ||
                     (entity.accounts ?? []).some(
-                      (account) => (account.nickname ?? "").trim() === display,
+                      (account) =>
+                        (account.platform === "wechat" && account.id === message.sender) ||
+                        (account.nickname ?? "").trim() === display,
                     )),
               );
         const bound = who.role !== "stranger" || knownEntity !== undefined;

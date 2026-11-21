@@ -32,6 +32,9 @@ $targetName = [char]0x7238
 $env:WECHAT_TARGET_NAME = [string]$targetName
 $env:WECHAT_TARGET_WXID = "wxid_demo_1"
 $env:WECHAT_FORCE_TARGET = "0"
+# PC 微信数据库收消息；手机只负责发送和好友审批
+$env:WECHAT_DB_RECEIVE = "1"
+$env:WECHAT_UI_MONITOR = "0"
 # 好友审批功能先暂停轮询，避免把手机留在通讯录/好友页；恢复时改成 20
 $env:WECHAT_FRIEND_POLL = "0"
 

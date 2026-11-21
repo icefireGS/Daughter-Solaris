@@ -32,6 +32,9 @@ TARGET_WXID = os.environ.get("WECHAT_TARGET_WXID", "wxid_demo_1")
 ADB_KEYBOARD = "com.github.uiautomator/.AdbKeyboard"
 POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
 DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
+# PC 微信数据库收消息；手机只负责发送和好友审批
+DB_RECEIVE = os.environ.get("WECHAT_DB_RECEIVE", "1") == "1"
+UI_MONITOR = os.environ.get("WECHAT_UI_MONITOR", "0") == "1"
 # 0 = 不抢手机：用户退出聊天/微信时不自动点回去；1 = 强制保持目标聊天页
 FORCE_TARGET = os.environ.get("WECHAT_FORCE_TARGET", "0") == "1"
 # 1 = 处理完一个会话后自动回微信主界面，继续扫其他红点
@@ -47,6 +50,10 @@ FRIEND_HEADER_TEXTS = {"近三天", "昨天", "今天", "朋友推荐", "新的�
 clients: set[ServerConnection] = set()
 loop: asyncio.AbstractEventLoop | None = None
 device: u2.Device | None = None
+db: Any = None
+db_listener: Any = None
+db_start_ts = 0.0
+db_seen: set[str] = set()
 send_lock = threading.Lock()
 log_lock = threading.Lock()
 pending_friend_rows: dict[str, dict[str, Any]] = {}
@@ -243,7 +250,7 @@ def send_text(receiver: str, text: str) -> tuple[bool, str]:
         if key in recent_sends:
             log("send-duplicate-suppressed", receiver=receiver, chars=len(text))
             return True, "duplicate_suppressed"
-        target = TARGET_NAME if receiver in (TARGET_WXID, TARGET_NAME) else receiver
+        target = TARGET_NAME if receiver in (TARGET_WXID, TARGET_NAME) else _resolve_send_name(receiver)
         if not _open_chat(target):
             return False, "chat_not_found"
         try:
@@ -499,28 +506,123 @@ def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, st
         return True, "ok"
 
 
-def _emit(chat_name: str, text: str) -> None:
+def emit_message(
+    sender: str,
+    sender_name: str,
+    text: str,
+    *,
+    kind: str = "private",
+    room_id: str | None = None,
+    message_id: str | None = None,
+    ts: int | None = None,
+    images: list[str] | None = None,
+) -> None:
     frame = {
         "type": "message",
         "data": {
-            "id": f"android-{int(time.time() * 1000)}",
-            "kind": "private",
-            "sender": TARGET_WXID if chat_name == TARGET_NAME else chat_name,
-            "senderName": chat_name,
+            "id": message_id or f"wx-{int(time.time() * 1000)}",
+            "kind": kind,
+            "sender": sender,
+            "senderName": sender_name,
             "content": text,
             "mentionedSelf": False,
-            "roomId": None,
+            "roomId": room_id,
             "replyToId": None,
-            "ts": int(time.time() * 1000),
-            "images": [],
+            "ts": ts or int(time.time() * 1000),
+            "images": images or [],
         },
     }
     if clients:
         broadcast(frame)
     else:
         pending_message_frames.append(frame)
-        log("message-queued", sender=chat_name, chars=len(text))
-    log("message", sender=chat_name, chars=len(text))
+        log("message-queued", sender=sender, chars=len(text))
+    log("message", sender=sender, senderName=sender_name, kind=kind, chars=len(text))
+
+
+def _emit(chat_name: str, text: str) -> None:
+    emit_message(
+        TARGET_WXID if chat_name == TARGET_NAME else chat_name,
+        chat_name,
+        text,
+    )
+
+
+def _db_display_name(username: str) -> str:
+    try:
+        return str(db.get_nickname(username) or username)
+    except Exception:
+        return username
+
+
+def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
+    username = str(message.get("username", "") or "")
+    if username == "":
+        return
+    kind = "group" if username.endswith("@chatroom") else "private"
+    if kind == "group":
+        # 群聊等插件支持 group 后再开；先不把群消息误当私聊投递
+        log("db-group-skipped", room=username)
+        return
+    sender = str(message.get("sender_username", "") or "") or username
+    try:
+        self_id = str(db.wxid)
+    except Exception:
+        self_id = SELF_ID
+    if sender in (self_id, ""):
+        return
+    content = str(message.get("content", "") or "").strip()
+    if content == "":
+        return
+    msg_type = str(message.get("type", "") or "")
+    ts_raw = float(message.get("create_time", 0) or 0)
+    # Listener 启动时会回放历史；只收启动之后的新消息
+    if db_start_ts > 0 and ts_raw > 0 and ts_raw < db_start_ts - 5:
+        return
+    if msg_type not in ("文本", "Text"):
+        return
+    key = f"{username}:{message.get('local_id', '')}"
+    if key in db_seen:
+        return
+    db_seen.add(key)
+    if len(db_seen) > 5000:
+        db_seen.clear()
+    emit_message(
+        sender,
+        _db_display_name(sender),
+        content,
+        kind="private",
+        message_id="db:private:" + key,
+        ts=int(ts_raw * 1000) if ts_raw > 0 else int(time.time() * 1000),
+    )
+
+
+def start_db_listener() -> None:
+    global db, db_listener, db_start_ts
+    from wechatauto.db import Listener, WeChatDB
+
+    db = WeChatDB()
+    db_start_ts = time.time()
+    info = db.get_self_info()
+    log("db-login", selfId=info.get("username"), name=info.get("nick_name"))
+    db_listener = Listener(db, interval=0.8)
+    db_listener.add_all(_on_db_message, discover=True)
+    db_listener.start()
+    log("db-listener-started")
+
+
+def _resolve_send_name(receiver: str) -> str:
+    """插件传 wxid/群 id；手机 UI 需要显示名。"""
+    if receiver in ("filehelper", "文件传输助手"):
+        return "文件传输助手"
+    try:
+        if db is not None:
+            if receiver.endswith("@chatroom"):
+                return str(db.group_id_to_name(receiver) or receiver)
+            return str(db.get_nickname(receiver) or receiver)
+    except Exception:
+        pass
+    return receiver
 
 
 def monitor() -> None:
@@ -691,7 +793,16 @@ async def main() -> None:
         device.shell("settings put global stay_on_while_plugged_in 3")
     except Exception as exc:
         log("android-prepare-warn", error=str(exc)[:160])
-    threading.Thread(target=monitor, daemon=True, name="wx-monitor").start()
+    if DB_RECEIVE:
+        try:
+            start_db_listener()
+        except Exception as exc:
+            log("db-listener-failed", error=str(exc)[:200])
+            if not UI_MONITOR:
+                log("db-listener-no-ui-fallback")
+    if UI_MONITOR:
+        threading.Thread(target=monitor, daemon=True, name="wx-monitor").start()
+    log("mode", receive="db" if DB_RECEIVE else "ui", ui_monitor=UI_MONITOR)
     async with serve(handler, "127.0.0.1", PORT):
         log("ws-listening", port=PORT, auth=TOKEN != "")
         await asyncio.Future()
