@@ -34,6 +34,8 @@ POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
 DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
 # 0 = 不抢手机：用户退出聊天/微信时不自动点回去；1 = 强制保持目标聊天页
 FORCE_TARGET = os.environ.get("WECHAT_FORCE_TARGET", "0") == "1"
+# 1 = 处理完一个会话后自动回微信主界面，继续扫其他红点
+AUTO_RETURN = os.environ.get("WECHAT_AUTO_RETURN", "1") == "1"
 # 1 = 会话列表有未读时自动打开并投递（多人私聊）；0 = 只看当前聊天
 MULTI_CHAT = os.environ.get("WECHAT_MULTI_CHAT", "1") == "1"
 SKIP_CHAT_NAMES = {"订阅号消息", "腾讯新闻", "微信团队", "文件传输助手"}
@@ -234,10 +236,13 @@ def send_text(receiver: str, text: str) -> tuple[bool, str]:
             while time.time() < deadline:
                 snap = _snapshot()
                 if any(text in item or item in text for item in snap["outgoing"][-4:]):
+                    _auto_return_to_list()
                     return True, "sent"
                 if snap["hasInput"] and snap["inputText"].strip() == "":
+                    _auto_return_to_list()
                     return True, "sent"
                 time.sleep(0.35)
+            _auto_return_to_list()
             return False, "unverified"
         except Exception as exc:
             return False, "error:" + type(exc).__name__
@@ -245,6 +250,12 @@ def send_text(receiver: str, text: str) -> tuple[bool, str]:
 
 def _sender_wxid(name: str) -> str:
     return TARGET_WXID if name == TARGET_NAME else name
+
+
+def _auto_return_to_list() -> None:
+    if AUTO_RETURN:
+        _back_to_list()
+        time.sleep(0.3)
 
 
 def _page_has_title(title: str) -> bool:
@@ -505,6 +516,8 @@ def monitor() -> None:
                     opened = _snapshot()
                     if opened["title"] == row["name"]:
                         handle(row["name"], opened["incoming"], initial_unread=True)
+                        # 读完后回主界面，继续看下一个红点
+                        _auto_return_to_list()
                 elif FRIEND_POLL_SEC > 0 and time.time() - last_friend_check >= FRIEND_POLL_SEC:
                     last_friend_check = time.time()
                     scan_friend_requests()
