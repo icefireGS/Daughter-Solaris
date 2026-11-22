@@ -767,6 +767,12 @@ def scan_history() -> None:
             if content == "":
                 continue
             kind = "group" if username.endswith("@chatroom") else "private"
+            room_name: str | None = None
+            if kind == "group":
+                try:
+                    room_name = str(db.group_id_to_name(username) or username)
+                except Exception:
+                    room_name = username
             messages.append(
                 {
                     "id": f"history:{username}:{row.get('local_id', '')}",
@@ -775,6 +781,7 @@ def scan_history() -> None:
                     "senderName": _db_display_name(sender),
                     "content": content,
                     "roomId": username if kind == "group" else None,
+                    "roomName": room_name,
                     "ts": int(created * 1000),
                 }
             )

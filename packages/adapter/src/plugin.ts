@@ -8351,7 +8351,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       onHistory: async (history: WechatHistory) => {
         const lines = history.messages.slice(-80).map((message) => {
-          const where = message.kind === "group" ? "群「" + (message.roomId ?? "?") + "」" : "";
+          const where =
+            message.kind === "group"
+              ? "群「" + (message.roomName ?? message.roomId ?? "?") + "」"
+              : "";
           const when = isoZoned(new Date(message.ts), "Asia/Shanghai").slice(5, 16);
           return when + " " + where + message.senderName + "：" + message.content.replace(/\n/g, " ").slice(0, 200);
         });

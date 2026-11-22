@@ -60,6 +60,7 @@ export interface WechatHistoryMessage {
   senderName: string;
   content: string;
   roomId: string | null;
+  roomName?: string | null;
   ts: number;
 }
 
@@ -151,6 +152,7 @@ export function parseHistory(raw: unknown): WechatHistory | null {
       senderName: asText(row["senderName"]) || sender,
       content,
       roomId: kind === "group" ? asText(row["roomId"]) || null : null,
+      roomName: kind === "group" ? asText(row["roomName"]) || null : null,
       ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
     });
   }
