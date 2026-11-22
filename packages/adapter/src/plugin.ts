@@ -1422,7 +1422,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ? ""
         : "\n（微信里出现了几个新档案：" +
           newEntities.join("；") +
-          "。是不是认识的人、要不要合并，你自己判断；要合并用 edit_profile(action=merge, ...)，不确定先 lookup_person 查。）") +
+          "。合并用 edit_profile(action=merge, ...)，查资料用 lookup_person。）") +
       (imageNotes.length === 0 ? "" : "\n" + imageNotes.join("\n")) +
       (buf.imagesOff ? "\n（收图关了，群里的图片没有给我。）" : "") +
       (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
@@ -2151,9 +2151,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             name +
             "（" +
             wxid +
-            "）。是不是认识的人、要不要合并，你自己判断；要合并就用 edit_profile(action=merge, who=" +
+            "）。合并用 edit_profile(action=merge, who=" +
             wxid +
-            ", other=名字)，不确定就先 lookup_person 查。）",
+            ", other=名字)；查资料用 lookup_person。）",
         },
       ],
       source: { kind: "user" },
@@ -6341,7 +6341,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ? [
                 "（QQ 群里出现了几个新档案：" +
                   newEntities.join("；") +
-                  "。是不是认识的人、要不要合并，你自己判断；要合并用 edit_profile(action=merge, ...)，不确定先 lookup_person 查。）",
+                  "。合并用 edit_profile(action=merge, ...)，查资料用 lookup_person。）",
               ]
             : []),
           ...(groupHeldMinutes >= 2 ? ["（这些消息的发送时间：" + sentAtLabel(buf.firstAt) + " 起。）"] : []),
