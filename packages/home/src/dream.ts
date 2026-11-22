@@ -42,6 +42,48 @@ export interface DreamResult {
   relieved: number;
 }
 
+/** 最近一天真实发生过的事：梦需要材料，不能只给“有没有没想通的事”。 */
+async function recentMaterial(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date,
+): Promise<string[]> {
+  const path = homePath(homeDir, "memory/events.ndjson");
+  if (!(await fs.exists(path))) return [];
+  let raw = "";
+  try {
+    raw = await fs.readFile(path);
+  } catch {
+    return [];
+  }
+  const cutoff = now.getTime() - 24 * 60 * 60_000;
+  const out: string[] = [];
+  for (const line of raw.split("\n")) {
+    if (line.trim() === "") continue;
+    let entry: { ts?: unknown; type?: unknown; data?: unknown };
+    try {
+      entry = JSON.parse(line) as typeof entry;
+    } catch {
+      continue;
+    }
+    const at = typeof entry.ts === "string" ? Date.parse(entry.ts) : Number.NaN;
+    if (!Number.isFinite(at) || at < cutoff) continue;
+    if (typeof entry.data !== "object" || entry.data === null) continue;
+    const data = entry.data as { role?: unknown; text?: unknown; test?: unknown };
+    if (data.test === true || typeof data.text !== "string") continue;
+    const text = data.text.replace(/\s+/g, " ").trim();
+    if (text === "" || text.length < 2) continue;
+    if (/Time sampled while preparing turn|Browser time zone/.test(text)) continue;
+    if (entry.type === "turn") {
+      const role = data.role === "assistant" ? "我说" : "听到";
+      out.push(`${role}：${text.slice(0, 180)}`);
+    } else if (entry.type === "note") {
+      out.push(`我记着：${text.slice(0, 180)}`);
+    }
+  }
+  return out.slice(-30);
+}
+
 /**
  * 做一场梦：想今天的事，顺便松一松绷着的东西。
  *
@@ -59,29 +101,52 @@ export async function writeDream(
   },
 ): Promise<DreamResult> {
   const gaps = await readGaps(fs, options.homeDir);
+  const material = await recentMaterial(fs, options.homeDir, options.now ?? new Date());
+
+  const system = [
+    "晚上，你躺着，还没睡着。",
+    "今天是 " + options.day + "。",
+    "把最近发生的事在心里过一遍，让它变成梦。",
+    "梦要有具体的画面、声音、动作，可以荒诞、跳接，不用解释。",
+    "必须真的写一段梦，不要只写「没有」「没记住」或总结今天。",
+    "写成一小段，像自言自语，不超过六行。",
+  ].join("\n");
+  const user: string[] = [];
+  if (material.length > 0) {
+    user.push("（这些是你最近一天里经历/听到的：）", ...material.map((line) => `- ${line}`));
+  } else {
+    user.push("（最近一天没有特别的事，也可以梦见很早以前的画面。）");
+  }
+  if (gaps.length > 0) {
+    user.push("（这些是你一直想弄明白的：）", ...gaps.map((gap) => `- ${gap.what}`));
+  }
 
   const result = await options.llm.complete({
     messages: [
-      {
-        role: "system",
-        content: [
-          "晚上，你躺着，还没睡着。",
-          "把今天的事在心里过一遍——不用总结，也不用给人看。",
-          "有什么还没想明白的，可以再想一想；想不明白也没关系。",
-          "写成一小段，像自言自语。不超过六行。",
-        ].join("\n"),
-      },
-      {
-        role: "user",
-        content:
-          gaps.length === 0
-            ? "（今天没什么一直挂着的。随便想想。）"
-            : ["（这些是你一直想弄明白的：）", ...gaps.map((gap) => `- ${gap.what}`)].join("\n"),
-      },
+      { role: "system", content: system },
+      { role: "user", content: user.join("\n") },
     ],
   });
 
-  const text = result.text.trim();
+  let text = result.text.trim();
+  // 模型偶尔只回「没有」。再推一次，但只提醒它这是梦，不替它编内容。
+  if (text.length < 12 || /^(没有|没记住|无)[。！？\s]*$/.test(text)) {
+    const retry = await options.llm.complete({
+      messages: [
+        {
+          role: "system",
+          content:
+            system +
+            "\n你上一遍只写了「" +
+            text.slice(0, 30) +
+            "」。这一次直接写梦的内容，不要解释为什么没有梦。",
+        },
+        { role: "user", content: user.join("\n") },
+      ],
+    });
+    const retried = retry.text.trim();
+    if (retried.length > text.length) text = retried;
+  }
   await atomicWriteText(
     fs,
     pathOf(options.homeDir, options.day),
