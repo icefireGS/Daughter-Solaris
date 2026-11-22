@@ -5629,6 +5629,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       if (!done) {
         resetBoredomIdle();
+        // 睡醒要真的把体力补回来。以前这里只写了日志，没有写 body，
+        // 夜里靠每分钟 +0.32/240 的缓慢恢复，醒来还是半条命。
+        await adjustBody(nodeFileSystem, homeDir, { stamina: 1, fatigue: -1 }, now).catch(() => undefined);
         await writeFile(woke, "1", "utf8").catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
