@@ -1355,14 +1355,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     buf.timer.unref?.();
   };
 
-  /** 微信群：先攒进同一个缓存；只有被点名/@ 时才把整批投出去。 */
+  /** 微信群：和 QQ 共用一套“缓存够数/到点才投、@/点名整批立刻投”的机制。 */
+  const WECHAT_GROUP_FLUSH_COUNT = 10;
+  const WECHAT_GROUP_FLUSH_MS = 180_000;
   const wechatGroupBuffers = new Map<
     string,
     { groupId: string; groupName: string; lines: string[]; firstAt: number; firstSeq: number }
   >();
-  const flushWechatGroup = async (groupId: string): Promise<boolean> => {
+  const wechatGroupLastDelivered = new Map<string, number>();
+  const wechatGroupReplyBackoff = new Map<string, { extraMs: number; lastReplyAt: number }>();
+  const noteWechatGroupReply = (groupId: string): void => {
+    const now = Date.now();
+    const prev = wechatGroupReplyBackoff.get(groupId);
+    const recent =
+      prev !== undefined && now - prev.lastReplyAt <= 30 * 60_000 ? prev.extraMs : 0;
+    wechatGroupReplyBackoff.set(groupId, {
+      extraMs: Math.min(10 * 60_000, recent + 60_000),
+      lastReplyAt: now,
+    });
+  };
+  const wechatGroupBackoff = (groupId: string, now: number): number => {
+    const state = wechatGroupReplyBackoff.get(groupId);
+    if (state === undefined) return 0;
+    if (now - state.lastReplyAt > 30 * 60_000) {
+      wechatGroupReplyBackoff.delete(groupId);
+      return 0;
+    }
+    return state.extraMs;
+  };
+  const flushWechatGroup = async (groupId: string, force = false): Promise<boolean> => {
     const buf = wechatGroupBuffers.get(groupId);
     if (buf === undefined || buf.lines.length === 0) return false;
+    const now = Date.now();
+    if (!force) {
+      const enough = buf.lines.length >= WECHAT_GROUP_FLUSH_COUNT;
+      const aged = now - buf.firstAt >= WECHAT_GROUP_FLUSH_MS;
+      if (!enough && !aged) return false;
+      const last = wechatGroupLastDelivered.get(groupId) ?? 0;
+      if (last > 0 && now - last < WECHAT_GROUP_FLUSH_MS + wechatGroupBackoff(groupId, now)) {
+        return false;
+      }
+    }
     wechatGroupBuffers.delete(groupId);
     const text =
       "（微信群里「" +
@@ -1378,6 +1411,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       senderName: buf.groupName,
     });
     lastWechatThread = { sender: buf.groupId, senderName: buf.groupName };
+    wechatGroupLastDelivered.set(buf.groupId, now);
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -1385,9 +1419,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       groupId: buf.groupId,
       groupName: buf.groupName,
       lines: buf.lines.length,
+      forced: force,
     });
     await flushWechat();
     return true;
+  };
+  const flushWechatGroups = async (): Promise<void> => {
+    for (const groupId of [...wechatGroupBuffers.keys()]) {
+      await flushWechatGroup(groupId).catch(() => false);
+    }
   };
 
   const handleWechatGroup = async (message: WechatIncoming, seq: number): Promise<boolean> => {
@@ -1396,11 +1436,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const groupName = (message.roomName ?? "").trim() || groupId;
     const groups = config.wechat?.groups ?? [];
     const allowAll = config.wechat?.allowAllGroups === true;
-    const allowed =
-      allowAll ||
-      groups.length === 0 ||
-      groups.includes(groupId) ||
-      groups.includes(groupName);
+    const allowed = allowAll || groups.includes(groupId) || groups.includes(groupName);
     if (!allowed) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
@@ -1436,7 +1472,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (calledMe) {
       lastInboundChannel = "wechat";
       await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
-      await flushWechatGroup(groupId);
+      await flushWechatGroup(groupId, true);
     }
     return true;
   };
@@ -1447,6 +1483,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     for (const buf of wechatPrivateBuffers.values()) clearTimeout(buf.timer);
     wechatPrivateBuffers.clear();
     wechatGroupBuffers.clear();
+    wechatGroupLastDelivered.clear();
+    wechatGroupReplyBackoff.clear();
   };
   stops.push(clearPrivateBuffers);
 
@@ -6866,7 +6904,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           "";
         if (target === "") return { ok: false, reason: "没有可回的微信联系人" };
         const kind = target.endsWith("@chatroom") ? "group" : "private";
-        return await wechatHandle.sendText(kind, target, text);
+        const result = await wechatHandle.sendText(kind, target, text);
+        const groupId =
+          target.endsWith("@chatroom")
+            ? target
+            : lastWechatThread?.sender?.endsWith("@chatroom") === true &&
+                target === lastWechatThread.senderName
+              ? lastWechatThread.sender
+              : null;
+        if (result.ok && groupId !== null) noteWechatGroupReply(groupId);
+        return result;
       },
       rewriteChat: rewriteChatForTools,
       listStickers: async () => {
@@ -7439,6 +7486,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           // QQ 投递先走：记账再慢也不能挡住消息
           void flushQq();
           void flushWechat();
+          void flushWechatGroups().catch(() => undefined);
           void flushGroups().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           // 不 await：大会话记账很慢，不能拖住后面的事
