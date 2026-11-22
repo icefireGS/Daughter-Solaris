@@ -649,7 +649,7 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     images: list[str] = []
     if msg_type in ("图片", "Image"):
         content = "[图片]"
-        if not is_group and db_downloader is not None:
+        if db_downloader is not None:
             try:
                 local_id = int(message.get("local_id", 0) or 0)
                 path = db_downloader.download_image(

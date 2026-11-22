@@ -1360,7 +1360,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const WECHAT_GROUP_FLUSH_MS = 180_000;
   const wechatGroupBuffers = new Map<
     string,
-    { groupId: string; groupName: string; lines: string[]; firstAt: number; firstSeq: number }
+    {
+      groupId: string;
+      groupName: string;
+      lines: string[];
+      images: Array<{ url: string; file?: string }>;
+      firstAt: number;
+      firstSeq: number;
+    }
   >();
   const wechatGroupLastDelivered = new Map<string, number>();
   const wechatGroupReplyBackoff = new Map<string, { extraMs: number; lastReplyAt: number }>();
@@ -1409,6 +1416,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       seq: buf.firstSeq,
       sender: buf.groupId,
       senderName: buf.groupName,
+      ...(buf.images.length === 0 ? {} : { images: buf.images.slice(0, MAX_MESSAGE_IMAGES) }),
     });
     lastWechatThread = { sender: buf.groupId, senderName: buf.groupName };
     wechatGroupLastDelivered.set(buf.groupId, now);
@@ -1453,10 +1461,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const line = (calledMe ? "【叫我】" : "") + senderName + "：" + message.text;
     let buf = wechatGroupBuffers.get(groupId);
     if (buf === undefined) {
-      buf = { groupId, groupName, lines: [], firstAt: Date.now(), firstSeq: seq };
+      buf = { groupId, groupName, lines: [], images: [], firstAt: Date.now(), firstSeq: seq };
       wechatGroupBuffers.set(groupId, buf);
     }
     buf.lines.push(line);
+    for (const path of message.images) {
+      if (buf.images.length >= MAX_MESSAGE_IMAGES) break;
+      buf.images.push({ url: path, file: path });
+    }
     if (buf.lines.length > 12) buf.lines.shift();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
