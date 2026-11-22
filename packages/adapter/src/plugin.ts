@@ -1355,7 +1355,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     buf.timer.unref?.();
   };
 
-  /** 微信群：只把 @ 她 的消息唤醒；群里没点她就不吵她。 */
+  /** 微信群：先攒进同一个缓存；只有被点名/@ 时才把整批投出去。 */
+  const wechatGroupBuffers = new Map<
+    string,
+    { groupId: string; groupName: string; lines: string[]; firstAt: number; firstSeq: number }
+  >();
+  const flushWechatGroup = async (groupId: string): Promise<boolean> => {
+    const buf = wechatGroupBuffers.get(groupId);
+    if (buf === undefined || buf.lines.length === 0) return false;
+    wechatGroupBuffers.delete(groupId);
+    const text =
+      "（微信群里「" +
+      buf.groupName +
+      "」刚才这些话：\n" +
+      buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") +
+      "\n）\n（要回，就用 wechat_reply 把话发到这个群。）";
+    pendingWechat.push({
+      text,
+      at: buf.firstAt,
+      seq: buf.firstSeq,
+      sender: buf.groupId,
+      senderName: buf.groupName,
+    });
+    lastWechatThread = { sender: buf.groupId, senderName: buf.groupName };
+    persistPendingQueues();
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-group-delivered",
+      groupId: buf.groupId,
+      groupName: buf.groupName,
+      lines: buf.lines.length,
+    });
+    await flushWechat();
+    return true;
+  };
+
   const handleWechatGroup = async (message: WechatIncoming, seq: number): Promise<boolean> => {
     const groupId = message.roomId ?? "";
     if (groupId === "") return false;
@@ -1377,47 +1411,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       return true;
     }
-    if (!message.mentionedSelf) {
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "wechat-group-ignored",
-        groupId,
-        groupName,
-        why: "not-mentioned",
-      });
-      return true;
-    }
-    lastInboundChannel = "wechat";
-    await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
-    // 群里回复时 target 用群 id；sidecar 会解析成群名并打开群聊。
-    lastWechatThread = { sender: groupId, senderName: groupName };
     const senderName = (message.senderName ?? "").trim() || message.sender;
-    const text =
-      "（微信群里「" +
-      groupName +
-      "」的" +
-      senderName +
-      " @你 说：" +
-      message.text +
-      "）\n（要回，就用 wechat_reply 把话发到这个群。）";
-    pendingWechat.push({
-      text,
-      at: Date.now(),
-      seq,
-      sender: groupId,
-      senderName: groupName,
-    });
-    persistPendingQueues();
+    const line = (message.mentionedSelf ? "【叫我】" : "") + senderName + "：" + message.text;
+    let buf = wechatGroupBuffers.get(groupId);
+    if (buf === undefined) {
+      buf = { groupId, groupName, lines: [], firstAt: Date.now(), firstSeq: seq };
+      wechatGroupBuffers.set(groupId, buf);
+    }
+    buf.lines.push(line);
+    if (buf.lines.length > 12) buf.lines.shift();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
-      event: "wechat-group-mentioned",
+      event: message.mentionedSelf ? "wechat-group-mentioned" : "wechat-group-buffered",
       groupId,
       groupName,
       sender: message.sender,
       senderName,
       chars: message.text.length,
+      buffered: buf.lines.length,
     });
-    await flushWechat();
+    // 被点名/@：把这一批一起投，而不是单条.
+    if (message.mentionedSelf) {
+      lastInboundChannel = "wechat";
+      await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+      await flushWechatGroup(groupId);
+    }
     return true;
   };
 
@@ -1426,6 +1444,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     qqPrivateBuffers.clear();
     for (const buf of wechatPrivateBuffers.values()) clearTimeout(buf.timer);
     wechatPrivateBuffers.clear();
+    wechatGroupBuffers.clear();
   };
   stops.push(clearPrivateBuffers);
 
