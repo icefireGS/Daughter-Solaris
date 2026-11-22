@@ -507,13 +507,18 @@ export async function resolveQuestion(
 
   const at = now.toISOString();
   let resolved = false;
+  const matchedIds = new Set(topics.map((node) => node.id));
+  // 同一件事可能被抽成多个 topic（「打抛肉」/「打抛肉什么味道」）。
+  // 只要是这次点名匹配到的、还开着的边，全部结掉，不能只结 target 一条。
   for (const edge of graph.edges) {
-    if (edge.rel !== "想知道" || edge.to !== target.id) continue;
+    if (edge.rel !== "想知道" || !matchedIds.has(edge.to)) continue;
     if (edge.valid_to !== null && edge.valid_to !== undefined) continue;
     edge.valid_to = at;
     resolved = true;
   }
-  target.attrs = { ...(target.attrs ?? {}), status: "已解" };
+  for (const topic of topics) {
+    topic.attrs = { ...(topic.attrs ?? {}), status: "已解" };
+  }
 
   if (resolved) {
     const { nodes, edges } = toJsonl(graph);
