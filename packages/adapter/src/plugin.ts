@@ -1410,7 +1410,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     wechatGroupBuffers.delete(groupId);
     const newEntities = wechatGroupNewEntities.get(groupId) ?? [];
     wechatGroupNewEntities.delete(groupId);
-    const imageNotes = buf.images.map((item) => item.token + "：" + imageSlot(item.token));
     const extraNotes = buf.extra.map((item) => item.token + "：地址：" + item.url);
     const text =
       "（微信群里「" +
@@ -1423,7 +1422,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         : "\n（微信里出现了几个新档案：" +
           newEntities.join("；") +
           "。合并用 edit_profile(action=merge, ...)，查资料用 lookup_person。）") +
-      (imageNotes.length === 0 ? "" : "\n" + imageNotes.join("\n")) +
       (buf.imagesOff ? "\n（收图关了，群里的图片没有给我。）" : "") +
       (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
       "\n（要回，就用 wechat_reply 把话发到这个群。）";
@@ -2057,10 +2055,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     let used = 0;
     const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? "[" + refs[used++]!.token + "]" : "[图片]"));
     const tail = refs.slice(used).map((ref) => "[" + ref.token + "]").join(" ");
-    const note =
-      "（图片：" +
-      refs.map((ref) => ref.token + "：" + imageSlot(ref.token)).join("；") +
-      "）";
+    const note = "";
     return { text: tail === "" ? text : text + " " + tail, refs, note };
   };
 
@@ -6323,10 +6318,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         bridge?.setTarget({ kind: "group", id: groupId });
         const groupImages = imagePrefs.group ? buf.images : [];
         const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
-        const notes = groupImages.map((img, index) => {
-          const token = img.token ?? imageToken(index);
-          return token + "：" + imageSlot(token);
-        });
+        const notes: string[] = [];
         const extraNotes = imagePrefs.group
           ? buf.extra.map((item) => item.token + "：地址：" + item.url)
           : [];
@@ -6652,7 +6644,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ? described.text
           : described.text.replace(/\[[^\]]*图[^\]]*\]/g, "[图（已关）]");
         const privateRefs = privateImagesOn ? described.refs : [];
-        const privateNote = privateImagesOn ? described.note : "（我把私聊收图关了，图片没看。）";
+        const privateNote = privateImagesOn ? "" : "（我把私聊收图关了，图片没看。）";
         const appraisalContext: AppraisalContext = {
           channel: "QQ 私聊",
           speaker: senderLabel(message.userId, message.nickname ?? "他"),
@@ -6664,14 +6656,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           imageFiles: privateRefs.map((ref) => ref.file ?? ""),
         };
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "他"), privateText, Date.now());
-        const imageExtras = privateRefs.slice(1);
+        const imageExtras = privateRefs.slice(MAX_MESSAGE_IMAGES);
         const canSee = herAgent() !== undefined && attachmentsService !== undefined;
         const urlNote = (canSee ? imageExtras : privateRefs)
-          .map((ref) =>
-            canSee
-              ? "（" + ref.token + " 没有直接发给我；地址：" + ref.url + "）"
-              : "（" + ref.token + " 地址：" + ref.url + "）",
-          )
+          .map((ref) => "（" + ref.token + "：地址：" + ref.url + "）")
           .join("\n");
         const incoming =
           `（QQ 上${senderLabel(message.userId, message.nickname ?? "他")}说：${privateText}）` +
@@ -8614,14 +8602,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         for (const token of imageTokens) {
           if (!displayText.includes("[" + token + "]")) displayText += " [" + token + "]";
         }
-        const imageNoteParts = [
-          ...imageTokens
-            .slice(0, MAX_MESSAGE_IMAGES)
-            .map((token) => token + "：" + imageSlot(token)),
-          ...extraImageRefs.map(
-            (ref, index) => imageTokens[MAX_MESSAGE_IMAGES + index] + "：地址：" + ref.url,
-          ),
-        ];
+        const imageNoteParts = extraImageRefs.map(
+          (ref, index) => imageTokens[MAX_MESSAGE_IMAGES + index] + "：地址：" + ref.url,
+        );
         const imageNote =
           !imagePrefs.private && message.images.length > 0
             ? "\n（收图关了，图片没有给我。）"
