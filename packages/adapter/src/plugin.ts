@@ -790,8 +790,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const SLEEP_PER_TICK = {
     night: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
-      // 2026-11-21：疲劳恢复 -0.15/h -> -0.36/h；醒着已经降到 0.020/h。
-      body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 },
+      // 整夜按拍回；一晚 6 小时约 +0.90，避免醒来只剩半条命。
+      // （不是醒时单次结算——睡眠恢复应该连续发生。）
+      body: { stamina: 0.60 / 240, fatigue: -1.44 / 240 },
     },
     rest: {
       emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
@@ -5629,9 +5630,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       if (!done) {
         resetBoredomIdle();
-        // 睡醒要真的把体力补回来。以前这里只写了日志，没有写 body，
-        // 夜里靠每分钟 +0.32/240 的缓慢恢复，醒来还是半条命。
-        await adjustBody(nodeFileSystem, homeDir, { stamina: 1, fatigue: -1 }, now).catch(() => undefined);
         await writeFile(woke, "1", "utf8").catch(() => undefined);
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
