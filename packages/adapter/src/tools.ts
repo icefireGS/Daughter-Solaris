@@ -1489,10 +1489,10 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "wechat_reply",
-        description: "把话发回微信私聊。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
+        description: "把话发回微信私聊或群。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回微信的话" },
-          to: { type: "string", description: "发给谁：微信备注名或 wxid；不写就回最近一条微信消息的人" },
+          to: { type: "string", description: "发给谁：微信备注名、wxid 或群名/群 id；不写就回最近一条微信消息" },
           raw: {
             type: "boolean",
             description: "原样发送，不润色。代码、精确链接、原样转述时用。",

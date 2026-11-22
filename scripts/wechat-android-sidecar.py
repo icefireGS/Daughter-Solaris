@@ -56,6 +56,7 @@ db_listener: Any = None
 db_start_ts = 0.0
 db_seen: set[str] = set()
 db_downloader: Any = None
+self_nick = ""
 DB_MEDIA_DIR = os.environ.get("WECHAT_DB_MEDIA_DIR", r"D:\daughter-wechat\wechat-media")
 HISTORY_FILE = os.environ.get("WECHAT_HISTORY_FILE", r"D:\daughter-wechat\wechat-history.json")
 HISTORY_ZONE = os.environ.get("WECHAT_HISTORY_SECONDS", "86400")
@@ -519,6 +520,8 @@ def emit_message(
     *,
     kind: str = "private",
     room_id: str | None = None,
+    room_name: str | None = None,
+    mentioned_self: bool = False,
     message_id: str | None = None,
     ts: int | None = None,
     images: list[str] | None = None,
@@ -531,8 +534,9 @@ def emit_message(
             "sender": sender,
             "senderName": sender_name,
             "content": text,
-            "mentionedSelf": False,
+            "mentionedSelf": mentioned_self,
             "roomId": room_id,
+            "roomName": room_name,
             "replyToId": None,
             "ts": ts or int(time.time() * 1000),
             "images": images or [],
@@ -626,11 +630,7 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     username = str(message.get("username", "") or "")
     if username == "":
         return
-    kind = "group" if username.endswith("@chatroom") else "private"
-    if kind == "group":
-        # 群聊等插件支持 group 后再开；先不把群消息误当私聊投递
-        log("db-group-skipped", room=username)
-        return
+    is_group = username.endswith("@chatroom")
     sender = str(message.get("sender_username", "") or "") or username
     try:
         self_id = str(db.wxid)
@@ -649,7 +649,7 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     images: list[str] = []
     if msg_type in ("图片", "Image"):
         content = "[图片]"
-        if db_downloader is not None:
+        if not is_group and db_downloader is not None:
             try:
                 local_id = int(message.get("local_id", 0) or 0)
                 path = db_downloader.download_image(
@@ -679,12 +679,27 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
     db_seen.add(key)
     if len(db_seen) > 5000:
         db_seen.clear()
+    room_name: str | None = None
+    mentioned = False
+    if is_group:
+        try:
+            room_name = str(db.group_id_to_name(username) or "")
+        except Exception:
+            room_name = ""
+        if room_name == "":
+            room_name = username
+        mentioned = bool(
+            self_nick and (("@" + self_nick) in content or "@所有人" in content)
+        )
     emit_message(
         sender,
         _db_display_name(sender),
         content,
-        kind="private",
-        message_id="db:private:" + key,
+        kind="group" if is_group else "private",
+        room_id=username if is_group else None,
+        room_name=room_name,
+        mentioned_self=mentioned,
+        message_id=("db:group:" if is_group else "db:private:") + key,
         ts=int(ts_raw * 1000) if ts_raw > 0 else int(time.time() * 1000),
         images=images,
     )
@@ -786,7 +801,7 @@ def scan_history() -> None:
 
 
 def start_db_listener() -> None:
-    global db, db_listener, db_start_ts, db_downloader
+    global db, db_listener, db_start_ts, db_downloader, self_nick
     from wechatauto.db import Listener, WeChatDB
     from wechatauto.media import MediaDownloader
 
@@ -798,6 +813,7 @@ def start_db_listener() -> None:
     except Exception as exc:
         log("db-media-init-failed", error=str(exc)[:160])
     info = db.get_self_info()
+    self_nick = str(info.get("nick_name", "") or "")
     log("db-login", selfId=info.get("username"), name=info.get("nick_name"))
     db_listener = Listener(db, interval=0.8)
     db_listener.add_all(_on_db_message, discover=True)

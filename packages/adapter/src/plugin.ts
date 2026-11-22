@@ -173,6 +173,7 @@ import {
   type ClientHandle as WechatClientHandle,
   type WechatFriendRequest,
   type WechatHistory,
+  type WechatIncoming,
 } from "@daughter/port-wechat";
 import { observePreStep, type PreStepPayload, type PreStepNext } from "./observe.js";
 import { startDashboard } from "./dashboard.js";
@@ -258,6 +259,10 @@ export interface MindPluginConfig {
     selfId?: string;
     /** 监听的私聊对象（微信备注名）。 */
     listen?: string[];
+    /** 允许的微信群：群 id 或群名；为空时只看 @ 她的群消息。 */
+    groups?: string[];
+    /** true = 所有群都允许（仍然只会被 @ 唤醒）。 */
+    allowAllGroups?: boolean;
   };
   /**
    * 单次回复的 token 上限。**默认不设**——
@@ -1348,6 +1353,72 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       void flushWechatPrivate(sender);
     }, PRIVATE_BUFFER_MS);
     buf.timer.unref?.();
+  };
+
+  /** 微信群：只把 @ 她 的消息唤醒；群里没点她就不吵她。 */
+  const handleWechatGroup = async (message: WechatIncoming, seq: number): Promise<boolean> => {
+    const groupId = message.roomId ?? "";
+    if (groupId === "") return false;
+    const groupName = (message.roomName ?? "").trim() || groupId;
+    const groups = config.wechat?.groups ?? [];
+    const allowAll = config.wechat?.allowAllGroups === true;
+    const allowed =
+      allowAll ||
+      groups.length === 0 ||
+      groups.includes(groupId) ||
+      groups.includes(groupName);
+    if (!allowed) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-group-ignored",
+        groupId,
+        groupName,
+        why: "not-in-whitelist",
+      });
+      return true;
+    }
+    if (!message.mentionedSelf) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-group-ignored",
+        groupId,
+        groupName,
+        why: "not-mentioned",
+      });
+      return true;
+    }
+    lastInboundChannel = "wechat";
+    await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+    // 群里回复时 target 用群 id；sidecar 会解析成群名并打开群聊。
+    lastWechatThread = { sender: groupId, senderName: groupName };
+    const senderName = (message.senderName ?? "").trim() || message.sender;
+    const text =
+      "（微信群里「" +
+      groupName +
+      "」的" +
+      senderName +
+      " @你 说：" +
+      message.text +
+      "）\n（要回，就用 wechat_reply 把话发到这个群。）";
+    pendingWechat.push({
+      text,
+      at: Date.now(),
+      seq,
+      sender: groupId,
+      senderName: groupName,
+    });
+    persistPendingQueues();
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-group-mentioned",
+      groupId,
+      groupName,
+      sender: message.sender,
+      senderName,
+      chars: message.text.length,
+    });
+    await flushWechat();
+    return true;
   };
 
   const clearPrivateBuffers = (): void => {
@@ -6740,7 +6811,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           lastWechatThread?.senderName ||
           "";
         if (target === "") return { ok: false, reason: "没有可回的微信联系人" };
-        return await wechatHandle.sendText("private", target, text);
+        const kind = target.endsWith("@chatroom") ? "group" : "private";
+        return await wechatHandle.sendText(kind, target, text);
       },
       rewriteChat: rewriteChatForTools,
       listStickers: async () => {
@@ -8099,6 +8171,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       onMessage: async (message) => {
         const inboundSeq = ++privateInboundSeq;
         if (await halted()) return;
+        if (message.kind === "group") {
+          await handleWechatGroup(message, inboundSeq);
+          return;
+        }
         await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
         lastInboundChannel = "wechat";
         lastWechatThread = { sender: message.sender, senderName: message.senderName };

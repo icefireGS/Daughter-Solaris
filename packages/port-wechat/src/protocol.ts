@@ -19,6 +19,8 @@ export interface WechatIncoming {
   mentionedSelf: boolean;
   /** 群 id；私聊为 null。 */
   roomId: string | null;
+  /** 群名；私聊为 null。 */
+  roomName: string | null;
   /** 引用的消息 id（回复链）；没有为 null。 */
   replyToId: string | null;
   /** 消息时间戳（毫秒）。 */
@@ -103,6 +105,7 @@ export function parseIncoming(raw: unknown): WechatIncoming | null {
     text: asText(data["content"]),
     mentionedSelf: data["mentionedSelf"] === true,
     roomId: kind === "group" ? asText(data["roomId"]) || null : null,
+    roomName: kind === "group" ? asText(data["roomName"]) || null : null,
     replyToId: asText(data["replyToId"]) || null,
     ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
     images: asImages(data["images"]),
