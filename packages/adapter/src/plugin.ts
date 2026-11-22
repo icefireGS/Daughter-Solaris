@@ -1465,7 +1465,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return true;
     }
     const senderName = (message.senderName ?? "").trim() || message.sender;
-    rememberWechatSender(message.sender, senderName || null);
+    rememberWechatSender(message.sender, senderName || null, true);
     const calledMe =
       message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
     let buf = wechatGroupBuffers.get(groupId);
@@ -2121,7 +2121,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     name: string,
     candidates: readonly Entity[],
   ): Promise<void> => {
-    if (candidates.length === 0 || notifiedNewWechatEntities.has(wxid)) return;
+    if (notifiedNewWechatEntities.has(wxid)) return;
     notifiedNewWechatEntities.add(wxid);
     const target = await resumeHer().catch(() => undefined);
     if (target === undefined) return;
