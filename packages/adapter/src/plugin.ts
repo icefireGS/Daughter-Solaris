@@ -2138,13 +2138,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             name +
             "（" +
             wxid +
-            "）。现有档案里「" +
-            labels.join("」「") +
-            "」可能是同一个人。如果认识，就用 edit_profile(action=merge, who=" +
+            "）。是不是认识的人、要不要合并，你自己判断；要合并就用 edit_profile(action=merge, who=" +
             wxid +
-            ", other=" +
-            labels[0] +
-            ") 合并；不确定就先 lookup_person 看看。）",
+            ", other=名字)，不确定就先 lookup_person 查。）",
         },
       ],
       source: { kind: "user" },
