@@ -5097,20 +5097,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         (item.kind === "high" ? "偏高" : "偏低") + "，已持续 " +
         Math.max(1, Math.round((now - item.since) / 60_000)) + " 分钟）",
     );
-    const needsFood = persistent.some((item) => item.key === "fullness");
-    const needsRest = persistent.some((item) => item.key === "fatigue" || item.key === "stamina");
-    const advice = needsFood && needsRest
-      ? "要不要先休息或吃点东西？"
-      : needsFood
-        ? "要不要吃点东西？"
-        : "要不要 take_rest 60 分钟？";
     target.followup({
       id: "body-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
-          text: "（身体：" + parts.join("、") + "。" + advice + "不用现在回我。）",
+          text: "（身体：" + parts.join("、") + "。）",
         },
       ],
       source: { kind: "user" },
