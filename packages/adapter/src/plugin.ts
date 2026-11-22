@@ -1366,6 +1366,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       lines: string[];
       images: Array<{ url: string; file?: string }>;
       extra: Array<{ from: string; url: string }>;
+      imagesOff: boolean;
       firstAt: number;
       firstSeq: number;
     }
@@ -1417,6 +1418,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       (buf.images.length === 0
         ? ""
         : "\n（这批有 " + buf.images.length + " 张图直接给我看了。）") +
+      (buf.imagesOff ? "\n（收图关了，群里的图片没有给我。）" : "") +
       (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
       "\n（要回，就用 wechat_reply 把话发到这个群。）";
     pendingWechat.push({
@@ -1477,17 +1479,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         lines: [],
         images: [],
         extra: [],
+        imagesOff: false,
         firstAt: Date.now(),
         firstSeq: seq,
       };
       wechatGroupBuffers.set(groupId, buf);
     }
     buf.lines.push(line);
-    for (const path of message.images) {
-      if (buf.images.length < MAX_MESSAGE_IMAGES) {
-        buf.images.push({ url: path, file: path });
+    if (message.images.length > 0) {
+      if (!imagePrefs.group) {
+        buf.imagesOff = true;
       } else {
-        buf.extra.push({ from: senderName, url: path });
+        for (const path of message.images) {
+          if (buf.images.length < MAX_MESSAGE_IMAGES) {
+            buf.images.push({ url: path, file: path });
+          } else {
+            buf.extra.push({ from: senderName, url: path });
+          }
+        }
       }
     }
     if (buf.lines.length > 12) buf.lines.shift();
@@ -8367,6 +8376,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : "\n（wxid：" +
               message.sender +
               "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
+        const imageRefs = imagePrefs.private
+          ? message.images.map((path) => ({ url: path, file: path }))
+          : [];
+        const imageNote =
+          !imagePrefs.private && message.images.length > 0
+            ? "\n（收图关了，图片没有给我。）"
+            : "";
         const wechatThread = "wechat:" + message.sender;
         const prior = priorOf(wechatThread, 4);
         const context: AppraisalContext = {
@@ -8376,17 +8392,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prior,
           addressed: true,
           gapMinutes: gapOf(prior),
-          images: [],
-          imageFiles: [],
+          images: imageRefs.map((ref) => ref.url),
+          imageFiles: imageRefs.map((ref) => ref.file ?? ""),
         };
         bufferWechatPrivate(
           message.sender,
           name,
           message.text,
-          unboundNote,
+          unboundNote + imageNote,
           inboundSeq,
           context,
-          message.images.map((path) => ({ url: path, file: path })),
+          imageRefs,
         );
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
