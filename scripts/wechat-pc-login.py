@@ -418,7 +418,7 @@ def main() -> int:
             if state != _last_state:
                 log("pc-state", state=state)
                 _last_state = state
-            if state == "login":
+            if state == "login" or state == "missing":
                 recover()
         except Exception as exc:
             log("watchdog-error", error=str(exc)[:200])
