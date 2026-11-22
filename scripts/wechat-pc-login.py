@@ -1,0 +1,431 @@
+#!/usr/bin/env python
+"""PC 微信掉登录恢复。
+
+默认是 watchdog：PC 微信在登录页时，点登录 → 手机确认；手机确认失败再走二维码。
+
+不是后台偷操作：只在检测到登录页时动；正常聊天时只读窗口状态。
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+import psutil
+import pyautogui
+import uiautomator2 as u2
+import win32con
+import win32gui
+
+try:
+    from PIL import ImageGrab
+except ImportError:  # pragma: no cover
+    ImageGrab = None
+
+HOME = Path(r"C:\Users\USER\daughter")
+LOG = Path(r"D:\daughter-wechat\pc-login.ndjson")
+QR_FILE = Path(r"D:\daughter-wechat\pc-login-qr.png")
+WEXIN = Path(r"C:\Program Files\Tencent\Weixin\Weixin.exe")
+ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "192.0.2.1:5555")
+TOKEN = os.environ.get("WECHAT_TOKEN", "REDACTED")
+STARTUP_COOLDOWN = 90.0
+
+LOCK = Path(r"D:\daughter-wechat\pc-login.lock")
+_last_attempt = 0.0
+_last_state = ""
+
+
+def _dpi_aware() -> None:
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def log(event: str, **fields: object) -> None:
+    row = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **fields}
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+    print(json.dumps(row, ensure_ascii=False), flush=True)
+
+
+def find_window() -> int | None:
+    found: list[tuple[int, str]] = []
+
+    def enum(hwnd: int, _ctx: object) -> None:
+        try:
+            title = win32gui.GetWindowText(hwnd)
+            cls = win32gui.GetClassName(hwnd)
+            if title == "微信" or "WeChat" in title or "Weixin" in title:
+                rect = win32gui.GetWindowRect(hwnd)
+                if rect[2] - rect[0] > 300:
+                    found.append((hwnd, f"{title}|{cls}"))
+        except Exception:
+            return
+
+    win32gui.EnumWindows(enum, None)
+    if not found:
+        return None
+    # 可见窗口优先；全部隐藏时返回隐藏主窗口（正常登录态）
+    for hwnd, _label in found:
+        if win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd):
+            return hwnd
+    return found[0][0]
+
+
+def window_rect(hwnd: int) -> tuple[int, int, int, int]:
+    try:
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            time.sleep(0.4)
+        return tuple(int(v) for v in win32gui.GetWindowRect(hwnd))  # type: ignore[return-value]
+    except Exception:
+        return (0, 0, 0, 0)
+
+
+def grab(hwnd: int):
+    if ImageGrab is None:
+        return None
+    if not win32gui.IsWindowVisible(hwnd):
+        return None
+    rect = window_rect(hwnd)
+    if rect[2] - rect[0] < 200 or rect[3] - rect[1] < 200:
+        return None
+    return ImageGrab.grab(bbox=rect, all_screens=True).convert("RGB")
+
+
+def login_button_box(img) -> tuple[int, int, int, int] | None:
+    """找「登录」绿色按钮；只在窗口下半部、水平居中附近找大块绿色。"""
+    if img is None:
+        return None
+    arr = np.asarray(img)
+    h, w = arr.shape[:2]
+    r, g, b = arr[:, :, 0].astype(int), arr[:, :, 1].astype(int), arr[:, :, 2].astype(int)
+    # 微信绿 #07C160 附近
+    mask = (g > 140) & (r < 90) & (b < 150) & (g - r > 60) & (g - b > 30)
+    mask[: int(h * 0.45), :] = False
+    ys, xs = np.where(mask)
+    if len(xs) < 600:
+        return None
+    x0, x1 = int(xs.min()), int(xs.max())
+    y0, y1 = int(ys.min()), int(ys.max())
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 80 or bh < 20 or bw > w * 0.8:
+        return None
+    if not (w * 0.25 < (x0 + x1) / 2 < w * 0.75):
+        return None
+    return (x0, y0, x1, y1)
+
+
+def state_of(img) -> str:
+    box = login_button_box(img)
+    if box is not None:
+        return "login"
+    return "main"
+
+
+def click_window_point(hwnd: int, x: int, y: int) -> None:
+    left, top, _, _ = window_rect(hwnd)
+    pyautogui.click(left + x, top + y)
+
+
+def click_login(hwnd: int) -> bool:
+    img = grab(hwnd)
+    box = login_button_box(img)
+    if box is None:
+        return False
+    x = (box[0] + box[2]) // 2
+    y = (box[1] + box[3]) // 2
+    click_window_point(hwnd, x, y)
+    log("pc-login-clicked", x=x, y=y)
+    return True
+
+
+def ensure_running() -> int | None:
+    hwnd = find_window()
+    if hwnd is not None:
+        return hwnd
+    if not WEXIN.exists():
+        log("wechat-exe-missing", path=str(WEXIN))
+        return None
+    log("wechat-starting")
+    try:
+        subprocess.Popen([str(WEXIN)], cwd=str(WEXIN.parent))
+    except Exception as exc:
+        log("wechat-start-failed", error=str(exc)[:160])
+        return None
+    for _ in range(30):
+        time.sleep(1)
+        hwnd = find_window()
+        if hwnd is not None:
+            return hwnd
+    log("wechat-window-timeout")
+    return None
+
+
+def _node_center(node) -> tuple[int, int]:
+    bounds = node.bounds
+    return ((bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2)
+
+
+def _find_text(d, needle: str, timeout: float = 0.0):
+    end = time.time() + max(0.0, timeout)
+    while True:
+        try:
+            for node in d.dump_hierarchy().split("<node")[1:]:
+                pass
+        except Exception:
+            pass
+        try:
+            node = d(textContains=needle)
+            if node.exists:
+                return node
+        except Exception:
+            pass
+        if time.time() >= end:
+            return None
+        time.sleep(0.4)
+
+
+def _click_text(d, needle: str, timeout: float = 2.0) -> bool:
+    try:
+        node = d(textContains=needle)
+        if node.wait(timeout=timeout):
+            node.click()
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def phone_confirm() -> bool:
+    """点手机上的「登录 Windows 电脑」通知，并尝试确认按钮。"""
+    try:
+        d = u2.connect(ADB_SERIAL)
+        d.screen_on()
+        time.sleep(0.4)
+        # 展开通知栏
+        try:
+            d.open_notification()
+        except Exception:
+            d.swipe(0.5, 0.02, 0.5, 0.7, 0.2)
+        time.sleep(1.2)
+        hit = None
+        for needle in ("登录 Windows 电脑", "Windows 电脑", "微信"):
+            try:
+                node = d(textContains=needle)
+                if node.exists:
+                    hit = node
+                    break
+            except Exception:
+                continue
+        if hit is None:
+            log("phone-notification-missing")
+            d.press("back")
+            return False
+        hit.click()
+        log("phone-notification-tapped")
+        time.sleep(2.0)
+        # 通知点开后有时是微信内的登录确认页
+        for needle in ("登录", "允许", "确定", "确认登录"):
+            if _click_text(d, needle, timeout=1.5):
+                log("phone-confirm-tapped", button=needle)
+                time.sleep(1.2)
+                return True
+        log("phone-confirm-not-found", activity=str(d.app_current()))
+        return False
+    except Exception as exc:
+        log("phone-confirm-failed", error=str(exc)[:160])
+        return False
+
+
+def phone_scan_qr(qr_path: Path) -> bool:
+    """把 PC 二维码推到手机相册，用微信扫一扫的「相册」扫。"""
+    try:
+        d = u2.connect(ADB_SERIAL)
+        d.screen_on()
+        remote = "/sdcard/DCIM/pc-login-qr.png"
+        d.push(str(qr_path), remote)
+        d.shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{remote}")
+        time.sleep(0.8)
+        # 从微信主界面进 + → 扫一扫
+        d.app_stop("com.tencent.mm")
+        time.sleep(1)
+        d.app_start("com.tencent.mm", wait=True)
+        time.sleep(2)
+        w, h = d.window_size()
+        d.click(int(w * 0.936), int(h * 0.057))
+        time.sleep(0.8)
+        if not _click_text(d, "扫一扫", timeout=1.5):
+            log("phone-scan-menu-missing")
+            return False
+        time.sleep(1.2)
+        if not _click_text(d, "相册", timeout=1.5):
+            log("phone-scan-album-missing")
+            return False
+        time.sleep(1.0)
+        # 相册按时间倒序，刚 push 的二维码在左上
+        d.click(int(w * 0.13), int(h * 0.18))
+        time.sleep(1.5)
+        # 预览页如果有发送/完成，点一下；扫描页有时自动返回
+        for needle in ("发送", "完成", "确定"):
+            if _click_text(d, needle, timeout=1.0):
+                break
+        log("phone-qr-scanned")
+        return True
+    except Exception as exc:
+        log("phone-qr-failed", error=str(exc)[:160])
+        return False
+
+
+def capture_qr(hwnd: int) -> Path | None:
+    """截 PC 登录窗口，尽量从截图里找到二维码区域。"""
+    img = grab(hwnd)
+    if img is None:
+        return None
+    arr = np.asarray(img)
+    detector = cv2.QRCodeDetector()
+    try:
+        ok, points = detector.detect(arr)
+    except Exception:
+        ok, points = False, None
+    if ok and points is not None:
+        xs = points[0][:, 0]
+        ys = points[0][:, 1]
+        pad = 20
+        x0, x1 = max(0, int(xs.min()) - pad), min(arr.shape[1], int(xs.max()) + pad)
+        y0, y1 = max(0, int(ys.min()) - pad), min(arr.shape[0], int(ys.max()) + pad)
+        crop = img.crop((x0, y0, x1, y1))
+    else:
+        crop = img
+    QR_FILE.parent.mkdir(parents=True, exist_ok=True)
+    crop.save(QR_FILE)
+    return QR_FILE
+
+
+def recover() -> bool:
+    global _last_attempt
+    if time.time() - _last_attempt < STARTUP_COOLDOWN:
+        return False
+    _last_attempt = time.time()
+    hwnd = ensure_running()
+    if hwnd is None:
+        return False
+    state = state_of(grab(hwnd))
+    log("pc-state", state=state, hwnd=hwnd)
+    if state != "login":
+        return True
+    if not click_login(hwnd):
+        log("pc-login-button-missing")
+        return False
+    # 先等手机确认
+    time.sleep(2.0)
+    if phone_confirm():
+        time.sleep(3.0)
+        hwnd = find_window()
+        if hwnd is not None and state_of(grab(hwnd)) == "main":
+            log("pc-login-recovered", via="phone")
+            return True
+    # 手机确认不通：等 PC 出二维码，交给手机相册扫
+    time.sleep(8.0)
+    hwnd = find_window()
+    if hwnd is None:
+        return False
+    qr = capture_qr(hwnd)
+    if qr is None:
+        log("pc-qr-capture-failed")
+        return False
+    log("pc-qr-captured", path=str(qr))
+    if phone_scan_qr(qr):
+        time.sleep(4.0)
+        hwnd = find_window()
+        if hwnd is not None and state_of(grab(hwnd)) == "main":
+            log("pc-login-recovered", via="qr")
+            return True
+    log("pc-login-failed")
+    return False
+
+
+def another_watchdog() -> int | None:
+    """用 PID 锁判断是否已有 watchdog；进程不在了就当过期锁。"""
+    try:
+        raw = LOCK.read_text(encoding="utf-8").strip()
+        pid = int(raw)
+    except Exception:
+        return None
+    if pid == os.getpid():
+        return None
+    try:
+        proc = psutil.Process(pid)
+        cmd = proc.cmdline()
+        if any("wechat-pc-login.py" in item for item in cmd) and "--watch" in cmd:
+            return pid
+    except Exception:
+        pass
+    return None
+
+
+def hold_lock() -> None:
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    LOCK.write_text(str(os.getpid()), encoding="utf-8")
+
+
+def release_lock() -> None:
+    try:
+        if LOCK.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            LOCK.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def main() -> int:
+    global _last_state
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--watch", action="store_true", help="循环 watchdog")
+    parser.add_argument("--interval", type=float, default=60.0)
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    _dpi_aware()
+    if args.watch and not args.once:
+        existing = another_watchdog()
+        if existing is not None:
+            log("watchdog-already-running", pid=existing)
+            return 0
+        hold_lock()
+    log("watchdog-start", watch=args.watch, interval=args.interval)
+    while True:
+        try:
+            hwnd = find_window()
+            if hwnd is None:
+                state = "missing"
+            else:
+                state = state_of(grab(hwnd))
+            if state != _last_state:
+                log("pc-state", state=state)
+                _last_state = state
+            if state == "login":
+                recover()
+        except Exception as exc:
+            log("watchdog-error", error=str(exc)[:200])
+        if args.once or not args.watch:
+            return 0
+        time.sleep(max(10.0, args.interval))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
