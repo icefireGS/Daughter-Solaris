@@ -5885,6 +5885,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
     const groupLastDelivered = new Map<string, number>();
+  /** 她回过群之后，下一次投递稍微拉长；长时间没回就复位。 */
+  const groupReplyBackoff = new Map<string, { extraMs: number; lastReplyAt: number }>();
+  const GROUP_BACKOFF_STEP_MS = 60_000;
+  const GROUP_BACKOFF_MAX_MS = 10 * 60_000;
+  const GROUP_BACKOFF_RESET_MS = 30 * 60_000;
+  const noteGroupReply = (groupId: string): void => {
+    const now = Date.now();
+    const prev = groupReplyBackoff.get(groupId);
+    const recent =
+      prev !== undefined && now - prev.lastReplyAt <= GROUP_BACKOFF_RESET_MS ? prev.extraMs : 0;
+    groupReplyBackoff.set(groupId, {
+      extraMs: Math.min(GROUP_BACKOFF_MAX_MS, recent + GROUP_BACKOFF_STEP_MS),
+      lastReplyAt: now,
+    });
+  };
+  const groupBackoff = (groupId: string, now: number): number => {
+    const state = groupReplyBackoff.get(groupId);
+    if (state === undefined) return 0;
+    if (now - state.lastReplyAt > GROUP_BACKOFF_RESET_MS) {
+      groupReplyBackoff.delete(groupId);
+      return 0;
+    }
+    return state.extraMs;
+  };
 
   /** 群背景：之前评估过的消息摘要 + 最近几条，用来判断没 @ 的回复在跟谁说。 */
   interface GroupBackground {
@@ -5955,6 +5979,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
       const aged = now - buf.firstAt >= GROUP_FLUSH_MS;
       if (!force && !enough && !aged) continue;
+      if (!force) {
+        // 正常投递按群冷却；她刚回过群就多隔一小段，长时间没回自动复位。
+        const last = groupLastDelivered.get(groupId) ?? 0;
+        if (last > 0 && now - last < GROUP_FLUSH_MS + groupBackoff(groupId, now)) continue;
+      }
       if (buf.lines.length === 0) continue;
       groupBuf.delete(groupId);
       let delivered = false;
@@ -6783,6 +6812,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 const lastTarget = bridgeRef.lastTarget();
                 if (result.ok && lastTarget?.kind === "private") {
                   await settleWait(lastTarget.id);
+                } else if (result.ok && lastTarget?.kind === "group") {
+                  noteGroupReply(lastTarget.id);
                 }
                 return result;
               }
@@ -6797,6 +6828,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               const result = await bridgeRef.replyTo(kind, targetId, text);
               if (result.ok && kind === "private") {
                 await settleWait(targetId);
+              } else if (result.ok && kind === "group") {
+                noteGroupReply(targetId);
               }
               return result;
             },
