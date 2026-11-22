@@ -146,6 +146,7 @@ import {
   touchTalk,
   whoIs,
   writeDiary,
+  type Entity,
 } from "@daughter/home";
 import { nodeFileSystem } from "@daughter/state";
 import { registerMind, type HostContextLike } from "./register.js";
@@ -2088,28 +2089,111 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
 
   /** 微信里见到的人：先记账为实体，别让群友只活在一行文本里。 */
-  const rememberWechatSender = (wxid: string, nickname: string | null): void => {
+  const notifiedNewWechatEntities = new Set<string>();
+  const entityLabel = (entity: Entity): string =>
+    entity.preferred ?? entity.names[0] ?? entity.id;
+  const mergeCandidatesFor = (
+    entities: readonly Entity[],
+    name: string,
+    wxid: string,
+  ): Entity[] => {
+    const wanted = name.replace(/[\s，。？！、：；「」（）()]/g, "").toLowerCase();
+    if (wanted.length < 2) return [];
+    const hit = (value: string): boolean => {
+      const text = value.replace(/[\s，。？！、：；「」（）()]/g, "").toLowerCase();
+      if (text.length < 2) return false;
+      return text.includes(wanted) || wanted.includes(text);
+    };
+    return entities.filter((entity) => {
+      if (entity.id === "entity:self") return false;
+      if ((entity.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid)) {
+        return false;
+      }
+      return (
+        (entity.preferred !== undefined && hit(entity.preferred)) ||
+        entity.names.some(hit) ||
+        (entity.accounts ?? []).some((account) => account.nickname !== undefined && hit(account.nickname))
+      );
+    }).slice(0, 3);
+  };
+  const notifyNewWechatEntity = async (
+    wxid: string,
+    name: string,
+    candidates: readonly Entity[],
+  ): Promise<void> => {
+    if (candidates.length === 0 || notifiedNewWechatEntities.has(wxid)) return;
+    notifiedNewWechatEntities.add(wxid);
+    const target = await resumeHer().catch(() => undefined);
+    if (target === undefined) return;
+    const labels = candidates.map(entityLabel);
+    markProactiveWake("wechat-new-entity");
+    target.followup({
+      id: "wechat-new-entity-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            "（微信里出现了一个新档案：" +
+            name +
+            "（" +
+            wxid +
+            "）。现有档案里「" +
+            labels.join("」「") +
+            "」可能是同一个人。如果认识，就用 edit_profile(action=merge, who=" +
+            wxid +
+            ", other=" +
+            labels[0] +
+            ") 合并；不确定就先 lookup_person 看看。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-new-entity-merge-suggest",
+      wxid,
+      name,
+      candidates: labels,
+    });
+  };
+  const rememberWechatSender = (
+    wxid: string,
+    nickname: string | null,
+    checkMerge = false,
+  ): void => {
     if (wxid === "" || wxid === config.wechat?.selfId) return;
-    void ensureAccount(
-      nodeFileSystem,
-      homeDir,
-      {
-        platform: "wechat",
-        id: wxid,
-        ...(nickname === null ? {} : { nickname }),
-      },
-      new Date(),
-    )
-      .then((entity) => {
-        appendLog(homeDir, "host.ndjson", {
-          ts: new Date().toISOString(),
-          event: "wechat-person-seen",
+    void (async () => {
+      const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+      const existed = before.some((entity) =>
+        (entity.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid),
+      );
+      const entity = await ensureAccount(
+        nodeFileSystem,
+        homeDir,
+        {
+          platform: "wechat",
+          id: wxid,
+          ...(nickname === null ? {} : { nickname }),
+        },
+        new Date(),
+      );
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-person-seen",
+        wxid,
+        entityId: entity.id,
+        name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
+        new: !existed,
+      });
+      if (checkMerge && !existed) {
+        await notifyNewWechatEntity(
           wxid,
-          entityId: entity.id,
-          name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
-        });
-      })
-      .catch(() => undefined);
+          nickname ?? entity.preferred ?? entity.names[0] ?? wxid,
+          mergeCandidatesFor(before, nickname ?? entity.preferred ?? "", wxid),
+        );
+      }
+    })().catch(() => undefined);
   };
 
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
@@ -6881,6 +6965,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 },
                 new Date(),
               ).catch(() => undefined);
+              await notifyNewWechatEntity(
+                boundWxid,
+                latestWx.nickname ?? latestWx.userId,
+                mergeCandidatesFor(entities, latestWx.nickname ?? latestWx.userId, boundWxid),
+              ).catch(() => undefined);
             }
           }
           appendLog(homeDir, "host.ndjson", {
@@ -8419,6 +8508,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : "\n（wxid：" +
               message.sender +
               "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
+        rememberWechatSender(message.sender, message.senderName || name || null, true);
         const allImageRefs = imagePrefs.private
           ? message.images.map((path) => ({ url: path, file: path }))
           : [];
