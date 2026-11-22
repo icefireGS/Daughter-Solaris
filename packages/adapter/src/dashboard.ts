@@ -15,6 +15,12 @@ export interface DashboardRuntime {
   qqLoginReason?: string;
   qqLoginUserId?: string;
   qqReconnecting?: boolean;
+  wechatConnected?: boolean;
+  wechatLoginOk?: boolean | null;
+  wechatLoginReason?: string;
+  wechatSelfId?: string;
+  wechatReconnecting?: boolean;
+  pendingWechat?: number;
   pendingQq: number;
   pendingFeel: boolean;
   lastWake: number;
@@ -913,6 +919,15 @@ function render(s) {
         (r.qqConnected ? '已连接' : r.qqReconnecting ? '重连中' : '断开') +
         '</span>',
   );
+  if (r.wechatConnected !== undefined) {
+    status.push(
+      r.wechatConnected && r.wechatLoginOk === false
+        ? '<span class="pill bad">微信登录失效</span>'
+        : '<span class="pill ' + (r.wechatConnected ? 'ok' : r.wechatReconnecting ? 'warn' : 'bad') + '">微信 ' +
+          (r.wechatConnected ? '已连接' : r.wechatReconnecting ? '重连中' : '断开') +
+          '</span>',
+    );
+  }
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
   if (r.restLeftMin !== null) status.push('<span class="pill warn">小憩中 · 剩 ' + r.restLeftMin + ' 分</span>');
   if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">粮仓空了 · 假死</span>');
@@ -944,6 +959,8 @@ function render(s) {
       row('上次评估', r.lastFeelMin === null ? '—' : r.lastFeelMin + ' 分钟') +
       row('群缓冲', (r.groups || []).length === 0 ? '空' : r.groups.map(g => g.id + '：' + g.lines + ' 行 / ' + g.images + ' 图').join('；')) +
       row('QQ 登录', r.qqLoginOk === null || r.qqLoginOk === undefined ? '还没检测' : r.qqLoginOk ? '有效' + (r.qqLoginUserId ? ' · ' + r.qqLoginUserId : '') : '失效 · ' + (r.qqLoginReason || '未知')) +
+      row('微信 登录', r.wechatLoginOk === null || r.wechatLoginOk === undefined ? '还没检测' : r.wechatLoginOk ? '有效' + (r.wechatSelfId ? ' · ' + r.wechatSelfId : '') : '失效 · ' + (r.wechatLoginReason || '未知')) +
+      row('微信排队', String(r.pendingWechat ?? 0)) +
       row('收图', '群图' + (r.imageGroup ? '开' : '关') + ' / 私聊图' + (r.imagePrivate ? '开' : '关')) +
       row('休息', r.restLeftMin === null ? '没在休息' : '小憩中 · 剩 ' + r.restLeftMin + ' 分钟') +
       '</div>',

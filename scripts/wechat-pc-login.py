@@ -34,6 +34,7 @@ except ImportError:  # pragma: no cover
 
 HOME = Path(r"C:\Users\USER\daughter")
 LOG = Path(r"D:\daughter-wechat\pc-login.ndjson")
+ALERT = Path(r"D:\daughter-wechat\pc-login-alert.json")
 QR_FILE = Path(r"D:\daughter-wechat\pc-login-qr.png")
 WEXIN = Path(r"C:\Program Files\Tencent\Weixin\Weixin.exe")
 ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "192.0.2.1:5555")
@@ -64,6 +65,30 @@ def log(event: str, **fields: object) -> None:
     except Exception:
         pass
     print(json.dumps(row, ensure_ascii=False), flush=True)
+
+
+def write_alert(kind: str, detail: str) -> None:
+    try:
+        ALERT.write_text(
+            json.dumps(
+                {
+                    "at": time.time(),
+                    "kind": kind,
+                    "detail": detail,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def clear_alert() -> None:
+    try:
+        ALERT.unlink(missing_ok=True)
+    except Exception:
+        pass
 
 
 def find_window() -> int | None:
@@ -393,13 +418,19 @@ def recover() -> bool:
     _last_attempt = time.time()
     hwnd = ensure_running()
     if hwnd is None:
+        write_alert("pc-missing", "PC 微信没有启动起来")
         return False
     state = state_of(grab(hwnd))
     log("pc-state", state=state, hwnd=hwnd)
+    if state == "main":
+        clear_alert()
+        return True
     if state != "login":
         return True
+    write_alert("login-needed", "PC 微信掉登录，正在尝试手机确认")
     if not click_login(hwnd):
         log("pc-login-button-missing")
+        write_alert("login-button-missing", "PC 微信登录按钮没找到")
         return False
     # 先等手机确认
     time.sleep(2.0)
@@ -408,15 +439,18 @@ def recover() -> bool:
         hwnd = find_window()
         if hwnd is not None and state_of(grab(hwnd)) == "main":
             log("pc-login-recovered", via="phone")
+            clear_alert()
             return True
     # 手机确认不通：等 PC 出二维码，交给手机相册扫
     time.sleep(8.0)
     hwnd = find_window()
     if hwnd is None:
+        write_alert("login-window-gone", "登录时 PC 微信窗口消失")
         return False
     qr = capture_qr(hwnd)
     if qr is None:
         log("pc-qr-capture-failed")
+        write_alert("qr-capture-failed", "PC 微信登录页没截到二维码")
         return False
     log("pc-qr-captured", path=str(qr))
     if phone_scan_qr(qr):
@@ -424,8 +458,10 @@ def recover() -> bool:
         hwnd = find_window()
         if hwnd is not None and state_of(grab(hwnd)) == "main":
             log("pc-login-recovered", via="qr")
+            clear_alert()
             return True
     log("pc-login-failed")
+    write_alert("recovery-failed", "手机确认和扫码都没能恢复 PC 微信登录")
     return False
 
 

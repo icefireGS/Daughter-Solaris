@@ -495,6 +495,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let wechatHandle: WechatClientHandle | null = null;
   let lastWechatThread: { sender: string; senderName: string } | null = null;
   let lastInboundChannel: "qq" | "wechat" | null = null;
+  let wechatConnected = false;
+  let wechatLoginOk: boolean | null = null;
+  let wechatLoginReason = "";
+  let wechatSelfId = "";
+  let lastWechatConnectedAt = 0;
   const pendingWechatFriendRequests = new Map<
     string,
     WechatFriendRequest & { at: number }
@@ -2292,6 +2297,58 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (existed) return null;
     const label = person.preferred ?? person.names?.[0] ?? nickname ?? userId;
     return label + "（QQ " + userId + "）";
+  };
+
+  /** PC 微信掉登录：watchdog 写告警文件，这里叫醒她，让她走 QQ 先顶着。 */
+  const wechatPcAlertFile = "D:\\daughter-wechat\\pc-login-alert.json";
+  const wechatPcAlertSeenFile = joinPath(homeDir, "memory", ".wechat-pc-alert-seen");
+  let lastWechatPcAlertAt = (() => {
+    try {
+      return Number(readFileSync(wechatPcAlertSeenFile, "utf8").trim()) || 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const checkWechatPcAlert = async (): Promise<void> => {
+    let alert: { at?: unknown; kind?: unknown; detail?: unknown };
+    try {
+      alert = JSON.parse(readFileSync(wechatPcAlertFile, "utf8")) as typeof alert;
+    } catch {
+      return;
+    }
+    const at = Number(alert.at) * 1000;
+    if (!Number.isFinite(at) || at <= lastWechatPcAlertAt) return;
+    if (alert.kind === "resolved") return;
+    lastWechatPcAlertAt = at;
+    try {
+      await writeFile(wechatPcAlertSeenFile, String(at), "utf8");
+    } catch {
+      // ignore
+    }
+    const target = await resumeHer().catch(() => undefined);
+    if (target === undefined) return;
+    const detail = String(alert.detail ?? "PC 微信掉登录，自动恢复没有完成");
+    target.followup({
+      id: "wechat-pc-alert-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            "（PC 微信掉登录：" +
+            detail +
+            "。微信接收暂停。先通过 QQ 联系爸；恢复后微信会自动继续。）",
+        },
+      ],
+      source: { kind: "user" },
+    });
+    markProactiveWake("wechat-pc-alert");
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-pc-alert-notified",
+      kind: String(alert.kind ?? ""),
+      detail,
+    });
   };
 
   /** 她会话里已经记到第几个事件了（避免重复写）。 */
@@ -7763,6 +7820,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           void flushWechat();
           void flushWechatGroups().catch(() => undefined);
           void flushGroups().catch(() => undefined);
+          await checkWechatPcAlert().catch(() => undefined);
           // 保险：会话级 turn/end 收不到，每拍补记一次（有游标，重复调用是空操作）
           // 不 await：大会话记账很慢，不能拖住后面的事
           void recordSessionTurns().catch(() => undefined);
@@ -8132,6 +8190,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         qqLoginReason,
         qqLoginUserId,
         qqReconnecting: !qqNow && lastQqConnectedAt > 0 && Date.now() - lastQqConnectedAt < 10_000,
+        wechatConnected,
+        wechatLoginOk,
+        wechatLoginReason,
+        wechatSelfId,
+        wechatReconnecting: !wechatConnected && lastWechatConnectedAt > 0 && Date.now() - lastWechatConnectedAt < 10_000,
+        pendingWechat: pendingWechat.length,
         pendingQq: pendingQq.length,
         pendingFeel: pendingFeelAt > 0,
         lastWake: (() => { try { return Number(readFileSync(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0; } catch { return 0; } })(),
@@ -8476,6 +8540,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ackTimeoutMs: 120_000,
       onLog: (entry) => appendLog(homeDir, "wechat.ndjson", entry),
       onStatus: (status) => {
+        wechatConnected = status.connected;
+        wechatLoginOk = status.loginOk;
+        wechatLoginReason = status.reason ?? "";
+        wechatSelfId = status.selfId ?? "";
+        if (status.connected) lastWechatConnectedAt = Date.now();
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "wechat-status",
