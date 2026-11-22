@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
@@ -24,9 +25,10 @@ import pyautogui
 import uiautomator2 as u2
 import win32con
 import win32gui
+import win32ui
 
 try:
-    from PIL import ImageGrab
+    from PIL import Image, ImageGrab
 except ImportError:  # pragma: no cover
     ImageGrab = None
 
@@ -104,8 +106,41 @@ def grab(hwnd: int):
     if not win32gui.IsWindowVisible(hwnd):
         return None
     rect = window_rect(hwnd)
-    if rect[2] - rect[0] < 200 or rect[3] - rect[1] < 200:
+    width, height = rect[2] - rect[0], rect[3] - rect[1]
+    if width < 200 or height < 200:
         return None
+    # PrintWindow 只读窗口自身内容，不会把上面盖住的 DSH/其它窗口拍进来，
+    # 也不会为了判断状态把微信拉到前台。
+    try:
+        hdc = win32gui.GetWindowDC(hwnd)
+        source = win32ui.CreateDCFromHandle(hdc)
+        memory = source.CreateCompatibleDC()
+        bitmap = win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(source, width, height)
+        memory.SelectObject(bitmap)
+        user32 = ctypes.windll.user32
+        ok = user32.PrintWindow(hwnd, memory.GetSafeHdc(), 2)
+        if ok:
+            info = bitmap.GetInfo()
+            raw = bitmap.GetBitmapBits(True)
+            image = Image.frombuffer(
+                "RGB",
+                (info["bmWidth"], info["bmHeight"]),
+                raw,
+                "raw",
+                "BGRX",
+                0,
+                1,
+            )
+            memory.DeleteDC()
+            source.DeleteDC()
+            win32gui.ReleaseDC(hwnd, hdc)
+            return image.convert("RGB")
+        memory.DeleteDC()
+        source.DeleteDC()
+        win32gui.ReleaseDC(hwnd, hdc)
+    except Exception:
+        pass
     return ImageGrab.grab(bbox=rect, all_screens=True).convert("RGB")
 
 
@@ -144,6 +179,15 @@ def click_window_point(hwnd: int, x: int, y: int) -> None:
     pyautogui.click(left + x, top + y)
 
 
+def focus_window(hwnd: int) -> None:
+    try:
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        win32gui.SetForegroundWindow(hwnd)
+        time.sleep(0.35)
+    except Exception:
+        pass
+
+
 def click_login(hwnd: int) -> bool:
     img = grab(hwnd)
     box = login_button_box(img)
@@ -151,6 +195,7 @@ def click_login(hwnd: int) -> bool:
         return False
     x = (box[0] + box[2]) // 2
     y = (box[1] + box[3]) // 2
+    focus_window(hwnd)
     click_window_point(hwnd, x, y)
     log("pc-login-clicked", x=x, y=y)
     return True
@@ -203,14 +248,37 @@ def _find_text(d, needle: str, timeout: float = 0.0):
 
 
 def _click_text(d, needle: str, timeout: float = 2.0) -> bool:
-    try:
-        node = d(textContains=needle)
-        if node.wait(timeout=timeout):
-            node.click()
-            return True
-    except Exception:
-        return False
-    return False
+    """用 dumped hierarchy 找按钮，比 u2 的 textContains 稳。"""
+    end = time.time() + max(0.0, timeout)
+    while True:
+        try:
+            root = ET.fromstring(d.dump_hierarchy())
+            fallback = None
+            for node in root.iter("node"):
+                text = (node.get("text") or "").strip()
+                if text == needle:
+                    bounds = node.get("bounds") or ""
+                    if bounds:
+                        first, second = bounds.split("][")
+                        left, top = (int(v) for v in first.strip("[").split(","))
+                        right, bottom = (int(v) for v in second.strip("]").split(","))
+                        d.click((left + right) // 2, (top + bottom) // 2)
+                        return True
+                if fallback is None and needle in text:
+                    fallback = node
+            if fallback is not None:
+                bounds = fallback.get("bounds") or ""
+                if bounds:
+                    first, second = bounds.split("][")
+                    left, top = (int(v) for v in first.strip("[").split(","))
+                    right, bottom = (int(v) for v in second.strip("]").split(","))
+                    d.click((left + right) // 2, (top + bottom) // 2)
+                    return True
+        except Exception:
+            pass
+        if time.time() >= end:
+            return False
+        time.sleep(0.35)
 
 
 def phone_confirm() -> bool:
