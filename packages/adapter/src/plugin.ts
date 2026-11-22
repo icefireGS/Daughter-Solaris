@@ -1364,8 +1364,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       groupId: string;
       groupName: string;
       lines: string[];
-      images: Array<{ url: string; file?: string }>;
-      extra: Array<{ from: string; url: string }>;
+      images: Array<{ url: string; file?: string; token: string; from: string }>;
+      extra: Array<{ token: string; from: string; url: string }>;
       imagesOff: boolean;
       firstAt: number;
       firstSeq: number;
@@ -1406,8 +1406,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     wechatGroupBuffers.delete(groupId);
+    const imageNotes = buf.images.map((item) => item.token + " 来自 " + item.from);
     const extraNotes = buf.extra.map(
-      (item) => "（另外一张图来自 " + item.from + "，没有直接给我；地址：" + item.url + "）",
+      (item) =>
+        "（" + item.token + " 来自 " + item.from + "，没有直接给我；地址：" + item.url + "）",
     );
     const text =
       "（微信群里「" +
@@ -1415,9 +1417,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       "」刚才这些话：\n" +
       buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") +
       "\n）" +
-      (buf.images.length === 0
-        ? ""
-        : "\n（这批有 " + buf.images.length + " 张图直接给我看了。）") +
+      (imageNotes.length === 0 ? "" : "\n（图片：" + imageNotes.join("；") + "。）") +
       (buf.imagesOff ? "\n（收图关了，群里的图片没有给我。）" : "") +
       (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
       "\n（要回，就用 wechat_reply 把话发到这个群。）";
@@ -1470,7 +1470,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     rememberWechatSender(message.sender, senderName || null);
     const calledMe =
       message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
-    const line = (calledMe ? "【叫我】" : "") + senderName + "：" + message.text;
     let buf = wechatGroupBuffers.get(groupId);
     if (buf === undefined) {
       buf = {
@@ -1485,20 +1484,32 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       };
       wechatGroupBuffers.set(groupId, buf);
     }
-    buf.lines.push(line);
+    const imageTokens: string[] = [];
     if (message.images.length > 0) {
       if (!imagePrefs.group) {
         buf.imagesOff = true;
       } else {
-        for (const path of message.images) {
+        const start = buf.images.length + buf.extra.length;
+        message.images.forEach((path, index) => {
+          const token = imageToken(start + index);
+          imageTokens.push(token);
           if (buf.images.length < MAX_MESSAGE_IMAGES) {
-            buf.images.push({ url: path, file: path });
+            buf.images.push({ url: path, file: path, token, from: senderName });
           } else {
-            buf.extra.push({ from: senderName, url: path });
+            buf.extra.push({ token, from: senderName, url: path });
           }
-        }
+        });
       }
     }
+    let text = message.text;
+    for (const token of imageTokens) {
+      text = text.replace("[图片]", "[" + token + "]");
+    }
+    for (const token of imageTokens) {
+      if (!text.includes("[" + token + "]")) text += " [" + token + "]";
+    }
+    const line = (calledMe ? "【叫我】" : "") + senderName + "：" + text;
+    buf.lines.push(line);
     if (buf.lines.length > 12) buf.lines.shift();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
@@ -8376,19 +8387,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             : "\n（wxid：" +
               message.sender +
               "，还没绑定。如果认识，就用 edit_profile 把微信账号绑到对应的人。）";
-        const imageRefs = imagePrefs.private
+        const allImageRefs = imagePrefs.private
           ? message.images.map((path) => ({ url: path, file: path }))
           : [];
+        const imageRefs = allImageRefs.slice(0, MAX_MESSAGE_IMAGES);
+        const extraImageRefs = allImageRefs.slice(MAX_MESSAGE_IMAGES);
+        const imageTokens = allImageRefs.map((_, index) => imageToken(index));
+        let displayText = message.text;
+        for (const token of imageTokens) {
+          displayText = displayText.replace("[图片]", "[" + token + "]");
+        }
+        for (const token of imageTokens) {
+          if (!displayText.includes("[" + token + "]")) displayText += " [" + token + "]";
+        }
+        const imageNoteParts = [
+          ...imageTokens
+            .slice(0, MAX_MESSAGE_IMAGES)
+            .map((token) => token + " 来自 " + name),
+          ...extraImageRefs.map(
+            (ref, index) =>
+              imageTokens[MAX_MESSAGE_IMAGES + index] +
+              " 来自 " +
+              name +
+              "，没有直接给我；地址：" +
+              ref.url,
+          ),
+        ];
         const imageNote =
           !imagePrefs.private && message.images.length > 0
             ? "\n（收图关了，图片没有给我。）"
-            : "";
+            : imageNoteParts.length > 0
+              ? "\n（图片：" + imageNoteParts.join("；") + "。）"
+              : "";
         const wechatThread = "wechat:" + message.sender;
         const prior = priorOf(wechatThread, 4);
         const context: AppraisalContext = {
           channel: "微信私聊",
           speaker: name,
-          text: message.text,
+          text: displayText,
           prior,
           addressed: true,
           gapMinutes: gapOf(prior),
@@ -8398,7 +8434,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         bufferWechatPrivate(
           message.sender,
           name,
-          message.text,
+          displayText,
           unboundNote + imageNote,
           inboundSeq,
           context,
