@@ -990,6 +990,17 @@ async def handler(ws: ServerConnection) -> None:
             if frame.get("type") == "ping":
                 await ws.send(json.dumps({"type": "pong"}))
                 continue
+            if frame.get("type") == "scan_friends":
+                rid = str(frame.get("requestId", ""))
+                await asyncio.to_thread(scan_friend_requests)
+                await ws.send(
+                    json.dumps(
+                        {"type": "ack", "requestId": rid, "ok": True},
+                        ensure_ascii=False,
+                    )
+                )
+                log("scan-friends", ok=True)
+                continue
             if frame.get("type") == "friend_respond":
                 rid = str(frame.get("requestId", ""))
                 ok, reason, wxid = await asyncio.to_thread(

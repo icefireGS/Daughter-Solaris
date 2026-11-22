@@ -312,6 +312,8 @@ export interface ToolExtras {
   sendQq?: (text: string, to?: string, expectReply?: boolean) => Promise<{ ok: boolean; reason?: string }>;
   /** 往微信发一句话。没有微信通道时不注册这个工具。 */
   sendWechat?: (text: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 按需扫一次微信「新的朋友」；不常驻轮询。 */
+  scanWechatFriends?: () => Promise<{ ok: boolean; reason?: string }>;
   /** 发送前把台词改成她的口吻；返回 null 表示不润色。 */
   rewriteChat?: (
     text: string,
@@ -1529,6 +1531,27 @@ export async function registerHerTools(
                 ? "发到微信（原稿，润色失败）"
                 : "发到微信（原稿）";
           return { text: label + "：\n" + (final === "" ? text : final) };
+        },
+      }),
+    );
+  }
+
+  if (extras.scanWechatFriends !== undefined) {
+    const scanWechatFriends = extras.scanWechatFriends;
+    registerWrapped(
+      defineTool({
+        name: "check_friend_requests",
+        description:
+          "按需看一次微信有没有新的好友申请。会短暂打开手机「新的朋友」页，扫完就退出；不会常驻轮询。",
+        parameters: {},
+        output: textOut,
+        execute: async () => {
+          const result = await scanWechatFriends();
+          return {
+            text: result.ok
+              ? "扫完了。有新的申请会作为好友请求告诉我。"
+              : "没扫成（" + (result.reason ?? "微信没连着") + "）。",
+          };
         },
       }),
     );

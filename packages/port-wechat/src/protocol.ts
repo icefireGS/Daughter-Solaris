@@ -81,6 +81,7 @@ export type WechatFrame =
   | { type: "message"; data?: unknown }
   | { type: "friend_request"; data?: unknown }
   | { type: "history"; data?: unknown }
+  | { type: "scan_friends"; requestId?: unknown }
   | { type: "ack"; requestId?: unknown; ok?: unknown; reason?: unknown; wxid?: unknown }
   | { type: "pong" }
   | { type: "error"; message?: unknown };

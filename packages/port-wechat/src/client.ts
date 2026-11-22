@@ -59,6 +59,8 @@ export interface ClientHandle {
   ) => Promise<WechatSendResult>;
   /** 发一张本机图片。 */
   sendImage: (receiver: string, file: string) => Promise<WechatSendResult>;
+  /** 按需扫一次手机「新的朋友」页面；不会常驻扫描。 */
+  scanFriends: () => Promise<WechatSendResult>;
   /** 通过或拒绝一个好友请求。 */
   respondFriendRequest: (flag: string, approve: boolean, remark?: string) => Promise<WechatSendResult>;
 }
@@ -269,6 +271,27 @@ export function connect(options: ClientOptions): ClientHandle {
         pending.set(requestId, { resolve, timer });
         try {
           socket.send(JSON.stringify(buildSendImage(receiver, file, requestId)));
+        } catch (error) {
+          pending.delete(requestId);
+          clearTimeout(timer);
+          resolve({ ok: false, reason: String(error).slice(0, 120) });
+        }
+      }),
+    scanFriends: () =>
+      new Promise<WechatSendResult>((resolve) => {
+        if (!status.connected || socket === null) {
+          resolve({ ok: false, reason: "微信没连着" });
+          return;
+        }
+        const requestId = "wxs-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+        const timer = setTimeout(() => {
+          pending.delete(requestId);
+          resolve({ ok: false, reason: "微信没回应" });
+        }, ackTimeout);
+        timer.unref?.();
+        pending.set(requestId, { resolve, timer });
+        try {
+          socket.send(JSON.stringify({ type: "scan_friends", requestId }));
         } catch (error) {
           pending.delete(requestId);
           clearTimeout(timer);

@@ -7016,6 +7016,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (result.ok && groupId !== null) noteWechatGroupReply(groupId);
         return result;
       },
+      scanWechatFriends: async () => {
+        if (wechatHandle === null || !wechatHandle.connected()) {
+          return { ok: false, reason: "微信没连着" };
+        }
+        return await wechatHandle.scanFriends();
+      },
       rewriteChat: rewriteChatForTools,
       listStickers: async () => {
         try {
