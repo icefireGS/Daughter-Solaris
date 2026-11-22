@@ -1365,6 +1365,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       groupName: string;
       lines: string[];
       images: Array<{ url: string; file?: string }>;
+      extra: Array<{ from: string; url: string }>;
       firstAt: number;
       firstSeq: number;
     }
@@ -1404,12 +1405,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     wechatGroupBuffers.delete(groupId);
+    const extraNotes = buf.extra.map(
+      (item) => "（另外一张图来自 " + item.from + "，没有直接给我；地址：" + item.url + "）",
+    );
     const text =
       "（微信群里「" +
       buf.groupName +
       "」刚才这些话：\n" +
       buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") +
-      "\n）\n（要回，就用 wechat_reply 把话发到这个群。）";
+      "\n）" +
+      (buf.images.length === 0
+        ? ""
+        : "\n（这批有 " + buf.images.length + " 张图直接给我看了。）") +
+      (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
+      "\n（要回，就用 wechat_reply 把话发到这个群。）";
     pendingWechat.push({
       text,
       at: buf.firstAt,
@@ -1462,13 +1471,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const line = (calledMe ? "【叫我】" : "") + senderName + "：" + message.text;
     let buf = wechatGroupBuffers.get(groupId);
     if (buf === undefined) {
-      buf = { groupId, groupName, lines: [], images: [], firstAt: Date.now(), firstSeq: seq };
+      buf = {
+        groupId,
+        groupName,
+        lines: [],
+        images: [],
+        extra: [],
+        firstAt: Date.now(),
+        firstSeq: seq,
+      };
       wechatGroupBuffers.set(groupId, buf);
     }
     buf.lines.push(line);
     for (const path of message.images) {
-      if (buf.images.length >= MAX_MESSAGE_IMAGES) break;
-      buf.images.push({ url: path, file: path });
+      if (buf.images.length < MAX_MESSAGE_IMAGES) {
+        buf.images.push({ url: path, file: path });
+      } else {
+        buf.extra.push({ from: senderName, url: path });
+      }
     }
     if (buf.lines.length > 12) buf.lines.shift();
     appendLog(homeDir, "host.ndjson", {
