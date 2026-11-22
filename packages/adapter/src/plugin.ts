@@ -1412,7 +1412,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return true;
     }
     const senderName = (message.senderName ?? "").trim() || message.sender;
-    const line = (message.mentionedSelf ? "【叫我】" : "") + senderName + "：" + message.text;
+    const calledMe =
+      message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
+    const line = (calledMe ? "【叫我】" : "") + senderName + "：" + message.text;
     let buf = wechatGroupBuffers.get(groupId);
     if (buf === undefined) {
       buf = { groupId, groupName, lines: [], firstAt: Date.now(), firstSeq: seq };
@@ -1422,7 +1424,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (buf.lines.length > 12) buf.lines.shift();
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
-      event: message.mentionedSelf ? "wechat-group-mentioned" : "wechat-group-buffered",
+      event: calledMe ? "wechat-group-mentioned" : "wechat-group-buffered",
       groupId,
       groupName,
       sender: message.sender,
@@ -1431,7 +1433,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       buffered: buf.lines.length,
     });
     // 被点名/@：把这一批一起投，而不是单条.
-    if (message.mentionedSelf) {
+    if (calledMe) {
       lastInboundChannel = "wechat";
       await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
       await flushWechatGroup(groupId);
