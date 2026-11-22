@@ -1290,7 +1290,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     wechatPrivateBuffers.delete(sender);
     clearTimeout(buf.timer);
     buf.texts.sort((a, b) => a.seq - b.seq);
-    const quoted = buf.texts.map((item) => `（微信上${buf.senderName}说：${item.text}）`).join("\n");
+    const quoted = buf.texts.map((item) => `（微信上${buf.senderName}（${buf.sender}）说：${item.text}）`).join("\n");
     if (buf.context !== undefined) {
       await appraiseContext({
         ...buf.context,
@@ -1412,7 +1412,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const text =
       "（微信群里「" +
       buf.groupName +
-      "」刚才这些话：\n" +
+      "」（" +
+      buf.groupId +
+      "）刚才这些话：\n" +
       buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") +
       "\n）" +
       (newEntities.length === 0
@@ -7171,15 +7173,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           lastWechatThread?.senderName ||
           "";
         if (target === "") return { ok: false, reason: "没有可回的微信联系人" };
-        const kind = target.endsWith("@chatroom") ? "group" : "private";
-        const result = await wechatHandle.sendText(kind, target, text);
-        const groupId =
-          target.endsWith("@chatroom")
-            ? target
-            : lastWechatThread?.sender?.endsWith("@chatroom") === true &&
-                target === lastWechatThread.senderName
-              ? lastWechatThread.sender
-              : null;
+        // 显示名只用于她自己认人；真正发送必须落到 wxid / 群 id。
+        const resolvedTarget =
+          lastWechatThread !== null && target === lastWechatThread.senderName
+            ? lastWechatThread.sender
+            : target;
+        const kind = resolvedTarget.endsWith("@chatroom") ? "group" : "private";
+        const result = await wechatHandle.sendText(kind, resolvedTarget, text);
+        const groupId = resolvedTarget.endsWith("@chatroom") ? resolvedTarget : null;
         if (result.ok && groupId !== null) noteWechatGroupReply(groupId);
         return result;
       },
