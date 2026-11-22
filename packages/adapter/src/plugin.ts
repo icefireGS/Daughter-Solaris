@@ -1373,6 +1373,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   >();
   const wechatGroupLastDelivered = new Map<string, number>();
+  const wechatGroupNewEntities = new Map<string, string[]>();
   const wechatGroupReplyBackoff = new Map<string, { extraMs: number; lastReplyAt: number }>();
   const noteWechatGroupReply = (groupId: string): void => {
     const now = Date.now();
@@ -1407,6 +1408,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     wechatGroupBuffers.delete(groupId);
+    const newEntities = wechatGroupNewEntities.get(groupId) ?? [];
+    wechatGroupNewEntities.delete(groupId);
     const imageNotes = buf.images.map((item) => item.token + "：" + imageSlot(item.token));
     const extraNotes = buf.extra.map((item) => item.token + "：地址：" + item.url);
     const text =
@@ -1415,6 +1418,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       "」刚才这些话：\n" +
       buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") +
       "\n）" +
+      (newEntities.length === 0
+        ? ""
+        : "\n（微信里出现了几个新档案：" +
+          newEntities.join("；") +
+          "。是不是认识的人、要不要合并，你自己判断；要合并用 edit_profile(action=merge, ...)，不确定先 lookup_person 查。）") +
       (imageNotes.length === 0 ? "" : "\n" + imageNotes.join("\n")) +
       (buf.imagesOff ? "\n（收图关了，群里的图片没有给我。）" : "") +
       (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) +
@@ -1465,7 +1473,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return true;
     }
     const senderName = (message.senderName ?? "").trim() || message.sender;
-    rememberWechatSender(message.sender, senderName || null, true);
     const calledMe =
       message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
     let buf = wechatGroupBuffers.get(groupId);
@@ -1481,6 +1488,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         firstSeq: seq,
       };
       wechatGroupBuffers.set(groupId, buf);
+    }
+    const newEntityLabel = await rememberWechatGroupSender(message.sender, senderName || null);
+    if (newEntityLabel !== null) {
+      const list = wechatGroupNewEntities.get(groupId) ?? [];
+      list.push(newEntityLabel);
+      wechatGroupNewEntities.set(groupId, list);
     }
     const imageTokens: string[] = [];
     if (message.images.length > 0) {
@@ -2192,6 +2205,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     })().catch(() => undefined);
   };
 
+  /** 群成员建档但不立刻提醒；返回“新档案”文案，随群缓存一起投。 */
+  const rememberWechatGroupSender = async (
+    wxid: string,
+    nickname: string | null,
+  ): Promise<string | null> => {
+    if (wxid === "" || wxid === config.wechat?.selfId) return null;
+    const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+    const existed = before.some((entity) =>
+      (entity.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid),
+    );
+    const entity = await ensureAccount(
+      nodeFileSystem,
+      homeDir,
+      {
+        platform: "wechat",
+        id: wxid,
+        ...(nickname === null ? {} : { nickname }),
+      },
+      new Date(),
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "wechat-person-seen",
+      wxid,
+      entityId: entity.id,
+      name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
+      new: !existed,
+      group: true,
+    });
+    if (existed || notifiedNewWechatEntities.has(wxid)) return null;
+    notifiedNewWechatEntities.add(wxid);
+    const label = entity.preferred ?? entity.names?.[0] ?? nickname ?? wxid;
+    return label + "（" + wxid + "）";
+  };
+
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
   const rememberSender = (userId: string, nickname: string | null): void => {
     if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
@@ -2217,6 +2265,38 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
       })
       .catch(() => undefined);
+  };
+
+  /** QQ 群成员建档但先不单独提醒；返回“新档案”文案，随群缓存一起投。 */
+  const rememberQqGroupSender = async (
+    userId: string,
+    nickname: string | null,
+  ): Promise<string | null> => {
+    if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return null;
+    const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+    const existed = before.some((entity) =>
+      (entity.accounts ?? []).some((account) => account.platform === "qq" && account.id === userId),
+    );
+    const person = await ensurePerson(
+      nodeFileSystem,
+      homeDir,
+      {
+        qq: userId,
+        ...(nickname === null ? {} : { nickname }),
+      },
+      new Date(),
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "person-seen",
+      qq: userId,
+      name: person.preferred ?? person.names?.[0] ?? nickname ?? "",
+      new: !existed,
+      group: true,
+    });
+    if (existed) return null;
+    const label = person.preferred ?? person.names?.[0] ?? nickname ?? userId;
+    return label + "（QQ " + userId + "）";
   };
 
   /** 她会话里已经记到第几个事件了（避免重复写）。 */
@@ -6120,6 +6200,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   >();
   /** 每个群上次投给她是什么时候（冷却用）。 */
     const groupLastDelivered = new Map<string, number>();
+  /** 随下一批群缓存一起投的“新档案”提示。 */
+  const groupNewEntities = new Map<string, string[]>();
   /** 她回过群之后，下一次投递稍微拉长；长时间没回就复位。 */
   const groupReplyBackoff = new Map<string, { extraMs: number; lastReplyAt: number }>();
   const GROUP_BACKOFF_STEP_MS = 60_000;
@@ -6248,11 +6330,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const extraNotes = imagePrefs.group
           ? buf.extra.map((item) => item.token + "：地址：" + item.url)
           : [];
+        const newEntities = groupNewEntities.get(groupId) ?? [];
+        groupNewEntities.delete(groupId);
         const groupHeldMinutes = Math.round((now - buf.firstAt) / 60_000);
         const text = [
           `（${groupTag(groupId)} 刚才这些话：`,
           ...groupLines.map((line, index) => `${index + 1}. ${line}`),
           "）",
+          ...(newEntities.length > 0
+            ? [
+                "（QQ 群里出现了几个新档案：" +
+                  newEntities.join("；") +
+                  "。是不是认识的人、要不要合并，你自己判断；要合并用 edit_profile(action=merge, ...)，不确定先 lookup_person 查。）",
+              ]
+            : []),
           ...(groupHeldMinutes >= 2 ? ["（这些消息的发送时间：" + sentAtLabel(buf.firstAt) + " 起。）"] : []),
           ...notes,
           ...(!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["（收图关了，图片没有下载。）"] : []),
@@ -6421,7 +6512,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return true;
           }
           const who = message.card ?? message.nickname ?? message.userId;
-          rememberSender(message.userId, who);
+          const newLabel = await rememberQqGroupSender(message.userId, who);
+          if (newLabel !== null) {
+            const list = groupNewEntities.get(groupId) ?? [];
+            list.push(newLabel);
+            groupNewEntities.set(groupId, list);
+          }
           // 群里叫她的名字，等同于直接 @她
           const calledMe =
             message.mentionedSelf ||
