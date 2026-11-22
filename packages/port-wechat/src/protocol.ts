@@ -41,6 +41,8 @@ export interface WechatStatus {
 export interface WechatSendResult {
   ok: boolean;
   reason?: string;
+  /** 好友审批成功后，sidecar 从 PC 数据库解析出的微信账号。 */
+  wxid?: string;
 }
 
 /** 有人申请加好友。flag 由 sidecar 生成，审批时原样带回。 */
@@ -79,7 +81,7 @@ export type WechatFrame =
   | { type: "message"; data?: unknown }
   | { type: "friend_request"; data?: unknown }
   | { type: "history"; data?: unknown }
-  | { type: "ack"; requestId?: unknown; ok?: unknown; reason?: unknown }
+  | { type: "ack"; requestId?: unknown; ok?: unknown; reason?: unknown; wxid?: unknown }
   | { type: "pong" }
   | { type: "error"; message?: unknown };
 

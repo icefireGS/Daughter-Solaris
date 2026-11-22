@@ -6838,8 +6838,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const result = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
           if (!result.ok) return "没处理成（" + (result.reason ?? "微信没回应") + "）。";
           if (approve) {
-            // 微信请求里只有显示名/昵称。她已经认识的人（比如姑姑）要把
-            // 微信账号挂回同一个人，不能新建一个“姑姑二号”。
+            // 微信请求里只有显示名/昵称；审批后 sidecar 从 PC 数据库回传 wxid。
+            // 她已经认识的人（比如姑姑）要把微信账号挂回同一个人，不能新建“姑姑二号”。
+            const boundWxid = (result.wxid ?? "").trim() || latestWx.userId;
             const comment = latestWx.comment.trim();
             const wanted = [latestWx.nickname, latestWx.userId]
               .map((value) => (value ?? "").trim())
@@ -6865,7 +6866,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 known.id,
                 {
                   platform: "wechat",
-                  id: latestWx.userId,
+                  id: boundWxid,
                   ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
                 },
               ).catch(() => undefined);
@@ -6875,7 +6876,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 homeDir,
                 {
                   platform: "wechat",
-                  id: latestWx.userId,
+                  id: boundWxid,
                   ...(latestWx.nickname === null ? {} : { nickname: latestWx.nickname }),
                 },
                 new Date(),
@@ -6886,6 +6887,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ts: new Date().toISOString(),
             event: approve ? "wechat-friend-accepted" : "wechat-friend-rejected",
             userId: latestWx.userId,
+            wxid: (result.wxid ?? "").trim(),
           });
           return approve ? "加了。" : "拒绝了。";
         }

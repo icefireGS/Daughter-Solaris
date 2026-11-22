@@ -154,7 +154,11 @@ export function connect(options: ClientOptions): ClientHandle {
     }
     if (frame.type === "ack") {
       const requestId = typeof frame.requestId === "string" ? frame.requestId : "";
-      settle(requestId, { ok: frame.ok === true, ...(typeof frame.reason === "string" ? { reason: frame.reason } : {}) });
+      settle(requestId, {
+        ok: frame.ok === true,
+        ...(typeof frame.reason === "string" ? { reason: frame.reason } : {}),
+        ...(typeof frame.wxid === "string" && frame.wxid !== "" ? { wxid: frame.wxid } : {}),
+      });
       return;
     }
     const patch = parseStatus(frame);

@@ -474,17 +474,35 @@ def scan_friend_requests() -> None:
         _leave_new_friends_page()
 
 
-def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, str]:
+def _resolve_friend_wxid(name: str) -> str:
+    if db is None or name == "":
+        return ""
+    try:
+        hits = db.search_contact(name)
+        if isinstance(hits, list):
+            for hit in hits:
+                username = str(hit.get("username", "") or "")
+                if username:
+                    return username
+    except Exception:
+        pass
+    try:
+        return str(db.username_by_nickname(name) or "")
+    except Exception:
+        return ""
+
+
+def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, str, str]:
     with send_lock:
         row = pending_friend_rows.get(flag)
         if row is None:
-            return False, "unknown_request"
+            return False, "unknown_request", ""
         if not _open_new_friends_page():
-            return False, "new_friends_page_not_found"
+            return False, "new_friends_page_not_found", ""
         rows = _friend_request_rows()
         target = next((r for r in rows if r["signature"] == row["signature"]), None)
         if target is None:
-            return False, "request_not_found"
+            return False, "request_not_found", ""
         labels = ("接受", "通过") if approve else ("拒绝", "不通过")
         button_bounds = target["buttonBounds"]
         # 在同一行里找本次要点的那个按钮，避免把“接受”和“拒绝”点反
@@ -509,8 +527,9 @@ def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, st
                     break
         _leave_new_friends_page()
         pending_friend_rows.pop(flag, None)
-        log("friend-respond", flag=flag, approve=approve, remark=remark[:40])
-        return True, "ok"
+        wxid = _resolve_friend_wxid(str(row.get("name", "") or "")) if approve else ""
+        log("friend-respond", flag=flag, approve=approve, remark=remark[:40], wxid=wxid)
+        return True, "ok", wxid
 
 
 def emit_message(
@@ -973,7 +992,7 @@ async def handler(ws: ServerConnection) -> None:
                 continue
             if frame.get("type") == "friend_respond":
                 rid = str(frame.get("requestId", ""))
-                ok, reason = await asyncio.to_thread(
+                ok, reason, wxid = await asyncio.to_thread(
                     respond_friend,
                     str(frame.get("flag", "")),
                     frame.get("approve") is True,
@@ -981,11 +1000,17 @@ async def handler(ws: ServerConnection) -> None:
                 )
                 await ws.send(
                     json.dumps(
-                        {"type": "ack", "requestId": rid, "ok": ok, **({"reason": reason} if reason and reason != "ok" else {})},
+                        {
+                            "type": "ack",
+                            "requestId": rid,
+                            "ok": ok,
+                            **({"reason": reason} if reason and reason != "ok" else {}),
+                            **({"wxid": wxid} if wxid else {}),
+                        },
                         ensure_ascii=False,
                     )
                 )
-                log("friend-respond", flag=frame.get("flag"), approve=frame.get("approve"), ok=ok, reason=reason)
+                log("friend-respond", flag=frame.get("flag"), approve=frame.get("approve"), ok=ok, reason=reason, wxid=wxid)
                 continue
             if frame.get("type") == "send_image":
                 rid = str(frame.get("requestId", ""))
