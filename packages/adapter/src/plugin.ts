@@ -1456,6 +1456,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return true;
     }
     const senderName = (message.senderName ?? "").trim() || message.sender;
+    rememberWechatSender(message.sender, senderName || null);
     const calledMe =
       message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
     const line = (calledMe ? "【叫我】" : "") + senderName + "：" + message.text;
@@ -2027,6 +2028,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const recentImageLabels = (): string[] =>
     recentImages.map((item) => (item.token === undefined ? item.label : item.token + "（" + item.label + "）"));
 
+
+  /** 微信里见到的人：先记账为实体，别让群友只活在一行文本里。 */
+  const rememberWechatSender = (wxid: string, nickname: string | null): void => {
+    if (wxid === "" || wxid === config.wechat?.selfId) return;
+    void ensureAccount(
+      nodeFileSystem,
+      homeDir,
+      {
+        platform: "wechat",
+        id: wxid,
+        ...(nickname === null ? {} : { nickname }),
+      },
+      new Date(),
+    )
+      .then((entity) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "wechat-person-seen",
+          wxid,
+          entityId: entity.id,
+          name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
+        });
+      })
+      .catch(() => undefined);
+  };
 
   /** 收到谁的消息，就把谁记下来——她的记忆里该有群友的位置。 */
   const rememberSender = (userId: string, nickname: string | null): void => {
