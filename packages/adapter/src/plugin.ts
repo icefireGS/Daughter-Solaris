@@ -8313,7 +8313,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             mentionedSelf: message.mentionedSelf,
             fromFather,
             policy: groupPolicy,
-            proactiveAvailable: allowed && limiter.canSpeak().allowed,
+            proactiveAvailable: allowed && limiter.canDeliver().allowed,
           });
 
           if (!wake.wake) {
@@ -8328,6 +8328,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           }
 
           proactive = wake.proactive;
+          // 扣的是“这次把群消息递给她”的额度，不是她回话的额度。
+          if (proactive) limiter.takeDelivery();
           situation = groupSituation({
             proactive: wake.proactive,
             mentioned: message.mentionedSelf,
@@ -8491,12 +8493,8 @@ ${hostLine}`;
           },
         });
 
-        // 她自己决定不说话：不扣主动额度，也不发消息
+        // 她自己决定不说话：不发消息；投递额度在叫醒时已经算过
         if (answer === undefined) return null;
-
-        if (message.kind === "group" && proactive && !answer.silent) {
-          limiterFor(message.groupId).tryTake();
-        }
 
         if (answer.lessons.length > 0) {
           appendLog(homeDir, "teaching.ndjson", {
