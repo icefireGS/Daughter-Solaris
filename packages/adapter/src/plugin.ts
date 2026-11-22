@@ -4100,6 +4100,39 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  // 活动结算的愉悦先只落一小截，剩下的在之后几分钟里慢慢滴进去，
+  // 避免一次结算把健康曲线抬出一个台阶。
+  const ACTIVITY_VALENCE_IMMEDIATE = 0.06;
+  const ACTIVITY_VALENCE_PER_MIN = 0.012;
+  let pendingActivityValence = 0;
+  let pendingActivityValenceAt = Date.now();
+  const drainActivityValence = async (now: Date): Promise<void> => {
+    if (Math.abs(pendingActivityValence) < 1e-4) return;
+    const elapsedMinutes = Math.max(0, (now.getTime() - pendingActivityValenceAt) / 60_000);
+    if (elapsedMinutes <= 0) return;
+    pendingActivityValenceAt = now.getTime();
+    const step = Math.min(
+      Math.abs(pendingActivityValence),
+      Math.max(ACTIVITY_VALENCE_PER_MIN, ACTIVITY_VALENCE_PER_MIN * elapsedMinutes),
+    );
+    const delta = Math.sign(pendingActivityValence) * step;
+    pendingActivityValence -= delta;
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      const next = { ...current, at: now.getTime(), valence: Math.max(-1, Math.min(1, current.valence + delta)) };
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "activity-valence-drain",
+        delta: Number(delta.toFixed(4)),
+        remaining: Number(pendingActivityValence.toFixed(4)),
+      });
+    } catch {
+      // 滴入失败就留到下一拍
+      pendingActivityValence += delta;
+    }
+  };
+
   /** 拿一个活动片段（或事件过程）去评估器结算一次。 */
   const appraiseActivityDigest = async (
     title: string,
@@ -4180,6 +4213,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       // 活动给的正向愉悦也走同一个小时预算
       const activityValence = Number(emotion.valence ?? 0);
       if (activityValence > 0) emotion.valence = consumePositiveValence(activityValence);
+      // 愉悦一次只落上限，剩下几分钟内滴入，避免健康曲线出现台阶
+      const desiredValence = Number(emotion.valence ?? 0);
+      if (Math.abs(desiredValence) > ACTIVITY_VALENCE_IMMEDIATE) {
+        const immediate = Math.sign(desiredValence) * ACTIVITY_VALENCE_IMMEDIATE;
+        pendingActivityValence += desiredValence - immediate;
+        pendingActivityValenceAt = Date.now();
+        emotion.valence = immediate;
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "activity-valence-smoothed",
+          immediate: Number(immediate.toFixed(4)),
+          deferred: Number((desiredValence - immediate).toFixed(4)),
+        });
+      }
       await applyOneTimeEffects(emotion as never, bodyEffects, new Date());
       return {
         why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "按活动结算",
@@ -7203,6 +7250,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             driftHeld = true;
           } else {
             await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
+            await drainActivityValence(now).catch(() => undefined);
             await advanceBody(
               nodeFileSystem,
               homeDir,
