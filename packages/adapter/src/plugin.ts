@@ -1406,10 +1406,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     wechatGroupBuffers.delete(groupId);
-    const imageNotes = buf.images.map((item) => item.token + " 来自 " + item.from);
+    const imageNotes = buf.images.map((item) => item.token);
     const extraNotes = buf.extra.map(
-      (item) =>
-        "（" + item.token + " 来自 " + item.from + "，没有直接给我；地址：" + item.url + "）",
+      (item) => "（" + item.token + " 没有直接给我；地址：" + item.url + "）",
     );
     const text =
       "（微信群里「" +
@@ -2028,7 +2027,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     let used = 0;
     const text = message.text.replace(/\[图片\]/g, () => (used < refs.length ? "[" + refs[used++]!.token + "]" : "[图片]"));
     const tail = refs.slice(used).map((ref) => "[" + ref.token + "]").join(" ");
-    const note = "（图片：" + refs.map((ref) => ref.token + " 来自 " + ref.label).join("；") + "）";
+    const note = "（图片：" + refs.map((ref) => ref.token).join("；") + "）";
     return { text: tail === "" ? text : text + " " + tail, refs, note };
   };
 
@@ -6143,7 +6142,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         bridge?.setTarget({ kind: "group", id: groupId });
         const groupImages = imagePrefs.group ? buf.images : [];
         const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
-        const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " 来自 " + img.from);
+        const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)));
         const extraNotes = imagePrefs.group
           ? buf.extra.map((item) => "（" + item.token + " 没有直接发给我；地址：" + item.url + "）")
           : [];
@@ -8401,15 +8400,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (!displayText.includes("[" + token + "]")) displayText += " [" + token + "]";
         }
         const imageNoteParts = [
-          ...imageTokens
-            .slice(0, MAX_MESSAGE_IMAGES)
-            .map((token) => token + " 来自 " + name),
+          ...imageTokens.slice(0, MAX_MESSAGE_IMAGES),
           ...extraImageRefs.map(
             (ref, index) =>
               imageTokens[MAX_MESSAGE_IMAGES + index] +
-              " 来自 " +
-              name +
-              "，没有直接给我；地址：" +
+              " 没有直接给我；地址：" +
               ref.url,
           ),
         ];
