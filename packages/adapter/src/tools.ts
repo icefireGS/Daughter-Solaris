@@ -15,8 +15,8 @@
  *
  * 发表情/存图需要 QQ 通道，等 QQ 接进 DSH 再注册。
  */
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { join, basename } from "node:path";
 import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
 import type { RewriteOutcome } from "./rewrite.js";
 import {
@@ -476,6 +476,60 @@ export async function registerHerTools(
     render: (_args: unknown, value: unknown) => [
       { type: "text", text: String((value as { text?: string }).text ?? "") },
     ],
+  };
+
+  /** 表情预览：文字 + 真图，工具结果里直接看得到。 */
+  const stickerPreviewOut = {
+    schema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        data: { type: "string" },
+        mediaType: { type: "string" },
+      },
+      required: ["text"],
+    },
+    render: (_args: unknown, value: unknown) => {
+      const item = value as { text?: string; data?: string; mediaType?: string };
+      const parts: Array<Record<string, unknown>> = [
+        { type: "text", text: String(item.text ?? "") },
+      ];
+      if (item.data !== undefined && item.data !== "") {
+        parts.push({
+          type: "image",
+          data: item.data,
+          mediaType: item.mediaType ?? "image/png",
+        });
+      }
+      return parts;
+    },
+  };
+
+  const stickerMetaFile = join(homeDir, "stickers", "stickers.json");
+  const readStickerMeta = async (): Promise<Record<string, { description?: string; savedAt?: string }>> => {
+    try {
+      const raw = JSON.parse(await readFile(stickerMetaFile, "utf8")) as unknown;
+      if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+      return raw as Record<string, { description?: string; savedAt?: string }>;
+    } catch {
+      return {};
+    }
+  };
+  const writeStickerMeta = async (
+    meta: Record<string, { description?: string; savedAt?: string }>,
+  ): Promise<void> => {
+    await mkdir(join(homeDir, "stickers"), { recursive: true });
+    await writeFile(stickerMetaFile, JSON.stringify(meta, null, 2), "utf8");
+  };
+  const stickerMediaType = (file: string, bytes: Buffer): string => {
+    if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP") {
+      return "image/webp";
+    }
+    if (bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a") {
+      return "image/gif";
+    }
+    if (file.toLowerCase().endsWith(".png")) return "image/png";
+    return "image/jpeg";
   };
 
   registerWrapped(
@@ -1615,7 +1669,90 @@ export async function registerHerTools(
         output: textOut,
         execute: async () => {
           const names = await listStickers();
-          return { text: names.length === 0 ? "表情库是空的。" : `表情库：${names.join("、")}` };
+          if (names.length === 0) return { text: "表情库是空的。" };
+          const meta = await readStickerMeta();
+          const lines = names.map((item) => {
+            const description = meta[item]?.description ?? "";
+            return description === "" ? item : item + "（" + description + "）";
+          });
+          return { text: `表情库：${lines.join("、")}` };
+        },
+      }),
+    );
+
+    registerWrapped(
+      defineTool({
+        name: "preview_sticker",
+        description: "发之前先看一眼表情到底长什么样。名字和内容对不上时，用 edit_sticker 改名或改描述。",
+        parameters: {
+          name: { type: "string", required: true, description: "表情名字，比如 小猫" },
+        },
+        output: stickerPreviewOut,
+        execute: async (args: Record<string, unknown>) => {
+          const name = String(args.name ?? "").trim();
+          const names = await listStickers();
+          const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
+          if (hit === undefined) {
+            return { text: `库里没有「${name}」。现有：${names.join("、") || "（空）"}` };
+          }
+          const file = join(homeDir, "stickers", hit);
+          const bytes = await readFile(file);
+          const meta = await readStickerMeta();
+          const description = meta[hit]?.description ?? "";
+          return {
+            text:
+              "预览：" +
+              hit +
+              (description === "" ? "（还没有描述）" : "（" + description + "）") +
+              "。名字或内容和想发的不符，用 edit_sticker 改。",
+            data: bytes.toString("base64"),
+            mediaType: stickerMediaType(hit, bytes),
+          };
+        },
+      }),
+    );
+
+    registerWrapped(
+      defineTool({
+        name: "edit_sticker",
+        description: "改表情库里的名字或描述。预览发现名字和内容不符时用。",
+        parameters: {
+          name: { type: "string", required: true, description: "现在库里的名字" },
+          new_name: { type: "string", description: "新名字；不改名字就不写" },
+          description: { type: "string", description: "新的简易描述；不改描述就不写" },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const name = String(args.name ?? "").trim();
+          const newName = String(args.new_name ?? "")
+            .trim()
+            .replace(/\.(gif|png|jpe?g|webp)$/i, "")
+            .trim();
+          const nextDescription = String(args.description ?? "").trim();
+          const names = await listStickers();
+          const hit = names.find((item) => item === name) ?? names.find((item) => item.includes(name));
+          if (hit === undefined) {
+            return { text: `库里没有「${name}」。现有：${names.join("、") || "（空）"}` };
+          }
+          if (newName === "" && nextDescription === "") return { text: "名字和描述都没改。" };
+          const oldFile = join(homeDir, "stickers", hit);
+          const meta = await readStickerMeta();
+          const oldDescription = meta[hit]?.description ?? "";
+          const oldSavedAt = meta[hit]?.savedAt;
+          const extension = hit.slice(hit.lastIndexOf("."));
+          const finalName = newName === "" ? hit : newName + extension;
+          const newFile = join(homeDir, "stickers", finalName);
+          if (finalName !== hit) {
+            await writeFile(newFile, await readFile(oldFile));
+            await unlink(oldFile);
+            delete meta[hit];
+          }
+          meta[finalName] = {
+            description: nextDescription === "" ? oldDescription : nextDescription,
+            savedAt: oldSavedAt ?? new Date().toISOString(),
+          };
+          await writeStickerMeta(meta);
+          return { text: `改好了：${finalName}（${meta[finalName]?.description ?? "无描述"}）` };
         },
       }),
     );
@@ -1626,9 +1763,14 @@ export async function registerHerTools(
       registerWrapped(
         defineTool({
           name: "save_sticker",
-          description: "把刚收到的那张图存进表情库。留不留由你定——有意思的、以后用得上的才值得占地方。",
+          description: "把刚收到的那张图存进表情库。留不留由你定——有意思的、以后用得上的才值得占地方。存的时候要写一句简短描述，以后靠它想起这张图是什么。",
           parameters: {
             name: { type: "string", required: true, description: "给这张图起个名字，只写名字（比如 小猫），扩展名按真实格式自动加" },
+            description: {
+              type: "string",
+              required: true,
+              description: "一句话描述图里是什么、什么情绪/动作，比如 蓝猫举着奶瓶喂一根豆芽",
+            },
             from: { type: "string", description: "哪张图：写 图一/图二，或发图的人（不写就是最近一张）" },
           },
           output: textOut,
@@ -1636,6 +1778,8 @@ export async function registerHerTools(
             const rawName = String(args.name ?? "").trim();
             const name = rawName.replace(/\.(gif|png|jpe?g|webp)$/i, "").trim();
             if (name === "") return { text: "没有起名字。" };
+            const description = String(args.description ?? "").trim();
+            if (description === "") return { text: "还差一句描述：图里是什么、什么动作或情绪。" };
             const from = String(args.from ?? "").trim();
             const url = (extras.resolveImage?.(from) ?? lastImageUrl()) ?? null;
             const localFile = (await extras.resolveImageFile?.(from)) ?? null;
@@ -1697,9 +1841,12 @@ export async function registerHerTools(
               }
               if (chosen === null) return { text: "图没下载下来。" };
               const file = await saveSticker(name, chosen.toString("base64"));
+              const meta = await readStickerMeta();
+              meta[basename(file)] = { description, savedAt: new Date().toISOString() };
+              await writeStickerMeta(meta);
               extras.logTool?.("save-sticker-ok", { name, file, bytes: chosen.length, source });
               extras.onActionOutcome?.("save_sticker", "ok", { name });
-              return { text: `存好了：${file}` };
+              return { text: `存好了：${basename(file)}（${description}）` };
             } catch (error) {
               extras.logTool?.("save-sticker-failed", { name, error: String(error).slice(0, 120) });
               extras.onActionOutcome?.("save_sticker", "failed", { name, error: String(error).slice(0, 80) });
@@ -1713,7 +1860,7 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "send_sticker",
-        description: "发一张表情。名字要跟库里的对得上（先用 list_stickers 看一眼）。",
+        description: "发一张表情。先用 preview_sticker 看一眼内容，名字要跟库里的对得上。",
         parameters: {
           name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
           to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
