@@ -20,7 +20,6 @@ import {
 } from "@daughter/core";
 import { isoZoned, type CapabilityTier, type State } from "@daughter/contracts";
 import {
-  GroupLimiter,
   decideGroupWake,
   decideToSpeak,
   QUIET_END_HOUR,
@@ -250,7 +249,6 @@ export interface MindPluginConfig {
     /** 显式放开所有群（默认 false，必须写 groups 白名单）。 */
     allowAllGroups?: boolean;
     /** 群里的发言节流。 */
-    groupRate?: { maxPerHour?: number; minIntervalSec?: number };
   };
   /** 微信端口：连外部 sidecar（wxauto / WeChatFerry），协议见 port-wechat。 */
   wechat?: {
@@ -8667,16 +8665,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     const groupPolicy = {
       allowlist: qq.groups ?? [],
-      ...(qq.groupRate === undefined ? {} : { rate: qq.groupRate }),
-    };
-    const groupLimiters = new Map<string, GroupLimiter>();
-    const limiterFor = (groupId: string | null): GroupLimiter => {
-      const key = groupId ?? "-";
-      const existing = groupLimiters.get(key);
-      if (existing !== undefined) return existing;
-      const created = new GroupLimiter(groupPolicy.rate);
-      groupLimiters.set(key, created);
-      return created;
     };
 
     qqHandle = connect({
@@ -8705,10 +8693,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         // 群：这里只决定"叫不叫醒她"。回不回由她自己定。
         let situation: string | undefined;
-        let proactive = false;
 
         if (message.kind === "group") {
-          const limiter = limiterFor(message.groupId);
           const allowed = isGroupAllowed(groupPolicy, message.groupId);
 
           const wake = decideGroupWake({
@@ -8717,7 +8703,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             mentionedSelf: message.mentionedSelf,
             fromFather,
             policy: groupPolicy,
-            proactiveAvailable: allowed && limiter.canDeliver().allowed,
+            proactiveAvailable: allowed,
           });
 
           if (!wake.wake) {
@@ -8731,9 +8717,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             return null;
           }
 
-          proactive = wake.proactive;
-          // 扣的是“这次把群消息递给她”的额度，不是她回话的额度。
-          if (proactive) limiter.takeDelivery();
           situation = groupSituation({
             proactive: wake.proactive,
             mentioned: message.mentionedSelf,

@@ -100,15 +100,7 @@ export {
   type ResolvedRole,
 } from "./bindings.js";
 
-export {
-  DEFAULT_GROUP_RATE,
-  SILENCE_MARKER,
-  isSilence,
-  DEFAULT_GROUP_RATE as DEFAULT_RATE,
-  GroupLimiter,
-  type GroupRate,
-  type TakeResult,
-} from "./group.js";
+export { SILENCE_MARKER, isSilence } from "./group.js";
 export {
   decideGroupWake,
   groupSituation,

@@ -1,5 +1,3 @@
-import type { GroupRate } from "./group.js";
-
 /**
  * 群里要不要**叫醒她**。
  *
@@ -10,14 +8,12 @@ import type { GroupRate } from "./group.js";
  *   - 私聊 / 点她的名 → 一定叫醒，回不回她自己定
  *   - 群里没点名     → 只在"主动额度"内叫醒，而且告诉她是"顺手听到的"
  *
- * 频率这条规矩本身会写进她的人设（"别抢话"），
- * 系统这里只是个保险丝，不是她的行为准则。
+ * 投递节奏由上层群缓存控制；这里没有硬频率上限。
  */
 
 export interface GroupPolicy {
   /** 她愿意听的群。不在这个表里的群，消息根本不进她耳朵。 */
   allowlist: readonly string[];
-  rate?: GroupRate;
 }
 
 export type GroupWakeReason =
