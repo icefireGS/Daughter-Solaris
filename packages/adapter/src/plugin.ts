@@ -4206,7 +4206,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         emotion[key] = total;
       }
       const bodyEffects = {
-        stamina: clampTotal(totalBody["stamina"], 0.25),
+        // 活动结算一次只扣一点体力，避免“写几行字”被评估成 -0.10。
+        stamina: Math.max(-0.03, Math.min(0.03, clampTotal(totalBody["stamina"], 0.25))),
         // 一次活动最多加 0.03 疲劳：约等于 1.5 小时正常清醒，
         // 防止评估器把“技术操作”写成 +0.15 一步顶掉半天。
         fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.03),
