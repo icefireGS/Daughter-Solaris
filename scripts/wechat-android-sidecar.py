@@ -143,7 +143,20 @@ def _snapshot() -> dict[str, Any]:
 
 def _foreground() -> bool:
     try:
-        cur = d().app_current()
+        device = d()
+        try:
+            if device.info.get("screenOn") is False:
+                device.screen_on()
+                time.sleep(0.3)
+        except Exception:
+            pass
+        # 锁屏时 app_current 仍可能还是微信，只看包名会误判为已经在前台。
+        try:
+            device.unlock()
+            time.sleep(0.4)
+        except Exception:
+            pass
+        cur = device.app_current()
         if cur.get("package") == "com.tencent.mm":
             return True
     except Exception:
@@ -1041,9 +1054,14 @@ async def handler(ws: ServerConnection) -> None:
             if frame.get("type") != "send":
                 continue
             rid = str(frame.get("requestId", ""))
-            ok, reason = await asyncio.to_thread(
-                send_text, str(frame.get("receiver", "")), str(frame.get("text", ""))
-            )
+            log("send-received", receiver=frame.get("receiver"), chars=len(str(frame.get("text", ""))))
+            try:
+                ok, reason = await asyncio.to_thread(
+                    send_text, str(frame.get("receiver", "")), str(frame.get("text", ""))
+                )
+            except BaseException as exc:
+                log("send-exception", error=repr(exc)[:240])
+                ok, reason = False, "send_exception"
             await ws.send(
                 json.dumps(
                     {"type": "ack", "requestId": rid, "ok": ok, **({"reason": reason} if reason else {})},
@@ -1051,8 +1069,8 @@ async def handler(ws: ServerConnection) -> None:
                 )
             )
             log("send", receiver=frame.get("receiver"), ok=ok, reason=reason)
-    except Exception:
-        pass
+    except BaseException as exc:
+        log("ws-handler-error", error=repr(exc)[:300])
     finally:
         clients.discard(ws)
 
