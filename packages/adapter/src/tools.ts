@@ -329,7 +329,12 @@ export interface ToolExtras {
   /** 表情库里的名字。 */
   listStickers?: () => Promise<string[]>;
   /** 发一张表情（base64）。 */
-  sendSticker?: (base64: string, name?: string, to?: string) => Promise<{ ok: boolean; reason?: string }>;
+  sendSticker?: (
+    base64: string,
+    name?: string,
+    to?: string,
+    channel?: "qq" | "wechat",
+  ) => Promise<{ ok: boolean; reason?: string }>;
   /** 存一张图进表情库。 */
   saveSticker?: (name: string, base64: string) => Promise<string>;
   /** 最近收到的图片地址。 */
@@ -1857,7 +1862,12 @@ export async function registerHerTools(
         description: "发一张表情。先用 preview_sticker 看一眼内容，名字要跟库里的对得上。",
         parameters: {
           name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
-          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
+          to: { type: "string", description: "发给谁：QQ 号/群号，或微信 wxid/群 id；不写就发最近说话的地方" },
+          channel: {
+            type: "string",
+            enum: ["qq", "wechat"],
+            description: "qq 或 wechat；不写就按最近收到的消息判断",
+          },
         },
         output: stickerPreviewOut,
         execute: async (args: Record<string, unknown>) => {
@@ -1889,10 +1899,19 @@ export async function registerHerTools(
               };
             }
             const to = String(args.to ?? "").trim();
-            const result = await sendSticker(bytes.toString("base64"), hit, to === "" ? undefined : to);
+            const rawChannel = String(args.channel ?? "").trim();
+            const channel = rawChannel === "wechat" ? "wechat" : rawChannel === "qq" ? "qq" : undefined;
+            const result = await sendSticker(
+              bytes.toString("base64"),
+              hit,
+              to === "" ? undefined : to,
+              channel,
+            );
             extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });
             return {
-              text: result.ok ? `发了「${hit}」` : "没发出去（" + (result.reason ?? "QQ 没连着或不知道发给谁") + "）。",
+              text: result.ok
+                ? `发了「${hit}」${channel === "wechat" ? "（微信图片，不是微信原生表情）" : ""}`
+                : "没发出去（" + (result.reason ?? "通道没连着或不知道发给谁") + "）。",
             };
           } catch (error) {
             return { text: `读不到那张图：${String(error).slice(0, 60)}` };

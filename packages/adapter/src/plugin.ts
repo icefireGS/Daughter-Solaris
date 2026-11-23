@@ -1507,12 +1507,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         message.images.forEach((path, index) => {
           const token = imageToken(start + index);
           imageTokens.push(token);
+          recentImages.push({
+            url: path,
+            thread: "wechat:group:" + groupId,
+            label: senderName,
+            token,
+            at: Date.now(),
+            file: path,
+          });
           if (buf.images.length < MAX_MESSAGE_IMAGES) {
             buf.images.push({ url: path, file: path, token, from: senderName });
           } else {
             buf.extra.push({ token, from: senderName, url: path });
           }
         });
+        if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+        persistRecentImages();
       }
     }
     let text = message.text;
@@ -7303,10 +7313,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           return { ok: false, reason: String(error).slice(0, 80) };
         }
       },
-      sendSticker: async (base64: string, name?: string, to?: string) => {
+      sendSticker: async (
+        base64: string,
+        name?: string,
+        to?: string,
+        channel?: "qq" | "wechat",
+      ) => {
         if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
-        if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
         const targetId = (to ?? "").trim();
+        const wechatTarget =
+          channel === "wechat" ||
+          targetId.startsWith("wxid_") ||
+          targetId.endsWith("@chatroom") ||
+          (channel === undefined && targetId === "" && lastInboundChannel === "wechat");
+        if (wechatTarget) {
+          if (wechatHandle === null || !wechatHandle.connected()) {
+            return { ok: false, reason: "微信没连着" };
+          }
+          const target = targetId || lastWechatThread?.sender || lastWechatThread?.senderName || "";
+          if (target === "") return { ok: false, reason: "没有可发的微信联系人" };
+          const extension = name?.match(/\.(gif|png|jpe?g|webp)$/i)?.[1]?.toLowerCase() ?? "png";
+          const madeDir = joinPath(homeDir, "made");
+          await mkdir(madeDir, { recursive: true });
+          const temp = joinPath(madeDir, `sticker-${Date.now().toString(36)}.${extension}`);
+          try {
+            await writeFile(temp, Buffer.from(base64, "base64"));
+            return await wechatHandle.sendImage(target, temp);
+          } finally {
+            await unlink(temp).catch(() => undefined);
+          }
+        }
+        if (bridgeRef === null) return { ok: false, reason: "QQ 没连着" };
         if (targetId === "") return bridgeRef.replyImage(base64, name);
         const groups = config.qq?.groups ?? [];
         const kind = groups.includes(targetId) ? "group" : "private";
@@ -8663,6 +8700,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const allImageRefs = imagePrefs.private
           ? message.images.map((path) => ({ url: path, file: path }))
           : [];
+        for (let index = 0; index < allImageRefs.length; index += 1) {
+          const ref = allImageRefs[index]!;
+          recentImages.push({
+            url: ref.url,
+            thread: "wechat:" + message.sender,
+            label: name,
+            token: imageToken(index),
+            at: Date.now(),
+            ...(ref.file === undefined ? {} : { file: ref.file }),
+          });
+        }
+        if (allImageRefs.length > 0) {
+          if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+          persistRecentImages();
+        }
         const imageRefs = allImageRefs.slice(0, MAX_MESSAGE_IMAGES);
         const extraImageRefs = allImageRefs.slice(MAX_MESSAGE_IMAGES);
         const imageTokens = allImageRefs.map((_, index) => imageToken(index));
