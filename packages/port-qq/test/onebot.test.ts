@@ -62,6 +62,12 @@ describe("消息归一化", () => {
     expect(segmentsToText([{ type: "face", data: { id: 176 } }], SELF).text).toBe("[表情：小纠结]");
     expect(segmentsToText([{ type: "face", data: { id: 337 } }], SELF).text).toBe("[表情：花朵脸]");
     expect(segmentsToText([{ type: "mface", data: { summary: "猫猫" } }], SELF).text).toBe("[表情：猫猫]");
+    expect(
+      segmentsToText([{ type: "face", data: { id: 427, raw: { faceText: "/偷感" } } }], SELF).text,
+    ).toBe("[表情：偷感]");
+    expect(
+      segmentsToText([{ type: "mface", data: { url: "https://x/emoji.gif" } }], SELF).text,
+    ).toBe("[图片]");
   });
 
   it("CQ 码兜底能剥干净", () => {

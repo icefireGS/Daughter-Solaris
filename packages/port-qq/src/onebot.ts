@@ -353,14 +353,26 @@ const FACE_NAMES: Record<string, string> = {
   "348": "福萝卜",
 };
 
-/** face/mface 段尽量还原成可读的名称，不再只给一个 [表情]。 */
+/** face/mface 段尽量还原成可读的名称，不再只给一个 [表情] 或 #id。 */
 const faceLabel = (data: Record<string, unknown>): string => {
   const id = String(data["id"] ?? "");
   const known = FACE_NAMES[id];
   if (known !== undefined) return known;
+  const raw = data["raw"];
+  if (typeof raw === "object" && raw !== null) {
+    const nested = raw as Record<string, unknown>;
+    for (const key of ["faceText", "summary", "name", "faceName"]) {
+      const value = nested[key];
+      if (typeof value === "string" && value.trim() !== "") {
+        return value.trim().replace(/^\//, "");
+      }
+    }
+  }
   for (const key of ["summary", "name", "faceText"]) {
     const value = data[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
+    if (typeof value === "string" && value.trim() !== "") {
+      return value.trim().replace(/^\//, "");
+    }
   }
   return id === "" ? "未知表情" : "表情";
 };

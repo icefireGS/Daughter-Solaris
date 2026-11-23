@@ -247,6 +247,9 @@ export function connect(options: ClientOptions): ClientHandle {
     if (raw.includes('"mface"')) {
       log({ ts: new Date().toISOString(), event: "raw-mface", raw: raw.slice(0, 1400) });
     }
+    if (raw.includes('"face"')) {
+      log({ ts: new Date().toISOString(), event: "raw-face", raw: raw.slice(0, 900) });
+    }
 
     const message = parseInbound(event, options.selfId ?? "");
     if (message === null) return;
