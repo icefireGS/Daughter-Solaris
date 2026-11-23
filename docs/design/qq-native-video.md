@@ -350,6 +350,72 @@ DSH 情绪/状态     → ParamEyeBallX/Y、ParamAngleX/Y/Z、ParamBodyAngleX
 - Live2D Cubism SDK：<https://www.live2d.com/en/sdk/>
 - pixi-live2d-display：<https://github.com/guansss/pixi-live2d-display>
 - VTube Studio API：<https://github.com/DenchiSoft/VTubeStudio>
+- 鲸语 Live2D Agent：<https://github.com/InariNGT-Ofiicial/jingyu-live2d-agent>
+
+#### 6.4.2 鲸语项目的可借鉴点
+
+`jingyu-live2d-agent` 是一个 Windows 本地 Live2D 动作工作台：
+
+- 原始代码 MIT；角色模型、贴图、PSD、Cubism Core、语音素材分别有各自授权，公开源码不附模型。
+- 已有网页 Live2D 渲染器（pixi + Cubism）、自然语言动作编排、预设、VTS 后端、Spout2 原生帧采集、OBS 工具、桌面桌宠、流式 CosyVoice 语音与嘴型联动。
+- 有 DSH headless 编排接入：DSH 生成动作计划，鲸语负责编译、校验、播放。
+- 但 README 明确：**不包含自主直播人格、记忆或实时语音对话系统**；它是动作/表演层，不是通话或大脑层。
+
+结论：**适合借它的 Live2D 渲染与动作能力，不适合把整台工作台当索拉里斯大脑。**
+
+可复用的部分：
+
+```text
+web/engine.mjs + web/index.html        网页 Live2D 渲染器
+compiler.py / planner.py                动作计划校验与编排
+vts_adapter.py / vts_deploy.py          VTS 动作热部署
+vts_capture.py / Spout2                 原生透明帧采集参考
+studio_voice_stream*.py                 流式 TTS 与嘴型联动参考
+desktop-pet/                            桌宠窗口参考
+```
+
+不能直接满足的部分：
+
+```text
+QQ 通话传输              没有
+实时双向语音对话         没有
+通话中的连续 TTS 注入    需要自己加
+任意 Live2D 模型适配     当前能力目录偏固定模型
+30fps 实时 JPEG 帧接口   现有导出是 GIF/MP4/Spout，不是通话帧桥
+```
+
+建议接入方式：
+
+```text
+方案 1：把鲸语网页渲染器作为独立 avatar sidecar
+        → 增加连续参数接口（嘴型/眼神/动作）
+        → 增加 30fps JPEG frame 输出
+        → KoishiRTC writeVideo
+
+方案 2：先用鲸语 + VTS 做原型
+        → VTS 渲染模型
+        → 鲸语/VTS API 注入动作和嘴型
+        → Spout/窗口采集成帧
+        → KoishiRTC writeVideo
+```
+
+如果采用方案 1，优先借它的：
+
+```text
+Live2D 参数管线
+Idle / 眨眼 / 视线 / 表情 / 动作混合
+计划编译与限制
+```
+
+但要新增：
+
+```text
+外部 TTS 音量 → ParamMouthOpenY 的实时入口
+通话状态 → 表情/头部/身体参数
+稳定的帧输出接口
+```
+
+鲸语的角色模型是特定角色，不能直接拿来当索拉里斯；仍然需要自己的 Live2D 模型与授权。
 
 ### 6.5 视频输入（她看见对方）
 
