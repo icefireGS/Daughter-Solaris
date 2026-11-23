@@ -32,7 +32,22 @@ export async function pendingDreamDay(
   if (!quiet) return null;
 
   const day = isoZoned(now, timezone).slice(0, 10);
-  if (await fs.exists(pathOf(homeDir, day))) return null;
+  const path = pathOf(homeDir, day);
+  if (await fs.exists(path)) {
+    let text = "";
+    try {
+      text = await fs.readFile(path);
+    } catch {
+      return null;
+    }
+    // 以前她醒来会自己写一句「没有」占掉当天的梦；这种空梦允许重做。
+    const body = text.replace(/^#[^\n]*\n?/, "").trim();
+    const emptyDream =
+      body.length < 12 ||
+      /^(没有|没记住|无|没做梦)[。！？,.，\s]*/.test(body) ||
+      /睡到天亮|一觉睡到|断到七点/.test(body);
+    if (!emptyDream) return null;
+  }
   return day;
 }
 
@@ -129,23 +144,29 @@ export async function writeDream(
   });
 
   let text = result.text.trim();
-  // 模型偶尔只回「没有」。再推一次，但只提醒它这是梦，不替它编内容。
-  if (text.length < 12 || /^(没有|没记住|无)[。！？\s]*$/.test(text)) {
+  const trivial = (value: string): boolean =>
+    value.length < 12 ||
+    /^(没有|没记住|无|没做梦|什么也没梦到)[。！？,.，\s]*/.test(value) ||
+    /睡到天亮|一觉睡到|断到七点|醒来天就亮/.test(value.slice(0, 80));
+  // 模型偶尔只回「没有」，或把「没做梦」当成梦。再推，最多两次；
+  // 只提醒它写画面，不替它编内容。
+  for (let attempt = 0; attempt < 2 && trivial(text); attempt += 1) {
     const retry = await options.llm.complete({
       messages: [
         {
           role: "system",
           content:
             system +
-            "\n你上一遍只写了「" +
-            text.slice(0, 30) +
-            "」。这一次直接写梦的内容，不要解释为什么没有梦。",
+            "\n上一遍写成「" +
+            text.slice(0, 40) +
+            "」，这不是梦。这一次必须写具体的梦：写清在哪里、在做什么、听见什么声音；不要写「没有」「没做梦」或睡到天亮。",
         },
         { role: "user", content: user.join("\n") },
       ],
     });
     const retried = retry.text.trim();
     if (retried.length > text.length) text = retried;
+    else break;
   }
   await atomicWriteText(
     fs,

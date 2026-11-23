@@ -1660,6 +1660,8 @@ export async function registerHerTools(
   if (extras.listStickers !== undefined && extras.sendSticker !== undefined) {
     const listStickers = extras.listStickers;
     const sendSticker = extras.sendSticker;
+    /** 发之前必须先看：这张表情上次预览的时间。 */
+    const stickerPreviewedAt = new Map<string, number>();
 
     registerWrapped(
       defineTool({
@@ -1699,6 +1701,7 @@ export async function registerHerTools(
           const bytes = await readFile(file);
           const meta = await readStickerMeta();
           const description = meta[hit]?.description ?? "";
+          stickerPreviewedAt.set(hit, Date.now());
           return {
             text:
               "预览：" +
@@ -1865,7 +1868,7 @@ export async function registerHerTools(
           name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
           to: { type: "string", description: "发给谁：群号或 QQ 号；不写就发最近说话的地方" },
         },
-        output: textOut,
+        output: stickerPreviewOut,
         execute: async (args: Record<string, unknown>) => {
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
@@ -1879,6 +1882,21 @@ export async function registerHerTools(
           const file = join(homeDir, "stickers", hit);
           try {
             const bytes = await readFile(file);
+            const previewedAt = stickerPreviewedAt.get(hit) ?? 0;
+            if (Date.now() - previewedAt > 10 * 60_000) {
+              stickerPreviewedAt.set(hit, Date.now());
+              const meta = await readStickerMeta();
+              const description = meta[hit]?.description ?? "";
+              return {
+                text:
+                  "还没预览这张，先看一眼：" +
+                  hit +
+                  (description === "" ? "" : "（" + description + "）") +
+                  "。确认是它，再调一次 send_sticker。",
+                data: bytes.toString("base64"),
+                mediaType: stickerMediaType(hit, bytes),
+              };
+            }
             const to = String(args.to ?? "").trim();
             const result = await sendSticker(bytes.toString("base64"), hit, to === "" ? undefined : to);
             extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });

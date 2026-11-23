@@ -6077,12 +6077,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           recovered: "stamina",
         });
 
-        // 梦在睡醒之后：昨晚梦到的，想写就写
+        // 梦由自动机制写；不要在醒来的提示里让她自己写「没有」占掉今天的梦位。
         await notifyWake(
           "night",
-          "（睡醒了。旁边一个人也没有。昨晚要是做梦了，想把梦写下来的话写进 dreams/" +
-            sleepingDay +
-            ".md；不想写也没关系。）",
+          "（睡醒了。旁边一个人也没有。）",
         ).catch(() => undefined);
         // 醒来后补一次自动梦；pendingDreamDay 会按日期去重
         await maybeDream().catch(() => undefined);
@@ -8457,6 +8455,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
     if (day === null) return;
 
+    appendLog(homeDir, "dream.ndjson", {
+      ts: new Date().toISOString(),
+      event: "dream-start",
+      day,
+    });
     try {
       const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
       appendLog(homeDir, "dream.ndjson", {
