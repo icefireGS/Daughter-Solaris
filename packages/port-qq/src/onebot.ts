@@ -362,7 +362,7 @@ const faceLabel = (data: Record<string, unknown>): string => {
     const value = data[key];
     if (typeof value === "string" && value.trim() !== "") return value.trim();
   }
-  return id === "" ? "未知" : "#" + id;
+  return id === "" ? "未知表情" : "表情";
 };
 
 /** 把消息段拼成一句话。 */
@@ -397,7 +397,13 @@ export function segmentsToText(segments: readonly Segment[], selfId: string): {
     }
 
     if (type === "face" || type === "mface") {
-      parts.push("[表情：" + faceLabel(data) + "]");
+      const label = faceLabel(data);
+      if (type === "mface" && typeof data["url"] === "string" && data["url"] !== "") {
+        // 动画表情本身有图：留 [图片]，交给 describeImages 换成图号并附真图
+        parts.push("[图片]");
+      } else {
+        parts.push("[表情：" + label + "]");
+      }
       continue;
     }
 

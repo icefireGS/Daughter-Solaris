@@ -244,6 +244,9 @@ export function connect(options: ClientOptions): ClientHandle {
     if (raw.includes('"image"')) {
       log({ ts: new Date().toISOString(), event: "raw-image", raw: raw.slice(0, 900) });
     }
+    if (raw.includes('"mface"')) {
+      log({ ts: new Date().toISOString(), event: "raw-mface", raw: raw.slice(0, 1400) });
+    }
 
     const message = parseInbound(event, options.selfId ?? "");
     if (message === null) return;
