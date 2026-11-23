@@ -1181,7 +1181,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 私聊短时缓冲：同一个人连着发几条，合成一次投递。 */
-  const PRIVATE_BUFFER_MS = 12_000;
+  const PRIVATE_BUFFER_FAST_MS = 3_000;
+  const PRIVATE_BUFFER_ACTIVE_MS = 12_000;
+  const PRIVATE_ACTIVE_WINDOW_MS = 30_000;
+  /** 私聊缓冲：刚聊过就用长窗口等对方把话说完；冷启动单句则尽快回。 */
+  const lastPrivateInboundAt = new Map<string, number>();
+  const privateBufferDelay = (threadKey: string): number => {
+    const now = Date.now();
+    const previous = lastPrivateInboundAt.get(threadKey) ?? 0;
+    lastPrivateInboundAt.set(threadKey, now);
+    return now - previous < PRIVATE_ACTIVE_WINDOW_MS
+      ? PRIVATE_BUFFER_ACTIVE_MS
+      : PRIVATE_BUFFER_FAST_MS;
+  };
   interface QqPrivateBuffer {
     timer: ReturnType<typeof setTimeout>;
     texts: Array<{ seq: number; text: string }>;
@@ -1227,7 +1239,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         images: buf.contexts.flatMap((context) => context.images ?? []),
         imageFiles: buf.contexts.flatMap((context) => context.imageFiles ?? []),
       };
-      await appraiseContext(merged).catch(() => null);
+      void appraiseContext(merged).catch(() => null);
     }
     const heldForSleep = (await sleepKindNow(new Date()).catch(() => null)) !== null;
     const heldForEvent = await isCustomEventRunning().catch(() => false);
@@ -1283,9 +1295,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (note !== "") buf.notes.push(note);
     if (url !== "") buf.urls.push(url);
     clearTimeout(buf.timer);
+    const delay = privateBufferDelay("qq:" + userId);
     buf.timer = setTimeout(() => {
       void flushQqPrivate(userId);
-    }, PRIVATE_BUFFER_MS);
+    }, delay);
     buf.timer.unref?.();
   };
 
@@ -1297,7 +1310,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     buf.texts.sort((a, b) => a.seq - b.seq);
     const quoted = buf.texts.map((item) => `（微信上${buf.senderName}（${buf.sender}）说：${item.text}）`).join("\n");
     if (buf.context !== undefined) {
-      await appraiseContext({
+      void appraiseContext({
         ...buf.context,
         text: buf.texts.map((item) => item.text).join("\n"),
       }).catch(() => null);
@@ -1353,9 +1366,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (buf.images.length < MAX_MESSAGE_IMAGES) buf.images.push(image);
     }
     clearTimeout(buf.timer);
+    const delay = privateBufferDelay("wechat:" + sender);
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
-    }, PRIVATE_BUFFER_MS);
+    }, delay);
     buf.timer.unref?.();
   };
 
