@@ -131,11 +131,12 @@ describe("人格装配（A3）", () => {
       })),
     });
 
-    // 都很短，预算装得下就都给她
+    // 预算装得下就给她；但单轮最多 6 条记忆，防止旧事淹没今天
     expect(text).toContain("一");
     expect(text).toContain("六");
     expect(text).toContain("记忆 0");
-    expect(text).toContain("记忆 8");
+    expect(text).toContain("记忆 5");
+    expect(text).not.toContain("记忆 6");
   });
 });
 
