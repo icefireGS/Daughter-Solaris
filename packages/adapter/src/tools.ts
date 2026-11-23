@@ -1907,6 +1907,8 @@ export async function registerHerTools(
               to === "" ? undefined : to,
               channel,
             );
+            // 发送成功后必须重新预览；下一次 send_sticker 不能复用旧确认。
+            if (result.ok) stickerPreviewedAt.delete(hit);
             extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });
             return {
               text: result.ok
