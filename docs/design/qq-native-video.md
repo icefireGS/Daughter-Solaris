@@ -298,6 +298,59 @@ TTS 播放时计算 RMS
 
 注意：Ohwhale 的 CameraEmulator 与 KoishiRTC 的 pyvirtualcam 是两条不同的虚拟摄像头路线，不要混用。
 
+#### 6.4.1 Live2D 形象方案
+
+**结论：可以用 Live2D，而且比分层 PNG 更适合做动态形象。**
+
+Live2D 的优势：
+
+```text
+原生支持眨眼、眼球、呼吸、头部转动、身体摆动、物理头发
+嘴型用 ParamMouthOpenY 参数驱动，不需要手画 9 档嘴图
+表情和视线可由 DSH 状态实时驱动
+```
+
+Live2D 的限制：
+
+```text
+需要 .moc3 模型、贴图、physics3.json、pose3.json 等完整模型文件
+需要原画拆层和 Cubism 绑定/蒙皮，不能把 14 张 PNG 直接当 Live2D 模型用
+Cubism SDK 的商用许可需要单独核对
+模型素材的授权必须明确，不能使用来源不清的角色
+```
+
+推荐的三条渲染路径：
+
+| 路径 | 做法 | 适用阶段 |
+|---|---|---|
+| A. 自建 Live2D 渲染器 | Electron/Chromium 隐藏窗口 + `pixi-live2d-display` 或 Cubism Web SDK，离屏渲染 1280×720，编码 JPEG 交给 KoishiRTC `writeVideo` | 产品阶段，控制力最好 |
+| B. VTube Studio 原型 | 用 VTS 打开 Live2D 模型，通过 VTS API 注入嘴型/眼睛参数，再捕获 VTS 窗口或使用其虚拟摄像头 | 快速验证形象和口型 |
+| C. OBS 浏览器源 | Live2D 网页放进 OBS，OBS 虚拟摄像头或窗口捕获 | 最省事的过渡方案 |
+
+对索拉里斯当前项目，建议：
+
+```text
+阶段 0/1：先用一张静态立绘 + 嘴型验证 QQ 通话链路
+阶段 2：用 VTS 或自建 Live2D 渲染器验证动态形象
+阶段 3：再决定是否做索拉里斯自己的 Live2D 模型
+```
+
+参数驱动建议：
+
+```text
+TTS 音量 RMS      → ParamMouthOpenY
+DSH 情绪/状态     → ParamEyeBallX/Y、ParamAngleX/Y/Z、ParamBodyAngleX
+说话/倾听状态     → 眨眼频率、呼吸强度
+```
+
+自建渲染器时，渲染和编码放在独立进程，避免拖慢 DSH 主循环；帧发送要带时间戳并丢弃过期帧，不能积压。
+
+参考：
+
+- Live2D Cubism SDK：<https://www.live2d.com/en/sdk/>
+- pixi-live2d-display：<https://github.com/guansss/pixi-live2d-display>
+- VTube Studio API：<https://github.com/DenchiSoft/VTubeStudio>
+
 ### 6.5 视频输入（她看见对方）
 
 不把 30fps 原始视频喂给模型。建议：
