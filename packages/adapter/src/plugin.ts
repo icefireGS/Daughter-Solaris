@@ -6796,7 +6796,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ) {
           // 有图：先把前面攒的文字投出去，再按 seq 入队，保证块/单条顺序
           await flushQqPrivate(message.userId);
-          await appraiseContext(appraisalContext).catch(() => null);
+          void appraiseContext(appraisalContext).catch(() => null);
           pendingQq.push({
             text: incoming,
             at: Date.now(),
@@ -6823,7 +6823,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (privateRefs.length > 0 && privateSleep === null && !privateEventRunning) {
           // 图送不进去（没有附件库/她不在场）：先留文字
         } else if (privateRefs.length > 0) {
-          await appraiseContext(appraisalContext).catch(() => null);
+          void appraiseContext(appraisalContext).catch(() => null);
           pendingQq.push({
             text: incoming,
             at: Date.now(),
