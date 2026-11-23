@@ -401,10 +401,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     void recordCustomEventLine(role + "：" + clean);
   };
 
+  type AgentHandle = {
+    session: unknown;
+    followup(message: unknown): void;
+    steer?(message: unknown): void;
+  };
   /** 她这个 agent 出现时，把工具注册到「她自己」的工具面上。 */
-  let onAgentReady: ((agent: { session: unknown; followup(message: unknown): void }) => void) | undefined;
+  let onAgentReady: ((agent: AgentHandle) => void) | undefined;
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
+  /** 她当前这一轮是否还在跑；用来把同一人的新消息插到下一步，而不是另起一轮。 */
+  let herTurnActive = false;
+  let herReplyInTurn = false;
+  let activeInboundThread: string | null = null;
 
   // 所有工具（插件工具 + DSH 自带工具）都从会话事件里扣体力。
   // 只认她自己的会话，别把根 agent 的 read/grep 也算到她头上。
@@ -418,8 +427,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const actual = normSessionId((session as { id?: unknown } | null)?.id);
       if (expected === "" || actual !== expected) return;
       const data = record.data ?? {};
+      if (record.type === "turn/start") {
+        herTurnActive = true;
+        herReplyInTurn = false;
+        return;
+      }
+      if (record.type === "turn/end") {
+        herTurnActive = false;
+        herReplyInTurn = false;
+        return;
+      }
       if (record.type === "tool/call") {
         const tool = String(data["name"] ?? "");
+        if (tool === "qq_reply" || tool === "wechat_reply") herReplyInTurn = true;
         if (tool === "") return;
         void applyToolBodyCost(tool).catch(() => undefined);
         const callId = String(data["callId"] ?? "");
@@ -634,7 +654,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 装配时抓一次：WebSocket 回调里再访问 ctx.agents 会报 inactive context
   const agentsService = ctx.agents;
-  type LiveAgent = { session: unknown; followup(message: unknown): void };
+  type LiveAgent = AgentHandle;
   const agentRoots = (service: unknown): LiveAgent[] => {
     if (service === null || typeof service !== "object") return [];
     const any = service as Record<string, unknown>;
@@ -675,9 +695,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 她不在内存里就 resume 回来（dsh-qqbot 的做法：只需 resumeSessionId）。 */
-  const resumeHer = async (): Promise<
-    { session: unknown; followup(message: unknown): void } | undefined
-  > => {
+  const resumeHer = async (): Promise<AgentHandle | undefined> => {
     if (await allowanceDepleted()) return undefined;
     const live = herAgent();
     if (live !== undefined) return live;
@@ -708,7 +726,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     try {
       const resumable = agentsService as unknown as {
         resume?: (options: { resumeSessionId: string }) => Promise<{
-          agent?: { session: unknown; followup(message: unknown): void };
+          agent?: AgentHandle;
         }>;
       };
       if (typeof resumable.resume !== "function") return undefined;
@@ -745,7 +763,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  const herAgent = (): { session: unknown; followup(message: unknown): void } | undefined => {
+  const herAgent = (): AgentHandle | undefined => {
     const agents = agentsService;
     // 没配 sessionId 就不猜：宁可不投，也不投错会话
     if (agents === undefined || config.sessionId === undefined) return undefined;
@@ -757,6 +775,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
     if (found !== undefined) onAgentReady?.(found);
     return found;
+  };
+
+  /** 她正在这一轮里想/做时，同一人的新消息插到下一步，不另起一轮。 */
+  const steerPrivateMessage = (threadKey: string, text: string): boolean => {
+    if (!herTurnActive || herReplyInTurn) return false;
+    if (activeInboundThread !== threadKey) return false;
+    const agent = herAgent();
+    if (agent?.steer === undefined) return false;
+    try {
+      agent.steer({
+        id: "private-steer-" + Date.now().toString(36),
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "private-steered",
+        thread: threadKey,
+        chars: text.length,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const restFile = joinPath(homeDir, "memory", "rest.json");
@@ -1181,19 +1224,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 私聊短时缓冲：同一个人连着发几条，合成一次投递。 */
-  const PRIVATE_BUFFER_FAST_MS = 3_000;
-  const PRIVATE_BUFFER_ACTIVE_MS = 12_000;
-  const PRIVATE_ACTIVE_WINDOW_MS = 30_000;
-  /** 私聊缓冲：刚聊过就用长窗口等对方把话说完；冷启动单句则尽快回。 */
-  const lastPrivateInboundAt = new Map<string, number>();
-  const privateBufferDelay = (threadKey: string): number => {
-    const now = Date.now();
-    const previous = lastPrivateInboundAt.get(threadKey) ?? 0;
-    lastPrivateInboundAt.set(threadKey, now);
-    return now - previous < PRIVATE_ACTIVE_WINDOW_MS
-      ? PRIVATE_BUFFER_ACTIVE_MS
-      : PRIVATE_BUFFER_FAST_MS;
-  };
+  const PRIVATE_BUFFER_MS = 6_000;
   interface QqPrivateBuffer {
     timer: ReturnType<typeof setTimeout>;
     texts: Array<{ seq: number; text: string }>;
@@ -1241,6 +1272,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       };
       void appraiseContext(merged).catch(() => null);
     }
+    const threadKey = "qq:" + buf.userId;
+    if (steerPrivateMessage(threadKey, quoted)) {
+      activeInboundThread = threadKey;
+      return true;
+    }
+    activeInboundThread = threadKey;
     const heldForSleep = (await sleepKindNow(new Date()).catch(() => null)) !== null;
     const heldForEvent = await isCustomEventRunning().catch(() => false);
     pendingQq.push({
@@ -1295,10 +1332,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (note !== "") buf.notes.push(note);
     if (url !== "") buf.urls.push(url);
     clearTimeout(buf.timer);
-    const delay = privateBufferDelay("qq:" + userId);
     buf.timer = setTimeout(() => {
       void flushQqPrivate(userId);
-    }, delay);
+    }, PRIVATE_BUFFER_MS);
     buf.timer.unref?.();
   };
 
@@ -1315,6 +1351,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         text: buf.texts.map((item) => item.text).join("\n"),
       }).catch(() => null);
     }
+    const threadKey = "wechat:" + buf.sender;
+    if (steerPrivateMessage(threadKey, quoted + buf.unboundNote)) {
+      activeInboundThread = threadKey;
+      return true;
+    }
+    activeInboundThread = threadKey;
     pendingWechat.push({
       text: quoted + buf.unboundNote + "\n（要回，就用 wechat_reply 把话发到微信。）",
       at: buf.firstAt,
@@ -1366,10 +1408,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (buf.images.length < MAX_MESSAGE_IMAGES) buf.images.push(image);
     }
     clearTimeout(buf.timer);
-    const delay = privateBufferDelay("wechat:" + sender);
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
-    }, delay);
+    }, PRIVATE_BUFFER_MS);
     buf.timer.unref?.();
   };
 
@@ -6961,7 +7002,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   // 她的工具面：只注册到「她自己」那个 agent 的工具面上。
   // 全局注册会让所有会话都看得见她的工具（含别人的会话），这是不允许的。
   const toolsRegistered = new WeakSet<object>();
-  const registerToolsForAgent = (agent: { session: unknown; followup(message: unknown): void }): void => {
+  const registerToolsForAgent = (agent: AgentHandle): void => {
     if (toolsRegistered.has(agent)) return;
     const scoped = (agent as unknown as {
       ctx?: { tools?: { register?: (definition: unknown) => unknown } };
