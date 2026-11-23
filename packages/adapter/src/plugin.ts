@@ -1181,7 +1181,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 私聊短时缓冲：同一个人连着发几条，合成一次投递。 */
-  const PRIVATE_BUFFER_MS = 6_000;
+  const PRIVATE_BUFFER_MS = 12_000;
   interface QqPrivateBuffer {
     timer: ReturnType<typeof setTimeout>;
     texts: Array<{ seq: number; text: string }>;
