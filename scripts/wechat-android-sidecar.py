@@ -141,23 +141,40 @@ def _snapshot() -> dict[str, Any]:
     }
 
 
-def _foreground() -> bool:
+def _ensure_unlocked() -> None:
+    """锁屏时 app_current 可能仍是微信；用 SystemUI 包名判断并重试上滑。"""
     try:
-        device = d()
-        try:
+        for _ in range(4):
+            device = d()
             if device.info.get("screenOn") is False:
                 device.screen_on()
-                time.sleep(0.3)
-        except Exception:
-            pass
-        # 锁屏时 app_current 仍可能还是微信，只看包名会误判为已经在前台。
-        try:
-            device.unlock()
-            time.sleep(0.4)
-        except Exception:
-            pass
+                time.sleep(0.4)
+            if device.info.get("currentPackageName") != "com.android.systemui":
+                return
+            try:
+                device.unlock()
+            except Exception:
+                pass
+            time.sleep(0.7)
+            # 部分锁屏不会响应 unlock()，显式从底部上滑一次
+            try:
+                width, height = device.window_size()
+                device.swipe(width // 2, int(height * 0.88), width // 2, int(height * 0.12), 0.18)
+            except Exception:
+                pass
+            time.sleep(0.7)
+    except Exception:
+        pass
+
+
+def _foreground() -> bool:
+    _ensure_unlocked()
+    try:
+        device = d()
         cur = device.app_current()
-        if cur.get("package") == "com.tencent.mm":
+        info = device.info
+        # currentPackageName 比 app_current 更可靠：锁屏时 app_current 可能是旧应用。
+        if cur.get("package") == "com.tencent.mm" and info.get("currentPackageName") == "com.tencent.mm":
             return True
     except Exception:
         pass
