@@ -18,6 +18,7 @@
 import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { MAX_HABITS_IN_PROMPT, MAX_IMPORTANT_IN_PROMPT, MAX_PRINCIPLES_IN_PROMPT } from "@daughter/core";
+import { previewImage } from "@daughter/senses";
 import type { RewriteOutcome } from "./rewrite.js";
 import {
   addPrinciples,
@@ -520,16 +521,6 @@ export async function registerHerTools(
   ): Promise<void> => {
     await mkdir(join(homeDir, "stickers"), { recursive: true });
     await writeFile(stickerMetaFile, JSON.stringify(meta, null, 2), "utf8");
-  };
-  const stickerMediaType = (file: string, bytes: Buffer): string => {
-    if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP") {
-      return "image/webp";
-    }
-    if (bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a") {
-      return "image/gif";
-    }
-    if (file.toLowerCase().endsWith(".png")) return "image/png";
-    return "image/jpeg";
   };
 
   registerWrapped(
@@ -1701,6 +1692,7 @@ export async function registerHerTools(
           const bytes = await readFile(file);
           const meta = await readStickerMeta();
           const description = meta[hit]?.description ?? "";
+          const preview = await previewImage(bytes);
           stickerPreviewedAt.set(hit, Date.now());
           return {
             text:
@@ -1708,8 +1700,7 @@ export async function registerHerTools(
               hit +
               (description === "" ? "（还没有描述）" : "（" + description + "）") +
               "。名字或内容和想发的不符，用 edit_sticker 改。",
-            data: bytes.toString("base64"),
-            mediaType: stickerMediaType(hit, bytes),
+            ...(preview === null ? {} : { data: preview.data, mediaType: preview.mediaType }),
           };
         },
       }),
@@ -1887,14 +1878,14 @@ export async function registerHerTools(
               stickerPreviewedAt.set(hit, Date.now());
               const meta = await readStickerMeta();
               const description = meta[hit]?.description ?? "";
+              const preview = await previewImage(bytes);
               return {
                 text:
                   "还没预览这张，先看一眼：" +
                   hit +
                   (description === "" ? "" : "（" + description + "）") +
                   "。确认是它，再调一次 send_sticker。",
-                data: bytes.toString("base64"),
-                mediaType: stickerMediaType(hit, bytes),
+                ...(preview === null ? {} : { data: preview.data, mediaType: preview.mediaType }),
               };
             }
             const to = String(args.to ?? "").trim();

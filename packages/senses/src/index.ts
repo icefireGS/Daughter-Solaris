@@ -20,6 +20,8 @@ export {
   type BiliVideo,
 } from "./bilibili.js";
 
+export { previewImage } from "./image.js";
+
 export {
   generateQrLogin,
   loadCookie,
