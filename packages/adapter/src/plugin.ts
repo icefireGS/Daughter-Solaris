@@ -262,6 +262,8 @@ export interface MindPluginConfig {
     groups?: string[];
     /** true = 所有群都允许（仍然只会被 @ 唤醒）。 */
     allowAllGroups?: boolean;
+    /** 高级群：取消回复退避，3 条或 20 秒就投递。 */
+    premiumGroups?: string[];
   };
   /**
    * 单次回复的 token 上限。**默认不设**——
@@ -1419,6 +1421,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 微信群：和 QQ 共用一套“缓存够数/到点才投、@/点名整批立刻投”的机制。 */
   const WECHAT_GROUP_FLUSH_COUNT = 10;
   const WECHAT_GROUP_FLUSH_MS = 180_000;
+  const WECHAT_PREMIUM_FLUSH_COUNT = 3;
+  const WECHAT_PREMIUM_FLUSH_MS = 20_000;
+  const wechatPremiumGroups = (): string[] => wechatRuntimeConfig?.premiumGroups ?? [];
+  const isWechatPremiumGroup = (groupId: string, groupName: string): boolean => {
+    const groups = wechatPremiumGroups();
+    return groups.includes(groupId) || groups.includes(groupName);
+  };
   const wechatGroupBuffers = new Map<
     string,
     {
@@ -1430,6 +1439,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       imagesOff: boolean;
       firstAt: number;
       firstSeq: number;
+      premium: boolean;
+      timer?: ReturnType<typeof setTimeout>;
     }
   >();
   const wechatGroupLastDelivered = new Map<string, number>();
@@ -1459,14 +1470,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (buf === undefined || buf.lines.length === 0) return false;
     const now = Date.now();
     if (!force) {
-      const enough = buf.lines.length >= WECHAT_GROUP_FLUSH_COUNT;
-      const aged = now - buf.firstAt >= WECHAT_GROUP_FLUSH_MS;
+      const enough = buf.lines.length >= (buf.premium ? WECHAT_PREMIUM_FLUSH_COUNT : WECHAT_GROUP_FLUSH_COUNT);
+      const aged = now - buf.firstAt >= (buf.premium ? WECHAT_PREMIUM_FLUSH_MS : WECHAT_GROUP_FLUSH_MS);
       if (!enough && !aged) return false;
-      const last = wechatGroupLastDelivered.get(groupId) ?? 0;
-      if (last > 0 && now - last < WECHAT_GROUP_FLUSH_MS + wechatGroupBackoff(groupId, now)) {
-        return false;
+      // 高级群不退避，普通群保留反刷屏节奏。
+      if (!buf.premium) {
+        const last = wechatGroupLastDelivered.get(groupId) ?? 0;
+        if (last > 0 && now - last < WECHAT_GROUP_FLUSH_MS + wechatGroupBackoff(groupId, now)) {
+          return false;
+        }
       }
     }
+    if (buf.timer !== undefined) clearTimeout(buf.timer);
     wechatGroupBuffers.delete(groupId);
     const newEntities = wechatGroupNewEntities.get(groupId) ?? [];
     wechatGroupNewEntities.delete(groupId);
@@ -1514,6 +1529,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await flushWechatGroup(groupId).catch(() => false);
     }
   };
+  /** 高级群不等 3 分钟心跳：3 条立刻投，否则 20 秒后投。 */
+  const scheduleWechatGroupFlush = (groupId: string, buf: {
+    lines: string[];
+    premium: boolean;
+    timer?: ReturnType<typeof setTimeout>;
+  }): void => {
+    if (!buf.premium) return;
+    if (buf.timer !== undefined) clearTimeout(buf.timer);
+    if (buf.lines.length >= WECHAT_PREMIUM_FLUSH_COUNT) {
+      void flushWechatGroup(groupId).catch(() => false);
+      return;
+    }
+    buf.timer = setTimeout(() => {
+      void flushWechatGroup(groupId).catch(() => false);
+    }, WECHAT_PREMIUM_FLUSH_MS);
+    buf.timer.unref?.();
+  };
 
   const handleWechatGroup = async (message: WechatIncoming, seq: number): Promise<boolean> => {
     const groupId = message.roomId ?? "";
@@ -1546,6 +1578,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         imagesOff: false,
         firstAt: Date.now(),
         firstSeq: seq,
+        premium: isWechatPremiumGroup(groupId, groupName),
       };
       wechatGroupBuffers.set(groupId, buf);
     }
@@ -1607,6 +1640,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       lastInboundChannel = "wechat";
       await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
       await flushWechatGroup(groupId, true);
+    } else {
+      scheduleWechatGroupFlush(groupId, buf);
     }
     return true;
   };
@@ -1616,6 +1651,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     qqPrivateBuffers.clear();
     for (const buf of wechatPrivateBuffers.values()) clearTimeout(buf.timer);
     wechatPrivateBuffers.clear();
+    for (const buf of wechatGroupBuffers.values()) {
+      if (buf.timer !== undefined) clearTimeout(buf.timer);
+    }
     wechatGroupBuffers.clear();
     wechatGroupLastDelivered.clear();
     wechatGroupReplyBackoff.clear();
