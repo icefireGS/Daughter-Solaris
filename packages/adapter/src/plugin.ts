@@ -513,6 +513,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 微信通道：外部 sidecar 收发，回复走 wechat_reply
   let wechatHandle: WechatClientHandle | null = null;
+  /** 实际生效的微信配置：DSH 配置没有时就取自 home/wechat.json。 */
+  let wechatRuntimeConfig: NonNullable<typeof config.wechat> | undefined = config.wechat;
   let lastWechatThread: { sender: string; senderName: string } | null = null;
   let lastInboundChannel: "qq" | "wechat" | null = null;
   let wechatConnected = false;
@@ -1517,8 +1519,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const groupId = message.roomId ?? "";
     if (groupId === "") return false;
     const groupName = (message.roomName ?? "").trim() || groupId;
-    const groups = config.wechat?.groups ?? [];
-    const allowAll = config.wechat?.allowAllGroups === true;
+    const groups = wechatRuntimeConfig?.groups ?? [];
+    const allowAll = wechatRuntimeConfig?.allowAllGroups === true;
     const allowed = allowAll || groups.includes(groupId) || groups.includes(groupName);
     if (!allowed) {
       appendLog(homeDir, "host.ndjson", {
@@ -8628,6 +8630,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
     }
     if (wx?.enabled !== true || wx.url === undefined || wx.url === "") return;
+    wechatRuntimeConfig = wx;
     wechatHandle = connectWechat({
       url: wx.url,
       ...(wx.token === undefined ? {} : { token: wx.token }),
