@@ -211,15 +211,46 @@ def _return_to_chat_list() -> None:
 
 
 def _back_to_list() -> None:
-    for _ in range(3):
+    # 联系人资料页/新的朋友页的 title 可能为空，不能只看 title 判断是否已在会话列表。
+    # 统一退回会话列表：按 back 到 LauncherUI，再点底部“微信”页签。
+    _return_to_chat_list()
+
+
+def _open_chat_from_contacts(name: str) -> bool:
+    """新好友还没有会话行时，从通讯录打开资料页，再点“发消息”。"""
+    try:
+        width, height = d().window_size()
+        # 底部第二个页签：通讯录
+        d().click(int(width * 0.375), height - 45)
+        time.sleep(0.7)
+        root = ET.fromstring(d().dump_hierarchy())
+        node = next(
+            (n for n in root.iter("node") if (n.get("text") or "").strip() == name),
+            None,
+        )
+        if node is None:
+            return False
+        bounds = _bounds(node)
+        _click_bounds(bounds)
+        time.sleep(0.9)
+        activity = str(d().app_current().get("activity") or "")
+        if "ContactInfoUI" in activity:
+            root = ET.fromstring(d().dump_hierarchy())
+            button = next(
+                (n for n in root.iter("node") if (n.get("text") or "").strip() == "发消息"),
+                None,
+            )
+            if button is None:
+                return False
+            _click_bounds(_bounds(button))
+            time.sleep(0.9)
         snap = _snapshot()
-        if snap["title"] == "":
-            return
-        try:
-            d().press("back")
-        except Exception:
-            pass
-        time.sleep(0.5)
+        if snap["title"] == name:
+            return True
+        # 有的版本聊天页标题是备注/昵称，不强求完全相等；能发消息即可
+        return "ChattingUI" in str(d().app_current().get("activity") or "")
+    except Exception:
+        return False
 
 
 def _chat_rows() -> list[dict[str, Any]]:
@@ -270,7 +301,7 @@ def _open_chat(name: str) -> bool:
             if _snapshot()["title"] == name:
                 return True
         time.sleep(0.5)
-    return False
+    return _open_chat_from_contacts(name)
 
 
 def ensure_target_chat() -> bool:
@@ -556,6 +587,7 @@ def respond_friend(flag: str, approve: bool, remark: str = "") -> tuple[bool, st
                     time.sleep(0.5)
                     break
         _leave_new_friends_page()
+        _back_to_list()
         pending_friend_rows.pop(flag, None)
         wxid = _resolve_friend_wxid(str(row.get("name", "") or "")) if approve else ""
         log("friend-respond", flag=flag, approve=approve, remark=remark[:40], wxid=wxid)
