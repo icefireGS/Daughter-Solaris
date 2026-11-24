@@ -262,7 +262,7 @@ export interface MindPluginConfig {
     groups?: string[];
     /** true = 所有群都允许（仍然只会被 @ 唤醒）。 */
     allowAllGroups?: boolean;
-    /** 高级群：取消回复退避，3 条或 20 秒就投递。 */
+    /** 高级群：取消回复退避，5 条或 15 秒就投递。 */
     premiumGroups?: string[];
   };
   /**
@@ -1421,8 +1421,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 微信群：和 QQ 共用一套“缓存够数/到点才投、@/点名整批立刻投”的机制。 */
   const WECHAT_GROUP_FLUSH_COUNT = 10;
   const WECHAT_GROUP_FLUSH_MS = 180_000;
-  const WECHAT_PREMIUM_FLUSH_COUNT = 3;
-  const WECHAT_PREMIUM_FLUSH_MS = 20_000;
+  const WECHAT_PREMIUM_FLUSH_COUNT = 5;
+  const WECHAT_PREMIUM_FLUSH_MS = 15_000;
   const wechatPremiumGroups = (): string[] => wechatRuntimeConfig?.premiumGroups ?? [];
   const isWechatPremiumGroup = (groupId: string, groupName: string): boolean => {
     const groups = wechatPremiumGroups();
@@ -1529,7 +1529,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await flushWechatGroup(groupId).catch(() => false);
     }
   };
-  /** 高级群不等 3 分钟心跳：3 条立刻投，否则 20 秒后投。 */
+  /** 高级群不等 3 分钟心跳：5 条立刻投，否则 15 秒后投。 */
   const scheduleWechatGroupFlush = (groupId: string, buf: {
     lines: string[];
     premium: boolean;
