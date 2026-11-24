@@ -192,10 +192,13 @@ def _foreground() -> bool:
 
 
 def _return_to_chat_list() -> None:
-    """从请求详情/联系人资料页退回到微信会话列表。"""
-    for _ in range(4):
+    """从聊天页/请求详情/联系人资料页退回到微信会话列表。"""
+    for _ in range(5):
         activity = str(d().app_current().get("activity") or "")
-        if activity.endswith(".ui.LauncherUI"):
+        title = _snapshot()["title"]
+        # 聊天页的 Activity 也是 LauncherUI，必须靠 title 判断；
+        # 会话列表的 title 为空。
+        if activity.endswith(".ui.LauncherUI") and title == "":
             break
         d().press("back")
         time.sleep(0.5)
@@ -206,6 +209,7 @@ def _return_to_chat_list() -> None:
     except Exception:
         pass
     width, height = d().window_size()
+    # 底部“微信”页签；如果已经在聊天列表，这一下是无害的
     d().click(int(width * 0.125), int(height - 45))
     time.sleep(0.6)
 
