@@ -770,7 +770,7 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
                 log("db-image-failed", user=username, error=str(exc)[:160])
     elif msg_type in ("动画表情", "表情", "Emoji"):
         content = "[表情]"
-        matched = re.search(r'(?:cdnurl|thumburl)="([^"]+)"', str(message.get("content", "") or ""))
+        matched = re.search(r'(?:cdnurl|thumburl)\s*=\s*"([^"]+)"', str(message.get("content", "") or ""))
         if matched:
             images = [matched.group(1).replace("&amp;", "&")]
     elif msg_type in ("文本", "Text"):
