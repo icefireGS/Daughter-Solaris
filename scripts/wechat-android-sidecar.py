@@ -233,6 +233,20 @@ def _open_chat_from_contacts(name: str) -> bool:
             None,
         )
         if node is None:
+            # 群聊不在通讯录首层，先点“群聊”分组再找
+            group_entry = next(
+                (n for n in root.iter("node") if (n.get("text") or "").strip() == "群聊"),
+                None,
+            )
+            if group_entry is not None:
+                _click_bounds(_bounds(group_entry))
+                time.sleep(0.8)
+                root = ET.fromstring(d().dump_hierarchy())
+                node = next(
+                    (n for n in root.iter("node") if (n.get("text") or "").strip() == name),
+                    None,
+                )
+        if node is None:
             return False
         bounds = _bounds(node)
         _click_bounds(bounds)
@@ -248,8 +262,7 @@ def _open_chat_from_contacts(name: str) -> bool:
                 return False
             _click_bounds(_bounds(button))
             time.sleep(0.9)
-        snap = _snapshot()
-        if snap["title"] == name:
+        if _title_matches(name):
             return True
         # 有的版本聊天页标题是备注/昵称，不强求完全相等；能发消息即可
         return "ChattingUI" in str(d().app_current().get("activity") or "")
@@ -289,9 +302,17 @@ def _click_bounds(bounds: tuple[int, int, int, int]) -> None:
     d().click((left + right) // 2, (top + bottom) // 2)
 
 
+def _title_matches(name: str) -> bool:
+    title = str(_snapshot()["title"] or "")
+    if title == name:
+        return True
+    # 群聊标题通常带人数：群聊示例(12)
+    return title.startswith(name + "(") or title.startswith(name + "（")
+
+
 def _open_chat(name: str) -> bool:
     _foreground()
-    if _snapshot()["title"] == name:
+    if _title_matches(name):
         return True
     _back_to_list()
     for _ in range(3):
@@ -302,7 +323,7 @@ def _open_chat(name: str) -> bool:
         if row is not None:
             _click_bounds(row["bounds"])
             time.sleep(0.8)
-            if _snapshot()["title"] == name:
+            if _title_matches(name):
                 return True
         time.sleep(0.5)
     return _open_chat_from_contacts(name)
