@@ -1,12 +1,8 @@
 /**
  * 给她用的网页工具：搜索 + 取页面正文。
  *
- * 不依赖额外 key；失败就明确返回失败，不编结果。
+ * 不依赖额外 key；网络走系统代理/TUN，失败就明确返回失败，不编结果。
  */
-
-import { execFile } from "node:child_process";
-import { createConnection } from "node:net";
-import { promisify } from "node:util";
 
 export interface SearchHit {
   title: string;
@@ -125,31 +121,6 @@ export function parseDuckDuckGoLite(html: string, limit: number): SearchHit[] {
   return hits;
 }
 
-const execFileAsync = promisify(execFile);
-const PROXY = process.env.SOLARIS_HTTP_PROXY ?? "http://127.0.0.1:7891";
-let proxyCheckedAt = 0;
-let proxyUp = false;
-
-/** 本机代理（cloudss 之类）开着没有？30 秒缓存一次。 */
-async function proxyAvailable(force = false): Promise<boolean> {
-  if (!force && Date.now() - proxyCheckedAt < 30_000) return proxyUp;
-  proxyCheckedAt = Date.now();
-  const port = Number(new URL(PROXY).port || "7890");
-  proxyUp = await new Promise<boolean>((resolve) => {
-    const socket = createConnection({ host: "127.0.0.1", port });
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-    socket.setTimeout(600, () => {
-      socket.destroy();
-      resolve(false);
-    });
-  });
-  return proxyUp;
-}
-
 const BROWSER_HEADERS = {
   "user-agent": UA,
   accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -162,126 +133,36 @@ interface HttpResult {
   status: number;
   body: string;
   contentType: string;
-  viaProxy: boolean;
   error?: string;
 }
 
-async function directGet(url: string): Promise<HttpResult> {
-  const response = await fetch(url, {
-    headers: BROWSER_HEADERS,
-    signal: AbortSignal.timeout(15_000),
-  });
-  let body = "";
-  try {
-    body = await response.text();
-  } catch {
-    body = "";
-  }
-  return {
-    ok: response.ok,
-    status: response.status,
-    body,
-    contentType: response.headers.get("content-type") ?? "",
-    viaProxy: false,
-  };
-}
-
-const MIHOMO_EXE = "D:/Daughter-Solaris/tools/mihomo/mihomo-windows-amd64-compatible.exe";
-const MIHOMO_DIR = "D:/Daughter-Solaris/tools/mihomo/config";
-let proxyStartAt = 0;
-
-/** 代理没开就拉起 cloudss，最多等 25 秒；60 秒内只试一次。 */
-async function ensureProxy(): Promise<boolean> {
-  if (await proxyAvailable()) return true;
-  if (Date.now() - proxyStartAt < 60_000) return false;
-  proxyStartAt = Date.now();
-  try {
-    const { spawn } = await import("node:child_process");
-    const child = spawn(
-      MIHOMO_EXE,
-      ["-d", MIHOMO_DIR, "-f", MIHOMO_DIR + "/config.yaml"],
-      { stdio: "ignore", windowsHide: true, detached: true },
-    );
-    child.unref();
-  } catch {
-    return false;
-  }
-  for (let i = 0; i < 25; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (await proxyAvailable(true)) return true;
-  }
-  return false;
-}
-
-/** 走本机代理抓（系统 curl，失败返回 error）。 */
-async function proxyGet(url: string): Promise<HttpResult> {
-  const marker = "\n__SOLARIS_STATUS__";
-  try {
-    const { stdout } = await execFileAsync(
-      "curl.exe",
-      [
-        "-s",
-        "--max-time",
-        "25",
-        "-L",
-        "-A",
-        UA,
-        "-H",
-        "accept-language: zh-CN,zh;q=0.9,en;q=0.8",
-        "-x",
-        PROXY,
-        "-w",
-        marker + "%{http_code}\\n",
-        url,
-      ],
-      { maxBuffer: 6 * 1024 * 1024, timeout: 30_000, windowsHide: true },
-    );
-    const at = stdout.lastIndexOf(marker);
-    if (at < 0) return { ok: false, status: 0, body: "", contentType: "", viaProxy: true, error: "代理请求失败" };
-    const status = Number(stdout.slice(at + marker.length).trim());
-    const body = stdout.slice(0, at);
-    return {
-      ok: status >= 200 && status < 400,
-      status,
-      body,
-      contentType: body.includes("<html") || body.includes("<!DOCTYPE") ? "text/html" : "text/plain",
-      viaProxy: true,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      status: 0,
-      body: "",
-      contentType: "",
-      viaProxy: true,
-      error: String(error).slice(0, 120),
-    };
-  }
-}
-
-/** 先直连；直连失败/被挡/空壳时，若本机代理开着就走代理重试。 */
 async function get(url: string): Promise<HttpResult> {
-  let direct: HttpResult | null = null;
   try {
-    direct = await directGet(url);
-    if (direct.ok && direct.body.length >= 200) return direct;
+    const response = await fetch(url, {
+      headers: BROWSER_HEADERS,
+      signal: AbortSignal.timeout(20_000),
+    });
+    let body = "";
+    try {
+      body = await response.text();
+    } catch {
+      body = "";
+    }
+    return {
+      ok: response.ok,
+      status: response.status,
+      body,
+      contentType: response.headers.get("content-type") ?? "",
+    };
   } catch (error) {
-    direct = {
+    return {
       ok: false,
       status: 0,
       body: "",
       contentType: "",
-      viaProxy: false,
       error: String(error).slice(0, 120),
     };
   }
-
-  if (await ensureProxy()) {
-    const proxied = await proxyGet(url);
-    if (proxied.ok && proxied.body.length >= 200) return proxied;
-    if (direct === null || direct.body.length < 200) return proxied;
-  }
-  return direct ?? { ok: false, status: 0, body: "", contentType: "", viaProxy: false, error: "请求失败" };
 }
 
 /** 最近搜索结果的摘要：页面抓不到时，至少还能把摘要给她。 */
@@ -329,15 +210,6 @@ export async function webSearch(query: string, limit = 5): Promise<{ ok: boolean
   return { ok: false, hits: [], error: lastError };
 }
 
-/** 被墙/反爬时，用阅读器代理取正文（走本机代理才能到 r.jina.ai）。 */
-async function readViaReader(target: string): Promise<string | null> {
-  if (!(await ensureProxy())) return null;
-  const reader = await get("https://r.jina.ai/" + target);
-  if (!reader.ok) return null;
-  const text = reader.body.trim();
-  return text.length > 200 ? text.slice(0, 3000) : null;
-}
-
 export async function webFetch(url: string): Promise<{ ok: boolean; title: string; text: string; error?: string }> {
   const target = url.trim();
   if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "不是 http(s) 地址。" };
@@ -346,10 +218,6 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const response = await get(target);
     if (!response.ok) {
       const status = response.status;
-      const reader = await readViaReader(target);
-      if (reader !== null) {
-        return { ok: true, title: "", text: "（原页被挡，以下来自阅读器代理）\n" + reader };
-      }
       const error =
         status === 403 || status === 401
           ? "站点拒绝抓取（" + status + "，反爬）；可以改用 web_search 看摘要"
@@ -374,10 +242,6 @@ export async function webFetch(url: string): Promise<{ ok: boolean; title: strin
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3000);
     if (text.length < 200) {
-      const reader = await readViaReader(target);
-      if (reader !== null) {
-        return { ok: true, title, text: "（原页是空壳，以下来自阅读器代理）\n" + reader };
-      }
       if (fallback !== undefined) {
         return {
           ok: true,
