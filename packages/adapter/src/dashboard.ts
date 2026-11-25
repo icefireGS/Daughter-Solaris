@@ -354,8 +354,24 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     try {
       backupAt = Math.max(backupAt, statSync(candidate).mtimeMs);
     } catch {
-      // 没有备份
+      // 没有本地备份
     }
+  }
+  // 现在的备份直接传网盘，本机不留档；以 backup.ndjson 的成功记录为准。
+  try {
+    for (const line of readFileSync(join(home, "log", "backup.ndjson"), "utf8").split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const entry = JSON.parse(line) as { ok?: unknown; ts?: unknown };
+        if (entry.ok !== true || typeof entry.ts !== "string") continue;
+        const at = Date.parse(entry.ts);
+        if (Number.isFinite(at)) backupAt = Math.max(backupAt, at);
+      } catch {
+        // 跳过坏行
+      }
+    }
+  } catch {
+    // 还没有备份日志
   }
   let indexAt = indexEvent === undefined ? 0 : Date.parse(String(indexEvent["ts"] ?? ""));
   try {
