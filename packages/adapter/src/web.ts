@@ -1,8 +1,12 @@
 /**
  * 给她用的网页工具：搜索 + 取页面正文。
  *
- * 不依赖额外 key；网络走系统代理/TUN，失败就明确返回失败，不编结果。
+ * 不依赖额外 key；Node 不读 WinINET，所以直连失败时自动读取系统代理重试。
+ * 失败就明确返回失败，不编结果。
  */
+
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 export interface SearchHit {
   title: string;
@@ -136,23 +140,78 @@ interface HttpResult {
   error?: string;
 }
 
-async function get(url: string): Promise<HttpResult> {
+const execFileAsync = promisify(execFile);
+let proxyCheckedAt = 0;
+let wininetProxy: string | null = null;
+
+/** 读 Windows WinINET 系统代理；Node fetch 不会自动用它。 */
+async function systemProxyUrl(): Promise<string | null> {
+  if (Date.now() - proxyCheckedAt < 60_000) return wininetProxy;
+  proxyCheckedAt = Date.now();
+  wininetProxy = null;
+  if (process.platform !== "win32") return null;
   try {
-    const response = await fetch(url, {
-      headers: BROWSER_HEADERS,
-      signal: AbortSignal.timeout(20_000),
-    });
-    let body = "";
-    try {
-      body = await response.text();
-    } catch {
-      body = "";
+    const { stdout } = await execFileAsync(
+      "reg.exe",
+      ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"],
+      { timeout: 3_000, windowsHide: true, maxBuffer: 256 * 1024 },
+    );
+    const enabled = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(stdout);
+    if (!enabled) return null;
+    const matched = /ProxyServer\s+REG_SZ\s+([^\r\n]+)/i.exec(stdout);
+    if (matched === null) return null;
+    const raw = (matched[1] ?? "").trim();
+    if (raw === "") return null;
+    let server = raw;
+    if (raw.includes("=")) {
+      const parts = new Map<string, string>();
+      for (const item of raw.split(";")) {
+        const index = item.indexOf("=");
+        if (index <= 0) continue;
+        parts.set(item.slice(0, index).trim().toLowerCase(), item.slice(index + 1).trim());
+      }
+      server = parts.get("https") ?? parts.get("http") ?? "";
     }
+    if (server === "") return null;
+    wininetProxy = /^https?:\/\//i.test(server) ? server : "http://" + server;
+  } catch {
+    wininetProxy = null;
+  }
+  return wininetProxy;
+}
+
+/** 通过 WinINET 代理抓取；没有代理时返回失败。 */
+async function proxyGet(url: string, proxy: string): Promise<HttpResult> {
+  const marker = "\n__SOLARIS_STATUS__";
+  try {
+    const { stdout } = await execFileAsync(
+      "curl.exe",
+      [
+        "-sS",
+        "--max-time",
+        "25",
+        "-L",
+        "-A",
+        UA,
+        "-H",
+        "accept-language: zh-CN,zh;q=0.9,en;q=0.8",
+        "-x",
+        proxy,
+        "-w",
+        marker + "%{http_code}\n",
+        url,
+      ],
+      { maxBuffer: 6 * 1024 * 1024, timeout: 30_000, windowsHide: true },
+    );
+    const at = stdout.lastIndexOf(marker);
+    if (at < 0) return { ok: false, status: 0, body: "", contentType: "", error: "代理请求失败" };
+    const status = Number(stdout.slice(at + marker.length).trim());
+    const body = stdout.slice(0, at);
     return {
-      ok: response.ok,
-      status: response.status,
+      ok: status >= 200 && status < 400,
+      status,
       body,
-      contentType: response.headers.get("content-type") ?? "",
+      contentType: body.includes("<html") || body.includes("<!DOCTYPE") ? "text/html" : "text/plain",
     };
   } catch (error) {
     return {
@@ -163,6 +222,45 @@ async function get(url: string): Promise<HttpResult> {
       error: String(error).slice(0, 120),
     };
   }
+}
+
+async function get(url: string): Promise<HttpResult> {
+  let direct: HttpResult;
+  try {
+    const response = await fetch(url, {
+      headers: BROWSER_HEADERS,
+      signal: AbortSignal.timeout(8_000),
+    });
+    let body = "";
+    try {
+      body = await response.text();
+    } catch {
+      body = "";
+    }
+    direct = {
+      ok: response.ok,
+      status: response.status,
+      body,
+      contentType: response.headers.get("content-type") ?? "",
+    };
+    if (direct.ok && direct.body.length >= 200) return direct;
+  } catch (error) {
+    direct = {
+      ok: false,
+      status: 0,
+      body: "",
+      contentType: "",
+      error: String(error).slice(0, 120),
+    };
+  }
+
+  const proxy = await systemProxyUrl();
+  if (proxy !== null) {
+    const proxied = await proxyGet(url, proxy);
+    if (proxied.ok && proxied.body.length >= 200) return proxied;
+    if (proxied.error === undefined && proxied.status > 0) return proxied;
+  }
+  return direct;
 }
 
 /** 最近搜索结果的摘要：页面抓不到时，至少还能把摘要给她。 */
