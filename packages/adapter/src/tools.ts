@@ -1021,16 +1021,17 @@ export async function registerHerTools(
         description: "把家里的一张图（比如画好的 PNG）发到 QQ 或微信。",
         parameters: {
           path: { type: "string", required: true, description: "图片路径" },
-          to: { type: "string", description: "发给谁；不写就发最近说话的地方" },
-          channel: { type: "string", description: "qq / wechat；不写按最近来信渠道" },
+          to: { type: "string", required: true, description: "必须写清楚发给谁：QQ 号/群号，或微信 wxid/群 id" },
+          channel: { type: "string", description: "qq / wechat；不写按 to 判断" },
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
           const path = String(args.path ?? "").trim();
           if (path === "") return { text: "没有说发哪张图。" };
+          const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "必须写清楚发给谁（QQ号/群号，或微信 wxid/群 id），不能留空。" };
           const gate = await feelReady("评估还没结束，先等一下再发图。");
           if (gate !== null) return { text: gate };
-          const to = String(args.to ?? "").trim();
           const rawChannel = String(args.channel ?? "").trim().toLowerCase();
           const channel =
             rawChannel === "wechat" || rawChannel === "微信"
@@ -1481,7 +1482,7 @@ export async function registerHerTools(
         description: "把话发回 QQ。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
-          to: { type: "string", description: "发给谁：群号或 QQ 号；不写就回最近跟她说话的地方" },
+          to: { type: "string", required: true, description: "必须写清楚发给谁：群号或 QQ 号" },
           expect_reply: {
             type: "boolean",
             description:
@@ -1501,6 +1502,7 @@ export async function registerHerTools(
           const gate = await feelReady("评估还没结束，先等一下再回话。");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "必须写清楚发给谁（QQ 号或群号），不能留空。" };
           let rewrite: RewriteOutcome | null = null;
           if (args.raw !== true && extras.rewriteChat !== undefined) {
             rewrite = await extras
@@ -1544,7 +1546,7 @@ export async function registerHerTools(
         description: "把话发回微信私聊或群。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回微信的话" },
-          to: { type: "string", description: "发给谁：私聊填 wxid，群填群 id；不写就回最近一条微信消息。不要填显示名" },
+          to: { type: "string", required: true, description: "必须写清楚发给谁：私聊填 wxid，群填群 id；不要填显示名" },
           raw: {
             type: "boolean",
             description: "原样发送，不润色。代码、精确链接、原样转述时用。",
@@ -1555,6 +1557,7 @@ export async function registerHerTools(
           const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2000);
           if (text === "") return { text: "没有要发的话。" };
           const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "必须写清楚发给谁（微信 wxid 或群 id），不能留空。" };
           let rewrite: RewriteOutcome | null = null;
           if (args.raw !== true && extras.rewriteChat !== undefined) {
             rewrite = await extras
@@ -1862,7 +1865,7 @@ export async function registerHerTools(
         description: "发一张表情。先用 preview_sticker 看一眼内容，名字要跟库里的对得上。",
         parameters: {
           name: { type: "string", required: true, description: "表情名字，比如 小猫洗脸" },
-          to: { type: "string", description: "发给谁：QQ 号/群号，或微信 wxid/群 id；不写就发最近说话的地方" },
+          to: { type: "string", required: true, description: "必须写清楚发给谁：QQ 号/群号，或微信 wxid/群 id" },
           channel: {
             type: "string",
             enum: ["qq", "wechat"],
@@ -1873,6 +1876,8 @@ export async function registerHerTools(
         execute: async (args: Record<string, unknown>) => {
           const name = String(args.name ?? "").trim();
           if (name === "") return { text: "没有说要发哪个。" };
+          const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "必须写清楚发给谁（QQ 号/群号，或微信 wxid/群 id），不能留空。" };
           const gate = await feelReady("评估还没结束，先等一下再发表情。");
           if (gate !== null) return { text: gate };
           const names = await listStickers();
@@ -1898,7 +1903,6 @@ export async function registerHerTools(
                 ...(preview === null ? {} : { data: preview.data, mediaType: preview.mediaType }),
               };
             }
-            const to = String(args.to ?? "").trim();
             const rawChannel = String(args.channel ?? "").trim();
             const channel = rawChannel === "wechat" ? "wechat" : rawChannel === "qq" ? "qq" : undefined;
             const result = await sendSticker(
