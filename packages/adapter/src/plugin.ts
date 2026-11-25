@@ -7390,7 +7390,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             targetId.endsWith("@chatroom") ||
             targetId === lastWechatThread?.sender ||
             targetId === lastWechatThread?.senderName;
-          const useWechat = channel === "wechat" || (channel === undefined && (wechatHint || lastInboundChannel === "wechat"));
+          let useWechat: boolean;
+          if (channel === "wechat") useWechat = true;
+          else if (channel === "qq") useWechat = false;
+          else if (targetId !== "") {
+            // 明确写了 QQ 号/群号就按 QQ 走；不能因为最近一条是微信就改道。
+            useWechat = wechatHint;
+          } else {
+            useWechat = lastInboundChannel === "wechat" || (lastInboundChannel === null && lastWechatThread !== null);
+          }
           if (useWechat) {
             if (wechatHandle === null || !wechatHandle.connected()) {
               return { ok: false, reason: "微信没连着" };
