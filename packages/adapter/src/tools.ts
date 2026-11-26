@@ -201,9 +201,11 @@ async function semanticRecall(
   homeDir: string,
 ): Promise<Array<{ id: string; when: string; text: string }>> {
   let embedding: unknown;
+  let qdrant: unknown;
   try {
     const raw = JSON.parse(await readFile(join(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^﻿/, "")));
     embedding = raw.embedding;
+    qdrant = raw.qdrant;
   } catch {
     return [];
   }
@@ -217,6 +219,7 @@ async function semanticRecall(
 
   return hybridRecall(query, candidates, 8, {
     embedding: embedding as never,
+    ...(qdrant === undefined ? {} : { qdrant: qdrant as never }),
     now: new Date(),
     cachePath: join(homeDir, "memory", "embedding-cache.json"),
   });

@@ -118,7 +118,6 @@ import {
   writeCollapse,
   decayRelationsDaily,
   rotateLedger,
-  extractGraph,
   fromJsonl,
   readPersonality,
   unresolvedTopics,
@@ -136,7 +135,6 @@ import {
   writeAppraiseCache,
   syncMoodFromEmotion,
   saveEmotion,
-  syncEntitiesToGraph,
   appendEventSafe,
   hybridRecall,
   tickEmotion,
@@ -983,7 +981,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 事件驱动的自动记忆注入：消息进来时，用这条消息检索她自己说过的话。 */
-  let recallCache: { at: number; candidates: Array<{ id: string; when: string; text: string; mood?: { valence: number; energy: number }; person?: string }>; embedding: unknown } = { at: 0, candidates: [], embedding: undefined };
+  let recallCache: {
+    at: number;
+    candidates: Array<{ id: string; when: string; text: string; mood?: { valence: number; energy: number }; person?: string }>;
+    embedding: unknown;
+    qdrant: unknown;
+  } = { at: 0, candidates: [], embedding: undefined, qdrant: undefined };
   const buildRecallCandidates = async (): Promise<void> => {
     const now = Date.now();
     if (now - recallCache.at < 60_000 && recallCache.candidates.length > 0) return;
@@ -994,6 +997,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (line.trim() === "") continue;
         try {
           const event = JSON.parse(line) as {
+            id?: string;
             ts?: string;
             type?: string;
             data?: { role?: string; text?: string; thread?: string | null; mood?: { valence: number; energy: number } };
@@ -1003,7 +1007,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (event.type === "turn" && event.data?.role !== "assistant") continue;
           const when = String(event.ts ?? "");
           candidates.push({
-            id: when + "-" + candidates.length,
+            id: typeof event.id === "string" && event.id !== "" ? event.id : when + "-" + candidates.length,
             when,
             text: body.slice(0, 160),
             ...(event.data?.mood === undefined ? {} : { mood: event.data.mood }),
@@ -1026,15 +1030,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         // 没有文档就算了
       }
       let embedding: unknown;
+      let qdrant: unknown;
       try {
         const cfg = JSON.parse(await readFile(joinPath(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^\uFEFF/, "")));
         embedding = cfg.embedding;
+        qdrant = cfg.qdrant;
       } catch {
         embedding = undefined;
+        qdrant = undefined;
       }
-      recallCache = { at: now, candidates, embedding };
+      recallCache = { at: now, candidates, embedding, qdrant };
     } catch {
-      recallCache = { at: now, candidates: [], embedding: undefined };
+      recallCache = { at: now, candidates: [], embedding: undefined, qdrant: undefined };
     }
   };
 
@@ -1050,6 +1057,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(emotion === null ? {} : { currentValence: emotion.valence }),
         ...(person === undefined ? {} : { person }),
         ...(recallCache.embedding === undefined ? {} : { embedding: recallCache.embedding as never }),
+        ...(recallCache.qdrant === undefined ? {} : { qdrant: recallCache.qdrant as never }),
         cachePath: joinPath(homeDir, "memory", "embedding-cache.json"),
       });
       if (results.length === 0) return "";
@@ -3326,7 +3334,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 她会话里已经记到第几个事件了（避免重复写）。 */
   let recordedSeq: number | undefined;
   /** 上次同步图谱的时间（图不大，几分钟一次就够）。 */
-  let lastGraphAt = 0;
   /** 上次观察桌面的时间。 */
   /** 上一次手动观察的结果（只保留最近一次，供网页显示）。 */
   let lastObservedAt = 0;
@@ -6243,21 +6250,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         // 今天还没跑
       }
-      const llm = await buildHerLlm();
-      if (llm !== null) {
-        const result = await extractGraph(nodeFileSystem, homeDir, llm, { days: 3, now }).catch(
-          () => null,
-        );
-        if (result !== null) {
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "graph-extracted",
-            studied: result.studied,
-            accepted: result.accepted,
-            edges: result.edges,
-          });
-        }
-      }
+      // P0-2: 现行 DSH 宿主不消费 graph/nodes.jsonl，停用夜间 LLM 图谱抽取（保留历史文件）
       const rotation = await rotateLedger(nodeFileSystem, homeDir, { now }).catch(() => null);
       if (rotation !== null && rotation.rotated) {
         appendLog(homeDir, "host.ndjson", {
@@ -8950,19 +8943,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             // 反刍失败不影响别的
           }
 
-          // 每 5 分钟同步一次图谱：实体/关系变了就重写 nodes/edges
-          if (Date.now() - lastGraphAt > 5 * 60_000) {
-            lastGraphAt = Date.now();
-            await syncEntitiesToGraph(nodeFileSystem, homeDir)
-              .then((count) =>
-                appendLog(homeDir, "host.ndjson", {
-                  ts: new Date().toISOString(),
-                  event: "graph-synced",
-                  triples: count,
-                }),
-              )
-              .catch(() => undefined);
-          }
+          // P0-2: 现行 DSH 宿主不消费 graph/，停用每 5 分钟实体图谱全量重写（保留历史文件）
         },
         // 情绪到阈值才叫醒——平静时想也没用
         // 只叫醒她那一条会话（标题匹配），别插进别人的对话
