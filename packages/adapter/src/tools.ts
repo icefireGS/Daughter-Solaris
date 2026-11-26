@@ -412,9 +412,9 @@ export interface ToolExtras {
   onLook?: () => void;
   /** 她的工具被调用一次（只统计插件注册的工具）。 */
   onToolCall?: (name: string) => void;
-  /** 绘画私教课（开始/发言/结束/查状态）。 */
+  /** 绘画私教课（开始/发言/恢复/结束/查状态）。 */
   artClass?: (input: {
-    action: "status" | "start" | "say" | "end";
+    action: "status" | "start" | "say" | "resume" | "end";
     topic?: string;
     message?: string;
     images?: string[];
@@ -2106,13 +2106,13 @@ export async function registerHerTools(
       defineTool({
         name: "art_class",
         description:
-          "绘画私教课工具：跟绘画私教老师（一对一代码绘图课）上课。规矩：随时可开课，每周最多 2 次成功开课，单节最长 30 分钟、最多 15 轮对话。上课脚本与成品放在本次课的专属目录（room/art-class/ 下），老师与我共享该目录和代码绘图 skill（code-drawing / algorithmic-art / canvas-design）。action: status 查本周次数与当前课堂；start 开新课；say 上课中给老师发话（可附图片路径让老师看图点评）；end 提前下课。",
+          "绘画私教课工具：跟绘画私教老师（一对一代码绘图课）上课。规矩：随时可开课，每周最多 2 次成功开课，单节最长 30 分钟、最多 15 轮对话。上课脚本与成品放在本次课的专属目录（room/art-class/ 下），老师与我共享该目录和代码绘图 skill（code-drawing / algorithmic-art / canvas-design）。action: status 查本周次数与当前课堂；start 开新课；say 上课中给老师发话（可附图片路径让老师看图点评）；resume 恢复因老师模型故障暂停的课（暂停期间不计时，不另扣周次数）；end 提前下课。",
         parameters: {
           action: {
             type: "string",
-            enum: ["status", "start", "say", "end"],
+            enum: ["status", "start", "say", "resume", "end"],
             required: true,
-            description: "status=查状态，start=开课，say=上课中发言，end=结束本节",
+            description: "status=查状态，start=开课，say=上课中发言，resume=恢复暂停的课，end=结束本节",
           },
           topic: {
             type: "string",
@@ -2120,7 +2120,7 @@ export async function registerHerTools(
           },
           message: {
             type: "string",
-            description: "要对绘画老师说的话（action=say 必填；start/end 可选）",
+            description: "要对绘画老师说的话（action=say 必填；start/resume/end 可选）",
           },
           images: {
             type: "array",
@@ -2130,7 +2130,7 @@ export async function registerHerTools(
         },
         output: textOut,
         execute: async (args: Record<string, unknown>) => {
-          const action = String(args.action ?? "status") as "status" | "start" | "say" | "end";
+          const action = String(args.action ?? "status") as "status" | "start" | "say" | "resume" | "end";
           const topic = typeof args.topic === "string" ? args.topic.trim() : undefined;
           const message = typeof args.message === "string" ? args.message.trim() : undefined;
           const images = Array.isArray(args.images)

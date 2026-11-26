@@ -6,19 +6,26 @@ import {
   ART_CLASS_MAX_MINUTES,
   ART_CLASS_MAX_PER_WEEK,
   ART_CLASS_MAX_TURNS,
+  ART_TEACHER_MAX_RETRIES,
   archiveActiveLesson,
   buildArtTeacherPrompt,
   canStartLesson,
   countLessonsInWeek,
   createLessonRecord,
+  elapsedMinutes,
   emptyArtClassState,
+  formatArtClassStatus,
   formatStudentToTeacher,
   formatTeacherToStudent,
+  isLessonPaused,
   isLessonTimedOut,
+  pauseActiveLesson,
   readArtClassState,
   remainingMinutes,
+  resumeActiveLesson,
   saveArtClassState,
   weekKeyShanghai,
+  type ArtClassState,
 } from "../src/art-class.js";
 
 const temps: string[] = [];
@@ -126,5 +133,41 @@ describe("绘画私教课状态机与配额", () => {
     expect(toStudent).toContain("绘画老师说：");
     expect(toStudent).toContain("demo.png");
     expect(toStudent).toContain("本节绘画私教课已结束");
+  });
+
+  it("模型失败暂停后冻结计时、保留待续发内容，恢复后不消耗额外周配额", async () => {
+    expect(ART_TEACHER_MAX_RETRIES).toBe(1);
+    const dir = await mkdtemp(join(tmpdir(), "art-class-pause-"));
+    temps.push(dir);
+    const t0 = new Date("2026-11-26T10:00:00+08:00");
+    const lesson = createLessonRecord(dir, emptyArtClassState(), "水彩", t0);
+    let state: ArtClassState = { teacherSessionId: "session-t1", active: { ...lesson, turns: 3 }, history: [] };
+
+    // 10 分钟后因老师模型失败暂停
+    const tPause = new Date(t0.getTime() + 10 * 60_000);
+    state = pauseActiveLesson(
+      state,
+      "502 Bad Gateway",
+      { kind: "say", message: "我改好了背景", images: [], wrappingUp: false },
+      tPause,
+    );
+    saveArtClassState(dir, state);
+    const reloaded = readArtClassState(dir);
+    expect(isLessonPaused(reloaded.active)).toBe(true);
+
+    // 暂停 2 小时后仍不会超时，已进行时间冻结在 10 分钟
+    const tLater = new Date(tPause.getTime() + 120 * 60_000);
+    expect(isLessonTimedOut(reloaded.active!, tLater)).toBe(false);
+    expect(elapsedMinutes(reloaded.active!, tLater)).toBe(10);
+    expect(remainingMinutes(reloaded.active!, tLater)).toBe(20);
+    expect(formatArtClassStatus(reloaded, tLater)).toContain("已暂停");
+
+    // 恢复后继续上课：暂停的 2 小时被扣除，周配额仍为 1
+    const { state: resumedState, resumed, pendingTurn } = resumeActiveLesson(reloaded, tLater);
+    expect(isLessonPaused(resumedState.active)).toBe(false);
+    expect(resumed?.turns).toBe(3);
+    expect(pendingTurn?.message).toBe("我改好了背景");
+    expect(elapsedMinutes(resumed!, new Date(tLater.getTime() + 5 * 60_000))).toBe(15);
+    expect(countLessonsInWeek(resumedState, lesson.weekKey)).toBe(1);
   });
 });

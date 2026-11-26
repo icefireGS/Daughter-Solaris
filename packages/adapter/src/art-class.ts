@@ -16,12 +16,22 @@ export const ART_CLASS_MAX_PER_WEEK = 2;
 export const ART_CLASS_MAX_MINUTES = 30;
 export const ART_CLASS_MAX_DURATION_MS = ART_CLASS_MAX_MINUTES * 60_000;
 export const ART_CLASS_MAX_TURNS = 15;
+export const ART_TEACHER_MAX_RETRIES = 1;
 
 export const ART_TEACHER_PROVIDER = "apinebula-openai";
 export const ART_TEACHER_MODEL = "gpt-6.2-sol";
 export const ART_TEACHER_TITLE = "绘画私教老师";
 
 export type ArtClassEndReason = "student" | "teacher" | "turn-limit" | "time-limit";
+
+export interface ArtClassPendingTurn {
+  kind: "start" | "say" | "end";
+  message: string;
+  images: string[];
+  wrappingUp: boolean;
+  endReason?: ArtClassEndReason;
+  wrapReason?: string;
+}
 
 export interface ArtClassLesson {
   lessonId: string;
@@ -33,6 +43,14 @@ export interface ArtClassLesson {
   endReason?: ArtClassEndReason;
   /** 学生发给老师的对话轮数（开课首句计第 1 轮，上限 15）。 */
   turns: number;
+  /** 累计暂停毫秒数（模型失败暂停期间不计入 30 分钟上限）。 */
+  pausedMs?: number;
+  /** 若当前处于暂停状态，记录暂停开始时间戳。 */
+  pausedAt?: number;
+  /** 暂停原因（例如老师模型调用失败）。 */
+  pauseReason?: string;
+  /** 暂停前未成功送达/未收到回复的那一轮内容，恢复时自动续发。 */
+  pendingTurn?: ArtClassPendingTurn;
 }
 
 export interface ArtClassState {
@@ -130,17 +148,68 @@ export function countLessonsInWeek(state: ArtClassState, weekKey: string): numbe
   return count;
 }
 
+/** 计算本节实际已进行的有效毫秒数（扣除已暂停时间，暂停期间计时冻结）。 */
+export function effectiveElapsedMs(lesson: ArtClassLesson, now: Date): number {
+  const refNow = lesson.pausedAt !== undefined ? lesson.pausedAt : now.getTime();
+  const paused = lesson.pausedMs ?? 0;
+  return Math.max(0, refNow - lesson.startedAt - paused);
+}
+
 export function elapsedMinutes(lesson: ArtClassLesson, now: Date): number {
-  return Math.max(0, Math.floor((now.getTime() - lesson.startedAt) / 60_000));
+  return Math.max(0, Math.floor(effectiveElapsedMs(lesson, now) / 60_000));
 }
 
 export function remainingMinutes(lesson: ArtClassLesson, now: Date): number {
-  const leftMs = lesson.startedAt + ART_CLASS_MAX_DURATION_MS - now.getTime();
+  const leftMs = ART_CLASS_MAX_DURATION_MS - effectiveElapsedMs(lesson, now);
   return Math.max(0, Math.ceil(leftMs / 60_000));
 }
 
 export function isLessonTimedOut(lesson: ArtClassLesson, now: Date): boolean {
-  return now.getTime() - lesson.startedAt >= ART_CLASS_MAX_DURATION_MS;
+  if (lesson.pausedAt !== undefined) return false;
+  return effectiveElapsedMs(lesson, now) >= ART_CLASS_MAX_DURATION_MS;
+}
+
+export function isLessonPaused(lesson: ArtClassLesson | null): boolean {
+  return lesson !== null && lesson.pausedAt !== undefined;
+}
+
+/** 将当前活跃课次置为暂停并保存待续发轮次，等待恢复后继续上课。 */
+export function pauseActiveLesson(
+  state: ArtClassState,
+  reason: string,
+  pendingTurn: ArtClassPendingTurn,
+  now: Date,
+): ArtClassState {
+  if (state.active === null) return state;
+  const active: ArtClassLesson = {
+    ...state.active,
+    pausedAt: state.active.pausedAt ?? now.getTime(),
+    pauseReason: reason.trim() || "老师模型调用失败",
+    pendingTurn,
+  };
+  return { ...state, active };
+}
+
+/** 恢复已暂停的课次，把本次暂停时长计入 pausedMs，并取出待续发轮次。 */
+export function resumeActiveLesson(
+  state: ArtClassState,
+  now: Date,
+): { state: ArtClassState; resumed: ArtClassLesson | null; pendingTurn?: ArtClassPendingTurn } {
+  if (state.active === null || state.active.pausedAt === undefined) {
+    return { state, resumed: null };
+  }
+  const extraPaused = Math.max(0, now.getTime() - state.active.pausedAt);
+  const pendingTurn = state.active.pendingTurn;
+  const { pausedAt: _pa, pauseReason: _pr, pendingTurn: _pt, ...rest } = state.active;
+  const resumed: ArtClassLesson = {
+    ...rest,
+    pausedMs: (state.active.pausedMs ?? 0) + extraPaused,
+  };
+  return {
+    state: { ...state, active: resumed },
+    resumed,
+    ...(pendingTurn === undefined ? {} : { pendingTurn }),
+  };
 }
 
 export function canStartLesson(
@@ -150,6 +219,13 @@ export function canStartLesson(
   const weekKey = weekKeyShanghai(now);
   const usedThisWeek = countLessonsInWeek(state, weekKey);
   if (state.active !== null) {
+    if (state.active.pausedAt !== undefined) {
+      return {
+        ok: false,
+        reason: `有一节已暂停的绘画私教课（${state.active.lessonId}，第 ${state.active.turns}/${ART_CLASS_MAX_TURNS} 轮，原因：${state.active.pauseReason ?? "模型调用失败"}）。请调用 art_class(action="resume") 继续上课，或调用 art_class(action="end") 结束本节。`,
+        usedThisWeek,
+      };
+    }
     return {
       ok: false,
       reason: `现在正在上绘画私教课（${state.active.lessonId}，第 ${state.active.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(state.active, now)} 分钟）。`,
@@ -346,9 +422,15 @@ export function formatArtClassStatus(state: ArtClassState, now: Date): string {
     `规则：每周最多 ${ART_CLASS_MAX_PER_WEEK} 次成功开课，单节最长 ${ART_CLASS_MAX_MINUTES} 分钟、最多 ${ART_CLASS_MAX_TURNS} 轮对话。`,
   ];
   if (state.active !== null) {
-    lines.push(
-      `当前进行中：${state.active.lessonId}，第 ${state.active.turns}/${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(state.active, now)}/${ART_CLASS_MAX_MINUTES} 分钟，课堂目录：${state.active.dir}`,
-    );
+    if (state.active.pausedAt !== undefined) {
+      lines.push(
+        `当前状态：已暂停（${state.active.lessonId}，第 ${state.active.turns}/${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(state.active, now)}/${ART_CLASS_MAX_MINUTES} 分钟，计时已冻结；原因：${state.active.pauseReason ?? "老师模型调用失败"}）。恢复后调用 art_class(action="resume") 即可继续上课，课堂目录：${state.active.dir}`,
+      );
+    } else {
+      lines.push(
+        `当前进行中：${state.active.lessonId}，第 ${state.active.turns}/${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(state.active, now)}/${ART_CLASS_MAX_MINUTES} 分钟，课堂目录：${state.active.dir}`,
+      );
+    }
   } else {
     lines.push("当前状态：未在上课。");
   }

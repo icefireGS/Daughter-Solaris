@@ -171,6 +171,7 @@ import {
 import {
   ART_CLASS_MAX_MINUTES,
   ART_CLASS_MAX_TURNS,
+  ART_TEACHER_MAX_RETRIES,
   ART_TEACHER_MODEL,
   ART_TEACHER_PROVIDER,
   ART_TEACHER_TITLE,
@@ -178,14 +179,19 @@ import {
   buildArtTeacherPrompt,
   canStartLesson,
   createLessonRecord,
+  elapsedMinutes,
   formatArtClassStatus,
   formatStudentToTeacher,
   formatTeacherToStudent,
+  isLessonPaused,
   isLessonTimedOut,
+  pauseActiveLesson,
   readArtClassState,
   remainingMinutes,
+  resumeActiveLesson,
   saveArtClassState,
   type ArtClassEndReason,
+  type ArtClassPendingTurn,
   type ArtClassState,
 } from "./art-class.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
@@ -1977,8 +1983,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   interface ArtTeacherPendingTurn {
     lessonId: string;
     dir: string;
-    wrappingUp: boolean;
-    endReason?: ArtClassEndReason;
+    turn: ArtClassPendingTurn;
+    retries: number;
+    error?: string;
     beforeFiles: Map<string, number>;
     texts: string[];
   }
@@ -2158,7 +2165,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const extractAssistantText = (data: Record<string, unknown>): string => {
-    const content = data["content"];
+    const nested = data["message"] as { content?: unknown } | undefined;
+    const content = data["content"] ?? nested?.content;
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return "";
     const parts: string[] = [];
@@ -2171,8 +2179,99 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return parts.join("\n\n");
   };
 
+  const pauseArtClassOnFailure = async (
+    pending: ArtTeacherPendingTurn,
+    failReason: string,
+    now: Date,
+  ): Promise<void> => {
+    artClassState = readArtClassState(homeDir);
+    if (artClassState.active === null || artClassState.active.lessonId !== pending.lessonId) return;
+    artClassState = pauseActiveLesson(artClassState, failReason, pending.turn, now);
+    saveArtClassState(homeDir, artClassState);
+    const active = artClassState.active!;
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-paused",
+      lessonId: active.lessonId,
+      turn: active.turns,
+      retries: pending.retries,
+      reason: failReason.slice(0, 160),
+    });
+    const target = herAgent() ?? (await resumeHer());
+    target?.followup({
+      id: "art-class-paused-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            `[绘画私教课 · ${active.lessonId}] 绘画老师模型调用失败（已重试 ${pending.retries} 次：${failReason.slice(0, 120)}）。` +
+            `当前课堂进度已保存并暂停计时（第 ${active.turns}/${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(active, now)}/${ART_CLASS_MAX_MINUTES} 分钟）。` +
+            `等恢复后调用 art_class(action="resume") 即可接着上，或调用 art_class(action="end") 结束本节。`,
+        },
+      ],
+      source: { kind: "user" },
+    });
+  };
+
+  const retryArtTeacherTurn = async (
+    pending: ArtTeacherPendingTurn,
+    failReason: string,
+  ): Promise<void> => {
+    const nextRetry = pending.retries + 1;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "art-class-teacher-retry",
+      lessonId: pending.lessonId,
+      retry: nextRetry,
+      reason: failReason.slice(0, 160),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || active.lessonId !== pending.lessonId) {
+      artTeacherPendingTurn = null;
+      return;
+    }
+    try {
+      const teacher = await ensureArtTeacherAgent();
+      if (teacher === null) throw new Error("绘画老师会话不可用");
+      const now = new Date();
+      const text = formatStudentToTeacher({
+        lesson: active,
+        kind: pending.turn.kind,
+        message: pending.turn.message,
+        imagePaths: pending.turn.images,
+        now,
+        wrappingUp: pending.turn.wrappingUp,
+        ...(pending.turn.wrapReason === undefined ? {} : { wrapReason: pending.turn.wrapReason }),
+      });
+      const content = await buildContentWithLocalImages(text, pending.turn.images);
+      artTeacherPendingTurn = {
+        ...pending,
+        retries: nextRetry,
+        error: undefined,
+        texts: [],
+      };
+      teacher.followup({
+        id: "art-class-retry-" + Date.now().toString(36),
+        role: "user",
+        content,
+        source: { kind: "user" },
+      });
+    } catch (error) {
+      artTeacherPendingTurn = null;
+      await pauseArtClassOnFailure(
+        { ...pending, retries: nextRetry },
+        String(error).slice(0, 160),
+        new Date(),
+      );
+    }
+  };
+
   const deliverTeacherReplyToHer = async (
     pending: ArtTeacherPendingTurn,
+    turnEndReason: unknown,
     now: Date,
   ): Promise<void> => {
     artClassState = readArtClassState(homeDir);
@@ -2191,7 +2290,37 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
 
     const teacherText = pending.texts.join("\n\n").trim();
-    const endedReason = pending.wrappingUp ? (pending.endReason ?? "turn-limit") : undefined;
+    const reasonKind =
+      typeof turnEndReason === "string"
+        ? turnEndReason
+        : typeof turnEndReason === "object" && turnEndReason !== null
+          ? String((turnEndReason as { kind?: unknown }).kind ?? "")
+          : "";
+    const reasonDetail =
+      typeof turnEndReason === "object" && turnEndReason !== null
+        ? String(
+            (turnEndReason as { message?: unknown; error?: unknown }).message ??
+              (turnEndReason as { error?: unknown }).error ??
+              reasonKind,
+          )
+        : reasonKind;
+    const failed =
+      pending.error !== undefined ||
+      (reasonKind !== "" && reasonKind !== "completed") ||
+      (teacherText === "" && newFiles.length === 0);
+
+    if (failed) {
+      const failReason = pending.error ?? (reasonDetail !== "" ? reasonDetail : "老师未返回有效内容");
+      if (pending.retries < ART_TEACHER_MAX_RETRIES) {
+        artTeacherPendingTurn = { ...pending, retries: pending.retries + 1, texts: [], error: undefined };
+        await retryArtTeacherTurn(pending, failReason);
+        return;
+      }
+      await pauseArtClassOnFailure(pending, failReason, now);
+      return;
+    }
+
+    const endedReason = pending.turn.wrappingUp ? (pending.turn.endReason ?? "turn-limit") : undefined;
     const lessonSnapshot = { ...active };
     if (endedReason !== undefined) {
       artClassState = archiveActiveLesson(artClassState, endedReason, now).state;
@@ -2234,15 +2363,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   onArtTeacherEvent = (record) => {
     if (artTeacherPendingTurn === null) return;
-    if (record.type === "assistant/message") {
+    const type = String(record.type ?? "");
+    if (type === "assistant/message") {
       const text = extractAssistantText(record.data ?? {});
       if (text !== "") artTeacherPendingTurn.texts.push(text);
       return;
     }
-    if (record.type === "turn/end") {
+    if (type === "error" || type.endsWith("/error")) {
+      const d = record.data ?? {};
+      artTeacherPendingTurn.error = String(d["message"] ?? d["error"] ?? type).slice(0, 160);
+      return;
+    }
+    if (type === "turn/end") {
       const pending = artTeacherPendingTurn;
       artTeacherPendingTurn = null;
-      void deliverTeacherReplyToHer(pending, new Date()).catch((error) => {
+      const reason = record.data?.["reason"];
+      void deliverTeacherReplyToHer(pending, reason, new Date()).catch((error) => {
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "art-class-deliver-error",
@@ -2282,7 +2418,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const handleArtClassTool = async (input: {
-    action: "status" | "start" | "say" | "end";
+    action: "status" | "start" | "say" | "resume" | "end";
     topic?: string;
     message?: string;
     images?: string[];
@@ -2296,6 +2432,87 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
     if (artTeacherPendingTurn !== null) {
       return "绘画老师还在回复上一轮，等老师回完再继续发。";
+    }
+
+    if (input.action === "resume") {
+      if (!isLessonPaused(artClassState.active)) {
+        return artClassState.active === null
+          ? "当前没有可恢复的绘画私教课。需要新开课请调用 art_class(action=\"start\")。"
+          : `当前课程（${artClassState.active.lessonId}）正在进行中，未暂停。`;
+      }
+      const prevState = artClassState;
+      const { state: resumedState, resumed, pendingTurn } = resumeActiveLesson(artClassState, now);
+      if (resumed === null) return "当前没有可恢复的绘画私教课。";
+
+      const turnToSend: ArtClassPendingTurn =
+        (input.message ?? "").trim() !== "" || (input.images ?? []).length > 0
+          ? {
+              kind: pendingTurn?.kind ?? "say",
+              message: input.message ?? "",
+              images: input.images ?? [],
+              wrappingUp: pendingTurn?.wrappingUp ?? false,
+              ...(pendingTurn?.endReason === undefined ? {} : { endReason: pendingTurn.endReason }),
+              ...(pendingTurn?.wrapReason === undefined ? {} : { wrapReason: pendingTurn.wrapReason }),
+            }
+          : pendingTurn ?? {
+              kind: "say",
+              message: "老师，我们恢复继续上课吧。",
+              images: [],
+              wrappingUp: false,
+            };
+
+      let teacher: AgentHandle | null = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        return `绘画老师会话暂时还没恢复（${String(error).slice(0, 80)}），课堂仍保持暂停。`;
+      }
+      if (teacher === null) {
+        return "绘画老师会话暂时不可用，课堂仍保持暂停。";
+      }
+
+      const beforeFiles = await snapshotLessonFiles(resumed.dir);
+      const text = formatStudentToTeacher({
+        lesson: resumed,
+        kind: turnToSend.kind,
+        message: turnToSend.message,
+        imagePaths: turnToSend.images,
+        now,
+        wrappingUp: turnToSend.wrappingUp,
+        ...(turnToSend.wrapReason === undefined ? {} : { wrapReason: turnToSend.wrapReason }),
+      });
+      const content = await buildContentWithLocalImages(text, turnToSend.images);
+
+      artClassState = resumedState;
+      saveArtClassState(homeDir, artClassState);
+      artTeacherPendingTurn = {
+        lessonId: resumed.lessonId,
+        dir: resumed.dir,
+        turn: turnToSend,
+        retries: 0,
+        beforeFiles,
+        texts: [],
+      };
+      try {
+        teacher.followup({
+          id: "art-class-resume-" + Date.now().toString(36),
+          role: "user",
+          content,
+          source: { kind: "user" },
+        });
+      } catch (error) {
+        artTeacherPendingTurn = null;
+        artClassState = prevState;
+        saveArtClassState(homeDir, artClassState);
+        return `恢复投递失败（${String(error).slice(0, 80)}），课堂仍保持暂停。`;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-resumed",
+        lessonId: resumed.lessonId,
+        turn: resumed.turns,
+      });
+      return `已恢复绘画私教课（${resumed.lessonId}，第 ${resumed.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(resumed, now)} 分钟），消息已重新发给老师，等老师回复。`;
     }
 
     if (input.action === "start") {
@@ -2321,10 +2538,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       await mkdir(lesson.dir, { recursive: true });
       const beforeFiles = await snapshotLessonFiles(lesson.dir);
       const imagePaths = input.images ?? [];
+      const turnInfo: ArtClassPendingTurn = {
+        kind: "start",
+        message: input.message ?? "",
+        images: [...imagePaths],
+        wrappingUp: false,
+      };
       const text = formatStudentToTeacher({
         lesson,
         kind: "start",
-        message: input.message ?? "",
+        message: turnInfo.message,
         imagePaths,
         now,
         wrappingUp: false,
@@ -2338,7 +2561,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       artTeacherPendingTurn = {
         lessonId: lesson.lessonId,
         dir: lesson.dir,
-        wrappingUp: false,
+        turn: turnInfo,
+        retries: 0,
         beforeFiles,
         texts: [],
       };
@@ -2372,16 +2596,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
 
     if (input.action === "say" || input.action === "end") {
-      const active = artClassState.active;
-      if (active === null) {
+      if (artClassState.active === null) {
         return "现在没有进行中的绘画私教课。需要开课请调用 art_class(action=\"start\")。";
       }
+      // 暂停态下直接结束：不需要等老师模型恢复，直接归档
+      if (input.action === "end" && isLessonPaused(artClassState.active)) {
+        const endedId = artClassState.active.lessonId;
+        const endedDir = artClassState.active.dir;
+        artClassState = archiveActiveLesson(artClassState, "student", now).state;
+        saveArtClassState(homeDir, artClassState);
+        return `已结束暂停中的绘画私教课（${endedId}）。脚本和图画保留在 ${endedDir}。`;
+      }
+      // 暂停态下直接发言：自动恢复计时并继续
+      let active = artClassState.active;
+      let resumedFromPause = false;
+      if (isLessonPaused(active)) {
+        const r = resumeActiveLesson(artClassState, now);
+        if (r.resumed !== null) {
+          artClassState = r.state;
+          active = r.resumed;
+          resumedFromPause = true;
+        }
+      }
+
       if (input.action === "say" && (input.message ?? "").trim() === "" && (input.images ?? []).length === 0) {
         return "请写上要对绘画老师说的话，或附上课堂图片路径。";
       }
 
       const timedOut = isLessonTimedOut(active, now);
-      const nextTurns = active.turns + 1;
+      const nextTurns = resumedFromPause ? active.turns : active.turns + 1;
       const reachedTurnLimit = nextTurns >= ART_CLASS_MAX_TURNS;
       const isEnd = input.action === "end";
       const wrappingUp = isEnd || timedOut || reachedTurnLimit;
@@ -2426,10 +2669,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
       const beforeFiles = await snapshotLessonFiles(updatedLesson.dir);
       const imagePaths = input.images ?? [];
-      const text = formatStudentToTeacher({
-        lesson: updatedLesson,
+      const turnInfo: ArtClassPendingTurn = {
         kind: isEnd ? "end" : "say",
         message: input.message ?? "",
+        images: [...imagePaths],
+        wrappingUp,
+        ...(endReason === undefined ? {} : { endReason }),
+        ...(wrapReason === undefined ? {} : { wrapReason }),
+      };
+      const text = formatStudentToTeacher({
+        lesson: updatedLesson,
+        kind: turnInfo.kind,
+        message: turnInfo.message,
         imagePaths,
         now,
         wrappingUp,
@@ -2439,8 +2690,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       artTeacherPendingTurn = {
         lessonId: updatedLesson.lessonId,
         dir: updatedLesson.dir,
-        wrappingUp,
-        ...(endReason === undefined ? {} : { endReason }),
+        turn: turnInfo,
+        retries: 0,
         beforeFiles,
         texts: [],
       };
@@ -2463,7 +2714,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         : `已发给绘画老师（第 ${updatedLesson.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(updatedLesson, now)} 分钟），等老师回复。`;
     }
 
-    return "action 不认识：请用 status / start / say / end。";
+    return "action 不认识：请用 status / start / say / resume / end。";
   };
 
   /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
