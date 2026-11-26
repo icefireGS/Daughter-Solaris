@@ -501,7 +501,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let qqLoginAt = 0;
   let qqLoginUserId = "";
   let qqLoginDownSince = 0;
-  let lastQqLoginNudgeAt = 0;
   let lastQqConnectedAt = 0;
   /** 她没开着会话时，消息先在这里等。 */
   const pendingQq: Array<{
@@ -2828,13 +2827,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 日记与梦：不再另调模型（不需要额外 key），
    * 到点提醒她自己在会话里写——她本来就有文件工具。
    */
-  /** QQ 掉线时，直接告诉她，让她自己修。 */
+  /** QQ 掉线时，直接告诉她，让她自己修。每次掉线只提醒一次，恢复后重置。 */
   let qqDownSince = 0;
-  let lastQqNudgeAt = 0;
+  let qqDownNudged = false;
+  let qqLoginInvalidNudged = false;
   const checkQqHealth = async (): Promise<void> => {
     if (bridge === null) return;
     if (bridge.connected()) {
       qqDownSince = 0;
+      qqDownNudged = false;
       if (Date.now() - qqLoginAt >= 60_000) {
         qqLoginAt = Date.now();
         const login = await bridge.loginInfo().catch((error: unknown) => ({
@@ -2855,12 +2856,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
         if (login.ok) {
           qqLoginDownSince = 0;
+          qqLoginInvalidNudged = false;
         } else {
           if (qqLoginDownSince === 0) qqLoginDownSince = Date.now();
-          if (Date.now() - qqLoginDownSince >= 90_000 && Date.now() - lastQqLoginNudgeAt >= 15 * 60_000) {
-            lastQqLoginNudgeAt = Date.now();
+          if (Date.now() - qqLoginDownSince >= 90_000 && !qqLoginInvalidNudged) {
             const target = await resumeHer();
             if (target !== undefined) {
+              qqLoginInvalidNudged = true;
               markProactiveWake("qq-login-invalid");
               target.followup({
                 id: "qq-login-" + Date.now().toString(36),
@@ -2899,10 +2901,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
     if (Date.now() - qqDownSince < 90_000) return;
-    if (Date.now() - lastQqNudgeAt < 15 * 60_000) return;
-    lastQqNudgeAt = Date.now();
+    if (qqDownNudged) return;
     const target = await resumeHer();
     if (target === undefined) return;
+    qqDownNudged = true;
     markProactiveWake("qq-down");
     target.followup({
       id: `qq-down-${Date.now().toString(36)}`,
