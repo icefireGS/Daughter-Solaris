@@ -168,6 +168,26 @@ import {
   splitActivityEmotion,
   type PendingActivity,
 } from "./activity-settle.js";
+import {
+  ART_CLASS_MAX_MINUTES,
+  ART_CLASS_MAX_TURNS,
+  ART_TEACHER_MODEL,
+  ART_TEACHER_PROVIDER,
+  ART_TEACHER_TITLE,
+  archiveActiveLesson,
+  buildArtTeacherPrompt,
+  canStartLesson,
+  createLessonRecord,
+  formatArtClassStatus,
+  formatStudentToTeacher,
+  formatTeacherToStudent,
+  isLessonTimedOut,
+  readArtClassState,
+  remainingMinutes,
+  saveArtClassState,
+  type ArtClassEndReason,
+  type ArtClassState,
+} from "./art-class.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
   MouthQueue,
@@ -427,14 +447,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   // 所有工具（插件工具 + DSH 自带工具）都从会话事件里扣体力。
   // 只认她自己的会话，别把根 agent 的 read/grep 也算到她头上。
+  let onArtTeacherEvent: ((record: { type?: unknown; data?: Record<string, unknown> }) => void) | undefined;
+  let getArtTeacherSessionId: (() => string | undefined) | undefined;
+
   if (typeof ctx.on === "function") {
     const normSessionId = (value: unknown): string => String(value ?? "").replace(/^session-/, "");
     ctx.on("session/event", (session: unknown, event: unknown) => {
       const record = event as { type?: unknown; data?: Record<string, unknown> } | null;
       if (record === null || record === undefined) return;
       if (!stillCurrent()) return;
-      const expected = normSessionId(config.sessionId);
       const actual = normSessionId((session as { id?: unknown } | null)?.id);
+      const teacherId = normSessionId(getArtTeacherSessionId?.());
+      if (teacherId !== "" && actual === teacherId) {
+        onArtTeacherEvent?.(record);
+        return;
+      }
+      const expected = normSessionId(config.sessionId);
       if (expected === "" || actual !== expected) return;
       const data = record.data ?? {};
       if (record.type === "turn/start") {
@@ -1942,6 +1970,500 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       return plain;
     }
+  };
+
+  // —— 绘画私教课（老师会话管理、双向消息投递与 30 分钟/15 轮控制） ——
+  let artClassState: ArtClassState = readArtClassState(homeDir);
+  interface ArtTeacherPendingTurn {
+    lessonId: string;
+    dir: string;
+    wrappingUp: boolean;
+    endReason?: ArtClassEndReason;
+    beforeFiles: Map<string, number>;
+    texts: string[];
+  }
+  let artTeacherPendingTurn: ArtTeacherPendingTurn | null = null;
+  getArtTeacherSessionId = () => artClassState.teacherSessionId;
+
+  const bareId = (value: unknown): string => String(value ?? "").replace(/^session-/, "");
+
+  const findAgentBySessionId = (sessionId: string): AgentHandle | undefined => {
+    if (agentsService === undefined) return undefined;
+    const wanted = bareId(sessionId);
+    if (wanted === "") return undefined;
+    return agentRoots(agentsService).find(
+      (agent) => bareId((agent.session as { id?: string } | undefined)?.id) === wanted,
+    );
+  };
+
+  const ensureTeacherModel = (agent: AgentHandle): void => {
+    const withModel = agent as unknown as {
+      model?: {
+        current?: () => { provider?: string; model?: string } | undefined;
+        select?: (selection: { provider: string; model: string }) => void;
+      };
+    };
+    const cur = withModel.model?.current?.();
+    if (cur?.provider === ART_TEACHER_PROVIDER && cur?.model === ART_TEACHER_MODEL) return;
+    try {
+      withModel.model?.select?.({ provider: ART_TEACHER_PROVIDER, model: ART_TEACHER_MODEL });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "art-teacher-model-selected",
+        provider: ART_TEACHER_PROVIDER,
+        model: ART_TEACHER_MODEL,
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "art-teacher-model-select-failed",
+        error: String(error).slice(0, 160),
+      });
+    }
+  };
+
+  const findRoomWorkspaceId = (): string | undefined => {
+    const registry = (ctx as unknown as {
+      get?: (name: string) => {
+        list?: () => Array<{ id?: string; path?: string }>;
+        all?: () => Array<{ id?: string; path?: string }>;
+      } | undefined;
+    }).get?.("workspaceRegistry");
+    const list = registry?.list?.() ?? registry?.all?.() ?? [];
+    const target = joinPath(homeDir, "room").toLowerCase().replace(/\//g, "\\");
+    const hit = list.find((w) => String(w.path ?? "").toLowerCase().replace(/\//g, "\\") === target);
+    return typeof hit?.id === "string" && hit.id !== "" ? hit.id : undefined;
+  };
+
+  const ensureArtTeacherAgent = async (): Promise<AgentHandle | null> => {
+    artClassState = readArtClassState(homeDir);
+    const controller = (ctx as unknown as {
+      get?: (name: string) => {
+        resume?: (sessionId: string) => Promise<unknown>;
+        create?: (req: { workspaceId?: string; cwd?: string }) => Promise<{ sessionId?: string }>;
+        rename?: (sessionId: string, title: string) => Promise<unknown>;
+      } | undefined;
+    }).get?.("sessionController");
+
+    // 1. 已有持久化老师会话：先找内存，再尝试 resume
+    if (artClassState.teacherSessionId !== undefined) {
+      const live = findAgentBySessionId(artClassState.teacherSessionId);
+      if (live !== undefined) {
+        ensureTeacherModel(live);
+        return live;
+      }
+      if (typeof controller?.resume === "function") {
+        try {
+          await controller.resume(artClassState.teacherSessionId);
+          const resumed = findAgentBySessionId(artClassState.teacherSessionId);
+          if (resumed !== undefined) {
+            ensureTeacherModel(resumed);
+            return resumed;
+          }
+        } catch (error) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "art-teacher-resume-failed",
+            sessionId: artClassState.teacherSessionId,
+            error: String(error).slice(0, 160),
+          });
+        }
+      }
+    }
+
+    // 2. 创建新的绘画老师会话（挂在 room 工作区下）
+    const roomDir = joinPath(homeDir, "room");
+    await mkdir(roomDir, { recursive: true });
+    let createdSessionId: string | undefined;
+    if (typeof controller?.create === "function") {
+      const workspaceId = findRoomWorkspaceId();
+      const created = await controller.create(workspaceId ? { workspaceId } : { cwd: roomDir });
+      createdSessionId = typeof created?.sessionId === "string" ? created.sessionId : undefined;
+      if (createdSessionId !== undefined && typeof controller.rename === "function") {
+        await controller.rename(createdSessionId, ART_TEACHER_TITLE).catch(() => undefined);
+      }
+    } else if (agentsService !== undefined) {
+      const creatable = agentsService as unknown as {
+        create?: (opts: {
+          cwd?: string;
+          agentOptions?: { provider: string; model: string };
+        }) => Promise<{ agent?: AgentHandle }>;
+      };
+      if (typeof creatable.create === "function") {
+        const res = await creatable.create({
+          cwd: roomDir,
+          agentOptions: { provider: ART_TEACHER_PROVIDER, model: ART_TEACHER_MODEL },
+        });
+        const sid = (res.agent?.session as { id?: string } | undefined)?.id;
+        if (typeof sid === "string" && sid !== "") createdSessionId = sid;
+      }
+    }
+    if (createdSessionId === undefined) return null;
+    artClassState = { ...artClassState, teacherSessionId: createdSessionId };
+    saveArtClassState(homeDir, artClassState);
+    const agent = findAgentBySessionId(createdSessionId);
+    if (agent === undefined) return null;
+    ensureTeacherModel(agent);
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "art-teacher-session-created",
+      sessionId: createdSessionId,
+    });
+    return agent;
+  };
+
+  const snapshotLessonFiles = async (dir: string): Promise<Map<string, number>> => {
+    const out = new Map<string, number>();
+    try {
+      const entries = await readdir(dir);
+      for (const name of entries) {
+        const full = joinPath(dir, name);
+        try {
+          const info = await stat(full);
+          if (info.isFile()) out.set(full, info.mtimeMs);
+        } catch {
+          // 跳过不可读条目
+        }
+      }
+    } catch {
+      // 目录尚未创建
+    }
+    return out;
+  };
+
+  const buildContentWithLocalImages = async (
+    text: string,
+    imagePaths: readonly string[],
+  ): Promise<unknown[]> => {
+    const plain: unknown[] = [{ type: "text", text }];
+    if (imagePaths.length === 0 || attachmentsService === undefined) return plain;
+    const loaded: Array<{ type: "image"; data: string; mediaType: string }> = [];
+    for (const rawPath of imagePaths.slice(0, 3)) {
+      const trimmed = rawPath.trim();
+      if (trimmed === "") continue;
+      try {
+        const bytes = await readFile(trimmed);
+        if (bytes.length === 0 || !isImageBytes(bytes)) continue;
+        loaded.push({ type: "image", data: bytes.toString("base64"), mediaType: imageMediaType(bytes) });
+      } catch {
+        // 路径无效或不可读时跳过，文字里仍有路径
+      }
+    }
+    if (loaded.length === 0) return plain;
+    try {
+      return await attachmentsService.admitPromptContent([{ type: "text", text }, ...loaded]);
+    } catch {
+      return plain;
+    }
+  };
+
+  const extractAssistantText = (data: Record<string, unknown>): string => {
+    const content = data["content"];
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    const parts: string[] = [];
+    for (const block of content) {
+      if (typeof block === "object" && block !== null && (block as { type?: unknown }).type === "text") {
+        const t = (block as { text?: unknown }).text;
+        if (typeof t === "string" && t.trim() !== "") parts.push(t.trim());
+      }
+    }
+    return parts.join("\n\n");
+  };
+
+  const deliverTeacherReplyToHer = async (
+    pending: ArtTeacherPendingTurn,
+    now: Date,
+  ): Promise<void> => {
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || active.lessonId !== pending.lessonId) return;
+
+    const afterFiles = await snapshotLessonFiles(pending.dir);
+    const newFiles: string[] = [];
+    const newImages: string[] = [];
+    for (const [file, mtime] of afterFiles.entries()) {
+      const prev = pending.beforeFiles.get(file);
+      if (prev === undefined || mtime > prev + 10) {
+        newFiles.push(file);
+        if (/\.(png|jpe?g|webp)$/i.test(file)) newImages.push(file);
+      }
+    }
+
+    const teacherText = pending.texts.join("\n\n").trim();
+    const endedReason = pending.wrappingUp ? (pending.endReason ?? "turn-limit") : undefined;
+    const lessonSnapshot = { ...active };
+    if (endedReason !== undefined) {
+      artClassState = archiveActiveLesson(artClassState, endedReason, now).state;
+      saveArtClassState(homeDir, artClassState);
+    }
+
+    const body = formatTeacherToStudent({
+      lesson: lessonSnapshot,
+      teacherText,
+      newFiles,
+      now,
+      ...(endedReason === undefined ? {} : { endedReason }),
+    });
+    const target = herAgent() ?? (await resumeHer());
+    if (target === undefined) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-deliver-to-her-missed",
+        lessonId: lessonSnapshot.lessonId,
+      });
+      return;
+    }
+    const content = await buildContentWithLocalImages(body, newImages);
+    target.followup({
+      id: "art-class-reply-" + Date.now().toString(36),
+      role: "user",
+      content,
+      source: { kind: "user" },
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-teacher-replied",
+      lessonId: lessonSnapshot.lessonId,
+      turn: lessonSnapshot.turns,
+      chars: teacherText.length,
+      newFiles: newFiles.length,
+      endedReason: endedReason ?? null,
+    });
+  };
+
+  onArtTeacherEvent = (record) => {
+    if (artTeacherPendingTurn === null) return;
+    if (record.type === "assistant/message") {
+      const text = extractAssistantText(record.data ?? {});
+      if (text !== "") artTeacherPendingTurn.texts.push(text);
+      return;
+    }
+    if (record.type === "turn/end") {
+      const pending = artTeacherPendingTurn;
+      artTeacherPendingTurn = null;
+      void deliverTeacherReplyToHer(pending, new Date()).catch((error) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "art-class-deliver-error",
+          error: String(error).slice(0, 160),
+        });
+      });
+    }
+  };
+
+  const checkArtClassTimeout = async (now: Date): Promise<void> => {
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || artTeacherPendingTurn !== null) return;
+    if (!isLessonTimedOut(active, now)) return;
+    const { state: next, ended } = archiveActiveLesson(artClassState, "time-limit", now);
+    artClassState = next;
+    saveArtClassState(homeDir, artClassState);
+    if (ended === null) return;
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-timeout",
+      lessonId: ended.lessonId,
+      turns: ended.turns,
+    });
+    const target = herAgent() ?? (await resumeHer());
+    target?.followup({
+      id: "art-class-timeout-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: `[绘画私教课] ${ended.lessonId} 已满 ${ART_CLASS_MAX_MINUTES} 分钟，自动下课。所有脚本和图画保留在 ${ended.dir}。`,
+        },
+      ],
+      source: { kind: "user" },
+    });
+  };
+
+  const handleArtClassTool = async (input: {
+    action: "status" | "start" | "say" | "end";
+    topic?: string;
+    message?: string;
+    images?: string[];
+  }): Promise<string> => {
+    const now = new Date();
+    artClassState = readArtClassState(homeDir);
+
+    if (input.action === "status") {
+      return formatArtClassStatus(artClassState, now);
+    }
+
+    if (artTeacherPendingTurn !== null) {
+      return "绘画老师还在回复上一轮，等老师回完再继续发。";
+    }
+
+    if (input.action === "start") {
+      const check = canStartLesson(artClassState, now);
+      if (!check.ok) return check.reason;
+
+      const lesson = createLessonRecord(homeDir, artClassState, input.topic ?? "", now);
+      let teacher: AgentHandle | null = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "art-class-start-failed",
+          error: String(error).slice(0, 160),
+        });
+        return `绘画老师会话暂时没拉起来（${String(error).slice(0, 80)}），本次未计入本周次数。`;
+      }
+      if (teacher === null) {
+        return "绘画老师会话暂时不可用，本次未计入本周次数。";
+      }
+
+      await mkdir(lesson.dir, { recursive: true });
+      const beforeFiles = await snapshotLessonFiles(lesson.dir);
+      const imagePaths = input.images ?? [];
+      const text = formatStudentToTeacher({
+        lesson,
+        kind: "start",
+        message: input.message ?? "",
+        imagePaths,
+        now,
+        wrappingUp: false,
+      });
+      const content = await buildContentWithLocalImages(text, imagePaths);
+
+      // 先落盘 active，确保老师装配系统提示词时能立刻读到当前课堂目录；若投递失败则回滚
+      const prevState = artClassState;
+      artClassState = { ...artClassState, active: lesson };
+      saveArtClassState(homeDir, artClassState);
+      artTeacherPendingTurn = {
+        lessonId: lesson.lessonId,
+        dir: lesson.dir,
+        wrappingUp: false,
+        beforeFiles,
+        texts: [],
+      };
+      try {
+        teacher.followup({
+          id: "art-class-start-" + Date.now().toString(36),
+          role: "user",
+          content,
+          source: { kind: "user" },
+        });
+      } catch (error) {
+        artTeacherPendingTurn = null;
+        artClassState = prevState;
+        saveArtClassState(homeDir, artClassState);
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "art-class-start-deliver-failed",
+          error: String(error).slice(0, 160),
+        });
+        return `开课投递失败（${String(error).slice(0, 80)}），本次未计入本周次数。`;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-started",
+        lessonId: lesson.lessonId,
+        weekKey: lesson.weekKey,
+        dir: lesson.dir,
+        topic: lesson.topic,
+      });
+      return `已开课（${lesson.lessonId}，本周第 ${check.usedThisWeek + 1}/2 次，第 1/${ART_CLASS_MAX_TURNS} 轮，上限 ${ART_CLASS_MAX_MINUTES} 分钟）。课堂目录：${lesson.dir}。消息已发给绘画老师，等老师回复后会自动投递过来。`;
+    }
+
+    if (input.action === "say" || input.action === "end") {
+      const active = artClassState.active;
+      if (active === null) {
+        return "现在没有进行中的绘画私教课。需要开课请调用 art_class(action=\"start\")。";
+      }
+      if (input.action === "say" && (input.message ?? "").trim() === "" && (input.images ?? []).length === 0) {
+        return "请写上要对绘画老师说的话，或附上课堂图片路径。";
+      }
+
+      const timedOut = isLessonTimedOut(active, now);
+      const nextTurns = active.turns + 1;
+      const reachedTurnLimit = nextTurns >= ART_CLASS_MAX_TURNS;
+      const isEnd = input.action === "end";
+      const wrappingUp = isEnd || timedOut || reachedTurnLimit;
+      const endReason: ArtClassEndReason | undefined = isEnd
+        ? "student"
+        : timedOut
+          ? "time-limit"
+          : reachedTurnLimit
+            ? "turn-limit"
+            : undefined;
+      const wrapReason = isEnd
+        ? "学生申请提前下课"
+        : timedOut
+          ? `本节已满 ${ART_CLASS_MAX_MINUTES} 分钟上限`
+          : reachedTurnLimit
+            ? `已达 ${ART_CLASS_MAX_TURNS} 轮上限`
+            : undefined;
+
+      let teacher: AgentHandle | null = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        if (wrappingUp && endReason !== undefined) {
+          artClassState = archiveActiveLesson(artClassState, endReason, now).state;
+          saveArtClassState(homeDir, artClassState);
+          return `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
+        }
+        return `暂时连不上绘画老师会话（${String(error).slice(0, 80)}）。`;
+      }
+      if (teacher === null) {
+        if (wrappingUp && endReason !== undefined) {
+          artClassState = archiveActiveLesson(artClassState, endReason, now).state;
+          saveArtClassState(homeDir, artClassState);
+          return `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
+        }
+        return "暂时连不上绘画老师会话。";
+      }
+
+      const updatedLesson = { ...active, turns: Math.min(nextTurns, ART_CLASS_MAX_TURNS) };
+      artClassState = { ...artClassState, active: updatedLesson };
+      saveArtClassState(homeDir, artClassState);
+
+      const beforeFiles = await snapshotLessonFiles(updatedLesson.dir);
+      const imagePaths = input.images ?? [];
+      const text = formatStudentToTeacher({
+        lesson: updatedLesson,
+        kind: isEnd ? "end" : "say",
+        message: input.message ?? "",
+        imagePaths,
+        now,
+        wrappingUp,
+        ...(wrapReason === undefined ? {} : { wrapReason }),
+      });
+      const content = await buildContentWithLocalImages(text, imagePaths);
+      artTeacherPendingTurn = {
+        lessonId: updatedLesson.lessonId,
+        dir: updatedLesson.dir,
+        wrappingUp,
+        ...(endReason === undefined ? {} : { endReason }),
+        beforeFiles,
+        texts: [],
+      };
+      teacher.followup({
+        id: "art-class-say-" + Date.now().toString(36),
+        role: "user",
+        content,
+        source: { kind: "user" },
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: isEnd ? "art-class-end-requested" : "art-class-student-spoke",
+        lessonId: updatedLesson.lessonId,
+        turn: updatedLesson.turns,
+        images: imagePaths.length,
+        wrappingUp,
+      });
+      return wrappingUp
+        ? `已发给绘画老师（${wrapReason}），等老师做完本节总结后自动下课。`
+        : `已发给绘画老师（第 ${updatedLesson.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(updatedLesson, now)} 分钟），等老师回复。`;
+    }
+
+    return "action 不认识：请用 status / start / say / end。";
   };
 
   /** 最近收到的图，带发件人——她要存哪张，自己说得清。 */
@@ -7199,6 +7721,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "tool-call",
           name,
         }),
+      artClass: handleArtClassTool,
       respondFriendRequest: async (approve: boolean) => {
         const qqEntries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
         const wxEntries = [...pendingWechatFriendRequests.values()].sort((a, b) => a.at - b.at);
@@ -7837,6 +8360,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
       });
       if (typeof stateDisposer === "function") stops.push(stateDisposer as () => void);
+
+      const artTeacherDisposer = prompt.section({
+        name: "solaris:art-teacher",
+        order: 1,
+        text: (context) => {
+          const agentId = context?.agent?.id ?? context?.scope?.id;
+          const teacherId = artClassState.teacherSessionId;
+          if (agentId === undefined || teacherId === undefined) return "";
+          if (bareId(agentId) !== bareId(teacherId)) return "";
+          return buildArtTeacherPrompt(artClassState, homeDir, new Date());
+        },
+      });
+      if (typeof artTeacherDisposer === "function") stops.push(artTeacherDisposer as () => void);
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: new Date().toISOString(),
@@ -7949,6 +8485,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           } else {
             await tickEmotion(nodeFileSystem, homeDir, now).catch(() => undefined);
             await drainActivityPending(now).catch(() => undefined);
+            await checkArtClassTimeout(now).catch(() => undefined);
             await advanceBody(
               nodeFileSystem,
               homeDir,

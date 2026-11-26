@@ -164,7 +164,7 @@ describe("人格段（persona 模式）", () => {
     const { ctx, sections } = fakeContext();
     apply(ctx, { homeDir: base, log: false, wake: { mode: "persona" } });
 
-    expect(sections.map((section) => section.name)).toEqual(["solaris:persona", "solaris:state"]);
+    expect(sections.map((section) => section.name)).toEqual(["solaris:persona", "solaris:state", "solaris:art-teacher"]);
     expect(typeof sections[0]?.text).toBe("function");
     expect(typeof sections[1]?.text).toBe("function");
   });

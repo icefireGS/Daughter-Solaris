@@ -412,6 +412,13 @@ export interface ToolExtras {
   onLook?: () => void;
   /** 她的工具被调用一次（只统计插件注册的工具）。 */
   onToolCall?: (name: string) => void;
+  /** 绘画私教课（开始/发言/结束/查状态）。 */
+  artClass?: (input: {
+    action: "status" | "start" | "say" | "end";
+    topic?: string;
+    message?: string;
+    images?: string[];
+  }) => Promise<string>;
 }
 
 const isoToday = (): string => {
@@ -434,6 +441,7 @@ export async function registerHerTools(
     "observe",
     "take_rest",
     "custom_event",
+    "art_class",
   ]);
 
   const registerWrapped = (definition: unknown): unknown => {
@@ -2092,6 +2100,53 @@ export async function registerHerTools(
     }),
   );
 
+  if (extras.artClass !== undefined) {
+    const artClass = extras.artClass;
+    registerWrapped(
+      defineTool({
+        name: "art_class",
+        description:
+          "绘画私教课工具：跟绘画私教老师（一对一代码绘图课）上课。规矩：随时可开课，每周最多 2 次成功开课，单节最长 30 分钟、最多 15 轮对话。上课脚本与成品放在本次课的专属目录（room/art-class/ 下），老师与我共享该目录和代码绘图 skill（code-drawing / algorithmic-art / canvas-design）。action: status 查本周次数与当前课堂；start 开新课；say 上课中给老师发话（可附图片路径让老师看图点评）；end 提前下课。",
+        parameters: {
+          action: {
+            type: "string",
+            enum: ["status", "start", "say", "end"],
+            required: true,
+            description: "status=查状态，start=开课，say=上课中发言，end=结束本节",
+          },
+          topic: {
+            type: "string",
+            description: "开课主题（action=start 时可选，比如「SVG 画猫」「光影层次练习」）",
+          },
+          message: {
+            type: "string",
+            description: "要对绘画老师说的话（action=say 必填；start/end 可选）",
+          },
+          images: {
+            type: "array",
+            items: { type: "string" },
+            description: "可选：本地图片路径列表（如课堂目录里刚渲染出的 PNG），发给老师看图点评",
+          },
+        },
+        output: textOut,
+        execute: async (args: Record<string, unknown>) => {
+          const action = String(args.action ?? "status") as "status" | "start" | "say" | "end";
+          const topic = typeof args.topic === "string" ? args.topic.trim() : undefined;
+          const message = typeof args.message === "string" ? args.message.trim() : undefined;
+          const images = Array.isArray(args.images)
+            ? args.images.map((v) => String(v ?? "").trim()).filter((v) => v !== "")
+            : undefined;
+          const text = await artClass({
+            action,
+            ...(topic === undefined ? {} : { topic }),
+            ...(message === undefined ? {} : { message }),
+            ...(images === undefined || images.length === 0 ? {} : { images }),
+          });
+          return { text };
+        },
+      }),
+    );
+  }
 
 }
 
