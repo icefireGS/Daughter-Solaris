@@ -169,7 +169,7 @@ C:\Users\USER\.dsh\profiles\desktop\
 ```bash
 cd /d/Daughter-Solaris
 export PATH="/c/Users/11969/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin:$PATH"
-node node_modules/tsdown/bin/tsdown --config packages/plugins/tsdown.config.ts
+node node_modules/tsdown/dist/run.mjs --config packages/plugins/tsdown.config.ts
 # 或：pnpm exec tsdown --config packages/plugins/tsdown.config.ts
 ```
 
@@ -426,7 +426,7 @@ core-md: core.md 当前哈希与钉住值不一致
 ```bash
 cd /d/Daughter-Solaris
 export PATH="/c/Users/11969/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin:$PATH"
-node node_modules/tsdown/bin/tsdown --config packages/plugins/tsdown.config.ts
+node node_modules/tsdown/dist/run.mjs --config packages/plugins/tsdown.config.ts
 ```
 
 产物：
