@@ -452,12 +452,36 @@ function sliceContent(
   };
 }
 
+export const MEMORY_CATALOG_FILENAME = "目录.md";
+export const MEMORY_CATALOG_MAX_CHARS = 1500;
+
+async function readOwnCatalog(homeDir: string): Promise<{ path: string; text: string } | null> {
+  for (const p of [
+    join(homeDir, "room", "notes", MEMORY_CATALOG_FILENAME),
+    join(homeDir, "memory", "notes", MEMORY_CATALOG_FILENAME),
+  ]) {
+    const raw = await readFile(p, "utf8").catch(() => null);
+    if (raw !== null && raw.trim() !== "") return { path: p, text: raw.trim() };
+  }
+  return null;
+}
+
 /**
- * 构建轻量「记忆目录」（只列索引，不放正文，≤ 1200 字）。
- * 放在稳定系统前缀里，只随启动/夜间整理刷新，不破坏 Prompt Cache。
+ * 构建轻量「记忆目录」（只列索引，不放正文）。
+ * 优先展示她自己总结的 `room/notes/目录.md`（每条带她自己写的一句话导语），
+ * 再由插件补充日记跨度、未列进目录的新笔记和绘画课索引，不破坏 Prompt Cache。
  */
 export async function buildMemoryCatalog(homeDir: string): Promise<string> {
   const lines: string[] = ["【我的记忆目录（只列索引，需要细节用 recall / read_memory）】"];
+
+  const own = await readOwnCatalog(homeDir);
+  if (own !== null) {
+    const clipped =
+      own.text.length > MEMORY_CATALOG_MAX_CHARS
+        ? own.text.slice(0, MEMORY_CATALOG_MAX_CHARS) + `\n…（已截断，原文共 ${own.text.length} 字，可在 ${own.path} 精简）`
+        : own.text;
+    lines.push(clipped);
+  }
 
   // 1. 日记
   const diaries = (await readdir(join(homeDir, "memory", "diary")).catch(() => [] as string[]))
@@ -478,16 +502,25 @@ export async function buildMemoryCatalog(homeDir: string): Promise<string> {
     lines.push(`- 周记（${weeklies.length} 篇）：${weeklies.slice(-4).join("、")}`);
   }
 
-  // 3. 笔记
+  // 3. 笔记（若她已写目录.md，只补出尚未写进目录的新笔记）
   const memNotes = (await readdir(join(homeDir, "memory", "notes")).catch(() => [] as string[])).filter(
-    (f) => f.endsWith(".md") || f.endsWith(".txt"),
+    (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME,
   );
   const roomNotes = (await readdir(join(homeDir, "room", "notes")).catch(() => [] as string[])).filter(
-    (f) => f.endsWith(".md") || f.endsWith(".txt"),
+    (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME,
   );
   const allNotes = [...new Set([...memNotes, ...roomNotes])].sort();
   if (allNotes.length > 0) {
-    lines.push(`- 笔记（${allNotes.length} 份）：${allNotes.slice(0, 12).join("、")}`);
+    if (own === null) {
+      lines.push(`- 笔记（${allNotes.length} 份）：${allNotes.slice(0, 12).join("、")}`);
+    } else {
+      const unlisted = allNotes.filter(
+        (name) => !own.text.includes(name) && !own.text.includes(name.replace(/\.(md|txt)$/i, "")),
+      );
+      if (unlisted.length > 0) {
+        lines.push(`- 尚未写进目录的新笔记：${unlisted.slice(0, 8).join("、")}`);
+      }
+    }
   }
 
   // 4. 绘画私教课
@@ -499,21 +532,59 @@ export async function buildMemoryCatalog(homeDir: string): Promise<string> {
   }
 
   lines.push(
-    "- 规矩：上下文只保留近期对话，更早的聊天、日记和笔记不会自动出现；记不清细节时先用 recall（可按关键词或 from/to 日期翻）查，查到 ref 再用 read_memory 展开原文，不凭印象编。",
+    "- 目录规矩：我自己维护 room/notes/目录.md（每行「文件名或主题：一句话说明里面写了什么」，总长 1500 字以内），写好后会自动显示在这里；上下文只保留近期对话，记不清细节先用 recall / read_memory 查，不凭印象编。",
   );
 
-  return lines.join("\n").slice(0, 1400);
+  return lines.join("\n").slice(0, 2200);
 }
 
 // —— P1-4：睡前纯机械记忆体检（零 LLM 成本，只报事实，由她决定怎么修） ——
 
 export interface MemoryAuditFinding {
-  kind: "duplicate-entity-name" | "duplicate-principle" | "overdue-commitment" | "stale-gap";
+  kind: "duplicate-entity-name" | "duplicate-principle" | "overdue-commitment" | "stale-gap" | "catalog-gap";
   fact: string;
 }
 
 export async function runMemoryAudit(homeDir: string, now: Date): Promise<MemoryAuditFinding[]> {
   const findings: MemoryAuditFinding[] = [];
+
+  // 0. 检查她自己维护的 room/notes/目录.md
+  try {
+    const own = await readOwnCatalog(homeDir);
+    const memNotes = (await readdir(join(homeDir, "memory", "notes")).catch(() => [] as string[])).filter(
+      (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME,
+    );
+    const roomNotes = (await readdir(join(homeDir, "room", "notes")).catch(() => [] as string[])).filter(
+      (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME,
+    );
+    const allNotes = [...new Set([...memNotes, ...roomNotes])].sort();
+    if (own === null) {
+      if (allNotes.length > 0) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `room/notes/目录.md 还没建（现有笔记 ${allNotes.length} 份：${allNotes.slice(0, 6).join("、")}）；可按「文件名/主题：一句话说明」自己总结一份目录。`,
+        });
+      }
+    } else {
+      const unlisted = allNotes.filter(
+        (name) => !own.text.includes(name) && !own.text.includes(name.replace(/\.(md|txt)$/i, "")),
+      );
+      if (unlisted.length > 0) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `有 ${unlisted.length} 份笔记还没写进目录.md：${unlisted.slice(0, 6).join("、")}。`,
+        });
+      }
+      if (own.text.length > MEMORY_CATALOG_MAX_CHARS) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `目录.md 当前 ${own.text.length} 字，超过 ${MEMORY_CATALOG_MAX_CHARS} 字上限，超出部分会被截断。`,
+        });
+      }
+    }
+  } catch {
+    // 跳过
+  }
 
   // 1. 检查 entities.json 是否有不同实体共享同名（只合并事实，不直接断言是同一人）
   try {

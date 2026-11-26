@@ -79,12 +79,28 @@ describe("统一两段式记忆检索（findMemories + readMemoryRef）", () => 
 });
 
 describe("轻量记忆目录与睡前机械体检", () => {
-  it("记忆目录只列索引不放正文", async () => {
+  it("记忆目录优先展示她自己写的 room/notes/目录.md，并自动补出漏列的新笔记", async () => {
     const home = await setupHome();
-    const catalog = await buildMemoryCatalog(home);
-    expect(catalog).toContain("日记（1 篇");
-    expect(catalog).toContain("学到的东西.md");
-    expect(catalog).not.toContain("暖色光影配合冷色阴影");
+    // 未写目录.md 前：自动列笔记名，体检提醒还没建目录
+    const before = await buildMemoryCatalog(home);
+    expect(before).toContain("日记（1 篇");
+    expect(before).toContain("学到的东西.md");
+    expect(before).not.toContain("暖色光影配合冷色阴影");
+    const auditBefore = await runMemoryAudit(home, new Date("2026-11-26T22:30:00+08:00"));
+    expect(auditBefore.some((f) => f.kind === "catalog-gap")).toBe(true);
+
+    // 她自己写了目录.md 并新增一份未列进目录的笔记
+    await writeFile(
+      join(home, "room", "notes", "目录.md"),
+      "- 学到的东西.md：暖冷光影与绘画技巧总结",
+      "utf8",
+    );
+    await writeFile(join(home, "room", "notes", "新笔记.md"), "测试内容", "utf8");
+    const after = await buildMemoryCatalog(home);
+    expect(after).toContain("暖冷光影与绘画技巧总结");
+    expect(after).toContain("尚未写进目录的新笔记：新笔记.md");
+    const auditAfter = await runMemoryAudit(home, new Date("2026-11-26T22:30:00+08:00"));
+    expect(auditAfter.some((f) => f.kind === "catalog-gap" && f.fact.includes("新笔记.md"))).toBe(true);
   });
 
   it("睡前机械体检能检出同名档案与超期承诺并只输出事实", async () => {
