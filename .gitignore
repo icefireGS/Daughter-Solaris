@@ -6,6 +6,8 @@ lib/
 .turbo/
 coverage/
 .vitest/
+__pycache__/
+*.pyc
 
 # --- DSH plugin packaging ---------------------------------------------------
 asar-out/
