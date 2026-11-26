@@ -2042,13 +2042,47 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return typeof hit?.id === "string" && hit.id !== "" ? hit.id : undefined;
   };
 
+  const ensureTeacherTitle = async (agent: AgentHandle, sessionId: string): Promise<void> => {
+    try {
+      const titles = (ctx as unknown as {
+        get?: (name: string) => {
+          titleOf?: (session: unknown) => string | undefined;
+          rename?: (session: unknown, title: string) => unknown;
+        } | undefined;
+      }).get?.("sessionTitle");
+      if (titles !== undefined && typeof titles.rename === "function") {
+        const cur = typeof titles.titleOf === "function" ? titles.titleOf(agent.session) : undefined;
+        if (cur !== ART_TEACHER_TITLE) {
+          titles.rename(agent.session, ART_TEACHER_TITLE);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "art-teacher-title-locked",
+            sessionId,
+            title: ART_TEACHER_TITLE,
+          });
+        }
+        return;
+      }
+      const controller = (ctx as unknown as {
+        get?: (name: string) => {
+          rename?: (req: { sessionId: string; title: string }) => Promise<unknown>;
+        } | undefined;
+      }).get?.("sessionController");
+      if (typeof controller?.rename === "function") {
+        await controller.rename({ sessionId, title: ART_TEACHER_TITLE }).catch(() => undefined);
+      }
+    } catch {
+      // 重命名失败不影响上课
+    }
+  };
+
   const ensureArtTeacherAgent = async (): Promise<AgentHandle | null> => {
     artClassState = readArtClassState(homeDir);
     const controller = (ctx as unknown as {
       get?: (name: string) => {
         resume?: (sessionId: string) => Promise<unknown>;
         create?: (req: { workspaceId?: string; cwd?: string }) => Promise<{ sessionId?: string }>;
-        rename?: (sessionId: string, title: string) => Promise<unknown>;
+        rename?: (req: { sessionId: string; title: string }) => Promise<unknown>;
       } | undefined;
     }).get?.("sessionController");
 
@@ -2057,6 +2091,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const live = findAgentBySessionId(artClassState.teacherSessionId);
       if (live !== undefined) {
         ensureTeacherModel(live);
+        await ensureTeacherTitle(live, artClassState.teacherSessionId);
         return live;
       }
       if (typeof controller?.resume === "function") {
@@ -2065,6 +2100,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const resumed = findAgentBySessionId(artClassState.teacherSessionId);
           if (resumed !== undefined) {
             ensureTeacherModel(resumed);
+            await ensureTeacherTitle(resumed, artClassState.teacherSessionId);
             return resumed;
           }
         } catch (error) {
@@ -2086,9 +2122,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const workspaceId = findRoomWorkspaceId();
       const created = await controller.create(workspaceId ? { workspaceId } : { cwd: roomDir });
       createdSessionId = typeof created?.sessionId === "string" ? created.sessionId : undefined;
-      if (createdSessionId !== undefined && typeof controller.rename === "function") {
-        await controller.rename(createdSessionId, ART_TEACHER_TITLE).catch(() => undefined);
-      }
     } else if (agentsService !== undefined) {
       const creatable = agentsService as unknown as {
         create?: (opts: {
@@ -2111,6 +2144,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const agent = findAgentBySessionId(createdSessionId);
     if (agent === undefined) return null;
     ensureTeacherModel(agent);
+    await ensureTeacherTitle(agent, createdSessionId);
     appendLog(homeDir, "host.ndjson", {
       ts: new Date().toISOString(),
       event: "art-teacher-session-created",
@@ -2320,11 +2354,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
 
-    const endedReason = pending.turn.wrappingUp ? (pending.turn.endReason ?? "turn-limit") : undefined;
-    const lessonSnapshot = { ...active };
+    // 15 轮只算老师的回话轮：老师成功回复后才 +1
+    const completedTurns = active.turns + 1;
+    const lessonSnapshot = { ...active, turns: completedTurns };
+    artClassState = { ...artClassState, active: lessonSnapshot };
+    const hitLimitNow = completedTurns >= ART_CLASS_MAX_TURNS;
+    const endedReason = pending.turn.wrappingUp
+      ? (pending.turn.endReason ?? (hitLimitNow ? "turn-limit" : "student"))
+      : hitLimitNow
+        ? "turn-limit"
+        : undefined;
     if (endedReason !== undefined) {
       artClassState = archiveActiveLesson(artClassState, endedReason, now).state;
-      saveArtClassState(homeDir, artClassState);
+    }
+    saveArtClassState(homeDir, artClassState);
+    if (artClassState.teacherSessionId !== undefined) {
+      const teacherLive = findAgentBySessionId(artClassState.teacherSessionId);
+      if (teacherLive !== undefined) {
+        await ensureTeacherTitle(teacherLive, artClassState.teacherSessionId);
+      }
     }
 
     const body = formatTeacherToStudent({
@@ -2592,7 +2640,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         dir: lesson.dir,
         topic: lesson.topic,
       });
-      return `已开课（${lesson.lessonId}，本周第 ${check.usedThisWeek + 1}/2 次，第 1/${ART_CLASS_MAX_TURNS} 轮，上限 ${ART_CLASS_MAX_MINUTES} 分钟）。课堂目录：${lesson.dir}。消息已发给绘画老师，等老师回复后会自动投递过来。`;
+      return `已开课（${lesson.lessonId}，本周第 ${check.usedThisWeek + 1}/2 次，老师已回话 0/${ART_CLASS_MAX_TURNS} 轮，上限 ${ART_CLASS_MAX_MINUTES} 分钟）。课堂目录：${lesson.dir}。消息已发给绘画老师，等老师回复后会自动投递过来。`;
     }
 
     if (input.action === "say" || input.action === "end") {
@@ -2624,8 +2672,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
 
       const timedOut = isLessonTimedOut(active, now);
-      const nextTurns = resumedFromPause ? active.turns : active.turns + 1;
-      const reachedTurnLimit = nextTurns >= ART_CLASS_MAX_TURNS;
+      // 15 轮只算老师回话轮：本轮老师回复完会成为第 active.turns + 1 轮
+      const upcomingTeacherTurn = active.turns + 1;
+      const reachedTurnLimit = upcomingTeacherTurn >= ART_CLASS_MAX_TURNS;
       const isEnd = input.action === "end";
       const wrappingUp = isEnd || timedOut || reachedTurnLimit;
       const endReason: ArtClassEndReason | undefined = isEnd
@@ -2640,7 +2689,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         : timedOut
           ? `本节已满 ${ART_CLASS_MAX_MINUTES} 分钟上限`
           : reachedTurnLimit
-            ? `已达 ${ART_CLASS_MAX_TURNS} 轮上限`
+            ? `本轮为老师第 ${ART_CLASS_MAX_TURNS} 轮回复（已达上限）`
             : undefined;
 
       let teacher: AgentHandle | null = null;
@@ -2663,11 +2712,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return "暂时连不上绘画老师会话。";
       }
 
-      const updatedLesson = { ...active, turns: Math.min(nextTurns, ART_CLASS_MAX_TURNS) };
-      artClassState = { ...artClassState, active: updatedLesson };
-      saveArtClassState(homeDir, artClassState);
+      if (resumedFromPause) {
+        saveArtClassState(homeDir, artClassState);
+      }
 
-      const beforeFiles = await snapshotLessonFiles(updatedLesson.dir);
+      const beforeFiles = await snapshotLessonFiles(active.dir);
       const imagePaths = input.images ?? [];
       const turnInfo: ArtClassPendingTurn = {
         kind: isEnd ? "end" : "say",
@@ -2678,7 +2727,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         ...(wrapReason === undefined ? {} : { wrapReason }),
       };
       const text = formatStudentToTeacher({
-        lesson: updatedLesson,
+        lesson: active,
         kind: turnInfo.kind,
         message: turnInfo.message,
         imagePaths,
@@ -2688,8 +2737,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       const content = await buildContentWithLocalImages(text, imagePaths);
       artTeacherPendingTurn = {
-        lessonId: updatedLesson.lessonId,
-        dir: updatedLesson.dir,
+        lessonId: active.lessonId,
+        dir: active.dir,
         turn: turnInfo,
         retries: 0,
         beforeFiles,
@@ -2704,14 +2753,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       appendLog(homeDir, "host.ndjson", {
         ts: now.toISOString(),
         event: isEnd ? "art-class-end-requested" : "art-class-student-spoke",
-        lessonId: updatedLesson.lessonId,
-        turn: updatedLesson.turns,
+        lessonId: active.lessonId,
+        teacherTurnsSoFar: active.turns,
         images: imagePaths.length,
         wrappingUp,
       });
       return wrappingUp
         ? `已发给绘画老师（${wrapReason}），等老师做完本节总结后自动下课。`
-        : `已发给绘画老师（第 ${updatedLesson.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(updatedLesson, now)} 分钟），等老师回复。`;
+        : `已发给绘画老师（老师已回话 ${active.turns}/${ART_CLASS_MAX_TURNS} 轮，剩余约 ${remainingMinutes(active, now)} 分钟），等老师回复。`;
     }
 
     return "action 不认识：请用 status / start / say / resume / end。";

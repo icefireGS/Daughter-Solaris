@@ -107,9 +107,10 @@ describe("绘画私教课状态机与配额", () => {
     const now = new Date("2026-11-26T18:00:00+08:00");
     const lesson = createLessonRecord("D:/fake-home", emptyArtClassState(), "星空", now);
     const prompt = buildArtTeacherPrompt({ active: lesson, history: [] }, "D:/fake-home", now);
+    expect(lesson.turns).toBe(0);
     expect(prompt).toContain("绘画私教老师");
     expect(prompt).toContain(lesson.dir);
-    expect(prompt).toContain(`第 1 / ${ART_CLASS_MAX_TURNS} 轮`);
+    expect(prompt).toContain(`老师已回话 0 / ${ART_CLASS_MAX_TURNS} 轮`);
 
     const toTeacher = formatStudentToTeacher({
       lesson: { ...lesson, turns: ART_CLASS_MAX_TURNS },

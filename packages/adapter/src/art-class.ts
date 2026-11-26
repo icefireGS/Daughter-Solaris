@@ -41,7 +41,7 @@ export interface ArtClassLesson {
   startedAt: number;
   endedAt?: number;
   endReason?: ArtClassEndReason;
-  /** 学生发给老师的对话轮数（开课首句计第 1 轮，上限 15）。 */
+  /** 老师已完成的回话轮数（只统计老师成功回复，上限 15）。 */
   turns: number;
   /** 累计暂停毫秒数（模型失败暂停期间不计入 30 分钟上限）。 */
   pausedMs?: number;
@@ -266,7 +266,7 @@ export function createLessonRecord(
     dir,
     topic: topic.trim(),
     startedAt: now.getTime(),
-    turns: 1,
+    turns: 0,
   };
 }
 
@@ -314,7 +314,7 @@ export function buildArtTeacherPrompt(
           `当前课次：${state.active.lessonId}`,
           `课堂专属目录：${state.active.dir}`,
           `本节主题：${state.active.topic || "（由学生现场提出或一起商量）"}`,
-          `进度：第 ${state.active.turns} / ${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(state.active, now)} / ${ART_CLASS_MAX_MINUTES} 分钟`,
+          `进度：老师已回话 ${state.active.turns} / ${ART_CLASS_MAX_TURNS} 轮，已进行 ${elapsedMinutes(state.active, now)} / ${ART_CLASS_MAX_MINUTES} 分钟`,
         ].join("\n");
 
   return [
@@ -354,12 +354,13 @@ export function formatStudentToTeacher(params: {
 }): string {
   const { lesson, kind, message, imagePaths, now, wrappingUp, wrapReason } = params;
   const elapsed = elapsedMinutes(lesson, now);
+  const upcomingReply = Math.min(lesson.turns + 1, ART_CLASS_MAX_TURNS);
   const header =
     kind === "start"
-      ? `[课堂开始 · ${lesson.lessonId} · 第 ${lesson.turns}/${ART_CLASS_MAX_TURNS} 轮 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`
+      ? `[课堂开始 · ${lesson.lessonId} · 待老师第 ${upcomingReply}/${ART_CLASS_MAX_TURNS} 轮回复 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`
       : kind === "end"
-        ? `[学生申请下课 · ${lesson.lessonId} · 第 ${lesson.turns}/${ART_CLASS_MAX_TURNS} 轮 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`
-        : `[学生发言 · ${lesson.lessonId} · 第 ${lesson.turns}/${ART_CLASS_MAX_TURNS} 轮 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`;
+        ? `[学生申请下课 · ${lesson.lessonId} · 待老师第 ${upcomingReply}/${ART_CLASS_MAX_TURNS} 轮收尾 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`
+        : `[学生发言 · ${lesson.lessonId} · 待老师第 ${upcomingReply}/${ART_CLASS_MAX_TURNS} 轮回复 · ${elapsed}/${ART_CLASS_MAX_MINUTES} 分钟]`;
 
   const lines: string[] = [header, `课堂目录：${lesson.dir}`];
   if (kind === "start" && lesson.topic !== "") {
