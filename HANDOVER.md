@@ -371,6 +371,18 @@ node scripts/check.mjs
 
 注意：`core.md` 有历史哈希告警，未经用户明确同意不要执行 `node scripts/core-md.mjs --approve`。
 
+当前 `node scripts/check.mjs` 的已知输出（不是本次改动引入）：
+
+```text
+voice: heartbeat.ts:64 / memory-space.ts:194 有疑似替她想的话
+core-md: core.md 当前哈希与钉住值不一致
+```
+
+处理原则：
+
+- `voice` 告警：先确认是否是事实/纪律；不要为了变绿放宽全局规则。
+- `core-md` 告警：只有在用户本人确认后，才允许 `node scripts/core-md.mjs --approve`。
+
 ### 构建宿主插件
 
 ```bash
