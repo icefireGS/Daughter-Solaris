@@ -238,7 +238,15 @@ Set-Content D:\NapCat\kill-qq.flag ''
 Start-ScheduledTask -TaskName 'DaughterSolaris-QQ-Watchdog'
 ```
 
-看护任务需要管理员权限才能禁用；当前任务仍是 Ready。用户曾尝试关闭，但机器上实际任务未禁用。
+看护任务需要管理员权限才能禁用；当前任务仍是 Ready。用户以为已经关闭，但任务实际仍启用。
+
+已额外加一个“看护关闭标志”：
+
+```text
+D:\NapCat\qq-watchdog-off.flag
+```
+
+`D:\NapCat\watchdog.ps1` 一开头检查这个文件；存在就直接退出，不运行 guard、不碰 QQ。删除该文件即恢复看护。当前这个文件存在，所以即使计划任务每 5 分钟触发，也不会启动 QQ。
 
 ### QQ 登录风控保护（重要）
 
