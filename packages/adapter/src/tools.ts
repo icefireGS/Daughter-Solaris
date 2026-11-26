@@ -68,6 +68,12 @@ import {
   type BiliVideo,
 } from "@daughter/senses";
 import { webFetch, webSearch } from "./web.js";
+import {
+  NO_MEMORY_MATCH,
+  findMemories,
+  readMemoryRef,
+  type MemoryKind,
+} from "./memory-tools.js";
 import { nodeFileSystem } from "@daughter/state";
 
 interface ToolHost {
@@ -223,32 +229,6 @@ async function semanticRecall(
     now: new Date(),
     cachePath: join(homeDir, "memory", "embedding-cache.json"),
   });
-}
-
-/** 很朴素的相关度：字面命中越多越靠前，最近的话优先一点。 */
-function pickRelevant(letters: Letter[], query: string): Letter[] {
-  const words = query
-    .split(/[\s，。？、,.?!：:；;]+/)
-    .map((word) => word.trim())
-    .filter((word) => word.length >= 1);
-
-  const scored = letters.map((letter) => {
-    let score = 0;
-    for (const word of words) {
-      if (letter.text.includes(word)) score += 3;
-    }
-    return { letter, score };
-  });
-
-  const relevant = scored.filter((row) => row.score > 0);
-  relevant.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    return a.letter.ts < b.letter.ts ? 1 : -1;
-  });
-
-  if (relevant.length > 0) return relevant.map((row) => row.letter);
-  // 一个字都没命中：给她最近说过的话，让她自己判断有没有关系
-  return [...letters].sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, 20);
 }
 
 function stamp(ts: string): string {
@@ -543,108 +523,152 @@ export async function registerHerTools(
     defineTool({
       name: "recall",
       description:
-        "想起以前的事。按意思找，不用关键词也行——比在文件里搜更全。想确认有没有这回事的时候也用。",
+        "查长期记忆：统一覆盖聊天账本（events）、日记（diary）、周记（weekly）、笔记（notes）和绘画课（art-class）。可按关键词 query 搜（支持语义+字面），也可以不带 query 用 kinds 和 from/to（YYYY-MM-DD）按日期翻阅。返回短摘录和 ref，需要看上下文或全文再调 read_memory(ref)。",
       parameters: {
-        query: { type: "string", required: true, description: "要找什么，比如 轮椅 / 小白 / 昨天" },
+        query: { type: "string", description: "可选：要找的词或意思，比如 轮椅 / 小白 / 水彩；留空时按日期翻阅" },
+        kinds: {
+          type: "array",
+          items: { type: "string" },
+          description: "可选：限定范围，取 events / diary / weekly / notes / art-class 的子集，默认全查",
+        },
+        from: { type: "string", description: "可选：起始日期 YYYY-MM-DD（含）" },
+        to: { type: "string", description: "可选：结束日期 YYYY-MM-DD（含）" },
+        limit: { type: "number", description: "可选：最多返回几条（默认 8，上限 20）" },
       },
       output: textOut,
       execute: async (args: Record<string, unknown>) => {
-        const query = String(args.query ?? "").trim();
-        if (query === "") return { text: "没有说要找什么。" };
-        // 先看人：记忆里如果认得这个名字，直接说出来
-        const people = await readEntities(nodeFileSystem, homeDir);
-        const person =
-          resolveByName(people, query) ??
-          people.find((item) => item.identity?.qq === query) ??
-          people.find((item) =>
-            (item.accounts ?? []).some((account) => account.id === query || `${account.platform}:${account.id}` === query),
-          ) ??
-          people.find((item) => item.names.some((name) => name.includes(query)));
-        const parts: string[] = [];
-        if (person !== undefined) {
-          const relations = person.relations ?? [];
-          const accountText = (person.accounts ?? [])
-            .map((account) => `${account.platform === "qq" ? "QQ" : account.platform === "wechat" ? "微信" : account.platform} ${account.id}`)
-            .join("、");
-          const lines = [
-            `记忆里的人：${person.preferred ?? person.names[0] ?? query}${accountText === "" ? "" : `（${accountText}）`}`,
-          ];
-          if (person.names.length > 1) lines.push(`叫过的名字：${person.names.join("、")}`);
-          if (relations.length > 0) lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
-          if (person.lastSeen !== undefined) lines.push(`上次说话：${person.lastSeen.slice(0, 16).replace("T", " ")}`);
-          parts.push(lines.join("\n"));
+        const query = typeof args.query === "string" ? args.query.trim() : "";
+        const from = typeof args.from === "string" ? args.from.trim() || undefined : undefined;
+        const to = typeof args.to === "string" ? args.to.trim() || undefined : undefined;
+        const limit =
+          typeof args.limit === "number" && Number.isFinite(args.limit)
+            ? Math.max(1, Math.min(20, Math.floor(args.limit)))
+            : 8;
+        const rawKinds = Array.isArray(args.kinds) ? args.kinds.map((v) => String(v).trim()) : [];
+        const validKinds = rawKinds.filter(
+          (k): k is MemoryKind =>
+            k === "events" || k === "diary" || k === "weekly" || k === "notes" || k === "art-class",
+        );
+        if (query === "" && from === undefined && to === undefined && validKinds.length === 0) {
+          return { text: "请提供 query 关键词，或者用 kinds / from / to（YYYY-MM-DD）按日期范围翻阅。" };
         }
 
-        let shadowedRuns: Array<[number, number]> = [];
-        try {
-          shadowedRuns = JSON.parse(
-            await readFile(join(homeDir, "memory", ".dsh-shadowed.json"), "utf8"),
-          ) as Array<[number, number]>;
-        } catch {
-          shadowedRuns = [];
-        }
-        let compactedAt = "";
-        try {
-          compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
-        } catch {
-          compactedAt = "";
-        }
-        // 还在上下文里的对话不用翻：只留压缩点之前（或非 DSH 来源）的事件
-        const visible = (letter: Letter): boolean => {
-          if (letter.source !== "dsh") return true;
-          // 有 seq 就精确判定：只有被压缩删掉的才允许翻出来
-          if (typeof letter.seq === "number") {
-            return shadowedRuns.some((run) => letter.seq! >= run[0] && letter.seq! <= run[1]);
+        const parts: string[] = [];
+        if (query !== "") {
+          const people = await readEntities(nodeFileSystem, homeDir);
+          const person =
+            resolveByName(people, query) ??
+            people.find((item) => item.identity?.qq === query) ??
+            people.find((item) =>
+              (item.accounts ?? []).some((account) => account.id === query || `${account.platform}:${account.id}` === query),
+            ) ??
+            people.find((item) => item.names.some((name) => name.includes(query)));
+          if (person !== undefined) {
+            const relations = person.relations ?? [];
+            const accountText = (person.accounts ?? [])
+              .map((account) => `${account.platform === "qq" ? "QQ" : account.platform === "wechat" ? "微信" : account.platform} ${account.id}`)
+              .join("、");
+            const lines = [
+              `记忆里的人：${person.preferred ?? person.names[0] ?? query}${accountText === "" ? "" : `（${accountText}）`}`,
+            ];
+            if (person.names.length > 1) lines.push(`叫过的名字：${person.names.join("、")}`);
+            if (relations.length > 0) lines.push(`关系：${relations.map((rel) => `${rel.rel}${rel.to}`).join("、")}`);
+            if (person.lastSeen !== undefined) lines.push(`上次说话：${person.lastSeen.slice(0, 16).replace("T", " ")}`);
+            parts.push(lines.join("\n"));
           }
-          // 老条目没有 seq：退回时间判据
-          return compactedAt !== "" && letter.ts <= compactedAt;
-        };
-        const letters = (await readLedger(homeDir)).filter(visible);
-        if (letters.length === 0) return { text: parts.length === 0 ? "账本里什么都没有。" : parts.join("\n") };
-        // 先试语义 + 字面融合；没配 embedding 或没结果再用字面
-        const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
-        if (semantic.length > 0) {
-          const lines = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
-          parts.push(["想起了这些：", ...lines].join("\n"));
+        }
+
+        const hits = await findMemories(homeDir, {
+          ...(query === "" ? {} : { query }),
+          ...(validKinds.length === 0 ? {} : { kinds: validKinds }),
+          ...(from === undefined ? {} : { from }),
+          ...(to === undefined ? {} : { to }),
+          limit,
+        });
+
+        const semanticLines: string[] = [];
+        const includeEvents = validKinds.length === 0 || validKinds.includes("events");
+        if (query !== "" && includeEvents && from === undefined && to === undefined && hits.length < limit) {
+          let shadowedRuns: Array<[number, number]> = [];
+          try {
+            shadowedRuns = JSON.parse(await readFile(join(homeDir, "memory", ".dsh-shadowed.json"), "utf8")) as Array<[number, number]>;
+          } catch {
+            shadowedRuns = [];
+          }
+          let compactedAt = "";
+          try {
+            compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+          } catch {
+            compactedAt = "";
+          }
+          const visible = (letter: Letter): boolean => {
+            if (letter.source !== "dsh") return true;
+            if (typeof letter.seq === "number") {
+              return shadowedRuns.some((run) => letter.seq! >= run[0] && letter.seq! <= run[1]);
+            }
+            return compactedAt !== "" && letter.ts <= compactedAt;
+          };
+          const letters = (await readLedger(homeDir)).filter(visible);
+          const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
+          const existingTexts = new Set(hits.map((h) => h.excerpt.slice(0, 30)));
+          for (const s of semantic) {
+            if (semanticLines.length + hits.length >= limit) break;
+            if (existingTexts.has(s.text.slice(0, 30))) continue;
+            semanticLines.push(`[语义] ${stamp(s.when)} ${s.text.slice(0, 200)}`);
+          }
+        }
+
+        if (hits.length > 0 || semanticLines.length > 0) {
+          const formatted = hits.map((h) => {
+            const label = h.title ? h.title : h.time;
+            return `[${h.ref}] (${h.kind}) ${label}：${h.excerpt}`;
+          });
+          parts.push(["找到这些记忆（展开原文用 read_memory(ref)）：", ...formatted, ...semanticLines].join("\n"));
           return { text: parts.join("\n\n") };
         }
 
-        const candidates = pickRelevant(letters, query);
-        // 两边都必须露脸：各自先取 4 条，不够的再由另一方补
-        const ordered: Letter[] = [];
-        for (const side of ["他说", "我说"]) {
-          for (const letter of candidates.filter((item) => item.text.startsWith(side)).slice(0, 4)) {
-            ordered.push(letter);
-          }
-        }
-        for (const letter of candidates) {
-          if (ordered.length >= 8) break;
-          if (!ordered.includes(letter)) ordered.push(letter);
-        }
-        const seen = new Map<string, { letter: Letter; count: number }>();
-        for (const letter of ordered) {
-          const key = letter.text.slice(0, 40);
-          const hit = seen.get(key);
-          if (hit === undefined) seen.set(key, { letter, count: 1 });
-          else hit.count += 1;
-        }
-        const lines = [...seen.values()].map(({ letter, count }) => {
-          const body = letter.text.length > 200 ? `${letter.text.slice(0, 200)}…` : letter.text;
-          const times = count > 1 ? `（重复 ${count} 次）` : "";
-          return `${stamp(letter.ts)} ${body}${times}`;
-        });
-        if (lines.length === 0) {
+        if (query !== "") {
           const archived = await searchArchive(query, homeDir).catch(() => []);
           if (archived.length > 0) {
             parts.push([
-              "（活跃账本里没有，旧档里翻到的：）",
+              "（活跃记忆里没有，旧档里翻到的：）",
               ...archived.map((item) => `${item.ts} ${item.text.slice(0, 200)}`),
             ].join("\n"));
             return { text: parts.join("\n\n") };
           }
         }
-        parts.push(lines.length > 0 ? ["想起了这些：", ...lines].join("\n") : "没找到相关的记录。");
+
+        parts.push(NO_MEMORY_MATCH);
         return { text: parts.join("\n\n") };
+      },
+    }),
+  );
+
+  registerWrapped(
+    defineTool({
+      name: "read_memory",
+      description:
+        "按 recall 返回的 ref 展开一条记忆的原文（不是摘要）：聊天记录会带上前后各 3 条上下文；日记/周记/笔记按 offset 与 limit 分页读取（默认 2000 字）。",
+      parameters: {
+        ref: {
+          type: "string",
+          required: true,
+          description: "recall 返回的引用，如 ev:123 / diary:2026-11-20 / note:memory:学到的东西.md / art:2026-11-26-lesson-1",
+        },
+        offset: { type: "number", description: "可选：从第几个字开始读（默认 0）" },
+        limit: { type: "number", description: "可选：读多少字（默认 2000，上限 8000）" },
+      },
+      output: textOut,
+      execute: async (args: Record<string, unknown>) => {
+        const ref = String(args.ref ?? "").trim();
+        if (ref === "") return { text: "请提供要展开的 ref。" };
+        const offset = typeof args.offset === "number" && Number.isFinite(args.offset) ? Math.floor(args.offset) : 0;
+        const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? Math.floor(args.limit) : 2000;
+        const res = await readMemoryRef(homeDir, ref, { offset, limit });
+        if (!res.ok) return { text: res.content };
+        const head = res.title ? `【${res.title}】（${res.ref}）\n` : `【${res.ref}】\n`;
+        const tail = res.nextOffset !== undefined ? `\n\n（还有后文，继续读请传 offset=${res.nextOffset}）` : "";
+        return { text: head + res.content + tail };
       },
     }),
   );

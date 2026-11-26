@@ -107,7 +107,6 @@ import {
   personEntityId,
   indexNewEvents,
   indexDocuments,
-  listMemoryDocuments,
   readRumination,
   writeRumination,
   advanceRumination,
@@ -136,7 +135,6 @@ import {
   syncMoodFromEmotion,
   saveEmotion,
   appendEventSafe,
-  hybridRecall,
   tickEmotion,
   readEmotion,
   adjustBody,
@@ -192,6 +190,11 @@ import {
   type ArtClassPendingTurn,
   type ArtClassState,
 } from "./art-class.js";
+import {
+  buildMemoryCatalog,
+  formatMemoryAuditNotice,
+  runMemoryAudit,
+} from "./memory-tools.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
   MouthQueue,
@@ -980,100 +983,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
-  /** 事件驱动的自动记忆注入：消息进来时，用这条消息检索她自己说过的话。 */
-  let recallCache: {
-    at: number;
-    candidates: Array<{ id: string; when: string; text: string; mood?: { valence: number; energy: number }; person?: string }>;
-    embedding: unknown;
-    qdrant: unknown;
-  } = { at: 0, candidates: [], embedding: undefined, qdrant: undefined };
-  const buildRecallCandidates = async (): Promise<void> => {
-    const now = Date.now();
-    if (now - recallCache.at < 60_000 && recallCache.candidates.length > 0) return;
-    try {
-      const raw = await readFile(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
-      const candidates: typeof recallCache.candidates = [];
-      for (const line of raw.split("\n").slice(-2000)) {
-        if (line.trim() === "") continue;
-        try {
-          const event = JSON.parse(line) as {
-            id?: string;
-            ts?: string;
-            type?: string;
-            data?: { role?: string; text?: string; thread?: string | null; mood?: { valence: number; energy: number } };
-          };
-          const body = String(event.data?.text ?? "").trim();
-          if (body === "" || body.length > 160) continue;
-          if (event.type === "turn" && event.data?.role !== "assistant") continue;
-          const when = String(event.ts ?? "");
-          candidates.push({
-            id: typeof event.id === "string" && event.id !== "" ? event.id : when + "-" + candidates.length,
-            when,
-            text: body.slice(0, 160),
-            ...(event.data?.mood === undefined ? {} : { mood: event.data.mood }),
-            ...(event.data?.thread === undefined || event.data.thread === null ? {} : { person: event.data.thread }),
-          });
-        } catch {
-          // 坏行跳过
-        }
-      }
-      // memory 下所有 .md 进候选：文档和向量索引用同一套 id
-      try {
-        for (const doc of await listMemoryDocuments(nodeFileSystem, homeDir)) {
-          candidates.push({
-            id: doc.id,
-            when: "",
-            text: doc.text.slice(0, 300),
-          });
-        }
-      } catch {
-        // 没有文档就算了
-      }
-      let embedding: unknown;
-      let qdrant: unknown;
-      try {
-        const cfg = JSON.parse(await readFile(joinPath(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^\uFEFF/, "")));
-        embedding = cfg.embedding;
-        qdrant = cfg.qdrant;
-      } catch {
-        embedding = undefined;
-        qdrant = undefined;
-      }
-      recallCache = { at: now, candidates, embedding, qdrant };
-    } catch {
-      recallCache = { at: now, candidates: [], embedding: undefined, qdrant: undefined };
-    }
-  };
-
-  const autoRecallNote = async (query: string, person?: string): Promise<string> => {
-    const clean = query.trim();
-    if (clean === "") return "";
-    await buildRecallCandidates();
-    if (recallCache.candidates.length === 0) return "";
-    try {
-      const emotion = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
-      const results = await hybridRecall(clean, recallCache.candidates, 3, {
-        now: new Date(),
-        ...(emotion === null ? {} : { currentValence: emotion.valence }),
-        ...(person === undefined ? {} : { person }),
-        ...(recallCache.embedding === undefined ? {} : { embedding: recallCache.embedding as never }),
-        ...(recallCache.qdrant === undefined ? {} : { qdrant: recallCache.qdrant as never }),
-        cachePath: joinPath(homeDir, "memory", "embedding-cache.json"),
-      });
-      if (results.length === 0) return "";
-      const note = "\n（我想起：" + results.map((item) => item.text.slice(0, 120)).join("；") + "）";
-      appendLog(homeDir, "host.ndjson", {
-        ts: new Date().toISOString(),
-        event: "recall-note",
-        query: clean.slice(0, 60),
-        count: results.length,
-        chars: note.length,
-      });
-      return note;
-    } catch {
-      return "";
-    }
-  };
+  // P1-3: 已移除每轮盲目自动注入（autoRecallNote），改为稳定前缀「记忆目录」+ 她主动调用 recall / read_memory。
 
   /** 消息真正发来的时间；睡着/小憩后补投时用。 */
   const sentAtLabel = (ms: number): string => {
@@ -7094,7 +7004,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           "（睡醒了。旁边一个人也没有。）",
         ).catch(() => undefined);
         // 醒来后补一次自动梦；pendingDreamDay 会按日期去重
-        await maybeDream().catch(() => undefined);
+        await maybeRunMemoryAudit().catch(() => undefined);
+    await maybeDream().catch(() => undefined);
       }
       await writeFile(marker, "", "utf8").catch(() => undefined);
     } catch {
@@ -8536,7 +8447,32 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    * 并在每次装配 / 每次认领时刷新。最多落后一回合——状态本来变得就慢。
    */
   let statePromptSnapshot = "";
-  const buildStatePrompt = (): string => {
+  /** 静态状态说明 + 轻量记忆目录：放进 solaris:state 稳定前缀，保护 Prompt Cache 不被每分钟数值击穿。 */
+  let memoryCatalogCache = "";
+  const refreshMemoryCatalog = async (): Promise<void> => {
+    memoryCatalogCache = await buildMemoryCatalog(homeDir).catch(() => "");
+    statePromptSnapshot = buildStaticStatePrompt();
+  };
+  const buildStaticStatePrompt = (): string => {
+    const lines = [
+      "【身体与刻度规矩】",
+      "情绪和身体数值（随每轮最新消息附带）是我自己状态的刻度：它们描述的是我的身体，不是外部数据。",
+      "我应该从自己的状态数值中反思我现在的感受，要和别人分享应该直接说感受，而不是报数据。",
+      "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
+      "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
+      "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
+      "不做事、只是待着时，消耗很少。",
+      "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
+      "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
+    ];
+    if (memoryCatalogCache !== "") {
+      lines.push("", memoryCatalogCache);
+    }
+    return lines.join("\n");
+  };
+
+  /** 实时状态快照：仅在每轮步骤末尾追加（不改 System Prompt 前缀），保持前缀缓存命中。 */
+  const buildDynamicStatePrompt = (): string => {
     try {
       const emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
       const state = JSON.parse(readFileSync(joinPath(homeDir, "state.json"), "utf8")) as {
@@ -8563,14 +8499,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           "（0~1）/ 孤独 " + n(emotion.loneliness) + "（0~1）/ 安心 " + n(emotion.security) +
           "（0~1）/ 崩溃 " + n(collapse) + "（0~1）" + labelText + "。",
         "身体：体力 " + n(body.stamina) + "（0~1）/ 饱腹 " + n(body.fullness) + "（0~1）/ 疲劳 " + n(body.fatigue) + "（0~1）。",
-        "这些数值是我自己状态的刻度：它们描述的是我的身体，不是外部数据。",
-        "我应该从自己的状态数值中反思我现在的感受，要和别人分享应该直接说感受，而不是报数据。",
-        "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
-        "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
-        "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
-        "不做事、只是待着时，消耗很少。",
-        "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
-        "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
         "收图：群图" + (imagePrefs.group ? "开" : "关") + " / 私聊图" + (imagePrefs.private ? "开" : "关") + "。",
       ];
       try {
@@ -8602,13 +8530,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         // 还没有评估
       }
-      return lines.join("\n") + (autoRecallPromptText === "" ? "" : "\n" + autoRecallPromptText);
+      return lines.join("\n");
     } catch {
       return "";
     }
   };
+  const buildStatePrompt = (): string => buildStaticStatePrompt();
+  void refreshMemoryCatalog();
 
-  let autoRecallPromptText = "";
   let personaCache: string | null = null;
   /** 已经记过一次人格注入的会话（避免每回合刷日志）。 */
   const personaLogged = new Set<string>();
@@ -8890,7 +8819,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await nightlyReflect().catch(() => undefined);
           await runDiaryJobs();
           // 梦：22:00–07:00 之间、今天还没写过，就跑一次
-          await maybeDream().catch(() => undefined);
+          await maybeRunMemoryAudit().catch(() => undefined);
+    await maybeDream().catch(() => undefined);
 
           // 备份：每天 03:00 之后跑一次（含她的对话文件）
           {
@@ -9485,9 +9415,45 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    *
    * 和日记分开：日记是记账（发生了什么事），梦是**消化**（那些事让我松了一点）。
    */
+  /** P1-4：睡前纯机械记忆体检（22:00–23:30 每天最多一次，只报事实，并顺手刷新记忆目录）。 */
+  const maybeRunMemoryAudit = async (): Promise<void> => {
+    const now = new Date();
+    const hour = shanghaiHour(now);
+    if (hour < 22 || hour > 23) return;
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const marker = joinPath(homeDir, "memory", `.memory-audit-${day}`);
+    try {
+      await stat(marker);
+      return;
+    } catch {
+      // 今天还没跑过
+    }
+    await writeFile(marker, new Date().toISOString(), "utf8").catch(() => undefined);
+    await refreshMemoryCatalog().catch(() => undefined);
+    const findings = await runMemoryAudit(homeDir, now).catch(() => []);
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "memory-audit",
+      day,
+      findings: findings.length,
+    });
+    if (findings.length === 0) return;
+    const target = herAgent() ?? (await resumeHer());
+    const text = formatMemoryAuditNotice(day, findings);
+    if (target !== undefined && text !== "") {
+      target.followup({
+        id: "memory-audit-" + Date.now().toString(36),
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" },
+      });
+    }
+  };
+
   let lastDreamSkipLogAt = 0;
   const maybeDream = async (): Promise<void> => {
-    const port = buildLlm();
+    // 优先宿主 LLM，兜底 standalone HTTP LLM 或评估器 LLM，避免 reflect 模式下永远跳过做梦
+    const port = buildLlm() ?? (await buildHerLlm()) ?? (await buildAppraiser());
     if (port === null) {
       if (Date.now() - lastDreamSkipLogAt > 60 * 60_000) {
         lastDreamSkipLogAt = Date.now();
@@ -10425,24 +10391,24 @@ ${hostLine}`;
     });
   }
 
+  let lastPersonaSpeakerKey = "";
+  let lastPersonaLoadedAt = 0;
+
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
   observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
-    // 在组装本轮 system prompt 之前先把状态读成快照；section 只返回快照。
     const preSessionId = resolveSessionId(payload);
     const prePinned =
       config.sessionId !== undefined &&
       preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
-    if (hers.has(preSessionId) || prePinned) {
+    const isHerPreStep = hers.has(preSessionId) || prePinned;
+    if (isHerPreStep) {
       const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
       const preText = lastUserText(preMessages);
-      autoRecallPromptText = preText.trim() === "" ? "" : await autoRecallNote(preText);
-      statePromptSnapshot = buildStatePrompt();
-      // 人格刻度可能刚被 adjust_personality / 周记更新；下一轮 prompt 前强制重读一次。
+      // 仅在说话对象变化或距上次加载超 30 分钟时重读 persona，避免每步刷新时间戳破坏 Prompt Cache
       try {
         let speakerOverride: HomePerson | undefined;
         const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
         const entityOf = (qq: string) => entities.find((item) => String(item.identity?.qq ?? "") === qq);
-        // 群聊：@ 她的人优先，其次说话最多的；其余人只列名字
         const groupInfo = parseGroupSpeakers(preText);
         if (groupInfo.override !== undefined) {
           const qq = groupInfo.override.qq;
@@ -10454,7 +10420,6 @@ ${hostLine}`;
             others: groupInfo.others,
           };
         } else {
-          // 私聊：消息头带说话人和 QQ 号
           const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
           const speakerLabel = speakerMatch?.[1];
           const speakerQq = speakerMatch?.[2];
@@ -10468,15 +10433,47 @@ ${hostLine}`;
             };
           }
         }
-        const fresh = await loadHome(homeDir, speakerOverride);
-        personaCache = fresh.persona;
-        capabilityTier = fresh.tier;
+        const speakerKey = speakerOverride
+          ? `${speakerOverride.uin}:${speakerOverride.name}:${(speakerOverride.others ?? []).join(",")}`
+          : "father";
+        if (personaCache === null || speakerKey !== lastPersonaSpeakerKey || Date.now() - lastPersonaLoadedAt > 30 * 60_000) {
+          const fresh = await loadHome(homeDir, speakerOverride);
+          personaCache = fresh.persona;
+          capabilityTier = fresh.tier;
+          lastPersonaSpeakerKey = speakerKey;
+          lastPersonaLoadedAt = Date.now();
+        }
       } catch {
         // 读不到就沿用旧人格，不阻塞回合
       }
     }
 
     const decision = await next();
+
+    // P1-1: 实时情绪/身体刻度只在新一轮第 1 步追加到消息末尾，不修改 System Prompt 前缀（保护 Prompt Cache）
+    if (
+      isHerPreStep &&
+      (payload.step === undefined || payload.step === 1) &&
+      typeof decision === "object" &&
+      decision !== null &&
+      Array.isArray((decision as { messages?: unknown[] }).messages)
+    ) {
+      const dynamicState = buildDynamicStatePrompt();
+      if (dynamicState !== "") {
+        const msgs = (decision as { messages: unknown[] }).messages;
+        const alreadyInjected = msgs.some(
+          (m) => typeof m === "object" && m !== null && (m as { source?: { kind?: string } }).source?.kind === "solaris-state",
+        );
+        if (!alreadyInjected) {
+          msgs.push({
+            id: "solaris-state-" + Date.now().toString(36),
+            role: "user",
+            content: [{ type: "text", text: dynamicState }],
+            source: { kind: "solaris-state" },
+          });
+        }
+      }
+    }
 
     try {
       const messages = Array.isArray(payload.messages) ? payload.messages : [];

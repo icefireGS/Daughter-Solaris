@@ -1,0 +1,624 @@
+/**
+ * 统一记忆检索（两段式 find + read）、轻量「记忆目录」与睡前机械体检。
+ *
+ * 设计要点（对齐 AGENTS.md 与 docs/design/memory-optimization-plan.md）：
+ * 1. 两段式检索：
+ *    - `findMemories` 统一覆盖 events（聊天账本）、diary（日记）、weekly（周记）、notes（笔记）、art-class（绘画课）；
+ *    - 支持 `kinds`、`from`/`to`（YYYY-MM-DD）按日期翻阅（允许不带 query）；
+ *    - 返回短摘录（≤200 字）+ `ref`，零命中时不塞无关聊天，给出换词/按日期翻的引导。
+ *    - `readMemoryRef` 按 `ref` 展开原文（默认 ≤2000 字，支持 offset 翻页；聊天类自动带前后各 3 条上下文）。
+ * 2. 轻量「记忆目录」：`buildMemoryCatalog` 只列目录不放正文，供开场/稳定前缀锚定，让模型知道自己记过什么。
+ * 3. 睡前机械体检：`runMemoryAudit` 纯机械扫描（零 LLM 成本，只报事实），供她睡前自主修复记忆。
+ */
+
+import { readFile, readdir, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { readArtClassState } from "./art-class.js";
+
+export type MemoryKind = "events" | "diary" | "weekly" | "notes" | "art-class";
+
+export const ALL_MEMORY_KINDS: readonly MemoryKind[] = [
+  "events",
+  "diary",
+  "weekly",
+  "notes",
+  "art-class",
+];
+
+export const NO_MEMORY_MATCH =
+  "照当前说法没找到。原文可能用了别的词：换个词再查，或者不带 query，用 kinds 和 from / to（YYYY-MM-DD）按日期翻那几天的聊天、日记和笔记。";
+
+export interface MemoryHit {
+  ref: string;
+  kind: MemoryKind;
+  date: string;
+  time: string;
+  title?: string;
+  excerpt: string;
+  score: number;
+}
+
+export interface FindMemoriesInput {
+  query?: string;
+  kinds?: readonly MemoryKind[];
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+export interface ReadMemoryResult {
+  ok: boolean;
+  ref: string;
+  title?: string;
+  content: string;
+  nextOffset?: number;
+}
+
+function clip(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return clean.slice(0, max) + "…";
+}
+
+function stripLegacyTags(text: string): string {
+  return text
+    .replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2")
+    .replace(/<[^<>\n]{1,40}\/?>/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+function shanghaiDayFromIso(ts: string): string {
+  if (/^\d{4}-\d{2}-\d{2}/.test(ts)) {
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms)) {
+      const sh = new Date(ms + 8 * 3_600_000);
+      return `${sh.getUTCFullYear()}-${String(sh.getUTCMonth() + 1).padStart(2, "0")}-${String(sh.getUTCDate()).padStart(2, "0")}`;
+    }
+    return ts.slice(0, 10);
+  }
+  return "";
+}
+
+function stampShanghai(ts: string): string {
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return ts.slice(0, 16).replace("T", " ");
+  const sh = new Date(ms + 8 * 3_600_000);
+  const m = String(sh.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(sh.getUTCDate()).padStart(2, "0");
+  const hh = String(sh.getUTCHours()).padStart(2, "0");
+  const mm = String(sh.getUTCMinutes()).padStart(2, "0");
+  return `${m}/${d} ${hh}:${mm}`;
+}
+
+function tokenize(query: string): string[] {
+  return query
+    .split(/[\s，。？、,.?!：:；;]+/)
+    .map((w) => w.trim().toLowerCase())
+    .filter((w) => w.length >= 1);
+}
+
+function lexicalScore(text: string, words: readonly string[]): number {
+  if (words.length === 0) return 1;
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const w of words) {
+    if (lower.includes(w)) score += 3;
+  }
+  return score;
+}
+
+function inDateRange(day: string, from?: string, to?: string): boolean {
+  if (from === undefined && to === undefined) return true;
+  if (day === "") return false;
+  if (from !== undefined && day < from) return false;
+  if (to !== undefined && day > to) return false;
+  return true;
+}
+
+interface EventRow {
+  lineNo: number;
+  ts: string;
+  day: string;
+  source?: string;
+  seq?: number;
+  text: string;
+}
+
+async function loadEventRows(homeDir: string): Promise<EventRow[]> {
+  let raw = "";
+  try {
+    raw = await readFile(join(homeDir, "memory", "events.ndjson"), "utf8");
+  } catch {
+    return [];
+  }
+  const rows: EventRow[] = [];
+  const lines = raw.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]?.trim() ?? "";
+    if (line === "") continue;
+    try {
+      const ev = JSON.parse(line) as {
+        ts?: string;
+        type?: string;
+        source?: string;
+        seq?: number;
+        data?: { role?: string; text?: string; kind?: string; what?: string; test?: boolean };
+      };
+      if (ev.data?.test === true) continue;
+      const ts = ev.ts ?? "";
+      let body = "";
+      if (ev.type === "note" && typeof ev.data?.what === "string") {
+        body = `记：${ev.data.what.trim()}`;
+      } else if (ev.type === "turn" && typeof ev.data?.text === "string") {
+        const t = ev.data.text.trim();
+        if (t === "") continue;
+        if (ev.data.role !== "assistant" && t.startsWith("（")) continue;
+        const prefix = ev.data.role === "assistant" ? "我说：" : "他说：";
+        body = `${prefix}${stripLegacyTags(t)}`;
+      }
+      if (body === "") continue;
+      rows.push({
+        lineNo: i,
+        ts,
+        day: shanghaiDayFromIso(ts),
+        ...(ev.source === undefined ? {} : { source: ev.source }),
+        ...(typeof ev.seq === "number" ? { seq: ev.seq } : {}),
+        text: body,
+      });
+    } catch {
+      // 跳过坏行
+    }
+  }
+  return rows;
+}
+
+async function loadShadowFilter(homeDir: string): Promise<(row: EventRow) => boolean> {
+  let shadowedRuns: Array<[number, number]> = [];
+  try {
+    shadowedRuns = JSON.parse(
+      await readFile(join(homeDir, "memory", ".dsh-shadowed.json"), "utf8"),
+    ) as Array<[number, number]>;
+  } catch {
+    shadowedRuns = [];
+  }
+  let compactedAt = "";
+  try {
+    compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+  } catch {
+    compactedAt = "";
+  }
+  return (row: EventRow): boolean => {
+    if (row.source !== "dsh") return true;
+    if (typeof row.seq === "number") {
+      return shadowedRuns.some((run) => row.seq! >= run[0] && row.seq! <= run[1]);
+    }
+    return compactedAt !== "" && row.ts <= compactedAt;
+  };
+}
+
+function makeExcerptAround(text: string, words: readonly string[], max = 200): string {
+  const flat = text.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  if (words.length > 0) {
+    const lower = flat.toLowerCase();
+    for (const w of words) {
+      const idx = lower.indexOf(w);
+      if (idx >= 0) {
+        const start = Math.max(0, idx - 40);
+        const end = Math.min(flat.length, start + max);
+        return (start > 0 ? "…" : "") + flat.slice(start, end) + (end < flat.length ? "…" : "");
+      }
+    }
+  }
+  return flat.slice(0, max) + "…";
+}
+
+/** 统一跨源检索（events / diary / weekly / notes / art-class），支持按日期范围翻阅。 */
+export async function findMemories(
+  homeDir: string,
+  input: FindMemoriesInput,
+): Promise<MemoryHit[]> {
+  const query = (input.query ?? "").trim();
+  const words = tokenize(query);
+  const kinds = new Set<MemoryKind>(
+    input.kinds !== undefined && input.kinds.length > 0 ? input.kinds : ALL_MEMORY_KINDS,
+  );
+  const from = input.from?.trim() || undefined;
+  const to = input.to?.trim() || undefined;
+  const limit = Math.max(1, Math.min(20, input.limit ?? 8));
+
+  const hits: MemoryHit[] = [];
+
+  if (kinds.has("events")) {
+    const [rows, isVisible] = await Promise.all([loadEventRows(homeDir), loadShadowFilter(homeDir)]);
+    // 若用户显式指定了日期范围，允许翻看该日期全部账本行；否则沿用压缩点过滤
+    const useVisible = from === undefined && to === undefined;
+    for (const row of rows) {
+      if (useVisible && !isVisible(row)) continue;
+      if (!inDateRange(row.day, from, to)) continue;
+      const score = lexicalScore(row.text, words);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `ev:${row.lineNo}`,
+        kind: "events",
+        date: row.day,
+        time: stampShanghai(row.ts),
+        excerpt: makeExcerptAround(row.text, words, 200),
+        score,
+      });
+    }
+  }
+
+  if (kinds.has("diary")) {
+    const dir = join(homeDir, "memory", "diary");
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      if (!name.endsWith(".md")) continue;
+      const day = name.slice(0, 10);
+      if (!inDateRange(day, from, to)) continue;
+      const text = await readFile(join(dir, name), "utf8").catch(() => "");
+      if (text.trim() === "") continue;
+      const score = lexicalScore(text, words);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `diary:${day}`,
+        kind: "diary",
+        date: day,
+        time: day,
+        title: `日记 ${day}`,
+        excerpt: makeExcerptAround(text, words, 200),
+        score: score + (words.length > 0 ? 1 : 0),
+      });
+    }
+  }
+
+  if (kinds.has("weekly")) {
+    const dir = join(homeDir, "memory", "weekly");
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      if (!name.endsWith(".md")) continue;
+      const full = join(dir, name);
+      const info = await stat(full).catch(() => null);
+      const day = name.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? (info ? shanghaiDayFromIso(info.mtime.toISOString()) : "");
+      if (!inDateRange(day, from, to)) continue;
+      const text = await readFile(full, "utf8").catch(() => "");
+      if (text.trim() === "") continue;
+      const score = lexicalScore(text, words);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `weekly:${name}`,
+        kind: "weekly",
+        date: day,
+        time: name.replace(/\.md$/, ""),
+        title: `周记 ${name.replace(/\.md$/, "")}`,
+        excerpt: makeExcerptAround(text, words, 200),
+        score: score + (words.length > 0 ? 1 : 0),
+      });
+    }
+  }
+
+  if (kinds.has("notes")) {
+    const dirs: Array<{ scope: "memory" | "room"; dir: string }> = [
+      { scope: "memory", dir: join(homeDir, "memory", "notes") },
+      { scope: "room", dir: join(homeDir, "room", "notes") },
+    ];
+    for (const { scope, dir } of dirs) {
+      const names = await readdir(dir).catch(() => [] as string[]);
+      for (const name of names) {
+        if (!name.endsWith(".md") && !name.endsWith(".txt")) continue;
+        const full = join(dir, name);
+        const info = await stat(full).catch(() => null);
+        const day = info ? shanghaiDayFromIso(info.mtime.toISOString()) : "";
+        if (!inDateRange(day, from, to)) continue;
+        const text = await readFile(full, "utf8").catch(() => "");
+        if (text.trim() === "") continue;
+        const score = lexicalScore(`${name}\n${text}`, words);
+        if (score <= 0) continue;
+        hits.push({
+          ref: `note:${scope}:${name}`,
+          kind: "notes",
+          date: day,
+          time: day,
+          title: `笔记 ${name}`,
+          excerpt: makeExcerptAround(text, words, 200),
+          score: score + (words.length > 0 ? 2 : 0),
+        });
+      }
+    }
+  }
+
+  if (kinds.has("art-class")) {
+    const state = readArtClassState(homeDir);
+    const lessons = [...state.history, ...(state.active ? [state.active] : [])];
+    for (const lesson of lessons) {
+      const day = lesson.lessonId.slice(0, 10);
+      if (!inDateRange(day, from, to)) continue;
+      const summary = `绘画私教课 ${lesson.lessonId} 主题：${lesson.topic || "无"}（老师回话 ${lesson.turns} 轮，目录：${lesson.dir}）`;
+      const score = lexicalScore(summary, words);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `art:${lesson.lessonId}`,
+        kind: "art-class",
+        date: day,
+        time: day,
+        title: `绘画课 ${lesson.lessonId}`,
+        excerpt: clip(summary, 200),
+        score,
+      });
+    }
+  }
+
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+  });
+
+  return hits.slice(0, limit);
+}
+
+/** 按 ref 展开原文（第二段：只读需要展开的那一条）。 */
+export async function readMemoryRef(
+  homeDir: string,
+  ref: string,
+  options: { offset?: number; limit?: number } = {},
+): Promise<ReadMemoryResult> {
+  const offset = Math.max(0, options.offset ?? 0);
+  const limit = Math.max(200, Math.min(8000, options.limit ?? 2000));
+  const clean = ref.trim();
+
+  if (clean.startsWith("ev:")) {
+    const lineNo = Number(clean.slice(3));
+    if (!Number.isInteger(lineNo) || lineNo < 0) {
+      return { ok: false, ref: clean, content: "无效的账本引用。" };
+    }
+    const rows = await loadEventRows(homeDir);
+    const idx = rows.findIndex((r) => r.lineNo === lineNo);
+    if (idx < 0) {
+      return { ok: false, ref: clean, content: "没找到这条账本记录。" };
+    }
+    const start = Math.max(0, idx - 3);
+    const end = Math.min(rows.length, idx + 4);
+    const block = rows
+      .slice(start, end)
+      .map((r, i) => {
+        const mark = start + i === idx ? ">>> " : "    ";
+        return `${mark}[${stampShanghai(r.ts)}] ${r.text}`;
+      })
+      .join("\n");
+    return sliceContent(clean, `聊天上下文（${rows[idx]!.day}）`, block, offset, limit);
+  }
+
+  if (clean.startsWith("diary:")) {
+    const day = basename(clean.slice(6));
+    const text = await readFile(join(homeDir, "memory", "diary", `${day}.md`), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `没找到 ${day} 的日记。` };
+    return sliceContent(clean, `日记 ${day}`, text, offset, limit);
+  }
+
+  if (clean.startsWith("weekly:")) {
+    const name = basename(clean.slice(7));
+    const text = await readFile(join(homeDir, "memory", "weekly", name), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `没找到周记 ${name}。` };
+    return sliceContent(clean, `周记 ${name}`, text, offset, limit);
+  }
+
+  if (clean.startsWith("note:")) {
+    const rest = clean.slice(5);
+    const sep = rest.indexOf(":");
+    if (sep <= 0) return { ok: false, ref: clean, content: "无效的笔记引用。" };
+    const scope = rest.slice(0, sep);
+    const name = basename(rest.slice(sep + 1));
+    const base = scope === "room" ? join(homeDir, "room", "notes") : join(homeDir, "memory", "notes");
+    const text = await readFile(join(base, name), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `没找到笔记 ${name}。` };
+    return sliceContent(clean, `笔记 ${name}`, text, offset, limit);
+  }
+
+  if (clean.startsWith("art:")) {
+    const id = clean.slice(4);
+    const state = readArtClassState(homeDir);
+    const lesson = [...state.history, ...(state.active ? [state.active] : [])].find((l) => l.lessonId === id);
+    if (lesson === undefined) return { ok: false, ref: clean, content: `没找到绘画课 ${id}。` };
+    const files = await readdir(lesson.dir).catch(() => [] as string[]);
+    const text = [
+      `课次：${lesson.lessonId}`,
+      `主题：${lesson.topic || "无"}`,
+      `老师回话轮数：${lesson.turns}`,
+      `目录：${lesson.dir}`,
+      `课堂文件（${files.length} 个）：${files.length > 0 ? files.join("、") : "无"}`,
+    ].join("\n");
+    return sliceContent(clean, `绘画课 ${lesson.lessonId}`, text, offset, limit);
+  }
+
+  return { ok: false, ref: clean, content: `不认识的引用格式：${clean}` };
+}
+
+function sliceContent(
+  ref: string,
+  title: string,
+  full: string,
+  offset: number,
+  limit: number,
+): ReadMemoryResult {
+  const chunk = full.slice(offset, offset + limit);
+  const nextOffset = offset + chunk.length < full.length ? offset + chunk.length : undefined;
+  return {
+    ok: true,
+    ref,
+    title,
+    content: chunk,
+    ...(nextOffset === undefined ? {} : { nextOffset }),
+  };
+}
+
+/**
+ * 构建轻量「记忆目录」（只列索引，不放正文，≤ 1200 字）。
+ * 放在稳定系统前缀里，只随启动/夜间整理刷新，不破坏 Prompt Cache。
+ */
+export async function buildMemoryCatalog(homeDir: string): Promise<string> {
+  const lines: string[] = ["【我的记忆目录（只列索引，需要细节用 recall / read_memory）】"];
+
+  // 1. 日记
+  const diaries = (await readdir(join(homeDir, "memory", "diary")).catch(() => [] as string[]))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => f.slice(0, 10))
+    .sort();
+  if (diaries.length > 0) {
+    const recent = diaries.slice(-5).join("、");
+    lines.push(`- 日记（${diaries.length} 篇，${diaries[0]} ~ ${diaries[diaries.length - 1]}；最近：${recent}）`);
+  }
+
+  // 2. 周记
+  const weeklies = (await readdir(join(homeDir, "memory", "weekly")).catch(() => [] as string[]))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => f.replace(/\.md$/, ""))
+    .sort();
+  if (weeklies.length > 0) {
+    lines.push(`- 周记（${weeklies.length} 篇）：${weeklies.slice(-4).join("、")}`);
+  }
+
+  // 3. 笔记
+  const memNotes = (await readdir(join(homeDir, "memory", "notes")).catch(() => [] as string[])).filter(
+    (f) => f.endsWith(".md") || f.endsWith(".txt"),
+  );
+  const roomNotes = (await readdir(join(homeDir, "room", "notes")).catch(() => [] as string[])).filter(
+    (f) => f.endsWith(".md") || f.endsWith(".txt"),
+  );
+  const allNotes = [...new Set([...memNotes, ...roomNotes])].sort();
+  if (allNotes.length > 0) {
+    lines.push(`- 笔记（${allNotes.length} 份）：${allNotes.slice(0, 12).join("、")}`);
+  }
+
+  // 4. 绘画私教课
+  const art = readArtClassState(homeDir);
+  const artCount = art.history.length + (art.active ? 1 : 0);
+  if (artCount > 0) {
+    const latest = art.active ?? art.history[art.history.length - 1]!;
+    lines.push(`- 绘画私教课（共 ${artCount} 节；最近：${latest.lessonId}${latest.topic ? `「${latest.topic.slice(0, 24)}」` : ""}）`);
+  }
+
+  lines.push(
+    "- 规矩：上下文只保留近期对话，更早的聊天、日记和笔记不会自动出现；记不清细节时先用 recall（可按关键词或 from/to 日期翻）查，查到 ref 再用 read_memory 展开原文，不凭印象编。",
+  );
+
+  return lines.join("\n").slice(0, 1400);
+}
+
+// —— P1-4：睡前纯机械记忆体检（零 LLM 成本，只报事实，由她决定怎么修） ——
+
+export interface MemoryAuditFinding {
+  kind: "duplicate-entity-name" | "duplicate-principle" | "overdue-commitment" | "stale-gap";
+  fact: string;
+}
+
+export async function runMemoryAudit(homeDir: string, now: Date): Promise<MemoryAuditFinding[]> {
+  const findings: MemoryAuditFinding[] = [];
+
+  // 1. 检查 entities.json 是否有不同实体共享同名（只合并事实，不直接断言是同一人）
+  try {
+    const entities = JSON.parse(await readFile(join(homeDir, "entities.json"), "utf8")) as Array<{
+      id?: string;
+      preferred?: string;
+      names?: string[];
+    }>;
+    const byName = new Map<string, string[]>();
+    for (const e of entities) {
+      if (!e.id || e.id === "entity:self") continue;
+      const names = new Set<string>([
+        ...(e.preferred ? [e.preferred.trim()] : []),
+        ...(Array.isArray(e.names) ? e.names.map((n) => String(n).trim()) : []),
+      ]);
+      for (const n of names) {
+        if (n.length < 2) continue;
+        const list = byName.get(n) ?? [];
+        if (!list.includes(e.id)) list.push(e.id);
+        byName.set(n, list);
+      }
+    }
+    for (const [name, ids] of byName.entries()) {
+      if (ids.length > 1) {
+        findings.push({
+          kind: "duplicate-entity-name",
+          fact: `档案里有 ${ids.length} 条记录都带名字「${name}」（${ids.slice(0, 3).join("、")}），可用 lookup_person / edit_profile 核对。`,
+        });
+      }
+      if (findings.length >= 4) break;
+    }
+  } catch {
+    // 无档案则跳过
+  }
+
+  // 2. 检查 principles.json 是否有重复或高度重合的原则
+  try {
+    const raw = JSON.parse(await readFile(join(homeDir, "principles.json"), "utf8")) as
+      | Array<{ text?: string }>
+      | { items?: Array<{ text?: string }> };
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw.items) ? raw.items : [];
+    const seen = new Map<string, number>();
+    for (const item of list) {
+      const key = String(item.text ?? "").replace(/\s+/g, "").slice(0, 20);
+      if (key.length < 4) continue;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    const dups = [...seen.entries()].filter(([, c]) => c > 1);
+    if (dups.length > 0) {
+      findings.push({
+        kind: "duplicate-principle",
+        fact: `principles.json 里有 ${dups.length} 组开头相同的重复原则（例如「${dups[0]![0]}…」）。`,
+      });
+    }
+  } catch {
+    // 跳过
+  }
+
+  // 3. 检查超期未结的 commitments（> 7 天）
+  try {
+    const list = JSON.parse(await readFile(join(homeDir, "commitments.json"), "utf8")) as Array<{
+      what?: string;
+      at?: string;
+      done?: boolean;
+    }>;
+    if (Array.isArray(list)) {
+      const cutoff = now.getTime() - 7 * 86_400_000;
+      const overdue = list.filter((c) => !c.done && typeof c.at === "string" && Date.parse(c.at) < cutoff);
+      if (overdue.length > 0) {
+        findings.push({
+          kind: "overdue-commitment",
+          fact: `有 ${overdue.length} 条超过 7 天未结的承诺（最早：「${String(overdue[0]?.what ?? "").slice(0, 30)}」）。`,
+        });
+      }
+    }
+  } catch {
+    // 跳过
+  }
+
+  // 4. 检查长期挂着的 gaps（> 7 天）
+  try {
+    const raw = JSON.parse(await readFile(join(homeDir, "gaps.json"), "utf8")) as
+      | Array<{ what?: string; since?: string }>
+      | { items?: Array<{ what?: string; since?: string }> };
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw.items) ? raw.items : [];
+    const cutoff = now.getTime() - 7 * 86_400_000;
+    const stale = list.filter((g) => typeof g.since === "string" && Date.parse(g.since) < cutoff);
+    if (stale.length > 0) {
+      findings.push({
+        kind: "stale-gap",
+        fact: `有 ${stale.length} 条挂了超过 7 天的未解问题（例如：「${String(stale[0]?.what ?? "").slice(0, 30)}」），已弄明白的可用 resolve_question 结掉。`,
+      });
+    }
+  } catch {
+    // 跳过
+  }
+
+  return findings;
+}
+
+export function formatMemoryAuditNotice(day: string, findings: readonly MemoryAuditFinding[]): string {
+  if (findings.length === 0) return "";
+  return [
+    `[睡前记忆体检 · ${day}]`,
+    "以下为记忆文件里检出的事实条目（要不要修改、合并或结掉由我自己定）：",
+    ...findings.map((f) => `- ${f.fact}`),
+  ].join("\n");
+}
