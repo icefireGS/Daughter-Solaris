@@ -2076,6 +2076,44 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  // 插件启动/重载时，如果已有持久化的老师会话，主动把它的标题钉成「绘画私教老师」
+  if (artClassState.teacherSessionId !== undefined) {
+    const existingTeacherId = artClassState.teacherSessionId;
+    setTimeout(() => {
+      if (!stillCurrent()) return;
+      const live = findAgentBySessionId(existingTeacherId);
+      if (live !== undefined) {
+        void ensureTeacherTitle(live, existingTeacherId);
+        return;
+      }
+      const controller = (ctx as unknown as {
+        get?: (name: string) => {
+          rename?: (req: { sessionId: string; title: string }) => Promise<unknown>;
+        } | undefined;
+      }).get?.("sessionController");
+      if (typeof controller?.rename === "function") {
+        void controller
+          .rename({ sessionId: existingTeacherId, title: ART_TEACHER_TITLE })
+          .then(() => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "art-teacher-title-locked",
+              sessionId: existingTeacherId,
+              title: ART_TEACHER_TITLE,
+            });
+          })
+          .catch((error: unknown) => {
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "art-teacher-title-lock-failed",
+              sessionId: existingTeacherId,
+              error: String(error).slice(0, 160),
+            });
+          });
+      }
+    }, 3000);
+  }
+
   const ensureArtTeacherAgent = async (): Promise<AgentHandle | null> => {
     artClassState = readArtClassState(homeDir);
     const controller = (ctx as unknown as {
