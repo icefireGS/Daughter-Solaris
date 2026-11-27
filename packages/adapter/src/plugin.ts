@@ -8652,6 +8652,96 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  /** P1-4：睡前纯机械记忆体检（22:00–23:59 每天最多一次，只报事实，并顺手刷新记忆目录）。必须定义在 reflect 早退之前，避免 TDZ。 */
+  const maybeRunMemoryAudit = async (): Promise<void> => {
+    const now = new Date();
+    const hour = shanghaiHour(now);
+    if (hour < 22 || hour > 23) return;
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const marker = joinPath(homeDir, "memory", `.memory-audit-${day}`);
+    try {
+      await stat(marker);
+      return;
+    } catch {
+      // 今天还没跑过
+    }
+    await writeFile(marker, new Date().toISOString(), "utf8").catch(() => undefined);
+    await refreshMemoryCatalog().catch(() => undefined);
+    const findings = await runMemoryAudit(homeDir, now).catch(() => []);
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "memory-audit",
+      day,
+      findings: findings.length,
+    });
+    if (findings.length === 0) return;
+    const target = herAgent() ?? (await resumeHer());
+    const text = formatMemoryAuditNotice(day, findings);
+    if (target !== undefined && text !== "") {
+      target.followup({
+        id: "memory-audit-" + Date.now().toString(36),
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" },
+      });
+    }
+  };
+
+  /** 自动做梦：必须定义在 reflect 早退之前，避免 TDZ ReferenceError 导致永远静默跳过。 */
+  let lastDreamSkipLogAt = 0;
+  const maybeDream = async (): Promise<void> => {
+    const port = (await buildHerLlm()) ?? (await buildAppraiser());
+    if (port === null) {
+      if (Date.now() - lastDreamSkipLogAt > 60 * 60_000) {
+        lastDreamSkipLogAt = Date.now();
+        appendLog(homeDir, "dream.ndjson", {
+          ts: new Date().toISOString(),
+          event: "dream-skipped",
+          reason: "no-llm",
+        });
+      }
+      return;
+    }
+
+    const now = new Date();
+    const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
+    if (day === null) return;
+
+    appendLog(homeDir, "dream.ndjson", {
+      ts: new Date().toISOString(),
+      event: "dream-start",
+      day,
+    });
+    try {
+      const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
+      appendLog(homeDir, "dream.ndjson", {
+        ts: new Date().toISOString(),
+        day: result.day,
+        len: result.text.length,
+        relieved: result.relieved,
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "dream-written",
+        day: result.day,
+        len: result.text.length,
+        relieved: result.relieved,
+      });
+    } catch (error) {
+      appendLog(homeDir, "dream.ndjson", {
+        ts: new Date().toISOString(),
+        day,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "dream-failed",
+        day,
+        error: (error instanceof Error ? error.message : String(error)).slice(0, 160),
+      });
+    }
+  };
+
   if (config.mode === "reflect") {
     // 心跳：没人说话时也让她想一想（需要宿主有 agents/sessions）
   const hostsAgents = ctx.agents;
@@ -9415,83 +9505,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
    *
    * 和日记分开：日记是记账（发生了什么事），梦是**消化**（那些事让我松了一点）。
    */
-  /** P1-4：睡前纯机械记忆体检（22:00–23:30 每天最多一次，只报事实，并顺手刷新记忆目录）。 */
-  const maybeRunMemoryAudit = async (): Promise<void> => {
-    const now = new Date();
-    const hour = shanghaiHour(now);
-    if (hour < 22 || hour > 23) return;
-    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
-    const marker = joinPath(homeDir, "memory", `.memory-audit-${day}`);
-    try {
-      await stat(marker);
-      return;
-    } catch {
-      // 今天还没跑过
-    }
-    await writeFile(marker, new Date().toISOString(), "utf8").catch(() => undefined);
-    await refreshMemoryCatalog().catch(() => undefined);
-    const findings = await runMemoryAudit(homeDir, now).catch(() => []);
-    appendLog(homeDir, "host.ndjson", {
-      ts: now.toISOString(),
-      event: "memory-audit",
-      day,
-      findings: findings.length,
-    });
-    if (findings.length === 0) return;
-    const target = herAgent() ?? (await resumeHer());
-    const text = formatMemoryAuditNotice(day, findings);
-    if (target !== undefined && text !== "") {
-      target.followup({
-        id: "memory-audit-" + Date.now().toString(36),
-        role: "user",
-        content: [{ type: "text", text }],
-        source: { kind: "user" },
-      });
-    }
-  };
-
-  let lastDreamSkipLogAt = 0;
-  const maybeDream = async (): Promise<void> => {
-    // 优先宿主 LLM，兜底 standalone HTTP LLM 或评估器 LLM，避免 reflect 模式下永远跳过做梦
-    const port = buildLlm() ?? (await buildHerLlm()) ?? (await buildAppraiser());
-    if (port === null) {
-      if (Date.now() - lastDreamSkipLogAt > 60 * 60_000) {
-        lastDreamSkipLogAt = Date.now();
-        appendLog(homeDir, "dream.ndjson", {
-          ts: new Date().toISOString(),
-          event: "dream-skipped",
-          reason: "no-llm",
-        });
-      }
-      return;
-    }
-
-    const now = new Date();
-    const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
-    if (day === null) return;
-
-    appendLog(homeDir, "dream.ndjson", {
-      ts: new Date().toISOString(),
-      event: "dream-start",
-      day,
-    });
-    try {
-      const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
-      appendLog(homeDir, "dream.ndjson", {
-        ts: new Date().toISOString(),
-        day: result.day,
-        len: result.text.length,
-        relieved: result.relieved,
-      });
-    } catch (error) {
-      appendLog(homeDir, "dream.ndjson", {
-        ts: new Date().toISOString(),
-        day,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  };
-
   const maybeWriteDiary = async (): Promise<void> => {
     const port = buildLlm();
     if (port === null) return;
