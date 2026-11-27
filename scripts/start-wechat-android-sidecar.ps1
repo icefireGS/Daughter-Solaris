@@ -1,4 +1,4 @@
-$ErrorActionPreference = "SilentlyContinue"
+﻿$ErrorActionPreference = "SilentlyContinue"
 $adb = "D:\daughter-wechat\platform-tools\adb.exe"
 $python = "D:\daughter-wechat\.venv\Scripts\python.exe"
 $sidecar = "D:\Daughter-Solaris\scripts\wechat-android-sidecar.py"
