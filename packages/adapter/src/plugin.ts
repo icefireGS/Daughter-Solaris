@@ -5512,21 +5512,24 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         messages: [
           {
             role: "system",
-            content: "你在结算她刚刚自己做过的一段时间对她情绪和身体的影响。只输出 JSON，不要解释。",
+            content:
+              "你在结算她刚刚自己做过的一段时间对她情绪和身体的【净变化量 delta】（不是此刻的绝对情绪值）。只输出 JSON，不要解释。",
           },
           {
             role: "user",
             content:
               "片段：" + title + "\n" +
               "她实际做了什么：\n" + lines.slice(-40).join("\n") + "\n" +
-              "此刻状态：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
+              "此刻状态（仅作背景参考，不要把已有的低落/烦躁重复扣分）：愉悦 " + current.valence.toFixed(3) + " / 精力 " + current.energy.toFixed(3) +
               " / 焦虑 " + current.anxiety.toFixed(3) + " / 烦躁 " + current.irritation.toFixed(3) +
               " / 孤独 " + current.loneliness.toFixed(3) + " / 安心 " + current.security.toFixed(3) + "；" +
               "体力 " + body.stamina.toFixed(3) + " / 饱腹 " + body.fullness.toFixed(3) + " / 疲劳 " + body.fatigue.toFixed(3) + "。\n" +
               "人格：开放性 " + ocean.openness.toFixed(2) + " / 尽责性 " + ocean.conscientiousness.toFixed(2) +
               " / 外向性 " + ocean.extraversion.toFixed(2) + " / 宜人性 " + ocean.agreeableness.toFixed(2) +
               " / 神经质 " + ocean.neuroticism.toFixed(2) + "。\n" +
-              "只对实际发生的事做一次性补偿；没有明显影响就给 0。\n" +
+              "规则：total 里每一项都是【本次活动相对刚才的新增变化量】，不是绝对状态！\n" +
+              "- 正向/成就感/被安慰/使原本低落的心情有所缓解：valence 填正数，irritation/anxiety/loneliness 填负数或 0（绝对不要因为原本心情低落就填负 valence 或正 irritation）。\n" +
+              "- 轻微影响或问题顺利解决：各项变化量绝对值应在 0~0.05；没有明显影响就给 0。\n" +
               "输出：{\"why\":\"一句依据\",\"total\":{\"emotion\":{\"valence\":0,\"energy\":0,\"anxiety\":0,\"irritation\":0,\"loneliness\":0,\"security\":0},\"body\":{\"stamina\":0,\"fatigue\":0}}}；情绪 -0.30~0.30，身体 -0.25~0.25，疲劳一次最多 +0.03。只输出 JSON。",
           },
         ],
@@ -8829,7 +8832,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             // 事件进行中：平常漂移停掉，只由 customEventTick 的事件增量和胃/睡眠无关的那部分接手。
             driftHeld = true;
           } else if (sleepKind !== null) {
-            // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移。
+            // 睡着/休息/晕厥：只走对应的 slept 档案，不结算醒着的时间漂移，也不累积睡前待滴入时长。
+            pendingActivityAt = now.getTime();
             await applySleepTick(sleepKind, now);
             driftHeld = true;
           } else {

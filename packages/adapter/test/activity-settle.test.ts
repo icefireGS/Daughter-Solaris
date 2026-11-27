@@ -37,16 +37,19 @@ describe("活动结算平滑", () => {
     expect(splitActivityEmotion({ valence: -0.2 }).deferred.valence).toBeCloseTo(-0.14);
   });
 
-  it("滴入：每分钟 0.012，按经过分钟放大，不超过剩余", () => {
-    let pending = addPending({}, { irritation: 0.225, valence: -0.01 });
+  it("滴入：每分钟 0.012，单拍封顶 0.024（避免睡醒跨长间隔一拍全砸进去）", () => {
+    let pending = addPending({}, { irritation: 0.05, valence: -0.01 });
     const one = drainPending(pending, 1);
     expect(one.deltas.irritation).toBeCloseTo(0.012);
     expect(one.deltas.valence).toBeCloseTo(-0.01);
     expect(one.remaining.valence).toBeUndefined();
-    pending = one.remaining;
-    const many = drainPending(pending, 100);
-    expect(many.deltas.irritation).toBeCloseTo(0.213);
-    expect(hasPending(many.remaining)).toBe(false);
+    pending = one.remaining; // 0.038
+    const afterNap = drainPending(pending, 40);
+    expect(afterNap.deltas.irritation).toBeCloseTo(0.024);
+    expect(afterNap.remaining.irritation).toBeCloseTo(0.014);
+    const finish = drainPending(afterNap.remaining, 2);
+    expect(finish.deltas.irritation).toBeCloseTo(0.014);
+    expect(hasPending(finish.remaining)).toBe(false);
   });
 
   it("没经过时间不滴", () => {

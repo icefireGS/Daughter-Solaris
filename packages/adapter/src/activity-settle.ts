@@ -60,7 +60,7 @@ export function addPending(pending: PendingActivity, more: PendingActivity): Pen
   return next;
 }
 
-/** 按经过的分钟数算出这一拍要滴入的量和剩余量。 */
+/** 按经过的分钟数算出这一拍要滴入的量和剩余量；单拍封顶 2 倍步长，避免睡醒/长间隔后一拍砸出台阶。 */
 export function drainPending(
   pending: PendingActivity,
   elapsedMinutes: number,
@@ -68,7 +68,10 @@ export function drainPending(
   const deltas: PendingActivity = {};
   const remaining: PendingActivity = {};
   if (!(elapsedMinutes > 0)) return { deltas, remaining: { ...pending } };
-  const budget = Math.max(ACTIVITY_PER_MIN, ACTIVITY_PER_MIN * elapsedMinutes);
+  const budget = Math.min(
+    ACTIVITY_PER_MIN * 2,
+    Math.max(ACTIVITY_PER_MIN, ACTIVITY_PER_MIN * elapsedMinutes),
+  );
   for (const [key, value] of Object.entries(pending) as Array<[ActivityEmotionKey, number]>) {
     if (!Number.isFinite(value) || Math.abs(value) < 1e-4) continue;
     const step = Math.sign(value) * Math.min(Math.abs(value), budget);
