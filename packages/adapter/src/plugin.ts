@@ -741,8 +741,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   /** 她不在内存里就 resume 回来（dsh-qqbot 的做法：只需 resumeSessionId）。 */
-  const resumeHer = async (): Promise<AgentHandle | undefined> => {
-    if (await allowanceDepleted()) return undefined;
+  const resumeHer = async (ignoreAllowance = false): Promise<AgentHandle | undefined> => {
+    if (!ignoreAllowance && (await allowanceDepleted())) return undefined;
     const live = herAgent();
     if (live !== undefined) return live;
     if (config.sessionId === undefined) return undefined;
@@ -871,8 +871,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
   const isResting = (): boolean => readRest() !== null;
 
-  /** 真正的每日固定睡眠窗口（默认 01:00–07:00）。 */
+  const forceAwakeFile = joinPath(homeDir, "memory", "force-awake.json");
+  const isForceAwake = (now: Date = new Date()): boolean => {
+    try {
+      const raw = JSON.parse(readFileSync(forceAwakeFile, "utf8")) as { until?: number };
+      return typeof raw.until === "number" && raw.until > now.getTime();
+    } catch {
+      return false;
+    }
+  };
+
+  /** 真正的每日固定睡眠窗口（默认 01:00–07:00）；若刚被网页强行唤醒则在有效期内放行。 */
   const isNightSleep = (now: Date = new Date()): boolean => {
+    if (isForceAwake(now)) return false;
     if (config.life?.fixedSleep === false) return false;
     const start = config.life?.sleepStartHour ?? 1;
     const end = config.life?.sleepEndHour ?? 7;
@@ -9248,6 +9259,68 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
       groups: () => [...allowedGroups],
       setGroups: (list: string[]) => setAllowedGroups(list),
+      forceWake: async (note?: string) => {
+        const now = new Date();
+        const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+        if (collapseState !== null && collapseState.sleepUntil > now.getTime()) {
+          const leftMin = Math.max(1, Math.ceil((collapseState.sleepUntil - now.getTime()) / 60_000));
+          appendLog(homeDir, "host.ndjson", {
+            ts: now.toISOString(),
+            event: "force-wake-blocked",
+            reason: "fainted",
+            leftMin,
+          });
+          return { ok: false, error: `她正在晕厥中（预计还需约 ${leftMin} 分钟），晕厥期间不能强行唤醒。` };
+        }
+        const wasResting = isResting();
+        const wasNight = isNightSleep(now);
+        const prevState = wasResting ? "rest" : wasNight ? "night" : "awake";
+        if (wasResting) {
+          await unlink(restFile).catch(() => undefined);
+        }
+        if (wasNight) {
+          await writeFile(
+            forceAwakeFile,
+            JSON.stringify({ until: now.getTime() + 60 * 60_000, at: now.getTime() }),
+            "utf8",
+          ).catch(() => undefined);
+        }
+        const target = herAgent() ?? (await resumeHer(true));
+        if (target === undefined) {
+          return { ok: false, error: "她的 DSH 会话暂时不可用，没唤醒成功。" };
+        }
+        resetBoredomIdle();
+        markProactiveWake("force-wake");
+        const cleanNote = (note ?? "").trim();
+        const prefix =
+          prevState === "night"
+            ? "爸在网页上把睡着的我叫醒了。"
+            : prevState === "rest"
+              ? "爸在网页上把小憩中的我叫醒了。"
+              : "爸在网页上叫了我一声。";
+        const text = `（${prefix}${cleanNote === "" ? "" : "爸说：" + cleanNote}）`;
+        target.followup({
+          id: "force-wake-" + now.getTime().toString(36),
+          role: "user",
+          content: [{ type: "text", text }],
+          source: { kind: "user" },
+        });
+        void flushQq();
+        const starved = await allowanceDepleted();
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "force-wake",
+          prevState,
+          starved,
+          note: cleanNote.slice(0, 60),
+        });
+        const stateLabel =
+          prevState === "night" ? "已从夜睡中强行唤醒（1 小时内不自动回睡）" : prevState === "rest" ? "已结束小憩并唤醒" : "已发送唤醒消息";
+        return {
+          ok: true,
+          message: starved ? `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。` : `${stateLabel}。`,
+        };
+      },
       prompt: () => ({
         persona: personaCache ?? "",
         state: statePromptSnapshot === "" ? buildStatePrompt() : statePromptSnapshot,

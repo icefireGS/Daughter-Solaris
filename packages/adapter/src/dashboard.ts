@@ -40,6 +40,8 @@ export interface DashboardOptions {
   setGroups?: (groups: string[]) => void;
   /** 当前装配的人格段和状态段（只读，调试用）。 */
   prompt?: () => { persona: string; state: string };
+  /** 强行唤醒她（除晕厥外均可唤醒）。 */
+  forceWake?: (note?: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -810,11 +812,13 @@ const PAGE = `<!DOCTYPE html>
   </div>
 </details>
 <div class="grid" id="root"></div>
-<div class="card feed-card"><h2>投喂 / 额度</h2>
+<div class="card feed-card"><h2>投喂 / 额度 / 唤醒</h2>
   <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="投喂金额（元）"><button id="feedBtn">投喂</button></div>
   <div id="feedMsg" class="muted feed-msg"></div>
   <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="每日基础额度（元）"><button id="baseBtn">保存基础额度</button></div>
   <div id="baseMsg" class="muted feed-msg"></div>
+  <div class="feedrow" style="margin-top:8px"><input id="wakeNote" type="text" maxlength="120" placeholder="唤醒附言（可选，不填直接叫醒）"><button id="wakeBtn">强行唤醒</button></div>
+  <div id="wakeMsg" class="muted feed-msg"></div>
 </div>
 <div class="card">
   <h2>群白名单</h2>
@@ -1093,6 +1097,35 @@ async function setBaseAllowance() {
   }
 }
 baseBtn?.addEventListener('click', () => void setBaseAllowance());
+
+const wakeBtn = document.getElementById('wakeBtn');
+const wakeNote = document.getElementById('wakeNote');
+const wakeMsg = document.getElementById('wakeMsg');
+async function forceWakeHer() {
+  const note = wakeNote ? String(wakeNote.value || '').trim() : '';
+  if (wakeMsg) wakeMsg.textContent = '唤醒中…';
+  try {
+    const res = await fetch(withToken('/api/force-wake'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (wakeMsg) wakeMsg.textContent = data.error || '唤醒失败。';
+      return;
+    }
+    if (wakeMsg) wakeMsg.textContent = data.message || '已强行唤醒。';
+    if (wakeNote) wakeNote.value = '';
+    void tick();
+  } catch (error) {
+    if (wakeMsg) wakeMsg.textContent = '唤醒失败：' + String(error).slice(0, 80);
+  }
+}
+wakeBtn?.addEventListener('click', () => void forceWakeHer());
+wakeNote?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') void forceWakeHer();
+});
 baseInput?.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') void setBaseAllowance();
 });
@@ -1656,6 +1689,36 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
           res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
         }
+      });
+      return;
+    }
+    if (url.pathname === "/api/force-wake" && req.method === "POST") {
+      if (options.forceWake === undefined) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "当前宿主未启用强行唤醒" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 10_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { note?: unknown });
+            const note = typeof parsed.note === "string" ? parsed.note.trim().slice(0, 120) : "";
+            const result = await options.forceWake!(note === "" ? undefined : note);
+            res.writeHead(result.ok ? 200 : 409, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store",
+            });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        })();
       });
       return;
     }
