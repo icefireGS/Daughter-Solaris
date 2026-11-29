@@ -8704,6 +8704,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 自动做梦：必须定义在 reflect 早退之前，避免 TDZ ReferenceError 导致永远静默跳过。 */
   let lastDreamSkipLogAt = 0;
   const maybeDream = async (): Promise<void> => {
+    const now = new Date();
+    // 只在真正入睡后（01:00–07:00）或刚醒补做窗口（07:00–08:00）触发，避免 00:00 未睡前提前写一遍
+    const hour = shanghaiHour(now);
+    if (!isNightSleep(now) && hour !== 7) return;
+
     const port = (await buildHerLlm()) ?? (await buildAppraiser());
     if (port === null) {
       if (Date.now() - lastDreamSkipLogAt > 60 * 60_000) {
@@ -8717,7 +8722,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return;
     }
 
-    const now = new Date();
     const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
     if (day === null) return;
 
