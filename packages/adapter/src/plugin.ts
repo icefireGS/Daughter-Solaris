@@ -165,6 +165,12 @@ import {
   type PendingActivity,
 } from "./activity-settle.js";
 import {
+  computePrivateBufferDelayMs,
+  extractDreamBody,
+  formatInterceptedPrivateNotice,
+  formatNightWakeMessage,
+} from "./private-buffer.js";
+import {
   ART_CLASS_MAX_MINUTES,
   ART_CLASS_MAX_TURNS,
   ART_TEACHER_MAX_RETRIES,
@@ -823,10 +829,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return found;
   };
 
+  /** 她当前这一轮是否正在处理同一私聊线程且尚未发出回复。 */
+  const canSteerPrivateThread = (threadKey: string): boolean =>
+    herTurnActive && !herReplyInTurn && activeInboundThread === threadKey;
+
   /** 她正在这一轮里想/做时，同一人的新消息插到下一步，不另起一轮。 */
   const steerPrivateMessage = (threadKey: string, text: string): boolean => {
-    if (!herTurnActive || herReplyInTurn) return false;
-    if (activeInboundThread !== threadKey) return false;
+    if (!canSteerPrivateThread(threadKey)) return false;
     const agent = herAgent();
     if (agent?.steer === undefined) return false;
     try {
@@ -1197,8 +1206,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return wechatFlushChain;
   };
 
-  /** 私聊短时缓冲：同一个人连着发几条，合成一次投递。 */
-  const PRIVATE_BUFFER_MS = 6_000;
+  /** 私聊短时缓冲：同一个人连着发几条，合成一次投递；思考中来新消息尽快插队。 */
   interface QqPrivateBuffer {
     timer: ReturnType<typeof setTimeout>;
     texts: Array<{ seq: number; text: string }>;
@@ -1276,6 +1284,40 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return true;
   };
 
+  /** 发前拦截：QQ 私聊真正发出前，如果同一人刚又发来新消息还在缓冲里，取出来交回当前轮。 */
+  const consumeQqPrivateForPreSend = (userId: string): string | null => {
+    const buf = qqPrivateBuffers.get(userId);
+    if (buf === undefined) return null;
+    qqPrivateBuffers.delete(userId);
+    clearTimeout(buf.timer);
+    buf.texts.sort((a, b) => a.seq - b.seq);
+    const incoming = buf.texts.map((item) => `（QQ 上${buf.sender}说：${item.text}）`).join("\n");
+    const notes = [...new Set(buf.notes.filter((note) => note !== ""))];
+    const urls = [...new Set(buf.urls.filter((url) => url !== ""))];
+    const firstContext = buf.contexts[0];
+    if (firstContext !== undefined) {
+      const merged: AppraisalContext = {
+        ...firstContext,
+        text: buf.contexts.map((context) => context.text).join("\n"),
+        addressed: buf.contexts.some((context) => context.addressed),
+        addressedLines: buf.contexts.flatMap((context) => context.addressedLines ?? []),
+        images: buf.contexts.flatMap((context) => context.images ?? []),
+        imageFiles: buf.contexts.flatMap((context) => context.imageFiles ?? []),
+      };
+      void appraiseContext(merged).catch(() => null);
+    }
+    herReplyInTurn = false;
+    activeInboundThread = "qq:" + buf.userId;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "private-send-intercepted",
+      channel: "qq",
+      target: buf.userId,
+      count: buf.texts.length,
+    });
+    return formatInterceptedPrivateNotice(incoming, [...notes, ...urls]);
+  };
+
   const bufferQqPrivate = (
     userId: string,
     sender: string,
@@ -1306,10 +1348,46 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (note !== "") buf.notes.push(note);
     if (url !== "") buf.urls.push(url);
     clearTimeout(buf.timer);
+    const hasAttachment =
+      buf.urls.length > 0 ||
+      buf.contexts.some((item) => (item.images?.length ?? 0) > 0 || (item.imageFiles?.length ?? 0) > 0);
+    const delayMs = computePrivateBufferDelayMs({
+      texts: buf.texts,
+      hasAttachment,
+      canSteerNow: canSteerPrivateThread("qq:" + userId),
+    });
     buf.timer = setTimeout(() => {
       void flushQqPrivate(userId);
-    }, PRIVATE_BUFFER_MS);
+    }, delayMs);
     buf.timer.unref?.();
+  };
+
+  /** 发前拦截：微信私聊真正发出前，如果同一人刚又发来新消息还在缓冲里，取出来交回当前轮。 */
+  const consumeWechatPrivateForPreSend = (sender: string): string | null => {
+    const buf = wechatPrivateBuffers.get(sender);
+    if (buf === undefined) return null;
+    wechatPrivateBuffers.delete(sender);
+    clearTimeout(buf.timer);
+    buf.texts.sort((a, b) => a.seq - b.seq);
+    const incoming = buf.texts
+      .map((item) => `（微信上${buf.senderName}（${buf.sender}）说：${item.text}）`)
+      .join("\n");
+    if (buf.context !== undefined) {
+      void appraiseContext({
+        ...buf.context,
+        text: buf.texts.map((item) => item.text).join("\n"),
+      }).catch(() => null);
+    }
+    herReplyInTurn = false;
+    activeInboundThread = "wechat:" + buf.sender;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "private-send-intercepted",
+      channel: "wechat",
+      target: buf.sender,
+      count: buf.texts.length,
+    });
+    return formatInterceptedPrivateNotice(incoming, buf.unboundNote === "" ? [] : [buf.unboundNote]);
   };
 
   const flushWechatPrivate = async (sender: string): Promise<boolean> => {
@@ -1382,9 +1460,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (buf.images.length < MAX_MESSAGE_IMAGES) buf.images.push(image);
     }
     clearTimeout(buf.timer);
+    const delayMs = computePrivateBufferDelayMs({
+      texts: buf.texts,
+      hasAttachment: buf.images.length > 0,
+      canSteerNow: canSteerPrivateThread("wechat:" + sender),
+    });
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
-    }, PRIVATE_BUFFER_MS);
+    }, delayMs);
     buf.timer.unref?.();
   };
 
@@ -7012,14 +7095,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           recovered: "stamina",
         });
 
-        // 梦由自动机制写；不要在醒来的提示里让她自己写「没有」占掉今天的梦位。
-        await notifyWake(
-          "night",
-          "（睡醒了。旁边一个人也没有。）",
-        ).catch(() => undefined);
-        // 醒来后补一次自动梦；pendingDreamDay 会按日期去重
+        // 醒来前先补一次自动梦（pendingDreamDay 按日期去重）；若昨夜有梦，附在醒来通知里让她直接知道。
+        await maybeDream().catch(() => undefined);
+        let dreamBody = "";
+        try {
+          const rawDream = await readFile(joinPath(homeDir, "memory", "dreams", `${sleepingDay}.md`), "utf8");
+          dreamBody = extractDreamBody(rawDream);
+        } catch {
+          dreamBody = "";
+        }
+        await notifyWake("night", formatNightWakeMessage(sleepingDay, dreamBody)).catch(() => undefined);
         await maybeRunMemoryAudit().catch(() => undefined);
-    await maybeDream().catch(() => undefined);
       }
       await writeFile(marker, "", "utf8").catch(() => undefined);
     } catch {
@@ -8112,7 +8198,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         : {
             sendQq: async (text: string, to?: string, expectReply = false) => {
               if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
-              rememberTurn("assistant", text);
               // 等不等回音由她自己判断：expect_reply=true 才挂等待，
               // false/不写就是话题说完了，顺便把她之前的等待清掉。
               const settleWait = async (id: string): Promise<void> => {
@@ -8129,8 +8214,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               };
               const targetId = (to ?? "").trim();
               if (targetId === "") {
-                const result = await bridgeRef.reply(text);
                 const lastTarget = bridgeRef.lastTarget();
+                if (lastTarget?.kind === "private") {
+                  const intercepted = consumeQqPrivateForPreSend(lastTarget.id);
+                  if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+                }
+                rememberTurn("assistant", text);
+                const result = await bridgeRef.reply(text);
                 if (result.ok && lastTarget?.kind === "private") {
                   await settleWait(lastTarget.id);
                 } else if (result.ok && lastTarget?.kind === "group") {
@@ -8140,6 +8230,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               }
               const groups = allowedGroups;
               const kind = groups.includes(targetId) ? "group" : "private";
+              if (kind === "private") {
+                const intercepted = consumeQqPrivateForPreSend(targetId);
+                if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+              }
+              rememberTurn("assistant", text);
               appendLog(homeDir, "host.ndjson", {
                 ts: new Date().toISOString(),
                 event: "qq-explicit-target",
@@ -8171,6 +8266,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ? lastWechatThread.sender
             : target;
         const kind = resolvedTarget.endsWith("@chatroom") ? "group" : "private";
+        if (kind === "private") {
+          const intercepted = consumeWechatPrivateForPreSend(resolvedTarget);
+          if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+        }
         const result = await wechatHandle.sendText(kind, resolvedTarget, text);
         const groupId = resolvedTarget.endsWith("@chatroom") ? resolvedTarget : null;
         if (result.ok && groupId !== null) noteWechatGroupReply(groupId);
