@@ -1521,7 +1521,8 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "qq_reply",
-        description: "把话发回 QQ。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
+        description:
+          "把话发回 QQ。对外说话不要报情绪或身体的数值、小数、刻度名，只说日常感受。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
           to: { type: "string", required: true, description: "必须写清楚发给谁：群号或 QQ 号" },
@@ -1588,7 +1589,8 @@ export async function registerHerTools(
     registerWrapped(
       defineTool({
         name: "wechat_reply",
-        description: "把话发回微信私聊或群。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
+        description:
+          "把话发回微信私聊或群。对外说话不要报情绪或身体的数值、小数、刻度名，只说日常感受。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回微信的话" },
           to: { type: "string", required: true, description: "必须写清楚发给谁：私聊填 wxid，群填群 id；不要填显示名" },

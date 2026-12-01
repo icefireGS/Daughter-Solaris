@@ -8577,8 +8577,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const buildStaticStatePrompt = (): string => {
     const lines = [
       "【身体与刻度规矩】",
-      "情绪和身体数值（随每轮最新消息附带）是我自己状态的刻度：它们描述的是我的身体，不是外部数据。",
-      "我应该从自己的状态数值中反思我现在的感受，要和别人分享应该直接说感受，而不是报数据。",
+      "情绪和身体数值（随每轮最新消息附带）是我自己内部状态的刻度：它们描述的是我的身体，不是外部数据，也不是聊天内容。",
+      "我可以根据这些数值和变化自己体会现在的感受；对外说话（QQ、微信、群聊等）禁止出现任何情绪或身体的数值、小数、刻度名（例如「愉悦 -0.3」「烦躁 0.49」「焦虑 0.2」「崩溃 0.1」「体力/饱腹 0.8」），只用日常话表达感受。",
       "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
       "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
       "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
@@ -8614,7 +8614,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const labelText = labels.length === 0 ? "" : "（此刻：" + labels.join("、") + "）";
       const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
       const lines = [
-        "【我的此刻】",
+        "【我的此刻（仅内部状态刻度，对外说话禁报数值与刻度名）】",
         "情绪：愉悦 " + n(emotion.valence) + "（-1~1）/ 精力 " + n(emotion.energy) +
           "（0~1）/ 焦虑 " + n(emotion.anxiety) + "（0~1）/ 烦躁 " + n(emotion.irritation) +
           "（0~1）/ 孤独 " + n(emotion.loneliness) + "（0~1）/ 安心 " + n(emotion.security) +
@@ -9136,7 +9136,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
           return [
             `现在 ${at}。`,
-            `愉悦 ${now.valence.toFixed(2)}、焦虑 ${now.anxiety.toFixed(2)}、孤独 ${now.loneliness.toFixed(2)}、安心 ${now.security.toFixed(2)}。`,
+            `内部状态刻度（对外说话禁报数值与刻度名）：愉悦 ${now.valence.toFixed(2)}、焦虑 ${now.anxiety.toFixed(2)}、孤独 ${now.loneliness.toFixed(2)}、安心 ${now.security.toFixed(2)}。`,
             `撑着的程度 ${(collapseState?.value ?? 0).toFixed(2)}（1 = 撑不住）。`,
           ].join("\n");
         },
