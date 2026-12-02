@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { promisify } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join as joinPath } from "node:path";
@@ -7708,16 +7709,53 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const groupOpen = qqConfig.allowAllGroups === true;
         const groupAllowed =
           message.kind !== "group" || groupOpen || (groups.length > 0 && groups.includes(message.groupId ?? ""));
+        /** 直连本机 127.0.0.1:7790，彻底绕开任何系统/环境变量代理。 */
+        const localVoicePost = (
+          path: string,
+          bodyObj: Record<string, unknown>,
+          timeoutMs: number,
+        ): Promise<{ status: number; buf: Buffer }> =>
+          new Promise((resolve, reject) => {
+            const payload = Buffer.from(JSON.stringify(bodyObj), "utf8");
+            const req = httpRequest(
+              {
+                hostname: "127.0.0.1",
+                port: 7790,
+                path,
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  "content-length": payload.length,
+                },
+                timeout: timeoutMs,
+              },
+              (res) => {
+                const chunks: Buffer[] = [];
+                res.on("data", (c: Buffer) => chunks.push(c));
+                res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+              },
+            );
+            req.on("timeout", () => req.destroy(new Error("timeout")));
+            req.on("error", reject);
+            req.write(payload);
+            req.end();
+          });
+
         // QQ 语音条自动转文字（仅对私聊和白名单群调用本地 voice-sidecar SenseVoiceSmall ~50ms）
         if (groupAllowed && (message.records ?? 0) > 0 && bridge !== null) {
-          const directPath = message.recordSources?.find((s) => s !== "" && existsSync(s)) ?? "";
-          const recordFile = message.recordFiles?.[0] ?? message.recordSources?.[0] ?? "";
-          if (directPath !== "" || recordFile !== "") {
+          const candidates = [...(message.recordSources ?? []), ...(message.recordFiles ?? [])].filter((s) => s !== "");
+          if (candidates.length > 0) {
             try {
+              let directPath = "";
+              for (let attempt = 0; attempt < 4; attempt += 1) {
+                directPath = candidates.find((s) => existsSync(s)) ?? "";
+                if (directPath !== "") break;
+                await new Promise((r) => setTimeout(r, 250));
+              }
               let payload: { path?: string; base64?: string; ext?: string } | null =
                 directPath !== "" ? { path: directPath } : null;
-              if (payload === null && recordFile !== "") {
-                const rec = await bridge.getRecord(recordFile, "wav");
+              if (payload === null) {
+                const rec = await bridge.getRecord(candidates[0]!, "wav");
                 payload =
                   rec.ok && rec.path
                     ? { path: rec.path }
@@ -7725,15 +7763,22 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                       ? { base64: rec.base64, ext: "wav" }
                       : null;
               }
-              if (payload !== null) {
-                const resp = await fetch("http://127.0.0.1:7790/api/transcribe", {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify(payload),
-                  signal: AbortSignal.timeout(10_000),
+              if (payload === null) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "qq-record-transcribe-failed",
+                  thread: threadKey,
+                  error: "record file not found: " + candidates[0]!.slice(0, 120),
                 });
-                if (resp.ok) {
-                  const data = (await resp.json()) as { ok?: boolean; text?: string; asrMs?: number; error?: string };
+              } else {
+                const resp = await localVoicePost("/api/transcribe", payload, 10_000);
+                if (resp.status === 200) {
+                  const data = JSON.parse(resp.buf.toString("utf8")) as {
+                    ok?: boolean;
+                    text?: string;
+                    asrMs?: number;
+                    error?: string;
+                  };
                   const spoken = String(data.text ?? "").trim();
                   if (data.ok && spoken !== "") {
                     message.text = message.text.includes("[语音]")
@@ -7754,6 +7799,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                       error: String(data.error ?? "empty").slice(0, 120),
                     });
                   }
+                } else {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: new Date().toISOString(),
+                    event: "qq-record-transcribe-failed",
+                    thread: threadKey,
+                    error: `HTTP ${resp.status}`,
+                  });
                 }
               }
             } catch (error) {
@@ -8367,16 +8419,35 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 }
                 let silkBuf: Buffer;
                 try {
-                  const resp = await fetch("http://127.0.0.1:7790/api/speak-wav", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ text, format: "silk", ...(emotion === undefined ? {} : { emotion }) }),
-                    signal: AbortSignal.timeout(25_000),
+                  const payload = Buffer.from(
+                    JSON.stringify({ text, format: "silk", ...(emotion === undefined ? {} : { emotion }) }),
+                    "utf8",
+                  );
+                  const resp = await new Promise<{ status: number; buf: Buffer }>((resolve, reject) => {
+                    const req = httpRequest(
+                      {
+                        hostname: "127.0.0.1",
+                        port: 7790,
+                        path: "/api/speak-wav",
+                        method: "POST",
+                        headers: { "content-type": "application/json", "content-length": payload.length },
+                        timeout: 25_000,
+                      },
+                      (res) => {
+                        const chunks: Buffer[] = [];
+                        res.on("data", (c: Buffer) => chunks.push(c));
+                        res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+                      },
+                    );
+                    req.on("timeout", () => req.destroy(new Error("timeout")));
+                    req.on("error", reject);
+                    req.write(payload);
+                    req.end();
                   });
-                  if (!resp.ok) {
+                  if (resp.status !== 200) {
                     return { ok: false, reason: `本地语音合成失败（HTTP ${resp.status}）` };
                   }
-                  silkBuf = Buffer.from(await resp.arrayBuffer());
+                  silkBuf = resp.buf;
                 } catch {
                   return { ok: false, reason: "本地语音服务（127.0.0.1:7790）没连上，语音条没发出去" };
                 }
