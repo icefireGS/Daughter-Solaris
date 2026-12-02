@@ -200,14 +200,14 @@ async def notify_brain_session(action: str, summary: str = "") -> None:
         pass
 
 
-async def ask_brain(user_text: str) -> tuple[str, Optional[dict[str, Any]]]:
+async def ask_brain(user_text: str, mode: str = "message") -> tuple[str, Optional[dict[str, Any]]]:
     """Send user utterance to Solaris DSH plugin and return (reply_text, emotion_snapshot)."""
     try:
         async with httpx.AsyncClient(timeout=45.0, trust_env=False) as client:
             resp = await client.post(
                 f"{BRAIN_URL}/api/voice/turn",
                 headers=_brain_headers(),
-                json={"text": user_text, "speaker": "爸"},
+                json={"text": user_text, "speaker": "爸", "mode": mode},
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -245,14 +245,28 @@ async def ws_call(ws: WebSocket) -> None:
         return
 
     await ws.accept()
-    active_calls += 1
-    await notify_brain_session("start")
+    in_live_call = False
 
     vad = asr_engine.create_vad()
     current_cancel = threading.Event()
     reply_task: Optional[asyncio.Task[None]] = None
     transcript_log: list[str] = []
     speaking = False
+
+    async def enter_live_call() -> None:
+        nonlocal in_live_call, active_calls
+        if not in_live_call:
+            in_live_call = True
+            active_calls += 1
+            await notify_brain_session("start")
+
+    async def leave_live_call() -> None:
+        nonlocal in_live_call, active_calls
+        if in_live_call:
+            in_live_call = False
+            active_calls = max(0, active_calls - 1)
+            summary = "\n".join(transcript_log[-12:])
+            await notify_brain_session("end", summary)
 
     async def send_json_safe(payload: dict[str, Any]) -> None:
         try:
@@ -274,7 +288,7 @@ async def ws_call(ws: WebSocket) -> None:
         speaking = False
         await send_json_safe({"type": "interrupt", "ts": time.time()})
 
-    async def handle_utterance(user_text: str, asr_ms: float) -> None:
+    async def handle_utterance(user_text: str, asr_ms: float, mode: str) -> None:
         nonlocal current_cancel, speaking
         await cancel_current_reply()
         current_cancel = threading.Event()
@@ -291,7 +305,7 @@ async def ws_call(ws: WebSocket) -> None:
         await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
 
         t_brain = time.perf_counter()
-        reply_text, emotion = await ask_brain(user_text)
+        reply_text, emotion = await ask_brain(user_text, mode=mode)
         brain_ms = (time.perf_counter() - t_brain) * 1000.0
         if cancel_ev.is_set() or not reply_text:
             await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
@@ -371,6 +385,7 @@ async def ws_call(ws: WebSocket) -> None:
             if msg["type"] == "websocket.disconnect":
                 break
             if msg.get("bytes") is not None:
+                await enter_live_call()
                 samples = pcm16_to_float32(msg["bytes"])
                 if samples.size == 0:
                     continue
@@ -386,14 +401,19 @@ async def ws_call(ws: WebSocket) -> None:
                         continue
                     text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
                     if text:
-                        reply_task = asyncio.create_task(handle_utterance(text, asr_ms))
+                        reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call"))
             elif msg.get("text") is not None:
                 try:
                     data = json.loads(msg["text"])
                 except Exception:
                     continue
                 mtype = data.get("type")
-                if mtype == "interrupt":
+                if mtype == "mode":
+                    if data.get("mode") == "call":
+                        await enter_live_call()
+                    else:
+                        await leave_live_call()
+                elif mtype == "interrupt":
                     await cancel_current_reply()
                     await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
                 elif mtype == "style" and isinstance(data.get("style"), str):
@@ -403,14 +423,13 @@ async def ws_call(ws: WebSocket) -> None:
                     except ValueError as e:
                         await send_json_safe({"type": "error", "message": str(e), "ts": time.time()})
                 elif mtype == "text" and isinstance(data.get("text"), str) and data["text"].strip():
-                    reply_task = asyncio.create_task(handle_utterance(data["text"].strip(), 0.0))
+                    mode = "call" if in_live_call else "message"
+                    reply_task = asyncio.create_task(handle_utterance(data["text"].strip(), 0.0, mode))
     except WebSocketDisconnect:
         pass
     finally:
         await cancel_current_reply()
-        active_calls = max(0, active_calls - 1)
-        summary = "\n".join(transcript_log[-12:])
-        await notify_brain_session("end", summary)
+        await leave_live_call()
         await hub.emit({"type": "state", "state": "idle", "ts": time.time()})
 
 

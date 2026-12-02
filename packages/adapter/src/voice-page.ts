@@ -257,6 +257,7 @@ export const VOICE_PAGE = `<!doctype html>
         },
       });
       ensureWs(() => {
+        ws.send(JSON.stringify({ type: "mode", mode: "call" }));
         const source = audioCtx.createMediaStreamSource(mediaStream);
         processor = audioCtx.createScriptProcessor(2048, 1, 1);
         source.connect(processor);

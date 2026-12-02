@@ -43,10 +43,11 @@ export interface DashboardOptions {
   prompt?: () => { persona: string; state: string };
   /** 强行唤醒她（除晕厥外均可唤醒）。 */
   forceWake?: (note?: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
-  /** 本地实时语音通话：把识别出的语音送进主会话并等待回复。 */
+  /** 本地实时语音通话：把识别出的语音或网页语音消息送进主会话并等待回复。 */
   voiceTurn?: (
     text: string,
     speaker?: string,
+    mode?: "call" | "message",
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number>; error?: string }>;
   /** 本地实时语音通话：通知通话开始/结束。 */
   voiceSession?: (action: "start" | "end", summary?: string) => Promise<{ ok: boolean }>;
@@ -1663,15 +1664,16 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       req.on("end", () => {
         void (async () => {
           try {
-            const parsed = JSON.parse(body) as { text?: unknown; speaker?: unknown };
+            const parsed = JSON.parse(body) as { text?: unknown; speaker?: unknown; mode?: unknown };
             const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
             const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "爸";
+            const mode = parsed.mode === "call" ? "call" : "message";
             if (text === "") {
               res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
               res.end(JSON.stringify({ ok: false, error: "text 不能为空" }));
               return;
             }
-            const result = await options.voiceTurn!(text, speaker);
+            const result = await options.voiceTurn!(text, speaker, mode);
             res.writeHead(result.ok ? 200 : 503, {
               "content-type": "application/json; charset=utf-8",
               "cache-control": "no-store",

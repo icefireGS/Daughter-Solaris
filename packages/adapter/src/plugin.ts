@@ -1072,6 +1072,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const flushQqNow = async (): Promise<void> => {
     if (bridge === null || pendingQq.length === 0) return;
+    if (voiceCallActive) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-voice-call-hold",
+        queued: pendingQq.length,
+      });
+      return;
+    }
     if (await isCustomEventRunning()) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
@@ -1183,6 +1191,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 微信消息攒着，等她醒着/在场再投。 */
   const flushWechatNow = async (): Promise<void> => {
     if (pendingWechat.length === 0) return;
+    if (voiceCallActive) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "wechat-voice-call-hold",
+        queued: pendingWechat.length,
+      });
+      return;
+    }
     if (await isCustomEventRunning()) return;
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if ((sleeping !== null && sleeping.sleepUntil > Date.now()) || isFixedSleep()) {
@@ -9496,11 +9512,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         voiceCallActive = action === "start";
         if (action === "start") {
           resetBoredomIdle();
-        } else if (pendingVoiceTurn !== null) {
-          const pending = pendingVoiceTurn;
-          pendingVoiceTurn = null;
-          clearTimeout(pending.timer);
-          pending.resolve("");
+        } else {
+          if (pendingVoiceTurn !== null) {
+            const pending = pendingVoiceTurn;
+            pendingVoiceTurn = null;
+            clearTimeout(pending.timer);
+            pending.resolve("");
+          }
+          // 挂断实时语音通话后，把通话期间暂存的 QQ/微信消息补投出去
+          void flushQq();
+          void flushWechat();
         }
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
@@ -9509,7 +9530,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         return { ok: true };
       },
-      voiceTurn: async (text: string, speaker = "爸") => {
+      voiceTurn: async (text: string, speaker = "爸", mode: "call" | "message" = "message") => {
         const target = herAgent() ?? (await resumeHer(true));
         if (target === undefined) {
           return { ok: false, error: "她的 DSH 会话暂时不可用" };
@@ -9520,10 +9541,25 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           clearTimeout(prev.timer);
           prev.resolve("");
         }
+        await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+        if (speaker === "爸") await fulfilTalkWants().catch(() => undefined);
         resetBoredomIdle();
+        const voiceThread = "voice:" + speaker;
+        const prior = priorOf(voiceThread, 4);
+        const channel = mode === "call" ? "实时语音通话" : "语音消息";
+        void appraiseContext({
+          channel,
+          speaker,
+          text,
+          prior,
+          addressed: true,
+          gapMinutes: gapOf(prior),
+        }).catch(() => null);
+        rememberThreadUser(voiceThread, speaker, text, Date.now());
+        const header = mode === "call" ? `（实时语音通话中，${speaker}说：${text}）` : `（语音消息里，${speaker}说：${text}）`;
         const prompt =
-          `（实时语音通话中，${speaker}说：${text}）\n` +
-          "（语音通话里直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
+          `${header}\n` +
+          "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
         const replyPromise = new Promise<string>((resolve) => {
           const timer = setTimeout(() => {
             if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
