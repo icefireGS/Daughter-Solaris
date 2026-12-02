@@ -31,6 +31,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from asr_vad import LocalVoiceRecognizer, SAMPLE_RATE, compute_rms, pcm16_to_float32
+from qq_audio_bridge import QQCallBridge, list_wasapi_audio_devices
 from tts_feiyu import FeiyuCosyVoice3Engine
 
 ROOT = Path(__file__).resolve().parent
@@ -97,6 +98,7 @@ class EventHub:
 hub = EventHub()
 asr_engine: Optional[LocalVoiceRecognizer] = None
 tts_engine: Optional[FeiyuCosyVoice3Engine] = None
+qq_bridge: Optional[QQCallBridge] = None
 active_calls: int = 0
 
 
@@ -122,7 +124,7 @@ def split_sentences(text: str) -> list[str]:
 
 
 def init_engines() -> None:
-    global asr_engine, tts_engine
+    global asr_engine, tts_engine, qq_bridge
     if asr_engine is None:
         asr_engine = LocalVoiceRecognizer(
             vad_model=MODELS_DIR / "silero_vad.onnx",
@@ -135,6 +137,9 @@ def init_engines() -> None:
             default_style=DEFAULT_STYLE,
             fp16=USE_FP16,
         )
+    if qq_bridge is None:
+        qq_bridge = QQCallBridge(ws_url=f"ws://127.0.0.1:{VOICE_PORT}/ws/call")
+        qq_bridge.start_watcher()
 
 
 @app.on_event("startup")
@@ -322,6 +327,60 @@ async def transcribe_file(req: TranscribeRequest) -> dict[str, Any]:
         return {"ok": True, "text": text, "asrMs": round(asr_ms, 1)}
     except Exception as e:
         return {"ok": False, "text": "", "error": str(e)[:200]}
+
+
+class QQCallConfigRequest(BaseModel):
+    loopbackDevice: Optional[str] = None
+    outputDevice: Optional[str] = None
+    autoBridge: Optional[bool] = None
+    autoHangupUi: Optional[bool] = None
+
+
+class QQCallStartRequest(BaseModel):
+    loopbackDevice: Optional[str] = None
+    outputDevice: Optional[str] = None
+
+
+@app.get("/api/audio-devices")
+async def get_audio_devices() -> dict[str, Any]:
+    """List Windows WASAPI playback & loopback endpoints for QQ real-time call routing."""
+    return await asyncio.to_thread(list_wasapi_audio_devices)
+
+
+@app.get("/api/qq-call/status")
+async def qq_call_status() -> dict[str, Any]:
+    if qq_bridge is None:
+        return {"running": False, "status": "idle", "error": "bridge not initialized"}
+    return qq_bridge.get_status()
+
+
+@app.post("/api/qq-call/config")
+async def qq_call_config(req: QQCallConfigRequest) -> dict[str, Any]:
+    if qq_bridge is None:
+        raise HTTPException(status_code=503, detail="QQ bridge not initialized")
+    return qq_bridge.update_config(
+        loopback_device=req.loopbackDevice,
+        output_device=req.outputDevice,
+        auto_bridge=req.autoBridge,
+        auto_hangup_ui=req.autoHangupUi,
+    )
+
+
+@app.post("/api/qq-call/start")
+async def qq_call_start(req: Optional[QQCallStartRequest] = None) -> dict[str, Any]:
+    if qq_bridge is None:
+        raise HTTPException(status_code=503, detail="QQ bridge not initialized")
+    return qq_bridge.start(
+        loopback_device=req.loopbackDevice if req else None,
+        output_device=req.outputDevice if req else None,
+    )
+
+
+@app.post("/api/qq-call/stop")
+async def qq_call_stop() -> dict[str, Any]:
+    if qq_bridge is None:
+        return {"running": False, "status": "idle"}
+    return await asyncio.to_thread(qq_bridge.stop)
 
 
 async def notify_brain_session(

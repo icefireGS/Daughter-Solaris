@@ -84,6 +84,36 @@ export const VOICE_PAGE = `<!doctype html>
       <button id="sendTextBtn">发送</button>
     </div>
   </div>
+
+  <div class="card" id="qqCard">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+      <div style="font-size:14px;font-weight:600">QQ 实时语音通话桥接</div>
+      <div id="qqVbBadge" style="font-size:12px;color:var(--muted)">检测音频设备中…</div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <label style="font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px">
+        QQ 扬声器（采集对方声音）
+        <select id="qqLoopbackSel" style="width:100%"></select>
+      </label>
+      <label style="font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px">
+        QQ 麦克风（送出 Solaris 声音）
+        <select id="qqOutputSel" style="width:100%"></select>
+      </label>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button id="qqBridgeBtn" class="primary">开始接管 QQ 通话</button>
+      <button id="qqRefreshBtn">刷新设备</button>
+      <label style="font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input id="qqAutoChk" type="checkbox" />
+        自动检测 NTQQ 通话窗口
+      </label>
+      <span id="qqStatusText" style="font-size:12px;color:var(--muted);margin-left:auto">待机</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:11px;color:var(--muted)">
+      <div>对方音量 <div class="meter" style="margin-top:4px"><i id="qqInBar"></i></div></div>
+      <div>Solaris 音量 <div class="meter" style="margin-top:4px"><i id="qqOutBar"></i></div></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -367,6 +397,150 @@ export const VOICE_PAGE = `<!doctype html>
   }
   sendTextBtn.addEventListener("click", sendText);
   textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+
+  // --- QQ Real-Time Call Bridge UI ---
+  const qqVbBadge = document.getElementById("qqVbBadge");
+  const qqLoopbackSel = document.getElementById("qqLoopbackSel");
+  const qqOutputSel = document.getElementById("qqOutputSel");
+  const qqBridgeBtn = document.getElementById("qqBridgeBtn");
+  const qqRefreshBtn = document.getElementById("qqRefreshBtn");
+  const qqAutoChk = document.getElementById("qqAutoChk");
+  const qqStatusText = document.getElementById("qqStatusText");
+  const qqInBar = document.getElementById("qqInBar");
+  const qqOutBar = document.getElementById("qqOutBar");
+  let qqRunning = false;
+
+  async function loadQqDevices() {
+    try {
+      const r = await fetch("http://127.0.0.1:7790/api/audio-devices", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const prevLb = qqLoopbackSel.value;
+      const prevOut = qqOutputSel.value;
+      qqLoopbackSel.innerHTML = "";
+      for (const dev of (d.loopbacks || [])) {
+        const opt = document.createElement("option");
+        opt.value = dev.name;
+        opt.textContent = dev.name;
+        qqLoopbackSel.appendChild(opt);
+      }
+      qqOutputSel.innerHTML = "";
+      for (const dev of (d.outputs || [])) {
+        const opt = document.createElement("option");
+        opt.value = dev.name;
+        opt.textContent = dev.name;
+        qqOutputSel.appendChild(opt);
+      }
+      qqLoopbackSel.value = prevLb || d.defaultLoopback || "";
+      qqOutputSel.value = prevOut || d.defaultOutput || "";
+      if (d.vbCableInstalled) {
+        qqVbBadge.textContent = "VB-Cable 已就绪";
+        qqVbBadge.style.color = "#4ade80";
+      } else {
+        qqVbBadge.textContent = "未检测到 VB-Cable（QQ 麦克风需先装 VB-Cable）";
+        qqVbBadge.style.color = "#fbbf24";
+      }
+    } catch {}
+  }
+
+  async function pollQqStatus() {
+    try {
+      const r = await fetch("http://127.0.0.1:7790/api/qq-call/status", { cache: "no-store" });
+      if (!r.ok) return;
+      const s = await r.json();
+      qqRunning = Boolean(s.running);
+      qqBridgeBtn.textContent = qqRunning ? "停止 QQ 桥接" : "开始接管 QQ 通话";
+      qqBridgeBtn.className = qqRunning ? "danger" : "primary";
+      if (s.config && typeof s.config.autoBridge === "boolean") {
+        qqAutoChk.checked = s.config.autoBridge;
+      }
+      if (s.error) {
+        qqStatusText.textContent = "错误：" + s.error;
+      } else if (qqRunning) {
+        qqStatusText.textContent = "桥接中 · " + Math.round(s.durationSec || 0) + "s";
+      } else if (s.ntqqState && s.ntqqState !== "idle") {
+        qqStatusText.textContent = "检测到 NTQQ：" + (s.ntqqState === "ringing" ? "来电响铃" : "通话中");
+      } else {
+        qqStatusText.textContent = "待机";
+      }
+      qqInBar.style.width = Math.min(100, Math.round((s.inboundRms || 0) * 350)) + "%";
+      qqOutBar.style.width = Math.min(100, Math.round((s.outboundRms || 0) * 350)) + "%";
+    } catch {}
+  }
+
+  async function saveQqConfig() {
+    try {
+      await fetch("http://127.0.0.1:7790/api/qq-call/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loopbackDevice: qqLoopbackSel.value,
+          outputDevice: qqOutputSel.value,
+          autoBridge: qqAutoChk.checked,
+        }),
+      });
+    } catch {}
+  }
+
+  qqRefreshBtn.addEventListener("click", () => { void loadQqDevices(); });
+  qqLoopbackSel.addEventListener("change", () => { void saveQqConfig(); });
+  qqOutputSel.addEventListener("change", () => { void saveQqConfig(); });
+  qqAutoChk.addEventListener("change", () => { void saveQqConfig(); });
+  qqBridgeBtn.addEventListener("click", async () => {
+    qqBridgeBtn.disabled = true;
+    try {
+      if (qqRunning) {
+        await fetch("http://127.0.0.1:7790/api/qq-call/stop", { method: "POST" });
+      } else {
+        await fetch("http://127.0.0.1:7790/api/qq-call/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            loopbackDevice: qqLoopbackSel.value,
+            outputDevice: qqOutputSel.value,
+          }),
+        });
+      }
+      await pollQqStatus();
+    } finally {
+      qqBridgeBtn.disabled = false;
+    }
+  });
+
+  // Mirror /ws/events into the page when QQ bridge is active (so live transcript & state show up here)
+  let evWs = null;
+  function connectEvents() {
+    try {
+      evWs = new WebSocket("ws://127.0.0.1:7790/ws/events");
+      evWs.onmessage = (ev) => {
+        if (ws && ws.readyState === WebSocket.OPEN) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "state") setState(msg.state);
+          else if (msg.type === "rms") {
+            const pct = Math.min(100, Math.round((msg.value || 0) * 320));
+            rmsBar.style.width = pct + "%";
+            orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
+          } else if (msg.type === "transcript") {
+            const meta = msg.role === "user"
+              ? (msg.asrMs ? "QQ ASR " + msg.asrMs + " ms" : "QQ")
+              : (msg.brainMs ? "主会话 " + msg.brainMs + " ms" : "");
+            addBubble(msg.role, msg.text, meta);
+          } else if (msg.type === "metrics") {
+            metricsText.textContent = "QQ 通话 · ASR " + msg.asrMs + " ms · 主会话 " + msg.brainMs + " ms · 首包 " + msg.ttsFirstChunkMs + " ms";
+          } else if (msg.type === "hangup") {
+            metricsText.textContent = "她主动挂断了 QQ 通话";
+          }
+        } catch {}
+      };
+      evWs.onclose = () => setTimeout(connectEvents, 3000);
+    } catch {}
+  }
+
+  void loadQqDevices();
+  void pollQqStatus();
+  setInterval(pollQqStatus, 800);
+  connectEvents();
 })();
 </script>
 </body>

@@ -1,0 +1,559 @@
+"""Full-duplex Windows WASAPI audio bridge between NTQQ desktop calls and Solaris voice-sidecar (/ws/call)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import queue
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+import numpy as np
+import soxr
+import websockets
+
+TARGET_IN_SR = 16_000
+TTS_OUT_SR = 24_000
+
+
+def list_wasapi_audio_devices() -> dict[str, Any]:
+    """Enumerate Windows WASAPI playback devices (TTS -> QQ Mic) and loopback devices (QQ Speaker -> Solaris ASR)."""
+    import pyaudiowpatch as pyaudio
+
+    p = pyaudio.PyAudio()
+    outputs: list[dict[str, Any]] = []
+    loopbacks: list[dict[str, Any]] = []
+    try:
+        wasapi_idx: Optional[int] = None
+        for i in range(p.get_host_api_count()):
+            info = p.get_host_api_info_by_index(i)
+            if "WASAPI" in str(info.get("name", "")):
+                wasapi_idx = i
+                break
+
+        for i in range(p.get_device_count()):
+            d = p.get_device_info_by_index(i)
+            if wasapi_idx is not None and d.get("hostApi") != wasapi_idx:
+                continue
+            if d.get("maxOutputChannels", 0) > 0 and not d.get("isLoopbackDevice", False):
+                outputs.append({
+                    "index": int(d["index"]),
+                    "name": str(d["name"]),
+                    "channels": int(d["maxOutputChannels"]),
+                    "sampleRate": int(d["defaultSampleRate"]),
+                })
+
+        for d in p.get_loopback_device_info_generator():
+            loopbacks.append({
+                "index": int(d["index"]),
+                "name": str(d["name"]),
+                "channels": int(d["maxInputChannels"]),
+                "sampleRate": int(d["defaultSampleRate"]),
+            })
+    finally:
+        p.terminate()
+
+    def _pick_default_output() -> str:
+        for kw in ("CABLE Input", "VB-Audio", "Virtual Cable"):
+            for d in outputs:
+                if kw.lower() in d["name"].lower():
+                    return d["name"]
+        return outputs[0]["name"] if outputs else ""
+
+    def _pick_default_loopback() -> str:
+        for kw in ("Steam Streaming Speakers", "Pico Streaming Speaker", "CABLE-B Input", "CABLE Input"):
+            for d in loopbacks:
+                if kw.lower() in d["name"].lower():
+                    return d["name"]
+        return loopbacks[0]["name"] if loopbacks else ""
+
+    vb_installed = any("cable input" in d["name"].lower() for d in outputs)
+    return {
+        "outputs": outputs,
+        "loopbacks": loopbacks,
+        "defaultOutput": _pick_default_output(),
+        "defaultLoopback": _pick_default_loopback(),
+        "vbCableInstalled": vb_installed,
+    }
+
+
+def _find_wasapi_device(p: Any, name_hint: str, *, loopback: bool) -> dict[str, Any]:
+    """Locate a WASAPI output or loopback device by exact or substring name match."""
+    hint = (name_hint or "").strip().lower()
+    if loopback:
+        candidates = list(p.get_loopback_device_info_generator())
+    else:
+        wasapi_idx: Optional[int] = None
+        for i in range(p.get_host_api_count()):
+            if "WASAPI" in str(p.get_host_api_info_by_index(i).get("name", "")):
+                wasapi_idx = i
+                break
+        candidates = []
+        for i in range(p.get_device_count()):
+            d = p.get_device_info_by_index(i)
+            if wasapi_idx is not None and d.get("hostApi") != wasapi_idx:
+                continue
+            if d.get("maxOutputChannels", 0) > 0 and not d.get("isLoopbackDevice", False):
+                candidates.append(d)
+
+    if not candidates:
+        raise RuntimeError(f"No WASAPI {'loopback' if loopback else 'output'} devices found")
+    if hint:
+        for d in candidates:
+            if d["name"].strip().lower() == hint:
+                return d
+        for d in candidates:
+            if hint in d["name"].strip().lower():
+                return d
+    return candidates[0]
+
+
+# ---------------------------------------------------------------------------
+# NTQQ Desktop UI Automation helpers (best-effort, never crashes the bridge)
+# ---------------------------------------------------------------------------
+
+def _iter_qq_call_windows():
+    """Yield top-level windows belonging to QQ that look like an active or ringing audio/video call."""
+    import uiautomation as auto
+
+    root = auto.GetRootControl()
+    for win in root.GetChildren():
+        try:
+            name = (win.Name or "").strip()
+            cls = (win.ClassName or "").strip()
+            if not name and not cls:
+                continue
+            # NTQQ (Electron/Chromium) call windows typically have "语音通话" / "视频通话" in title
+            # or class Chrome_WidgetWin_1 with call controls.
+            if any(k in name for k in ("语音通话", "视频通话", "QQ语音", "通话中")):
+                yield win
+        except Exception:
+            continue
+
+
+def inspect_ntqq_call_state() -> dict[str, Any]:
+    """Inspect NTQQ desktop windows via UI Automation. Returns {'state': 'idle'|'ringing'|'in_call', 'window': str}."""
+    try:
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            for win in _iter_qq_call_windows():
+                title = (win.Name or "").strip()
+                has_accept = False
+                has_hangup = False
+                try:
+                    # Walk shallowly for Accept / Hangup buttons
+                    for ctrl, _depth in auto.WalkControl(win, maxDepth=8):
+                        cname = (ctrl.Name or "").strip()
+                        if not cname:
+                            continue
+                        if any(k in cname for k in ("接听", "接受")):
+                            has_accept = True
+                        if any(k in cname for k in ("挂断", "结束通话", "取消")):
+                            has_hangup = True
+                except Exception:
+                    pass
+                if has_accept:
+                    return {"state": "ringing", "window": title}
+                if has_hangup or "通话" in title:
+                    return {"state": "in_call", "window": title}
+    except Exception:
+        pass
+    return {"state": "idle", "window": ""}
+
+
+def click_ntqq_button(keywords: tuple[str, ...]) -> bool:
+    """Click a button matching one of `keywords` inside an NTQQ call window."""
+    try:
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            for win in _iter_qq_call_windows():
+                for ctrl, _depth in auto.WalkControl(win, maxDepth=10):
+                    cname = (ctrl.Name or "").strip()
+                    if cname and any(k in cname for k in keywords):
+                        try:
+                            ctrl.Click(simulateMove=False)
+                            return True
+                        except Exception:
+                            try:
+                                inv = ctrl.GetInvokePattern()
+                                if inv:
+                                    inv.Invoke()
+                                    return True
+                            except Exception:
+                                pass
+    except Exception:
+        pass
+    return False
+
+
+def click_ntqq_hangup() -> bool:
+    """Click the Hangup button in NTQQ when Solaris chooses to end the call."""
+    return click_ntqq_button(("挂断", "结束通话", "取消"))
+
+
+def click_ntqq_accept() -> bool:
+    """Click the Accept button in NTQQ (only when explicitly triggered)."""
+    return click_ntqq_button(("接听", "接受"))
+
+
+# ---------------------------------------------------------------------------
+# Full-duplex QQ Audio Bridge
+# ---------------------------------------------------------------------------
+
+@dataclass
+class QQBridgeConfig:
+    loopback_device: str = ""
+    output_device: str = ""
+    auto_bridge: bool = False
+    auto_hangup_ui: bool = True
+    ws_url: str = "ws://127.0.0.1:7790/ws/call"
+
+
+class QQCallBridge:
+    """Manages bidirectional WASAPI audio streaming between NTQQ and /ws/call."""
+
+    def __init__(self, ws_url: str = "ws://127.0.0.1:7790/ws/call") -> None:
+        devs = list_wasapi_audio_devices()
+        self.config = QQBridgeConfig(
+            loopback_device=devs["defaultLoopback"],
+            output_device=devs["defaultOutput"],
+            auto_bridge=False,
+            auto_hangup_ui=True,
+            ws_url=ws_url,
+        )
+        self._lock = threading.Lock()
+        self._running = False
+        self._stop_ev = threading.Event()
+        self._runner_thread: Optional[threading.Thread] = None
+        self._watcher_thread: Optional[threading.Thread] = None
+        self._watcher_stop = threading.Event()
+
+        self._status: str = "idle"  # idle | connecting | active | error
+        self._error: str = ""
+        self._started_at: float = 0.0
+        self._inbound_rms: float = 0.0
+        self._outbound_rms: float = 0.0
+        self._ntqq_state: str = "idle"
+        self._ntqq_window: str = ""
+        self._active_loopback_name: str = ""
+        self._active_output_name: str = ""
+        self._last_started_by_watcher: bool = False
+
+    def start_watcher(self) -> None:
+        if self._watcher_thread is not None and self._watcher_thread.is_alive():
+            return
+        self._watcher_stop.clear()
+        self._watcher_thread = threading.Thread(target=self._watch_ntqq_loop, name="qq-uia-watcher", daemon=True)
+        self._watcher_thread.start()
+
+    def stop_watcher(self) -> None:
+        self._watcher_stop.set()
+
+    def _watch_ntqq_loop(self) -> None:
+        prev_state = "idle"
+        while not self._watcher_stop.is_set():
+            try:
+                info = inspect_ntqq_call_state()
+                st = info["state"]
+                self._ntqq_state = st
+                self._ntqq_window = info["window"]
+                if self.config.auto_bridge:
+                    if st == "in_call" and not self._running:
+                        print(f"[QQ-Bridge] NTQQ call detected ({self._ntqq_window!r}), auto-starting bridge", flush=True)
+                        self._last_started_by_watcher = True
+                        try:
+                            self.start()
+                        except Exception as exc:
+                            print(f"[QQ-Bridge] auto-start failed: {exc}", flush=True)
+                    elif prev_state == "in_call" and st == "idle" and self._running and self._last_started_by_watcher:
+                        print("[QQ-Bridge] NTQQ call window closed, auto-stopping bridge", flush=True)
+                        self.stop()
+                prev_state = st
+            except Exception:
+                pass
+            self._watcher_stop.wait(1.5)
+
+    def update_config(
+        self,
+        *,
+        loopback_device: Optional[str] = None,
+        output_device: Optional[str] = None,
+        auto_bridge: Optional[bool] = None,
+        auto_hangup_ui: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if loopback_device is not None:
+                self.config.loopback_device = loopback_device.strip()
+            if output_device is not None:
+                self.config.output_device = output_device.strip()
+            if auto_bridge is not None:
+                self.config.auto_bridge = bool(auto_bridge)
+            if auto_hangup_ui is not None:
+                self.config.auto_hangup_ui = bool(auto_hangup_ui)
+        return self.get_status()
+
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "running": self._running,
+            "status": self._status,
+            "error": self._error,
+            "durationSec": round(time.monotonic() - self._started_at, 1) if (self._running and self._started_at > 0) else 0.0,
+            "inboundRms": round(self._inbound_rms, 4),
+            "outboundRms": round(self._outbound_rms, 4),
+            "ntqqState": self._ntqq_state,
+            "ntqqWindow": self._ntqq_window,
+            "activeLoopback": self._active_loopback_name,
+            "activeOutput": self._active_output_name,
+            "config": {
+                "loopbackDevice": self.config.loopback_device,
+                "outputDevice": self.config.output_device,
+                "autoBridge": self.config.auto_bridge,
+                "autoHangupUi": self.config.auto_hangup_ui,
+            },
+        }
+
+    def start(self, loopback_device: Optional[str] = None, output_device: Optional[str] = None) -> dict[str, Any]:
+        with self._lock:
+            if loopback_device is not None:
+                self.config.loopback_device = loopback_device.strip()
+            if output_device is not None:
+                self.config.output_device = output_device.strip()
+            if self._running:
+                return self.get_status()
+            self._running = True
+            self._status = "connecting"
+            self._error = ""
+            self._started_at = time.monotonic()
+            self._stop_ev.clear()
+            self._runner_thread = threading.Thread(target=self._run_thread, name="qq-audio-bridge", daemon=True)
+            self._runner_thread.start()
+        return self.get_status()
+
+    def stop(self) -> dict[str, Any]:
+        with self._lock:
+            self._stop_ev.set()
+            t = self._runner_thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=4.0)
+        with self._lock:
+            self._running = False
+            self._status = "idle"
+            self._inbound_rms = 0.0
+            self._outbound_rms = 0.0
+            self._last_started_by_watcher = False
+        return self.get_status()
+
+    def _run_thread(self) -> None:
+        try:
+            asyncio.run(self._bridge_async())
+        except Exception as exc:
+            self._error = str(exc)[:200]
+            self._status = "error"
+            print(f"[QQ-Bridge] fatal error: {exc}", flush=True)
+        finally:
+            self._running = False
+            if self._status != "error":
+                self._status = "idle"
+            self._inbound_rms = 0.0
+            self._outbound_rms = 0.0
+
+    async def _bridge_async(self) -> None:
+        import pyaudiowpatch as pyaudio
+
+        p = pyaudio.PyAudio()
+        in_stream = None
+        out_stream = None
+        out_queue: queue.Queue[Optional[bytes]] = queue.Queue(maxsize=256)
+        in_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=128)
+        loop = asyncio.get_running_loop()
+
+        try:
+            lb_dev = _find_wasapi_device(p, self.config.loopback_device, loopback=True)
+            out_dev = _find_wasapi_device(p, self.config.output_device, loopback=False)
+            self._active_loopback_name = str(lb_dev["name"])
+            self._active_output_name = str(out_dev["name"])
+
+            in_sr = int(lb_dev["defaultSampleRate"])
+            in_ch = max(1, int(lb_dev["maxInputChannels"]))
+            out_sr = int(out_dev["defaultSampleRate"])
+            out_ch = max(1, min(2, int(out_dev["maxOutputChannels"])))
+
+            print(
+                f"[QQ-Bridge] opening loopback={self._active_loopback_name!r} ({in_sr}Hz/{in_ch}ch) "
+                f"output={self._active_output_name!r} ({out_sr}Hz/{out_ch}ch)",
+                flush=True,
+            )
+
+            # Frame size ~32ms at device sample rate
+            in_frames = max(256, int(round(in_sr * 0.032)))
+
+            def _in_callback(in_data, frame_count, time_info, status_flags):
+                if self._stop_ev.is_set():
+                    return (None, pyaudio.paComplete)
+                try:
+                    raw = np.frombuffer(in_data, dtype=np.int16).astype(np.float32) / 32768.0
+                    if in_ch > 1:
+                        raw = raw.reshape(-1, in_ch).mean(axis=1)
+                    if in_sr != TARGET_IN_SR:
+                        mono_16k = soxr.resample(raw, in_sr, TARGET_IN_SR)
+                    else:
+                        mono_16k = raw
+                    self._inbound_rms = float(np.sqrt(np.mean(np.square(mono_16k, dtype=np.float32)))) if mono_16k.size else 0.0
+                    pcm16 = (np.clip(mono_16k, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+                    loop.call_soon_threadsafe(_put_drop_oldest, in_queue, pcm16)
+                except Exception:
+                    pass
+                return (None, pyaudio.paContinue)
+
+            in_stream = p.open(
+                format=pyaudio.paInt16,
+                channels=in_ch,
+                rate=in_sr,
+                input=True,
+                input_device_index=int(lb_dev["index"]),
+                frames_per_buffer=in_frames,
+                stream_callback=_in_callback,
+            )
+
+            out_stream = p.open(
+                format=pyaudio.paInt16,
+                channels=out_ch,
+                rate=out_sr,
+                output=True,
+                output_device_index=int(out_dev["index"]),
+                frames_per_buffer=max(256, int(round(out_sr * 0.04))),
+            )
+
+            def _playback_worker() -> None:
+                while not self._stop_ev.is_set():
+                    try:
+                        chunk = out_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        self._outbound_rms = 0.0
+                        continue
+                    if chunk is None:
+                        break
+                    try:
+                        mono_24k = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32768.0
+                        if mono_24k.size == 0:
+                            continue
+                        self._outbound_rms = float(np.sqrt(np.mean(np.square(mono_24k, dtype=np.float32))))
+                        if out_sr != TTS_OUT_SR:
+                            resampled = soxr.resample(mono_24k, TTS_OUT_SR, out_sr)
+                        else:
+                            resampled = mono_24k
+                        if out_ch > 1:
+                            interleaved = np.repeat(resampled[:, None], out_ch, axis=1).reshape(-1)
+                        else:
+                            interleaved = resampled
+                        out_bytes = (np.clip(interleaved, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+                        out_stream.write(out_bytes)
+                    except Exception as exc:
+                        print(f"[QQ-Bridge] playback error: {exc}", flush=True)
+                self._outbound_rms = 0.0
+
+            pb_thread = threading.Thread(target=_playback_worker, name="qq-audio-playback", daemon=True)
+            pb_thread.start()
+
+            async with websockets.connect(self.config.ws_url, max_size=None, proxy=None) as ws:
+                self._status = "active"
+                await ws.send(json.dumps({"type": "mode", "mode": "call"}))
+
+                async def _send_loop() -> None:
+                    while not self._stop_ev.is_set():
+                        try:
+                            pcm = await asyncio.wait_for(in_queue.get(), timeout=0.2)
+                            await ws.send(pcm)
+                        except asyncio.TimeoutError:
+                            continue
+                        except Exception:
+                            break
+
+                async def _recv_loop() -> None:
+                    while not self._stop_ev.is_set():
+                        try:
+                            msg = await asyncio.wait_for(ws.recv(), timeout=0.2)
+                        except asyncio.TimeoutError:
+                            continue
+                        except Exception:
+                            break
+                        if isinstance(msg, bytes):
+                            try:
+                                out_queue.put_nowait(msg)
+                            except queue.Full:
+                                try:
+                                    out_queue.get_nowait()
+                                except queue.Empty:
+                                    pass
+                                out_queue.put_nowait(msg)
+                        elif isinstance(msg, str):
+                            try:
+                                ev = json.loads(msg)
+                            except Exception:
+                                continue
+                            etype = ev.get("type")
+                            if etype == "interrupt":
+                                _drain_queue(out_queue)
+                            elif etype == "hangup" and ev.get("by") == "solaris":
+                                print("[QQ-Bridge] Solaris chose to hang up — waiting for farewell audio then closing", flush=True)
+                                # Wait briefly for queued farewell audio to finish playing (up to 6s)
+                                deadline = time.monotonic() + 6.0
+                                while not out_queue.empty() and time.monotonic() < deadline:
+                                    await asyncio.sleep(0.1)
+                                await asyncio.sleep(0.4)
+                                if self.config.auto_hangup_ui:
+                                    clicked = await asyncio.to_thread(click_ntqq_hangup)
+                                    print(f"[QQ-Bridge] NTQQ hangup button clicked={clicked}", flush=True)
+                                self._stop_ev.set()
+                                break
+
+                send_task = asyncio.create_task(_send_loop())
+                recv_task = asyncio.create_task(_recv_loop())
+                done, pending = await asyncio.wait([send_task, recv_task], return_when=asyncio.FIRST_COMPLETED)
+                self._stop_ev.set()
+                for t in pending:
+                    t.cancel()
+                    try:
+                        await t
+                    except (asyncio.CancelledError, Exception):
+                        pass
+
+            out_queue.put_nowait(None)
+            pb_thread.join(timeout=2.0)
+        finally:
+            if in_stream is not None:
+                try:
+                    in_stream.stop_stream()
+                    in_stream.close()
+                except Exception:
+                    pass
+            if out_stream is not None:
+                try:
+                    out_stream.stop_stream()
+                    out_stream.close()
+                except Exception:
+                    pass
+            p.terminate()
+
+
+def _put_drop_oldest(q: asyncio.Queue[bytes], item: bytes) -> None:
+    if q.full():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        q.put_nowait(item)
+    except asyncio.QueueFull:
+        pass
+
+
+def _drain_queue(q: queue.Queue[Optional[bytes]]) -> None:
+    while True:
+        try:
+            q.get_nowait()
+        except queue.Empty:
+            break
