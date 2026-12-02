@@ -996,8 +996,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
 
+  const interruptRest = async (reason: string): Promise<boolean> => {
+    const current = readRest();
+    if (current === null) return false;
+    await unlink(restFile).catch(() => undefined);
+    const restedMinutes = Number(Math.max(0, (Date.now() - current.startedAt) / 60_000).toFixed(2));
+    resetBoredomIdle();
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date().toISOString(),
+      event: "rest-interrupted",
+      reason,
+      plannedMinutes: current.minutes,
+      restedMinutes,
+    });
+    return true;
+  };
+
   const startRest = async (minutes: number): Promise<string> => {
     const safe = Math.max(1, Math.min(120, Math.round(minutes)));
+    if (await isCustomEventRunning().catch(() => false)) {
+      return "现在有进行中的自定义事件，先结束事件再休息。";
+    }
     if (isResting()) {
       const current = readRest();
       return current === null ? "已经在休息了。" : "已经在休息，还剩 " + Math.ceil((current.until - Date.now()) / 60_000) + " 分钟。";
@@ -5577,6 +5596,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const event = found.event;
     if (event.status === "running") return "这个事件已经在进行中。";
     if (event.status !== "approved") return "这个事件还没通过审核，不能开始。";
+    await interruptRest("custom-event-start:" + event.id);
     await flushEpisode("custom-event-start");
     const rechecked = await appraiseCustomEvent(event, true);
     if (rechecked.approved) {
@@ -6089,7 +6109,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             continue;
           }
         }
-        if (isFixedSleep(now)) continue;
+        // 夜间固定睡眠仍不打扰；但若只是在白天小憩，自定义事件到点直接打断小憩。
+        if (isNightSleep(now)) continue;
+        const interruptedRest = await interruptRest("custom-event-reminder:" + event.id);
         event.startNotifiedAt = now.getTime();
         await saveCustomEvent(event);
         appendLog(homeDir, "host.ndjson", {
@@ -6098,14 +6120,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           id: event.id,
           title: event.title,
           kind: "start",
+          ...(interruptedRest ? { interruptedRest: true } : {}),
         });
         await notifyHerCustomEvent(
+          (interruptedRest ? "（小憩被打断了。）\n" : "") +
           "（自定义事件到点 · " + event.title + "）\n" + event.prompt +
             "\n（要开始就调 custom_event(action=start, key=" + event.id +
             ")；不开始就 custom_event(action=cancel, key=" + event.id + ")。系统只提醒，不会自动开始。）",
         );
       }
       if (event.status === "running") {
+        // 进行中的自定义事件与小憩互斥：若检测到仍在小憩，立刻结束小憩状态。
+        await interruptRest("custom-event-running:" + event.id);
         // 开始后不再提醒结束；她自己调 custom_event(action=end) 前，事件一直开着。
         await applyCustomEffects(event, now);
       }
