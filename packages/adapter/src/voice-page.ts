@@ -13,9 +13,12 @@ export const VOICE_PAGE = `<!doctype html>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 16px; }
   .wrap { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 16px; }
-  .header { display: flex; justify-content: space-between; align-items: center; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .header h1 { font-size: 20px; margin: 0; }
-  .header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  .tabs { display: inline-flex; gap: 4px; padding: 4px; background: #0b111d; border: 1px solid var(--border); border-radius: 12px; }
+  .tabs a { display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 14px; font-size: 13px; font-weight: 500; transition: all .15s ease; }
+  .tabs a:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+  .tabs a.active { color: #fff; background: linear-gradient(180deg, rgba(91,140,255,0.24), rgba(91,140,255,0.12)); border-color: rgba(91,140,255,0.45); }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
   .orb-row { display: flex; align-items: center; gap: 18px; }
   .orb { width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #7da4ff, #2f4b8c); box-shadow: 0 0 24px rgba(91,140,255,0.35); transition: transform 0.08s ease, box-shadow 0.15s ease; flex-shrink: 0; }
@@ -44,7 +47,7 @@ export const VOICE_PAGE = `<!doctype html>
 <div class="wrap">
   <div class="header">
     <h1>索拉里斯 · 实时语音通话</h1>
-    <a href="/">← 返回状态看板</a>
+    <div class="tabs"><a href="/">状态</a><a href="/tools">工具</a><a class="active" href="/voice">语音</a></div>
   </div>
 
   <div class="card">

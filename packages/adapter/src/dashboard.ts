@@ -754,6 +754,10 @@ const PAGE = `<!DOCTYPE html>
   .turnrow .est { color:var(--yellow); }
   .turnrow .cost { text-align:right; }
   .chart-tip { position:fixed; z-index:50; pointer-events:none; display:none; background:#0b101a; border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; color:var(--text); white-space:nowrap; box-shadow:0 4px 14px #0008; }
+  .tabs { display:inline-flex; gap:4px; padding:4px; margin:4px 0 16px; background:#0b111d; border:1px solid var(--line); border-radius:12px; box-shadow:inset 0 1px 0 #ffffff0a; }
+  .tabs a { display:inline-flex; align-items:center; gap:6px; color:var(--dim); text-decoration:none; border:1px solid transparent; border-radius:8px; padding:6px 16px; font-size:13px; font-weight:500; transition:all .15s ease; }
+  .tabs a:hover { color:var(--text); background:#ffffff0c; }
+  .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
@@ -1509,9 +1513,10 @@ const TOOLS_PAGE = `<!DOCTYPE html>
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
   .sub { color:var(--dim); font-size:12px; margin-bottom:14px; }
-  .tabs { display:flex; gap:6px; margin-bottom:16px; }
-  .tabs a { color:var(--dim); text-decoration:none; border:1px solid var(--line); border-radius:8px; padding:4px 14px; font-size:13px; }
-  .tabs a.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
+  .tabs { display:inline-flex; gap:4px; padding:4px; margin:4px 0 16px; background:#0b111d; border:1px solid var(--line); border-radius:12px; box-shadow:inset 0 1px 0 #ffffff0a; }
+  .tabs a { display:inline-flex; align-items:center; gap:6px; color:var(--dim); text-decoration:none; border:1px solid transparent; border-radius:8px; padding:6px 16px; font-size:13px; font-weight:500; transition:all .15s ease; }
+  .tabs a:hover { color:var(--text); background:#ffffff0c; }
+  .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
   .card .k { color:var(--dim); font-size:12px; }
