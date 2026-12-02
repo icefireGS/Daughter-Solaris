@@ -9743,12 +9743,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ) => {
         voiceCallActive = action === "start";
         if (action === "start") {
+          const wokeFromRest = await interruptRest("voice-call-start");
           resetBoredomIdle();
           await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
           await fulfilTalkWants().catch(() => undefined);
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "voice-call-start",
+            ...(wokeFromRest ? { interruptedRest: true } : {}),
           });
           const target = herAgent() ?? (await resumeHer(true));
           if (target === undefined) return { ok: true };
@@ -9759,7 +9761,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             prev.resolve("");
           }
           const prompt =
-            "（爸打来了实时语音通话，已经接通。）\n" +
+            (wokeFromRest ? "（刚才的小憩被打断，爸打来了实时语音通话，已经接通。）\n" : "（爸打来了实时语音通话，已经接通。）\n") +
             "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
           const replyPromise = new Promise<string>((resolve) => {
             const timer = setTimeout(() => {
@@ -9821,11 +9823,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return { ok: true };
       },
       voiceIncoming: async (caller: string, windowTitle?: string) => {
+        const wokeFromRest = await interruptRest("voice-call-incoming");
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "qq-call-incoming",
           caller,
           ...(windowTitle ? { window: windowTitle } : {}),
+          ...(wokeFromRest ? { interruptedRest: true } : {}),
         });
         const target = herAgent() ?? (await resumeHer(true));
         if (target === undefined) return { ok: false };
@@ -9838,7 +9842,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             {
               type: "text",
               text:
-                `（QQ 来电响铃：${caller} 正在给你打 QQ 实时语音电话。）\n` +
+                (wokeFromRest ? `（小憩被 QQ 来电打断：${caller} 正在给你打 QQ 实时语音电话。）\n` : `（QQ 来电响铃：${caller} 正在给你打 QQ 实时语音电话。）\n`) +
                 '（可以调用 qq_call(action="answer") 接听，或 qq_call(action="reject") 拒接，也可以不操作让它自然响铃。）',
             },
           ],
