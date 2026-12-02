@@ -22,6 +22,57 @@ class TtsChunk:
     first_chunk_ms: Optional[float] = None
 
 
+def emotion_to_instruct_and_speed(emotion: Optional[dict]) -> tuple[str, float, str]:
+    """Map Solaris's live emotion snapshot to a CosyVoice3 instruct2 cue and speaking speed."""
+    if not isinstance(emotion, dict):
+        return (
+            "You are a helpful assistant. 请用自然、平淡、安静、克制的日常语气说话，不要刻意活泼。<|endofprompt|>",
+            0.96,
+            "neutral",
+        )
+    valence = float(emotion.get("valence", 0.0) or 0.0)
+    energy = float(emotion.get("energy", 0.7) or 0.7)
+    anxiety = float(emotion.get("anxiety", 0.1) or 0.1)
+    irritation = float(emotion.get("irritation", 0.1) or 0.1)
+    loneliness = float(emotion.get("loneliness", 0.1) or 0.1)
+
+    if valence <= -0.35 or (valence <= -0.15 and loneliness >= 0.55):
+        return (
+            "You are a helpful assistant. 请用低落、安静、声音偏轻、语速稍慢的语气说话，不要活泼。<|endofprompt|>",
+            0.90,
+            "low-mood",
+        )
+    if irritation >= 0.45:
+        return (
+            "You are a helpful assistant. 请用有点闷闷不乐、略带烦躁、简短平淡的语气说话，不要开心。<|endofprompt|>",
+            0.96,
+            "irritated",
+        )
+    if anxiety >= 0.45:
+        return (
+            "You are a helpful assistant. 请用略微紧张、小心翼翼、声音轻一点的语气说话。<|endofprompt|>",
+            0.95,
+            "anxious",
+        )
+    if energy <= 0.35:
+        return (
+            "You are a helpful assistant. 请用疲惫、慢一点、轻声的语气说话，不要亢奋。<|endofprompt|>",
+            0.88,
+            "tired",
+        )
+    if valence >= 0.45 and irritation < 0.3 and anxiety < 0.3:
+        return (
+            "You are a helpful assistant. 请用自然轻快、带着一点高兴的语气说话。<|endofprompt|>",
+            1.02,
+            "happy",
+        )
+    return (
+        "You are a helpful assistant. 请用自然、平淡、安静、克制的日常语气说话，不要刻意活泼。<|endofprompt|>",
+        0.96,
+        "calm",
+    )
+
+
 class FeiyuCosyVoice3Engine:
     """Keeps Feiyu CosyVoice3 resident in RTX GPU VRAM for low-latency streaming synthesis."""
 
@@ -154,8 +205,9 @@ class FeiyuCosyVoice3Engine:
         style: Optional[str] = None,
         cancel_event: Optional[threading.Event] = None,
         speed: Optional[float] = None,
+        emotion: Optional[dict] = None,
     ) -> Iterator[TtsChunk]:
-        """Yield 24kHz mono PCM16 chunks in real time. Supports instant cancellation (barge-in)."""
+        """Yield 24kHz mono PCM16 chunks in real time. Supports emotion-driven instruct2 tone and barge-in."""
         clean = text.strip()
         if not clean:
             return
@@ -166,22 +218,19 @@ class FeiyuCosyVoice3Engine:
         selected = self.styles[self.current_style]
         params = self.manifest["inference"]
         ref_audio = str((self.feiyu_package / selected["reference_audio"]).resolve())
-        prompt_text = params["prompt_prefix"] + selected["reference_text"]
-        use_speed = float(speed if speed is not None else params.get("speed", 1.0))
+        instruct, auto_speed, mood_tag = emotion_to_instruct_and_speed(emotion)
+        use_speed = float(speed if speed is not None else auto_speed)
 
         with self._lock:
-            self._set_seed(params.get("seed", 1986))
+            self._set_seed(params.get("seed", 42))
             t0 = time.perf_counter()
             first = True
+            print(f"[TTS] style={self.current_style} mood={mood_tag} speed={use_speed:.2f} text={clean[:40]!r}", flush=True)
             with self._torch.inference_mode():
-                use_cached_spk = hasattr(self._voice, "add_zero_shot_spk") and self.current_style in getattr(
-                    self._voice.frontend, "spk2info", {}
-                )
-                gen = self._voice.inference_zero_shot(
+                gen = self._voice.inference_instruct2(
                     clean,
-                    "" if use_cached_spk else prompt_text,
-                    "" if use_cached_spk else ref_audio,
-                    zero_shot_spk_id=self.current_style if use_cached_spk else "",
+                    instruct,
+                    ref_audio,
                     stream=True,
                     speed=use_speed,
                     text_frontend=False,

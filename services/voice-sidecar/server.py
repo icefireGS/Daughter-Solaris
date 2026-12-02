@@ -343,7 +343,7 @@ async def ws_call(ws: WebSocket) -> None:
                 for sent in sentences:
                     if cancel_ev.is_set():
                         break
-                    for chunk in tts_engine.stream_synthesize(sent, cancel_event=cancel_ev):
+                    for chunk in tts_engine.stream_synthesize(sent, cancel_event=cancel_ev, emotion=emotion):
                         if cancel_ev.is_set():
                             break
                         loop.call_soon_threadsafe(queue.put_nowait, chunk)
