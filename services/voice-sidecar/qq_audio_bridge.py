@@ -62,7 +62,7 @@ def list_wasapi_audio_devices() -> dict[str, Any]:
         return outputs[0]["name"] if outputs else ""
 
     def _pick_default_loopback() -> str:
-        for kw in ("Steam Streaming Speakers", "Pico Streaming Speaker", "CABLE-B Input", "CABLE Input"):
+        for kw in ("Pico Streaming Speaker", "Steam Streaming Speakers", "CABLE-B Input", "CABLE Input"):
             for d in loopbacks:
                 if kw.lower() in d["name"].lower():
                     return d["name"]
