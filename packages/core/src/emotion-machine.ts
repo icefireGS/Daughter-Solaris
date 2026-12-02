@@ -48,7 +48,6 @@ export type EmotionEvent =
   | "scolded" // 被骂/被纠正
   | "failed" // 想做的事没做成
   | "understood" // 自己看懂了什么
-  | "slept" // 睡了一觉
   | "withheld" // 想说什么，憋着没说
   | "acted" // 做成了想做的事
   | "action-failed"; // 自己的动作没做成/结果不好
@@ -65,7 +64,6 @@ export const EFFECTS: Record<EmotionEvent, Partial<Record<keyof EmotionState, nu
   scolded: { valence: -0.15, anxiety: 0.15, irritation: 0.2, security: -0.1, energy: -0.02 },
   failed: { valence: -0.1, anxiety: 0.1, irritation: 0.05, security: -0.05, energy: -0.02 },
   understood: { valence: 0.14, anxiety: -0.10, security: 0.06 },
-  slept: { valence: 0.10, anxiety: -0.2, irritation: -0.18, energy: 0.15, loneliness: 0.01 },
   // 憋着：一点点焦虑，但不至于掀桌
   acted: { valence: 0.10, security: 0.07, anxiety: -0.08, irritation: -0.06, energy: -0.02 },
   "action-failed": { valence: -0.02, security: -0.03, irritation: 0.04, anxiety: 0.03 },

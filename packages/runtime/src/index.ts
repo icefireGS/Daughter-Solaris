@@ -278,21 +278,6 @@ export async function startRuntime(
   // 刚醒：世界重启过一次，她不知道刚才怎么了（很轻）
   await feelEventScaled(fs, homeDir, "failed", 0.15, new Date()).catch(() => undefined);
 
-  // 只有真的隔了很久（>4 小时）才算睡了一觉。
-  // 否则每重启一次就白送一觉，精力会顶到天花板。
-  try {
-    const raw = JSON.parse(await fs.readFile(`${homeDir}/state.json`)) as {
-      runtime?: { last_wake?: string };
-    };
-    const lastWake = Date.parse(raw.runtime?.last_wake ?? "");
-    if (!Number.isFinite(lastWake) || Date.now() - lastWake > 4 * 3_600_000) {
-      await feelEventScaled(fs, homeDir, "slept", 0.8, new Date()).catch(() => undefined);
-    }
-  } catch {
-    // 读不到就别送
-  }
-
-
   let lastObservation: Observation | null = null;
   // 这一轮/上一轮的图（<偷> 时用）
   let lastPictures: Awaited<ReturnType<typeof loadImages>> = [];
@@ -1976,8 +1961,6 @@ ${body}`;
     if (day === today && now.getHours() < 22) return;
 
     const result = await writeDiary(fs, { homeDir, llm: config.llm, day, timezone });
-    // 把一天写下来，松一口气
-    void feelEventScaled(fs, homeDir, "slept", 0.2, new Date()).catch(() => undefined);
 
     // 学会 ≠ 记住：写完日记，从今天的流水里抽 0~2 条"我发现…"
     if (result.written) {
