@@ -39,8 +39,20 @@ VENDOR_DIR = ROOT / "vendor"
 
 DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "cute")
 BRAIN_URL = os.environ.get("SOLARIS_BRAIN_URL", "http://127.0.0.1:7788")
+DAUGHTER_HOME = Path(os.environ.get("SOLARIS_HOME", r"C:\Users\USER\daughter"))
 VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
 USE_FP16 = os.environ.get("SOLARIS_TTS_FP16", "1") != "0"
+
+
+def _brain_params() -> dict[str, str]:
+    tok_file = DAUGHTER_HOME / "memory" / ".dashboard-token"
+    try:
+        tok = tok_file.read_text(encoding="utf-8").strip()
+        if tok:
+            return {"token": tok}
+    except Exception:
+        pass
+    return {}
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;\n])\s*")
 
@@ -181,6 +193,7 @@ async def notify_brain_session(action: str, summary: str = "") -> None:
         async with httpx.AsyncClient(timeout=5.0) as client:
             await client.post(
                 f"{BRAIN_URL}/api/voice/session",
+                params=_brain_params(),
                 json={"action": action, "summary": summary},
             )
     except Exception:
@@ -193,6 +206,7 @@ async def ask_brain(user_text: str) -> tuple[str, Optional[dict[str, Any]]]:
         async with httpx.AsyncClient(timeout=45.0) as client:
             resp = await client.post(
                 f"{BRAIN_URL}/api/voice/turn",
+                params=_brain_params(),
                 json={"text": user_text, "speaker": "爸"},
             )
             if resp.status_code == 200:
