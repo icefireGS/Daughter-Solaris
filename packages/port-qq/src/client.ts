@@ -73,6 +73,10 @@ export interface ClientHandle {
     base64: string,
     name?: string,
   ) => Promise<{ ok: boolean; reason?: string }>;
+  /** 发一条语音（WAV 本地文件路径）。 */
+  sendRecord: (userId: string, filePath: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 往群里发一条语音（WAV 本地文件路径）。 */
+  sendGroupRecord: (groupId: string, filePath: string) => Promise<{ ok: boolean; reason?: string }>;
   listFriends: () => Promise<Array<{ userId: string; name: string }>>;
   /** 发一个 OneBot 请求并等回应。 */
   call: (action: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
@@ -244,6 +248,9 @@ export function connect(options: ClientOptions): ClientHandle {
     if (raw.includes('"image"')) {
       log({ ts: new Date().toISOString(), event: "raw-image", raw: raw.slice(0, 900) });
     }
+    if (raw.includes('"record"')) {
+      log({ ts: new Date().toISOString(), event: "raw-record", raw: raw.slice(0, 900) });
+    }
     if (raw.includes('"mface"')) {
       log({ ts: new Date().toISOString(), event: "raw-mface", raw: raw.slice(0, 1400) });
     }
@@ -363,6 +370,52 @@ export function connect(options: ClientOptions): ClientHandle {
       } catch (error) {
         log({ ts: new Date().toISOString(), event: "group-image-failed", message: String(error).slice(0, 160) });
         return { ok: false, reason: String(error).slice(0, 80) };
+      }
+    },
+    sendRecord: async (userId, filePath) => {
+      if (socket === null || filePath.trim() === "") return { ok: false, reason: "QQ 没连着" };
+      const uri = filePath.startsWith("file://") ? filePath : "file:///" + filePath.replace(/\\/g, "/");
+      try {
+        const response = (await call("send_private_msg", {
+          user_id: Number(userId),
+          message: [{ type: "record", data: { file: uri } }],
+        }, 15_000)) as { status?: string; retcode?: number; message?: string; wording?: string } | null;
+        const ok = response?.status === "ok";
+        log({
+          ts: new Date().toISOString(),
+          event: ok ? "sent-record" : "record-send-failed",
+          userId,
+          ...(ok ? {} : { retcode: response?.retcode ?? null, message: String(response?.message ?? response?.wording ?? "").slice(0, 160) }),
+        });
+        return ok
+          ? { ok: true }
+          : { ok: false, reason: "语音发送失败" + (response?.retcode === undefined ? "" : "（" + response.retcode + "）") };
+      } catch (error) {
+        log({ ts: new Date().toISOString(), event: "record-send-failed", userId, message: String(error).slice(0, 160) });
+        return { ok: false, reason: String(error).slice(0, 100) };
+      }
+    },
+    sendGroupRecord: async (groupId, filePath) => {
+      if (socket === null || filePath.trim() === "") return { ok: false, reason: "QQ 没连着" };
+      const uri = filePath.startsWith("file://") ? filePath : "file:///" + filePath.replace(/\\/g, "/");
+      try {
+        const response = (await call("send_group_msg", {
+          group_id: Number(groupId),
+          message: [{ type: "record", data: { file: uri } }],
+        }, 15_000)) as { status?: string; retcode?: number; message?: string; wording?: string } | null;
+        const ok = response?.status === "ok";
+        log({
+          ts: new Date().toISOString(),
+          event: ok ? "sent-group-record" : "group-record-failed",
+          groupId,
+          ...(ok ? {} : { retcode: response?.retcode ?? null, message: String(response?.message ?? response?.wording ?? "").slice(0, 160) }),
+        });
+        return ok
+          ? { ok: true }
+          : { ok: false, reason: "群语音发送失败" + (response?.retcode === undefined ? "" : "（" + response.retcode + "）") };
+      } catch (error) {
+        log({ ts: new Date().toISOString(), event: "group-record-failed", groupId, message: String(error).slice(0, 160) });
+        return { ok: false, reason: String(error).slice(0, 100) };
       }
     },
     /** 好友列表：她"知道有谁"的来源（不知道存在的人，她不会想起）。 */

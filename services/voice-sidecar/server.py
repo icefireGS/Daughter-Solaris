@@ -174,6 +174,13 @@ async def set_style(req: StyleRequest) -> dict[str, Any]:
 class SpeakRequest(BaseModel):
     text: str
     style: Optional[str] = None
+    emotion: Optional[dict[str, Any]] = None
+
+
+class TranscribeRequest(BaseModel):
+    path: Optional[str] = None
+    base64: Optional[str] = None
+    ext: Optional[str] = "wav"
 
 
 @app.post("/api/speak")
@@ -182,7 +189,7 @@ async def speak_once(req: SpeakRequest) -> Response:
         raise HTTPException(status_code=503, detail="TTS engine not loaded")
 
     def _run() -> bytes:
-        chunks = [c.pcm16 for c in tts_engine.stream_synthesize(req.text, style=req.style)]
+        chunks = [c.pcm16 for c in tts_engine.stream_synthesize(req.text, style=req.style, emotion=req.emotion)]
         return b"".join(chunks)
 
     pcm = await asyncio.to_thread(_run)
@@ -191,6 +198,97 @@ async def speak_once(req: SpeakRequest) -> Response:
         media_type="audio/L16",
         headers={"X-Sample-Rate": str(tts_engine.sample_rate)},
     )
+
+
+@app.post("/api/speak-wav")
+async def speak_wav(req: SpeakRequest) -> Response:
+    """Synthesize speech with live emotion tone and return a standard 24kHz PCM16 WAV (for QQ voice messages)."""
+    if tts_engine is None:
+        raise HTTPException(status_code=503, detail="TTS engine not loaded")
+    sentences = split_sentences(req.text)
+    if not sentences:
+        raise HTTPException(status_code=400, detail="Empty text")
+
+    def _run() -> bytes:
+        import io
+        import soundfile as sf
+
+        pcm_parts = []
+        for sent in sentences:
+            for c in tts_engine.stream_synthesize(sent, style=req.style, emotion=req.emotion):
+                pcm_parts.append(c.pcm16)
+        raw = b"".join(pcm_parts)
+        if not raw:
+            raise ValueError("TTS returned empty audio")
+        arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        buf = io.BytesIO()
+        sf.write(buf, arr, tts_engine.sample_rate, format="WAV", subtype="PCM_16")
+        return buf.getvalue()
+
+    try:
+        wav_bytes = await asyncio.to_thread(_run)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)[:200])
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"X-Sample-Rate": str(tts_engine.sample_rate)},
+    )
+
+
+@app.post("/api/transcribe")
+async def transcribe_file(req: TranscribeRequest) -> dict[str, Any]:
+    """Transcribe a local audio file or base64 audio (WAV/FLAC/OGG/MP3) using local SenseVoiceSmall."""
+    if asr_engine is None:
+        raise HTTPException(status_code=503, detail="ASR engine not loaded")
+    if not req.path and not req.base64:
+        raise HTTPException(status_code=400, detail="path or base64 required")
+
+    def _run() -> tuple[str, float]:
+        import base64
+        import tempfile
+        import librosa
+        import soundfile as sf
+        import soxr
+
+        tmp_path: Optional[Path] = None
+        try:
+            if req.path:
+                src = Path(req.path)
+                if not src.exists():
+                    raise FileNotFoundError(f"Audio file not found: {src}")
+            else:
+                raw = base64.b64decode(req.base64 or "")
+                suffix = "." + (req.ext or "wav").lstrip(".")
+                fd, name = tempfile.mkstemp(prefix="solaris-asr-", suffix=suffix)
+                os.close(fd)
+                tmp_path = Path(name)
+                tmp_path.write_bytes(raw)
+                src = tmp_path
+
+            try:
+                data, sr = sf.read(str(src), dtype="float32")
+                if data.ndim > 1:
+                    data = data.mean(axis=1)
+                if sr != SAMPLE_RATE:
+                    data = soxr.resample(data, sr, SAMPLE_RATE)
+            except Exception:
+                data, _ = librosa.load(str(src), sr=SAMPLE_RATE, mono=True)
+                data = data.astype(np.float32)
+
+            return asr_engine.transcribe(data)
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink()
+                except Exception:
+                    pass
+
+    try:
+        text, asr_ms = await asyncio.to_thread(_run)
+        return {"ok": True, "text": text, "asrMs": round(asr_ms, 1)}
+    except Exception as e:
+        return {"ok": False, "text": "", "error": str(e)[:200]}
 
 
 async def notify_brain_session(

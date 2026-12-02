@@ -35,6 +35,8 @@ export interface QqBridge {
   replyTo(kind: "private" | "group", id: string, text: string): Promise<{ ok: boolean; reason?: string }>;
   /** 指定发给谁（图片）。 */
   replyImageTo(kind: "private" | "group", id: string, base64: string, name?: string): Promise<{ ok: boolean; reason?: string }>;
+  /** 指定发给谁（语音条 WAV 文件路径）。 */
+  replyRecordTo(kind: "private" | "group", id: string, filePath: string): Promise<{ ok: boolean; reason?: string }>;
   connected(): boolean;
   /** NapCat 的 QQ 登录态；WS 连着不代表账号登录有效。 */
   loginInfo(): Promise<{ ok: boolean; userId?: string; nickname?: string; reason?: string }>;
@@ -50,6 +52,11 @@ export interface QqBridge {
   lastTarget(): { kind: "private" | "group"; id: string } | null;
   /** 用 NapCat 的 get_image 取回图片（base64 或本地路径）。 */
   imageBase64(file: string): Promise<{ ok: boolean; base64?: string; path?: string; raw?: string; error?: string }>;
+  /** 用 NapCat 的 get_record 取回语音条（本地路径或 base64）。 */
+  getRecord(
+    file: string,
+    outFormat?: string,
+  ): Promise<{ ok: boolean; path?: string; base64?: string; url?: string; error?: string }>;
   /** 群名（拿不到就 null）。 */
   groupName(groupId: string): string | null;
   /** 标记"现在该往这里回"（投递群消息时用）。 */
@@ -250,6 +257,37 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
         return { ok: false, error: String(error).slice(0, 120) };
       }
     },
+    getRecord: async (file: string, outFormat = "wav") => {
+      try {
+        let response = (await client.call("get_record", { file, out_format: outFormat }, 10_000)) as {
+          status?: string;
+          data?: { file?: string; path?: string; base64?: string; url?: string };
+        } | null;
+        if (response?.status !== "ok" || response?.data === undefined) {
+          response = (await client.call("get_record", { file }, 10_000)) as {
+            status?: string;
+            data?: { file?: string; path?: string; base64?: string; url?: string };
+          } | null;
+        }
+        const data = response?.data;
+        const base64 =
+          typeof data?.base64 === "string"
+            ? data.base64.replace(/^base64:\/\//, "")
+            : typeof data?.file === "string" && data.file.startsWith("base64://")
+              ? data.file.slice("base64://".length)
+              : "";
+        const rawPath = typeof data?.path === "string" ? data.path : typeof data?.file === "string" && !data.file.startsWith("base64://") ? data.file : undefined;
+        const url = typeof data?.url === "string" ? data.url : undefined;
+        return {
+          ok: base64 !== "" || rawPath !== undefined || url !== undefined,
+          ...(rawPath === undefined ? {} : { path: rawPath }),
+          ...(base64 === "" ? {} : { base64 }),
+          ...(url === undefined ? {} : { url }),
+        };
+      } catch (error) {
+        return { ok: false, error: String(error).slice(0, 120) };
+      }
+    },
     groupName: (groupId: string) => groupNames.get(groupId) ?? null,
     reply: async (text: string, groupId?: string) => {
       const where = groupId === undefined ? target : ({ kind: "group" as const, id: groupId });
@@ -263,6 +301,8 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     },
     replyImageTo: async (kind: "private" | "group", id: string, base64: string, name?: string) =>
       sendImageTo(kind, id, base64, name),
+    replyRecordTo: async (kind: "private" | "group", id: string, filePath: string) =>
+      kind === "group" ? client.sendGroupRecord(id, filePath) : client.sendRecord(id, filePath),
     strangerInfo: async (userId: string) => {
       try {
         const info = (await client.call("get_stranger_info", { user_id: Number(userId) })) as {

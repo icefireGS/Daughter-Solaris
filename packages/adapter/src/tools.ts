@@ -292,11 +292,12 @@ async function loadDefineTool(): Promise<DefineTool> {
 }
 
 export interface ToolExtras {
-  /** 往 QQ 发一句话。没有 QQ 通道时不注册这个工具。 */
+  /** 往 QQ 发一句话（voice=true 时合成语音条发出）。没有 QQ 通道时不注册这个工具。 */
   sendQq?: (
     text: string,
     to?: string,
     expectReply?: boolean,
+    voice?: boolean,
   ) => Promise<{ ok: boolean; reason?: string; intercepted?: boolean }>;
   /** 往微信发一句话。没有微信通道时不注册这个工具。 */
   sendWechat?: (
@@ -1522,10 +1523,14 @@ export async function registerHerTools(
       defineTool({
         name: "qq_reply",
         description:
-          "把话发回 QQ。对外说话不要报情绪或身体的数值、小数、刻度名，只说日常感受。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
+          "把话发回 QQ（文字或语音条）。对外说话不要报情绪或身体的数值、小数、刻度名，只说日常感受。想发语音条时传 voice=true。发送前会自动润色成她的口吻；代码、链接等要原样发时加 raw=true。",
         parameters: {
           text: { type: "string", required: true, description: "要发回 QQ 的话" },
           to: { type: "string", required: true, description: "必须写清楚发给谁：群号或 QQ 号" },
+          voice: {
+            type: "boolean",
+            description: "设为 true 时把话用自己的声音合成为 QQ 语音条发出；false 或不写发文字。",
+          },
           expect_reply: {
             type: "boolean",
             description:
@@ -1553,16 +1558,19 @@ export async function registerHerTools(
               .catch(() => null);
           }
           const final = rewrite?.final.trim() ?? text;
+          const voice = args.voice === true;
           const result = await sendQq(
             final === "" ? text : final,
             to === "" ? undefined : to,
             args.expect_reply === true,
+            voice,
           );
           if (result.intercepted === true) {
             return { text: result.reason ?? "发出前对方刚又发来新消息，刚才那条还没发出去。" };
           }
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", {
             chars: final.length,
+            voice,
             reason: result.reason ?? "",
           });
           if (!result.ok) {
@@ -1570,14 +1578,15 @@ export async function registerHerTools(
           }
           // 没润色就不回显全文，省上下文；只报告投递结果
           if (rewrite === null || rewrite.attempted !== true) {
-            return { text: "发出去了。" };
+            return { text: voice ? "语音条发出去了。" : "发出去了。" };
           }
+          const prefix = voice ? "语音条发出去" : "发出去";
           const label =
             rewrite.rewritten === true
-              ? "发出去（润色后）"
+              ? prefix + "（润色后）"
               : rewrite.reason !== undefined && rewrite.reason !== "unchanged"
-                ? "发出去（原稿，润色失败）"
-                : "发出去（原稿）";
+                ? prefix + "（原稿，润色失败）"
+                : prefix + "（原稿）";
           return { text: label + "：\n" + (final === "" ? text : final) };
         },
       }),

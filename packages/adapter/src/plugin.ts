@@ -7706,6 +7706,63 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         const groups = allowedGroups;
         const groupOpen = qqConfig.allowAllGroups === true;
+        const groupAllowed =
+          message.kind !== "group" || groupOpen || (groups.length > 0 && groups.includes(message.groupId ?? ""));
+        // QQ 语音条自动转文字（仅对私聊和白名单群调用本地 voice-sidecar SenseVoiceSmall ~50ms）
+        if (groupAllowed && (message.records ?? 0) > 0 && bridge !== null) {
+          const recordFile = message.recordFiles?.[0] ?? message.recordSources?.[0] ?? "";
+          if (recordFile !== "") {
+            try {
+              const rec = await bridge.getRecord(recordFile, "wav");
+              const payload =
+                rec.ok && rec.path
+                  ? { path: rec.path }
+                  : rec.ok && rec.base64
+                    ? { base64: rec.base64, ext: "wav" }
+                    : existsSync(recordFile)
+                      ? { path: recordFile }
+                      : null;
+              if (payload !== null) {
+                const resp = await fetch("http://127.0.0.1:7790/api/transcribe", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify(payload),
+                  signal: AbortSignal.timeout(10_000),
+                });
+                if (resp.ok) {
+                  const data = (await resp.json()) as { ok?: boolean; text?: string; asrMs?: number; error?: string };
+                  const spoken = String(data.text ?? "").trim();
+                  if (data.ok && spoken !== "") {
+                    message.text = message.text.includes("[语音]")
+                      ? message.text.replace("[语音]", `[语音：${spoken}]`)
+                      : `${message.text} [语音：${spoken}]`.trim();
+                    appendLog(homeDir, "host.ndjson", {
+                      ts: new Date().toISOString(),
+                      event: "qq-record-transcribed",
+                      thread: threadKey,
+                      asrMs: data.asrMs ?? null,
+                      chars: spoken.length,
+                    });
+                  } else {
+                    appendLog(homeDir, "host.ndjson", {
+                      ts: new Date().toISOString(),
+                      event: "qq-record-transcribe-failed",
+                      thread: threadKey,
+                      error: String(data.error ?? "empty").slice(0, 120),
+                    });
+                  }
+                }
+              }
+            } catch (error) {
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "qq-record-transcribe-failed",
+                thread: threadKey,
+                error: String(error).slice(0, 120),
+              });
+            }
+          }
+        }
         if (message.kind === "group") {
           const groupId = message.groupId ?? "";
           if (!groupOpen && (groups.length === 0 || !groups.includes(groupId))) {
@@ -8279,7 +8336,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null
         ? {}
         : {
-            sendQq: async (text: string, to?: string, expectReply = false) => {
+            sendQq: async (text: string, to?: string, expectReply = false, voice = false) => {
               if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
               // 等不等回音由她自己判断：expect_reply=true 才挂等待，
               // false/不写就是话题说完了，顺便把她之前的等待清掉。
@@ -8295,6 +8352,41 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   await clearPendingForPerson(nodeFileSystem, homeDir, person).catch(() => undefined);
                 }
               };
+              const sendAsVoice = async (
+                kind: "private" | "group",
+                id: string,
+              ): Promise<{ ok: boolean; reason?: string }> => {
+                let emotion: Record<string, number> | undefined;
+                try {
+                  emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
+                } catch {
+                  emotion = undefined;
+                }
+                let wavBuf: Buffer;
+                try {
+                  const resp = await fetch("http://127.0.0.1:7790/api/speak-wav", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ text, ...(emotion === undefined ? {} : { emotion }) }),
+                    signal: AbortSignal.timeout(25_000),
+                  });
+                  if (!resp.ok) {
+                    return { ok: false, reason: `本地语音合成失败（HTTP ${resp.status}）` };
+                  }
+                  wavBuf = Buffer.from(await resp.arrayBuffer());
+                } catch {
+                  return { ok: false, reason: "本地语音服务（127.0.0.1:7790）没连上，语音条没发出去" };
+                }
+                const tmpDir = joinPath(homeDir, "tmp");
+                await mkdir(tmpDir, { recursive: true }).catch(() => undefined);
+                const wavPath = joinPath(tmpDir, `qq-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.wav`);
+                await writeFile(wavPath, wavBuf);
+                const cleanTimer = setTimeout(() => {
+                  void unlink(wavPath).catch(() => undefined);
+                }, 60_000);
+                cleanTimer.unref?.();
+                return await bridgeRef.replyRecordTo(kind, id, wavPath);
+              };
               const targetId = (to ?? "").trim();
               if (targetId === "") {
                 const lastTarget = bridgeRef.lastTarget();
@@ -8303,7 +8395,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
                 }
                 rememberTurn("assistant", text);
-                const result = await bridgeRef.reply(text);
+                const result =
+                  voice && lastTarget !== null
+                    ? await sendAsVoice(lastTarget.kind, lastTarget.id)
+                    : await bridgeRef.reply(text);
                 if (result.ok && lastTarget?.kind === "private") {
                   await settleWait(lastTarget.id);
                 } else if (result.ok && lastTarget?.kind === "group") {
@@ -8323,8 +8418,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 event: "qq-explicit-target",
                 kind,
                 id: targetId,
+                ...(voice ? { voice: true } : {}),
               });
-              const result = await bridgeRef.replyTo(kind, targetId, text);
+              const result = voice ? await sendAsVoice(kind, targetId) : await bridgeRef.replyTo(kind, targetId, text);
               if (result.ok && kind === "private") {
                 await settleWait(targetId);
               } else if (result.ok && kind === "group") {

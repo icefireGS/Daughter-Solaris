@@ -57,6 +57,12 @@ export interface InboundMessage {
   imageSources: string[];
   /** NapCat 的图片文件名，用来走 get_image 取回本地图。 */
   imageFiles: string[];
+  /** 有几条语音（OneBot record 段）。 */
+  records: number;
+  /** 语音来源（file:// 或 http(s):// 或文件名）。 */
+  recordSources: string[];
+  /** NapCat 的语音文件名，用来走 get_record 取回本地音频。 */
+  recordFiles: string[];
 }
 
 const PLACEHOLDER: Record<string, string> = {
@@ -508,6 +514,19 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     .map((segment) => segment.data?.["file"])
     .filter((value): value is string => typeof value === "string" && value !== "");
 
+  const recordSegments = Array.isArray(event.message)
+    ? event.message.filter((segment) => segment.type === "record")
+    : [];
+  const records = Array.isArray(event.message)
+    ? recordSegments.length
+    : (event.raw_message ?? "").includes("[CQ:record") ? 1 : 0;
+  const recordSources = recordSegments
+    .map((segment) => segment.data?.["url"] ?? segment.data?.["path"] ?? segment.data?.["file"])
+    .filter((value): value is string => typeof value === "string" && value !== "");
+  const recordFiles = recordSegments
+    .map((segment) => segment.data?.["file"])
+    .filter((value): value is string => typeof value === "string" && value !== "");
+
   const parsed = Array.isArray(event.message)
     ? segmentsToText(event.message, ownId)
     : stripCqCodes(event.raw_message ?? (typeof event.message === "string" ? event.message : ""), ownId);
@@ -530,6 +549,9 @@ export function parseInbound(event: OneBotEvent, selfId: string): InboundMessage
     images,
     imageSources,
     imageFiles,
+    records,
+    recordSources,
+    recordFiles,
   };
 }
 
