@@ -398,14 +398,34 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
             if win_w < 400 or win_h < 300:
                 return {"ok": False, "outcome": "failed", "error": f"桌面 QQ 窗口尺寸异常 ({win_w}x{win_h})"}
 
-            # 1) Switch to the target conversation first via the left-top "Q 搜索" box
+            # 1) Switch to the target conversation first via the left-top "Q 搜索" box.
+            #    Capture the left contact list area BEFORE searching so we can verify
+            #    the search dropdown actually opened (never dial the wrong chat!).
+            list_bbox = (
+                rect.left + int(win_w * 0.06),
+                rect.top + int(win_h * 0.14),
+                rect.left + int(win_w * 0.30),
+                rect.top + int(win_h * 0.36),
+            )
+            before_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
+
             search_x = rect.left + int(win_w * 0.16)
             search_y = rect.top + int(win_h * 0.095)
             _click_screen_xy(search_x, search_y)
-            time.sleep(0.25)
-            subprocess.run(["clip"], input=query.encode("utf-16le"), check=False)
-            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.75)
-            auto.SendKeys("{Enter}", waitTime=0.65)
+            time.sleep(0.30)
+            auto.SetClipboardText(query)
+            time.sleep(0.08)
+            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.90)
+
+            after_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
+            search_diff = float(np.mean(np.abs(after_search - before_search) > 15.0))
+            print(f"[QQ-Bridge] dial search target={query!r} dropdown_diff={search_diff:.3f}", flush=True)
+            if search_diff < 0.02:
+                return {"ok": False, "outcome": "failed", "error": "搜索框未展开结果，已取消拨号以避免误拨"}
+
+            # Select the first matched contact row in NTQQ's search dropdown and open chat
+            auto.SendKeys("{Down}", waitTime=0.25)
+            auto.SendKeys("{Enter}", waitTime=0.70)
 
             # 2) Find and click "语音通话" phone icon in the chat header right toolbar
             clicked_phone = False
