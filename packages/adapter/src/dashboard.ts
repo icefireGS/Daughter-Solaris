@@ -54,6 +54,7 @@ export interface DashboardOptions {
     action: "start" | "end",
     summary?: string,
     durationSec?: number,
+    endedBy?: "user" | "solaris",
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number> }>;
 }
 
@@ -1700,11 +1701,12 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       req.on("end", () => {
         void (async () => {
           try {
-            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown; durationSec?: unknown });
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown; durationSec?: unknown; endedBy?: unknown });
             const action = parsed.action === "end" ? "end" : "start";
             const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2000) : "";
             const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : undefined;
-            const result = (await options.voiceSession?.(action, summary, durationSec)) ?? { ok: true };
+            const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
+            const result = (await options.voiceSession?.(action, summary, durationSec, endedBy)) ?? { ok: true };
             res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
             res.end(JSON.stringify(result));
           } catch (error) {

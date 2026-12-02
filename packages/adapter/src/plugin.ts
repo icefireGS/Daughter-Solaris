@@ -9508,7 +9508,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           message: starved ? `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。` : `${stateLabel}。`,
         };
       },
-      voiceSession: async (action: "start" | "end", summary?: string, durationSec?: number) => {
+      voiceSession: async (
+        action: "start" | "end",
+        summary?: string,
+        durationSec?: number,
+        endedBy: "user" | "solaris" = "user",
+      ) => {
         voiceCallActive = action === "start";
         if (action === "start") {
           resetBoredomIdle();
@@ -9566,10 +9571,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             ? `${Math.max(1, durationSec ?? 1)} 秒`
             : `${Math.round(durationSec / 60)} 分钟`;
         const target = herAgent();
+        const endText =
+          endedBy === "solaris"
+            ? `（我挂断了实时语音通话，通话时长约 ${durLabel}。）`
+            : `（实时语音通话已挂断，通话时长约 ${durLabel}。）`;
         target?.followup({
           id: "voice-end-" + Date.now().toString(36),
           role: "user",
-          content: [{ type: "text", text: `（实时语音通话已挂断，通话时长约 ${durLabel}。）` }],
+          content: [{ type: "text", text: endText }],
           source: { kind: "user" },
         });
         // 挂断实时语音通话后，把通话期间暂存的 QQ/微信消息补投出去
@@ -9578,6 +9587,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "voice-call-end",
+          endedBy,
           ...(durationSec === undefined ? {} : { durationSec }),
           ...(summary ? { summaryChars: summary.length } : {}),
         });
@@ -9609,7 +9619,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const totalLabel = totalSec < 60 ? `${totalSec} 秒` : `${Math.floor(totalSec / 60)} 分 ${totalSec % 60} 秒`;
           prompt =
             `（实时语音通话心跳：通话已进行 ${totalLabel}，距离上一句已安静约 ${silentSec} 秒。）\n` +
-            "（要开口就输出口语短句；不出声就只回复 [沉默]，不用 markdown 或代码块，不需要调用 qq_reply。）";
+            "（要开口就输出口语短句；不出声就只回复 [沉默]；要挂断通话就在回复末尾加上 [挂断]，不用 markdown 或代码块，不需要调用 qq_reply。）";
         } else {
           void appraiseContext({
             channel,

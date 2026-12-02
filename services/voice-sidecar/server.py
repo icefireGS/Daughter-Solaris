@@ -197,11 +197,14 @@ async def notify_brain_session(
     action: str,
     summary: str = "",
     duration_sec: Optional[int] = None,
+    ended_by: str = "user",
 ) -> tuple[str, Optional[dict[str, Any]]]:
     try:
         payload: dict[str, Any] = {"action": action, "summary": summary}
         if duration_sec is not None:
             payload["durationSec"] = duration_sec
+        if action == "end":
+            payload["endedBy"] = ended_by
         timeout = 30.0 if action == "start" else 5.0
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             resp = await client.post(
@@ -367,19 +370,13 @@ async def ws_call(ws: WebSocket) -> None:
             pass
 
     async def handle_call_heartbeat(silent_sec: int, total_sec: int) -> None:
-        nonlocal current_cancel, last_activity_at
+        nonlocal current_cancel
         current_cancel = threading.Event()
         cancel_ev = current_cancel
         t0 = time.perf_counter()
         reply_text, emotion = await ask_brain(f"__call_heartbeat__:{silent_sec}:{total_sec}", mode="call")
         brain_ms = (time.perf_counter() - t0) * 1000.0
-        cleaned = re.sub(r"[\s\[\]【】()（）.。…]+", "", reply_text)
-        if not cleaned or cleaned == "沉默":
-            if emotion is not None:
-                await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
-            last_activity_at = time.monotonic()
-            return
-        await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
+        await deliver_reply_with_controls(reply_text, emotion, 0.0, brain_ms, cancel_ev)
 
     async def greet_on_call_start() -> None:
         nonlocal current_cancel, last_activity_at
@@ -404,7 +401,7 @@ async def ws_call(ws: WebSocket) -> None:
             reply_task = asyncio.create_task(greet_on_call_start())
             silence_task = asyncio.create_task(silence_watcher())
 
-    async def leave_live_call() -> None:
+    async def leave_live_call(ended_by: str = "user") -> None:
         nonlocal in_live_call, silence_task
         global active_calls
         if silence_task is not None and not silence_task.done():
@@ -419,7 +416,28 @@ async def ws_call(ws: WebSocket) -> None:
             active_calls = max(0, active_calls - 1)
             dur = int(max(1, time.monotonic() - call_started_at)) if call_started_at > 0 else 1
             summary = "\n".join(transcript_log[-12:])
-            await notify_brain_session("end", summary, duration_sec=dur)
+            await notify_brain_session("end", summary, duration_sec=dur, ended_by=ended_by)
+
+    async def deliver_reply_with_controls(
+        reply_text: str,
+        emotion: Optional[dict[str, Any]],
+        asr_ms: float,
+        brain_ms: float,
+        cancel_ev: threading.Event,
+    ) -> None:
+        nonlocal last_activity_at
+        wants_hangup = bool(re.search(r"[\[【]\s*挂断\s*[\]】]", reply_text))
+        spoken = re.sub(r"[\[【]\s*挂断\s*[\]】]", "", reply_text).strip()
+        cleaned = re.sub(r"[\s\[\]【】()（）.。…]+", "", spoken)
+        if cleaned and cleaned != "沉默":
+            await speak_reply(spoken, emotion, asr_ms, brain_ms, cancel_ev)
+        else:
+            if emotion is not None:
+                await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
+            last_activity_at = time.monotonic()
+        if wants_hangup and in_live_call and not cancel_ev.is_set():
+            await send_json_safe({"type": "hangup", "by": "solaris", "ts": time.time()})
+            await leave_live_call(ended_by="solaris")
 
     async def cancel_current_reply() -> None:
         nonlocal reply_task, speaking
@@ -455,7 +473,7 @@ async def ws_call(ws: WebSocket) -> None:
         t_brain = time.perf_counter()
         reply_text, emotion = await ask_brain(user_text, mode=mode)
         brain_ms = (time.perf_counter() - t_brain) * 1000.0
-        await speak_reply(reply_text, emotion, asr_ms, brain_ms, cancel_ev)
+        await deliver_reply_with_controls(reply_text, emotion, asr_ms, brain_ms, cancel_ev)
 
     await send_json_safe({
         "type": "ready",

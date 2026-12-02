@@ -226,6 +226,12 @@ export const VOICE_PAGE = `<!doctype html>
           setState(msg.state);
         } else if (msg.type === "interrupt") {
           flushPlayback();
+        } else if (msg.type === "hangup") {
+          const waitMs = audioCtx ? Math.max(200, Math.round((nextPlayTime - audioCtx.currentTime) * 1000) + 250) : 200;
+          setTimeout(() => {
+            stopCall();
+            metricsText.textContent = "她主动挂断了通话";
+          }, waitMs);
         } else if (msg.type === "rms") {
           const pct = Math.min(100, Math.round((msg.value || 0) * 320));
           rmsBar.style.width = pct + "%";
