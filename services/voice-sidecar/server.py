@@ -44,12 +44,12 @@ VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
 USE_FP16 = os.environ.get("SOLARIS_TTS_FP16", "1") != "0"
 
 
-def _brain_params() -> dict[str, str]:
+def _brain_headers() -> dict[str, str]:
     tok_file = DAUGHTER_HOME / "memory" / ".dashboard-token"
     try:
         tok = tok_file.read_text(encoding="utf-8").strip()
         if tok:
-            return {"token": tok}
+            return {"Cookie": f"solaris_dash={tok}"}
     except Exception:
         pass
     return {}
@@ -190,10 +190,10 @@ async def speak_once(req: SpeakRequest) -> Response:
 
 async def notify_brain_session(action: str, summary: str = "") -> None:
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
             await client.post(
                 f"{BRAIN_URL}/api/voice/session",
-                params=_brain_params(),
+                headers=_brain_headers(),
                 json={"action": action, "summary": summary},
             )
     except Exception:
@@ -203,18 +203,18 @@ async def notify_brain_session(action: str, summary: str = "") -> None:
 async def ask_brain(user_text: str) -> tuple[str, Optional[dict[str, Any]]]:
     """Send user utterance to Solaris DSH plugin and return (reply_text, emotion_snapshot)."""
     try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        async with httpx.AsyncClient(timeout=45.0, trust_env=False) as client:
             resp = await client.post(
                 f"{BRAIN_URL}/api/voice/turn",
-                params=_brain_params(),
+                headers=_brain_headers(),
                 json={"text": user_text, "speaker": "爸"},
             )
             if resp.status_code == 200:
                 data = resp.json()
                 return str(data.get("reply", "")).strip(), data.get("emotion")
+            return f"（主会话返回 HTTP {resp.status_code}）", None
     except Exception as exc:
         return f"（主会话暂时没连上：{str(exc)[:40]}）", None
-    return "", None
 
 
 @app.websocket("/ws/events")
