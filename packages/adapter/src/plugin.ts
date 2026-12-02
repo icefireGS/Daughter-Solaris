@@ -458,6 +458,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let herTurnActive = false;
   let herReplyInTurn = false;
   let activeInboundThread: string | null = null;
+  let voiceCallActive = false;
+  interface PendingVoiceTurn {
+    chunks: string[];
+    resolve: (reply: string) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }
+  let pendingVoiceTurn: PendingVoiceTurn | null = null;
 
   // 所有工具（插件工具 + DSH 自带工具）都从会话事件里扣体力。
   // 只认她自己的会话，别把根 agent 的 read/grep 也算到她头上。
@@ -487,6 +494,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (record.type === "turn/end") {
         herTurnActive = false;
         herReplyInTurn = false;
+        if (pendingVoiceTurn !== null) {
+          const pending = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(pending.timer);
+          pending.resolve(pending.chunks.join("\n").trim());
+        }
         return;
       }
       if (record.type === "tool/call") {
@@ -505,6 +518,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       if (record.type === "assistant/message") {
         noteActivityText(data);
+        if (pendingVoiceTurn !== null) {
+          const text = extractAssistantText(data).trim();
+          if (text !== "") pendingVoiceTurn.chunks.push(text);
+        }
       }
     });
   }
@@ -9121,6 +9138,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         },
         shouldWake: async () => {
           if (config.forceWake === true) return true;
+          if (voiceCallActive) return false;
           if (isFixedSleep()) return false;
           if (await isCustomEventRunning()) return false;
           if (await allowanceDepleted()) return false;
@@ -9447,6 +9465,69 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ok: true,
           message: starved ? `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。` : `${stateLabel}。`,
         };
+      },
+      voiceSession: async (action: "start" | "end", summary?: string) => {
+        voiceCallActive = action === "start";
+        if (action === "start") {
+          resetBoredomIdle();
+        } else if (pendingVoiceTurn !== null) {
+          const pending = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(pending.timer);
+          pending.resolve("");
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: action === "start" ? "voice-call-start" : "voice-call-end",
+          ...(summary ? { summaryChars: summary.length } : {}),
+        });
+        return { ok: true };
+      },
+      voiceTurn: async (text: string, speaker = "爸") => {
+        const target = herAgent() ?? (await resumeHer(true));
+        if (target === undefined) {
+          return { ok: false, error: "她的 DSH 会话暂时不可用" };
+        }
+        if (pendingVoiceTurn !== null) {
+          const prev = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(prev.timer);
+          prev.resolve("");
+        }
+        resetBoredomIdle();
+        const prompt =
+          `（实时语音通话中，${speaker}说：${text}）\n` +
+          "（语音通话里直接输出要说出口的口语短句，不用 markdown 或代码块，不要报情绪或身体数值，不需要调用 qq_reply。）";
+        const replyPromise = new Promise<string>((resolve) => {
+          const timer = setTimeout(() => {
+            if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
+              const chunks = pendingVoiceTurn.chunks;
+              pendingVoiceTurn = null;
+              resolve(chunks.join("\n").trim());
+            }
+          }, 35_000);
+          timer.unref?.();
+          pendingVoiceTurn = { chunks: [], resolve, timer };
+        });
+        const msg = {
+          id: "voice-" + Date.now().toString(36),
+          role: "user" as const,
+          content: [{ type: "text", text: prompt }],
+          source: { kind: "user" as const },
+        };
+        if (herTurnActive && target.steer !== undefined) {
+          target.steer(msg);
+        } else {
+          target.followup(msg);
+        }
+        const reply = await replyPromise;
+        let emotion: Record<string, number> | undefined;
+        try {
+          emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
+        } catch {
+          emotion = undefined;
+        }
+        return { ok: true, reply, ...(emotion === undefined ? {} : { emotion }) };
       },
       prompt: () => ({
         persona: personaCache ?? "",

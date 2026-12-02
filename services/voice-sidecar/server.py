@@ -1,0 +1,406 @@
+"""
+Standalone Real-Time Voice Sidecar for Daughter-Solaris.
+
+Decoupled layers:
+  1. Audio I/O: WebSocket `/ws/call` (16kHz PCM16 in -> 24kHz PCM16 out).
+     Today driven by browser `/voice` (with hardware AEC); later pluggable
+     into QQ desktop audio via VB-Cable with zero changes here.
+  2. Speech Engine: Local Silero-VAD + SenseVoiceSmall ASR (~40-80ms) +
+     Resident GPU Feiyu CosyVoice3 streaming TTS (default style: `cute`).
+  3. Event Bus: WebSocket `/ws/events` broadcasts `state`, `rms`, `transcript`,
+     `style`, and `emotion` in real time for the future Live2D layer.
+  4. Brain Bridge: Calls DSH plugin `POST http://127.0.0.1:7788/api/voice/turn`
+     (falls back to echo if standalone/offline).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any, Optional, Set
+
+import httpx
+import numpy as np
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from asr_vad import LocalVoiceRecognizer, SAMPLE_RATE, compute_rms, pcm16_to_float32
+from tts_feiyu import FeiyuCosyVoice3Engine
+
+ROOT = Path(__file__).resolve().parent
+MODELS_DIR = ROOT / "models"
+VENDOR_DIR = ROOT / "vendor"
+
+DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "cute")
+BRAIN_URL = os.environ.get("SOLARIS_BRAIN_URL", "http://127.0.0.1:7788")
+VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
+USE_FP16 = os.environ.get("SOLARIS_TTS_FP16", "1") != "0"
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;\n])\s*")
+
+app = FastAPI(title="Solaris Real-Time Voice Sidecar", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class EventHub:
+    """Broadcasts structured real-time voice/lip-sync events to Live2D & UI subscribers."""
+
+    def __init__(self) -> None:
+        self._clients: Set[WebSocket] = set()
+        self.state: str = "idle"
+
+    async def register(self, ws: WebSocket) -> None:
+        await ws.accept()
+        self._clients.add(ws)
+        await ws.send_json({"type": "state", "state": self.state, "ts": time.time()})
+
+    def unregister(self, ws: WebSocket) -> None:
+        self._clients.discard(ws)
+
+    async def emit(self, payload: dict[str, Any]) -> None:
+        if payload.get("type") == "state":
+            self.state = str(payload.get("state", "idle"))
+        dead = []
+        for ws in list(self._clients):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self._clients.discard(ws)
+
+
+hub = EventHub()
+asr_engine: Optional[LocalVoiceRecognizer] = None
+tts_engine: Optional[FeiyuCosyVoice3Engine] = None
+active_calls: int = 0
+
+
+def split_sentences(text: str) -> list[str]:
+    clean = re.sub(r"```[\s\S]*?```", "", text)
+    clean = re.sub(r"[`*_#>~]", "", clean).strip()
+    if not clean:
+        return []
+    parts = [p.strip() for p in _SENTENCE_SPLIT_RE.split(clean) if p.strip()]
+    # Merge tiny fragments (<4 chars) into previous sentence for natural prosody
+    merged: list[str] = []
+    for part in parts:
+        if merged and len(part) < 4:
+            merged[-1] = merged[-1] + part
+        else:
+            merged.append(part)
+    return merged
+
+
+def init_engines() -> None:
+    global asr_engine, tts_engine
+    if asr_engine is None:
+        asr_engine = LocalVoiceRecognizer(
+            vad_model=MODELS_DIR / "silero_vad.onnx",
+            sensevoice_dir=MODELS_DIR / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+        )
+    if tts_engine is None:
+        tts_engine = FeiyuCosyVoice3Engine(
+            cosyvoice_repo=VENDOR_DIR / "CosyVoice",
+            feiyu_package=MODELS_DIR / "FeiyuVoice-CosyVoice3",
+            default_style=DEFAULT_STYLE,
+            fp16=USE_FP16,
+        )
+
+
+@app.on_event("startup")
+async def on_startup() -> None:
+    await asyncio.to_thread(init_engines)
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": asr_engine is not None and tts_engine is not None,
+        "style": tts_engine.current_style if tts_engine else DEFAULT_STYLE,
+        "styles": list(tts_engine.styles.keys()) if tts_engine else [],
+        "sampleRate": tts_engine.sample_rate if tts_engine else 24_000,
+        "state": hub.state,
+        "activeCalls": active_calls,
+        "brainUrl": BRAIN_URL,
+    }
+
+
+class StyleRequest(BaseModel):
+    style: str
+
+
+@app.post("/api/style")
+async def set_style(req: StyleRequest) -> dict[str, Any]:
+    if tts_engine is None:
+        raise HTTPException(status_code=503, detail="TTS engine not loaded")
+    try:
+        current = await asyncio.to_thread(tts_engine.set_style, req.style)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    await hub.emit({"type": "style", "style": current, "ts": time.time()})
+    return {"ok": True, "style": current}
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    style: Optional[str] = None
+
+
+@app.post("/api/speak")
+async def speak_once(req: SpeakRequest) -> Response:
+    if tts_engine is None:
+        raise HTTPException(status_code=503, detail="TTS engine not loaded")
+
+    def _run() -> bytes:
+        chunks = [c.pcm16 for c in tts_engine.stream_synthesize(req.text, style=req.style)]
+        return b"".join(chunks)
+
+    pcm = await asyncio.to_thread(_run)
+    return Response(
+        content=pcm,
+        media_type="audio/L16",
+        headers={"X-Sample-Rate": str(tts_engine.sample_rate)},
+    )
+
+
+async def notify_brain_session(action: str, summary: str = "") -> None:
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.post(
+                f"{BRAIN_URL}/api/voice/session",
+                json={"action": action, "summary": summary},
+            )
+    except Exception:
+        pass
+
+
+async def ask_brain(user_text: str) -> tuple[str, Optional[dict[str, Any]]]:
+    """Send user utterance to Solaris DSH plugin and return (reply_text, emotion_snapshot)."""
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(
+                f"{BRAIN_URL}/api/voice/turn",
+                json={"text": user_text, "speaker": "爸"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return str(data.get("reply", "")).strip(), data.get("emotion")
+    except Exception as exc:
+        return f"（主会话暂时没连上：{str(exc)[:40]}）", None
+    return "", None
+
+
+@app.websocket("/ws/events")
+async def ws_events(ws: WebSocket) -> None:
+    """Dedicated real-time event stream for Live2D and external observers."""
+    await hub.register(ws)
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        hub.unregister(ws)
+
+
+@app.websocket("/ws/call")
+async def ws_call(ws: WebSocket) -> None:
+    """
+    Bidirectional real-time voice call WebSocket.
+    Client -> Server:
+      - binary: 16kHz mono Int16 PCM frames
+      - json: {"type": "interrupt"} | {"type": "style", "style": "cute"|"gentle"} | {"type": "text", "text": "..."}
+    Server -> Client:
+      - binary: 24kHz mono Int16 PCM TTS chunks
+      - json: {"type": "state"|"transcript"|"rms"|"interrupt"|"metrics"|"style"|"emotion", ...}
+    """
+    global active_calls
+    if asr_engine is None or tts_engine is None:
+        await ws.close(code=1013, reason="Engines still loading")
+        return
+
+    await ws.accept()
+    active_calls += 1
+    await notify_brain_session("start")
+
+    vad = asr_engine.create_vad()
+    current_cancel = threading.Event()
+    reply_task: Optional[asyncio.Task[None]] = None
+    transcript_log: list[str] = []
+    speaking = False
+
+    async def send_json_safe(payload: dict[str, Any]) -> None:
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            pass
+        await hub.emit(payload)
+
+    async def cancel_current_reply() -> None:
+        nonlocal reply_task, speaking
+        current_cancel.set()
+        if reply_task is not None and not reply_task.done():
+            reply_task.cancel()
+            try:
+                await reply_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        reply_task = None
+        speaking = False
+        await send_json_safe({"type": "interrupt", "ts": time.time()})
+
+    async def handle_utterance(user_text: str, asr_ms: float) -> None:
+        nonlocal current_cancel, speaking
+        await cancel_current_reply()
+        current_cancel = threading.Event()
+        cancel_ev = current_cancel
+
+        transcript_log.append(f"爸：{user_text}")
+        await send_json_safe({
+            "type": "transcript",
+            "role": "user",
+            "text": user_text,
+            "asrMs": round(asr_ms, 1),
+            "ts": time.time(),
+        })
+        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
+
+        t_brain = time.perf_counter()
+        reply_text, emotion = await ask_brain(user_text)
+        brain_ms = (time.perf_counter() - t_brain) * 1000.0
+        if cancel_ev.is_set() or not reply_text:
+            await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+            return
+
+        transcript_log.append(f"索拉里斯：{reply_text}")
+        if emotion is not None:
+            await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
+        await send_json_safe({
+            "type": "transcript",
+            "role": "assistant",
+            "text": reply_text,
+            "brainMs": round(brain_ms, 1),
+            "ts": time.time(),
+        })
+
+        sentences = split_sentences(reply_text)
+        if not sentences:
+            await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+            return
+
+        speaking = True
+        await send_json_safe({"type": "state", "state": "speaking", "ts": time.time()})
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[Optional[Any]] = asyncio.Queue()
+
+        def _tts_worker() -> None:
+            try:
+                for sent in sentences:
+                    if cancel_ev.is_set():
+                        break
+                    for chunk in tts_engine.stream_synthesize(sent, cancel_event=cancel_ev):
+                        if cancel_ev.is_set():
+                            break
+                        loop.call_soon_threadsafe(queue.put_nowait, chunk)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        worker_fut = loop.run_in_executor(None, _tts_worker)
+        first_chunk_reported = False
+        try:
+            while True:
+                chunk = await queue.get()
+                if chunk is None or cancel_ev.is_set():
+                    break
+                if not first_chunk_reported and chunk.first_chunk_ms is not None:
+                    first_chunk_reported = True
+                    await send_json_safe({
+                        "type": "metrics",
+                        "asrMs": round(asr_ms, 1),
+                        "brainMs": round(brain_ms, 1),
+                        "ttsFirstChunkMs": round(chunk.first_chunk_ms, 1),
+                        "ts": time.time(),
+                    })
+                await send_json_safe({"type": "rms", "value": round(chunk.rms, 4), "ts": time.time()})
+                await ws.send_bytes(chunk.pcm16)
+        finally:
+            await worker_fut
+            speaking = False
+            await send_json_safe({"type": "rms", "value": 0.0, "ts": time.time()})
+            if not cancel_ev.is_set():
+                await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+
+    await send_json_safe({
+        "type": "ready",
+        "sampleRateIn": SAMPLE_RATE,
+        "sampleRateOut": tts_engine.sample_rate,
+        "style": tts_engine.current_style,
+        "ts": time.time(),
+    })
+    await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            if msg.get("bytes") is not None:
+                samples = pcm16_to_float32(msg["bytes"])
+                if samples.size == 0:
+                    continue
+                vad.accept_waveform(samples)
+                # Barge-in: if user starts speaking loudly while Solaris is talking
+                if speaking and vad.is_speech_detected() and compute_rms(samples) > 0.03:
+                    await cancel_current_reply()
+                while not vad.empty():
+                    seg = vad.front
+                    vad.pop()
+                    seg_samples = np.asarray(seg.samples, dtype=np.float32)
+                    if seg_samples.size < int(SAMPLE_RATE * 0.25):
+                        continue
+                    text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
+                    if text:
+                        reply_task = asyncio.create_task(handle_utterance(text, asr_ms))
+            elif msg.get("text") is not None:
+                try:
+                    data = json.loads(msg["text"])
+                except Exception:
+                    continue
+                mtype = data.get("type")
+                if mtype == "interrupt":
+                    await cancel_current_reply()
+                    await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+                elif mtype == "style" and isinstance(data.get("style"), str):
+                    try:
+                        st = await asyncio.to_thread(tts_engine.set_style, data["style"])
+                        await send_json_safe({"type": "style", "style": st, "ts": time.time()})
+                    except ValueError as e:
+                        await send_json_safe({"type": "error", "message": str(e), "ts": time.time()})
+                elif mtype == "text" and isinstance(data.get("text"), str) and data["text"].strip():
+                    reply_task = asyncio.create_task(handle_utterance(data["text"].strip(), 0.0))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await cancel_current_reply()
+        active_calls = max(0, active_calls - 1)
+        summary = "\n".join(transcript_log[-12:])
+        await notify_brain_session("end", summary)
+        await hub.emit({"type": "state", "state": "idle", "ts": time.time()})
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=VOICE_PORT, log_level="info")

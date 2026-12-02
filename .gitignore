@@ -51,3 +51,9 @@ standalone.json
 # 训练语料（CLANNAD 剧本，仅本地个人使用，不进仓库）
 training/
 *.rar
+
+# 本地实时语音 Sidecar 的运行环境、模型权重与第三方克隆
+services/voice-sidecar/.venv/
+services/voice-sidecar/models/
+services/voice-sidecar/vendor/
+services/voice-sidecar/.runtime/

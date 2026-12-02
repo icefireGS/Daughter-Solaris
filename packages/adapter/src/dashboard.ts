@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { VOICE_PAGE } from "./voice-page.js";
 
 /**
  * 她的实时状态页。
@@ -42,6 +43,13 @@ export interface DashboardOptions {
   prompt?: () => { persona: string; state: string };
   /** 强行唤醒她（除晕厥外均可唤醒）。 */
   forceWake?: (note?: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
+  /** 本地实时语音通话：把识别出的语音送进主会话并等待回复。 */
+  voiceTurn?: (
+    text: string,
+    speaker?: string,
+  ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number>; error?: string }>;
+  /** 本地实时语音通话：通知通话开始/结束。 */
+  voiceSession?: (action: "start" | "end", summary?: string) => Promise<{ ok: boolean }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -1629,6 +1637,70 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     if (url.pathname === "/tools") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(TOOLS_PAGE);
+      return;
+    }
+    if (url.pathname === "/voice") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(VOICE_PAGE);
+      return;
+    }
+    if (url.pathname === "/api/voice/turn" && req.method === "POST") {
+      if (options.voiceTurn === undefined) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "当前宿主未启用实时语音桥接" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 20_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = JSON.parse(body) as { text?: unknown; speaker?: unknown };
+            const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+            const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "爸";
+            if (text === "") {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "text 不能为空" }));
+              return;
+            }
+            const result = await options.voiceTurn!(text, speaker);
+            res.writeHead(result.ok ? 200 : 503, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store",
+            });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/session" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 20_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown });
+            const action = parsed.action === "end" ? "end" : "start";
+            const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2000) : "";
+            const result = (await options.voiceSession?.(action, summary)) ?? { ok: true };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
       return;
     }
     if (url.pathname === "/api/tools") {

@@ -1,0 +1,293 @@
+/**
+ * 本地实时语音通话页（挂在 http://127.0.0.1:7788/voice）。
+ * 直连本地 voice-sidecar (ws://127.0.0.1:7790/ws/call)，自带浏览器硬件回声消除 (AEC)。
+ */
+export const VOICE_PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>索拉里斯 · 实时语音通话</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f1219; --card: #171c28; --border: #273046; --text: #e8eefc; --muted: #8b97b3; --accent: #5b8cff; --ok: #34d399; --warn: #fbbf24; --danger: #f87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 16px; }
+  .wrap { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; }
+  .header h1 { font-size: 20px; margin: 0; }
+  .header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .orb-row { display: flex; align-items: center; gap: 18px; }
+  .orb { width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #7da4ff, #2f4b8c); box-shadow: 0 0 24px rgba(91,140,255,0.35); transition: transform 0.08s ease, box-shadow 0.15s ease; flex-shrink: 0; }
+  .orb.speaking { background: radial-gradient(circle at 35% 35%, #6ee7b7, #059669); box-shadow: 0 0 32px rgba(52,211,153,0.55); }
+  .orb.thinking { background: radial-gradient(circle at 35% 35%, #fde68a, #d97706); box-shadow: 0 0 28px rgba(251,191,36,0.45); }
+  .orb.idle { background: #2a3245; box-shadow: none; }
+  .status-title { font-size: 17px; font-weight: 600; }
+  .status-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+  button, select { background: #222a3c; color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: rgba(248,113,113,0.16); border-color: var(--danger); color: #fecaca; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .meter { height: 6px; background: #10141f; border-radius: 99px; overflow: hidden; margin-top: 12px; }
+  .meter > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.06s linear; }
+  .log { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+  .bubble { padding: 10px 13px; border-radius: 10px; font-size: 14px; line-height: 1.5; max-width: 88%; }
+  .bubble.user { align-self: flex-end; background: #253659; }
+  .bubble.assistant { align-self: flex-start; background: #1f2738; border: 1px solid var(--border); }
+  .bubble .meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .text-row { display: flex; gap: 8px; }
+  .text-row input { flex: 1; background: #10141f; color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>索拉里斯 · 实时语音通话</h1>
+    <a href="/">← 返回状态看板</a>
+  </div>
+
+  <div class="card">
+    <div class="orb-row">
+      <div id="orb" class="orb idle"></div>
+      <div>
+        <div id="stateText" class="status-title">未连接</div>
+        <div id="metricsText" class="status-sub">本地 Sidecar：ws://127.0.0.1:7790/ws/call</div>
+      </div>
+    </div>
+    <div class="meter"><div id="rmsBar"></div></div>
+    <div class="controls">
+      <button id="callBtn" class="primary">开始通话</button>
+      <button id="muteBtn" disabled>静音</button>
+      <button id="interruptBtn" disabled>打断</button>
+      <select id="styleSel" title="肥鱼声线">
+        <option value="cute" selected>声线：可爱 (cute)</option>
+        <option value="gentle">声线：温柔 (gentle)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="log" class="log"></div>
+  </div>
+
+  <div class="card">
+    <div class="text-row">
+      <input id="textInput" placeholder="也可以直接打字发给她，测试肥鱼流式语音回复…" disabled />
+      <button id="sendTextBtn" disabled>发送</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const WS_URL = "ws://127.0.0.1:7790/ws/call";
+  const orb = document.getElementById("orb");
+  const stateText = document.getElementById("stateText");
+  const metricsText = document.getElementById("metricsText");
+  const rmsBar = document.getElementById("rmsBar");
+  const callBtn = document.getElementById("callBtn");
+  const muteBtn = document.getElementById("muteBtn");
+  const interruptBtn = document.getElementById("interruptBtn");
+  const styleSel = document.getElementById("styleSel");
+  const logEl = document.getElementById("log");
+  const textInput = document.getElementById("textInput");
+  const sendTextBtn = document.getElementById("sendTextBtn");
+
+  let ws = null;
+  let audioCtx = null;
+  let mediaStream = null;
+  let processor = null;
+  let muted = false;
+  let outRate = 24000;
+  let nextPlayTime = 0;
+  let activeSources = [];
+
+  const STATE_LABEL = {
+    idle: "未连接",
+    listening: "正在听你说话…",
+    thinking: "她在想怎么回…",
+    speaking: "她正在说话…",
+  };
+
+  function setState(st) {
+    orb.className = "orb " + (st || "idle");
+    stateText.textContent = STATE_LABEL[st] || st;
+  }
+
+  function addBubble(role, text, meta) {
+    const div = document.createElement("div");
+    div.className = "bubble " + role;
+    div.textContent = text;
+    if (meta) {
+      const m = document.createElement("div");
+      m.className = "meta";
+      m.textContent = meta;
+      div.appendChild(m);
+    }
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function flushPlayback() {
+    for (const s of activeSources) {
+      try { s.stop(); } catch {}
+    }
+    activeSources = [];
+    if (audioCtx) nextPlayTime = audioCtx.currentTime;
+  }
+
+  function playPcm16(arrayBuffer) {
+    if (!audioCtx) return;
+    const i16 = new Int16Array(arrayBuffer);
+    if (i16.length === 0) return;
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    const buf = audioCtx.createBuffer(1, f32.length, outRate);
+    buf.getChannelData(0).set(f32);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    if (nextPlayTime < now + 0.02) nextPlayTime = now + 0.02;
+    src.start(nextPlayTime);
+    nextPlayTime += buf.duration;
+    activeSources.push(src);
+    src.onended = () => {
+      activeSources = activeSources.filter((x) => x !== src);
+    };
+  }
+
+  function downsampleTo16k(input, inRate) {
+    if (inRate === 16000) return input;
+    const ratio = inRate / 16000;
+    const outLen = Math.floor(input.length / ratio);
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      out[i] = input[Math.floor(i * ratio)];
+    }
+    return out;
+  }
+
+  async function startCall() {
+    callBtn.disabled = true;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
+      ws = new WebSocket(WS_URL);
+      ws.binaryType = "arraybuffer";
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        processor = audioCtx.createScriptProcessor(2048, 1, 1);
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+        processor.onaudioprocess = (ev) => {
+          if (muted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const raw = ev.inputBuffer.getChannelData(0);
+          const f16 = downsampleTo16k(raw, audioCtx.sampleRate);
+          const i16 = new Int16Array(f16.length);
+          for (let i = 0; i < f16.length; i++) {
+            const s = Math.max(-1, Math.min(1, f16[i]));
+            i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+          }
+          ws.send(i16.buffer);
+        };
+        callBtn.textContent = "挂断";
+        callBtn.className = "danger";
+        callBtn.disabled = false;
+        muteBtn.disabled = false;
+        interruptBtn.disabled = false;
+        textInput.disabled = false;
+        sendTextBtn.disabled = false;
+      };
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          playPcm16(ev.data);
+          return;
+        }
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "ready") {
+            outRate = msg.sampleRateOut || 24000;
+            styleSel.value = msg.style || "cute";
+          } else if (msg.type === "state") {
+            setState(msg.state);
+          } else if (msg.type === "interrupt") {
+            flushPlayback();
+          } else if (msg.type === "rms") {
+            const pct = Math.min(100, Math.round((msg.value || 0) * 320));
+            rmsBar.style.width = pct + "%";
+            orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
+          } else if (msg.type === "transcript") {
+            const meta = msg.role === "user"
+              ? (msg.asrMs ? "ASR " + msg.asrMs + " ms" : "文字输入")
+              : (msg.brainMs ? "主会话 " + msg.brainMs + " ms" : "");
+            addBubble(msg.role, msg.text, meta);
+          } else if (msg.type === "metrics") {
+            metricsText.textContent = "ASR " + msg.asrMs + " ms · 主会话 " + msg.brainMs + " ms · 肥鱼首包 " + msg.ttsFirstChunkMs + " ms";
+          }
+        } catch {}
+      };
+      ws.onclose = () => stopCall();
+      ws.onerror = () => {
+        metricsText.textContent = "连不上本地 voice-sidecar (127.0.0.1:7790)，请确认语音服务已启动。";
+        stopCall();
+      };
+    } catch (e) {
+      metricsText.textContent = "无法启动麦克风或连接：" + (e && e.message ? e.message : e);
+      stopCall();
+    }
+  }
+
+  function stopCall() {
+    flushPlayback();
+    if (processor) { try { processor.disconnect(); } catch {} processor = null; }
+    if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    muted = false;
+    setState("idle");
+    rmsBar.style.width = "0%";
+    orb.style.transform = "scale(1)";
+    callBtn.textContent = "开始通话";
+    callBtn.className = "primary";
+    callBtn.disabled = false;
+    muteBtn.textContent = "静音";
+    muteBtn.disabled = true;
+    interruptBtn.disabled = true;
+    textInput.disabled = true;
+    sendTextBtn.disabled = true;
+  }
+
+  callBtn.addEventListener("click", () => { if (ws) stopCall(); else void startCall(); });
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "取消静音" : "静音";
+  });
+  interruptBtn.addEventListener("click", () => {
+    flushPlayback();
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "interrupt" }));
+  });
+  styleSel.addEventListener("change", () => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+  });
+  function sendText() {
+    const t = textInput.value.trim();
+    if (!t || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: "text", text: t }));
+    textInput.value = "";
+  }
+  sendTextBtn.addEventListener("click", sendText);
+  textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+})();
+</script>
+</body>
+</html>`;
