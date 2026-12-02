@@ -248,6 +248,9 @@ async def ws_call(ws: WebSocket) -> None:
     in_live_call = False
 
     vad = asr_engine.create_vad()
+    vad_buf = np.empty(0, dtype=np.float32)
+    VAD_WINDOW = 512
+    last_mic_rms_at = 0.0
     current_cancel = threading.Event()
     reply_task: Optional[asyncio.Task[None]] = None
     transcript_log: list[str] = []
@@ -391,19 +394,29 @@ async def ws_call(ws: WebSocket) -> None:
                 samples = pcm16_to_float32(msg["bytes"])
                 if samples.size == 0:
                     continue
-                vad.accept_waveform(samples)
-                # Barge-in: if user starts speaking loudly while Solaris is talking
-                if speaking and vad.is_speech_detected() and compute_rms(samples) > 0.03:
-                    await cancel_current_reply()
-                while not vad.empty():
-                    seg = vad.front
-                    vad.pop()
-                    seg_samples = np.asarray(seg.samples, dtype=np.float32)
-                    if seg_samples.size < int(SAMPLE_RATE * 0.25):
-                        continue
-                    text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
-                    if text:
-                        reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call"))
+                rms = compute_rms(samples)
+                now_t = time.perf_counter()
+                if not speaking and now_t - last_mic_rms_at >= 0.06:
+                    last_mic_rms_at = now_t
+                    await send_json_safe({"type": "rms", "value": round(rms, 4), "ts": time.time()})
+                vad_buf = np.concatenate([vad_buf, samples])
+                while vad_buf.size >= VAD_WINDOW:
+                    frame = vad_buf[:VAD_WINDOW]
+                    vad_buf = vad_buf[VAD_WINDOW:]
+                    vad.accept_waveform(frame)
+                    # Barge-in: if user starts speaking loudly while Solaris is talking
+                    if speaking and vad.is_speech_detected() and compute_rms(frame) > 0.03:
+                        await cancel_current_reply()
+                    while not vad.empty():
+                        # IMPORTANT: copy samples BEFORE vad.pop() (sherpa-onnx 2.x frees front on pop)
+                        seg_samples = np.array(vad.front.samples, dtype=np.float32, copy=True)
+                        vad.pop()
+                        if seg_samples.size < int(SAMPLE_RATE * 0.25):
+                            continue
+                        text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
+                        print(f"[ASR] len={seg_samples.size/SAMPLE_RATE:.2f}s text={text!r} ({asr_ms:.1f}ms)", flush=True)
+                        if text:
+                            reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call"))
             elif msg.get("text") is not None:
                 try:
                     data = json.loads(msg["text"])

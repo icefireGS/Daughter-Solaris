@@ -21,7 +21,7 @@ class LocalVoiceRecognizer:
         vad_model: Path,
         sensevoice_dir: Path,
         num_threads: int = 4,
-        vad_threshold: float = 0.5,
+        vad_threshold: float = 0.38,
         min_silence_duration: float = 0.55,
         min_speech_duration: float = 0.2,
     ) -> None:
