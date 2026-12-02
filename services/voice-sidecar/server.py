@@ -415,6 +415,17 @@ async def ws_call(ws: WebSocket) -> None:
 
 
 if __name__ == "__main__":
+    import sys
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=VOICE_PORT, log_level="info")
+    # Under pythonw.exe (windowless background mode), sys.stdout/stderr may be None.
+    if sys.stdout is None or sys.stderr is None or os.environ.get("SOLARIS_VOICE_LOG"):
+        log_path = ROOT / ".runtime" / "voice-sidecar.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_fh = open(log_path, "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None or os.environ.get("SOLARIS_VOICE_LOG"):
+            sys.stdout = log_fh
+        if sys.stderr is None or os.environ.get("SOLARIS_VOICE_LOG"):
+            sys.stderr = log_fh
+
+    uvicorn.run(app, host="127.0.0.1", port=VOICE_PORT, log_level="info", use_colors=False)
