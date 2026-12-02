@@ -77,8 +77,8 @@ export const VOICE_PAGE = `<!doctype html>
 
   <div class="card">
     <div class="text-row">
-      <input id="textInput" placeholder="也可以直接打字发给她，测试肥鱼流式语音回复…" disabled />
-      <button id="sendTextBtn" disabled>发送</button>
+      <input id="textInput" placeholder="也可以直接打字发给她，听她用语音回复…" />
+      <button id="sendTextBtn">发送</button>
     </div>
   </div>
 </div>
@@ -193,10 +193,61 @@ export const VOICE_PAGE = `<!doctype html>
     return out;
   }
 
+  function ensureWs(onReady) {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") void audioCtx.resume();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      if (onReady) onReady();
+      return;
+    }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    ws = new WebSocket(WS_URL);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+      interruptBtn.disabled = false;
+      if (onReady) onReady();
+    };
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        playPcm16(ev.data);
+        return;
+      }
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "ready") {
+          outRate = msg.sampleRateOut || 24000;
+          styleSel.value = msg.style || "solaris";
+        } else if (msg.type === "state") {
+          setState(msg.state);
+        } else if (msg.type === "interrupt") {
+          flushPlayback();
+        } else if (msg.type === "rms") {
+          const pct = Math.min(100, Math.round((msg.value || 0) * 320));
+          rmsBar.style.width = pct + "%";
+          orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
+        } else if (msg.type === "transcript") {
+          const meta = msg.role === "user"
+            ? (msg.asrMs ? "ASR " + msg.asrMs + " ms" : "文字输入")
+            : (msg.brainMs ? "主会话 " + msg.brainMs + " ms" : "");
+          addBubble(msg.role, msg.text, meta);
+        } else if (msg.type === "metrics") {
+          metricsText.textContent = "ASR " + msg.asrMs + " ms · 主会话 " + msg.brainMs + " ms · 首包 " + msg.ttsFirstChunkMs + " ms";
+        }
+      } catch {}
+    };
+    ws.onclose = () => stopCall();
+    ws.onerror = () => {
+      metricsText.textContent = "连不上本地 voice-sidecar (127.0.0.1:7790)，请确认语音服务已启动。";
+      stopCall();
+    };
+  }
+
   async function startCall() {
     callBtn.disabled = true;
     try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
       mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -205,10 +256,7 @@ export const VOICE_PAGE = `<!doctype html>
           channelCount: 1,
         },
       });
-      ws = new WebSocket(WS_URL);
-      ws.binaryType = "arraybuffer";
-      ws.onopen = () => {
-        ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+      ensureWs(() => {
         const source = audioCtx.createMediaStreamSource(mediaStream);
         processor = audioCtx.createScriptProcessor(2048, 1, 1);
         source.connect(processor);
@@ -229,42 +277,7 @@ export const VOICE_PAGE = `<!doctype html>
         callBtn.disabled = false;
         muteBtn.disabled = false;
         interruptBtn.disabled = false;
-        textInput.disabled = false;
-        sendTextBtn.disabled = false;
-      };
-      ws.onmessage = (ev) => {
-        if (ev.data instanceof ArrayBuffer) {
-          playPcm16(ev.data);
-          return;
-        }
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === "ready") {
-            outRate = msg.sampleRateOut || 24000;
-            styleSel.value = msg.style || "solaris";
-          } else if (msg.type === "state") {
-            setState(msg.state);
-          } else if (msg.type === "interrupt") {
-            flushPlayback();
-          } else if (msg.type === "rms") {
-            const pct = Math.min(100, Math.round((msg.value || 0) * 320));
-            rmsBar.style.width = pct + "%";
-            orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
-          } else if (msg.type === "transcript") {
-            const meta = msg.role === "user"
-              ? (msg.asrMs ? "ASR " + msg.asrMs + " ms" : "文字输入")
-              : (msg.brainMs ? "主会话 " + msg.brainMs + " ms" : "");
-            addBubble(msg.role, msg.text, meta);
-          } else if (msg.type === "metrics") {
-            metricsText.textContent = "ASR " + msg.asrMs + " ms · 主会话 " + msg.brainMs + " ms · 肥鱼首包 " + msg.ttsFirstChunkMs + " ms";
-          }
-        } catch {}
-      };
-      ws.onclose = () => stopCall();
-      ws.onerror = () => {
-        metricsText.textContent = "连不上本地 voice-sidecar (127.0.0.1:7790)，请确认语音服务已启动。";
-        stopCall();
-      };
+      });
     } catch (e) {
       metricsText.textContent = "无法启动麦克风或连接：" + (e && e.message ? e.message : e);
       stopCall();
@@ -287,11 +300,9 @@ export const VOICE_PAGE = `<!doctype html>
     muteBtn.textContent = "静音";
     muteBtn.disabled = true;
     interruptBtn.disabled = true;
-    textInput.disabled = true;
-    sendTextBtn.disabled = true;
   }
 
-  callBtn.addEventListener("click", () => { if (ws) stopCall(); else void startCall(); });
+  callBtn.addEventListener("click", () => { if (mediaStream) stopCall(); else void startCall(); });
   muteBtn.addEventListener("click", () => {
     muted = !muted;
     muteBtn.textContent = muted ? "取消静音" : "静音";
@@ -305,9 +316,13 @@ export const VOICE_PAGE = `<!doctype html>
   });
   function sendText() {
     const t = textInput.value.trim();
-    if (!t || !ws || ws.readyState !== WebSocket.OPEN) return;
-    ws.send(JSON.stringify({ type: "text", text: t }));
+    if (!t) return;
     textInput.value = "";
+    ensureWs(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "text", text: t }));
+      }
+    });
   }
   sendTextBtn.addEventListener("click", sendText);
   textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
