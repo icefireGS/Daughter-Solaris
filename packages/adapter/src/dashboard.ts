@@ -55,6 +55,8 @@ export interface DashboardOptions {
     summary?: string,
     durationSec?: number,
     endedBy?: "user" | "solaris",
+    peer?: string,
+    direction?: "inbound" | "outbound",
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number> }>;
   /** QQ 来电响铃通知：交由 Solaris 自己决定接听或拒接。 */
   voiceIncoming?: (caller: string, windowTitle?: string) => Promise<{ ok: boolean }>;
@@ -1703,12 +1705,21 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       req.on("end", () => {
         void (async () => {
           try {
-            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown; durationSec?: unknown; endedBy?: unknown });
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as {
+              action?: unknown;
+              summary?: unknown;
+              durationSec?: unknown;
+              endedBy?: unknown;
+              peer?: unknown;
+              direction?: unknown;
+            });
             const action = parsed.action === "end" ? "end" : "start";
             const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2000) : "";
             const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : undefined;
             const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
-            const result = (await options.voiceSession?.(action, summary, durationSec, endedBy)) ?? { ok: true };
+            const peer = typeof parsed.peer === "string" && parsed.peer.trim() !== "" ? parsed.peer.trim().slice(0, 60) : undefined;
+            const direction = parsed.direction === "outbound" ? "outbound" : "inbound";
+            const result = (await options.voiceSession?.(action, summary, durationSec, endedBy, peer, direction)) ?? { ok: true };
             res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
             res.end(JSON.stringify(result));
           } catch (error) {

@@ -598,6 +598,8 @@ class QQCallBridge:
         self._active_loopback_name: str = ""
         self._active_output_name: str = ""
         self._last_started_by_watcher: bool = False
+        self._call_direction: str = "inbound"
+        self._call_peer: str = "对方"
 
     def start_watcher(self) -> None:
         if self._watcher_thread is not None and self._watcher_thread.is_alive():
@@ -622,6 +624,8 @@ class QQCallBridge:
                     if now_m - self._last_ring_notified_at >= 20.0:
                         self._last_ring_notified_at = now_m
                         caller = info.get("caller") or "对方"
+                        self._call_direction = "inbound"
+                        self._call_peer = caller
                         print(f"[QQ-Bridge] NTQQ incoming call ringing from {caller!r} ({self._ntqq_window!r})", flush=True)
                         cb = self.on_incoming_call
                         if callable(cb):
@@ -635,6 +639,9 @@ class QQCallBridge:
                     if st == "in_call" and not self._running and time.monotonic() >= self._suppress_auto_until:
                         print(f"[QQ-Bridge] NTQQ call detected ({self._ntqq_window!r}), auto-starting bridge", flush=True)
                         self._last_started_by_watcher = True
+                        if prev_state != "ringing":
+                            self._call_direction = "inbound"
+                            self._call_peer = info.get("caller") or "对方"
                         try:
                             self.start()
                         except Exception as exc:
@@ -689,6 +696,8 @@ class QQCallBridge:
     def dial(self, target: str) -> dict[str, Any]:
         """Dial a contact while suppressing premature auto-bridge during outgoing ringing."""
         self._suppress_auto_until = time.monotonic() + 45.0
+        self._call_direction = "outbound"
+        self._call_peer = (target or "").strip() or "对方"
         try:
             res = dial_ntqq_contact(target)
         finally:
@@ -844,7 +853,12 @@ class QQCallBridge:
             async with websockets.connect(self.config.ws_url, max_size=None, proxy=None) as ws:
                 self._status = "active"
                 sending_paused = False
-                await ws.send(json.dumps({"type": "mode", "mode": "call"}))
+                await ws.send(json.dumps({
+                    "type": "mode",
+                    "mode": "call",
+                    "direction": self._call_direction,
+                    "peer": self._call_peer,
+                }))
 
                 async def _send_loop() -> None:
                     while not self._stop_ev.is_set():

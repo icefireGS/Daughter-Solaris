@@ -433,9 +433,16 @@ async def notify_brain_session(
     summary: str = "",
     duration_sec: Optional[int] = None,
     ended_by: str = "user",
+    peer: str = "爸",
+    direction: str = "inbound",
 ) -> tuple[str, Optional[dict[str, Any]]]:
     try:
-        payload: dict[str, Any] = {"action": action, "summary": summary}
+        payload: dict[str, Any] = {
+            "action": action,
+            "summary": summary,
+            "peer": peer,
+            "direction": direction,
+        }
         if duration_sec is not None:
             payload["durationSec"] = duration_sec
         if action == "end":
@@ -455,14 +462,14 @@ async def notify_brain_session(
     return "", None
 
 
-async def ask_brain(user_text: str, mode: str = "message") -> tuple[str, Optional[dict[str, Any]]]:
+async def ask_brain(user_text: str, mode: str = "message", speaker: str = "爸") -> tuple[str, Optional[dict[str, Any]]]:
     """Send user utterance to Solaris DSH plugin and return (reply_text, emotion_snapshot)."""
     try:
         async with httpx.AsyncClient(timeout=45.0, trust_env=False) as client:
             resp = await client.post(
                 f"{BRAIN_URL}/api/voice/turn",
                 headers=_brain_headers(),
-                json={"text": user_text, "speaker": "爸", "mode": mode},
+                json={"text": user_text, "speaker": speaker or "对方", "mode": mode},
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -502,6 +509,8 @@ async def ws_call(ws: WebSocket) -> None:
     await ws.accept()
     in_live_call = False
     hung_up = False
+    call_direction = "inbound"
+    call_peer = "爸"
     call_started_at = 0.0
     last_activity_at = time.monotonic()
     silence_nudges = 0
@@ -610,7 +619,7 @@ async def ws_call(ws: WebSocket) -> None:
         current_cancel = threading.Event()
         cancel_ev = current_cancel
         t0 = time.perf_counter()
-        reply_text, emotion = await ask_brain(f"__call_heartbeat__:{silent_sec}:{total_sec}", mode="call")
+        reply_text, emotion = await ask_brain(f"__call_heartbeat__:{silent_sec}:{total_sec}", mode="call", speaker=call_peer)
         brain_ms = (time.perf_counter() - t0) * 1000.0
         await deliver_reply_with_controls(reply_text, emotion, 0.0, brain_ms, cancel_ev)
 
@@ -620,7 +629,7 @@ async def ws_call(ws: WebSocket) -> None:
         cancel_ev = current_cancel
         await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
         t0 = time.perf_counter()
-        reply_text, emotion = await notify_brain_session("start")
+        reply_text, emotion = await notify_brain_session("start", peer=call_peer, direction=call_direction)
         brain_ms = (time.perf_counter() - t0) * 1000.0
         last_activity_at = time.monotonic()
         await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
@@ -652,7 +661,7 @@ async def ws_call(ws: WebSocket) -> None:
             active_calls = max(0, active_calls - 1)
             dur = int(max(1, time.monotonic() - call_started_at)) if call_started_at > 0 else 1
             summary = "\n".join(transcript_log[-12:])
-            await notify_brain_session("end", summary, duration_sec=dur, ended_by=ended_by)
+            await notify_brain_session("end", summary, duration_sec=dur, ended_by=ended_by, peer=call_peer, direction=call_direction)
 
     async def deliver_reply_with_controls(
         reply_text: str,
@@ -697,7 +706,7 @@ async def ws_call(ws: WebSocket) -> None:
         last_activity_at = time.monotonic()
         silence_nudges = 0
 
-        transcript_log.append(f"爸：{user_text}")
+        transcript_log.append(f"{call_peer}：{user_text}")
         await send_json_safe({
             "type": "transcript",
             "role": "user",
@@ -708,7 +717,7 @@ async def ws_call(ws: WebSocket) -> None:
         await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
 
         t_brain = time.perf_counter()
-        reply_text, emotion = await ask_brain(user_text, mode=mode)
+        reply_text, emotion = await ask_brain(user_text, mode=mode, speaker=call_peer)
         brain_ms = (time.perf_counter() - t_brain) * 1000.0
         await deliver_reply_with_controls(reply_text, emotion, asr_ms, brain_ms, cancel_ev)
 
@@ -764,6 +773,10 @@ async def ws_call(ws: WebSocket) -> None:
                 mtype = data.get("type")
                 if mtype == "mode":
                     if data.get("mode") == "call":
+                        if isinstance(data.get("direction"), str) and data["direction"] in ("inbound", "outbound"):
+                            call_direction = data["direction"]
+                        if isinstance(data.get("peer"), str) and data["peer"].strip():
+                            call_peer = data["peer"].strip()
                         await enter_live_call()
                     else:
                         await leave_live_call()

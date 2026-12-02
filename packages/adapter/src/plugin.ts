@@ -9749,16 +9749,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         summary?: string,
         durationSec?: number,
         endedBy: "user" | "solaris" = "user",
+        peer?: string,
+        direction: "inbound" | "outbound" = "inbound",
       ) => {
+        const formatPeer = (raw?: string): string => {
+          const p = (raw ?? "").trim();
+          if (p === "" || p === "对方") return "对方";
+          if (p === "700003" || p === "示例联系人A" || p === "爸") return "爸";
+          return p;
+        };
+        const peerLabel = formatPeer(peer);
         voiceCallActive = action === "start";
         if (action === "start") {
           const wokeFromRest = await interruptRest("voice-call-start");
           resetBoredomIdle();
           await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
-          await fulfilTalkWants().catch(() => undefined);
+          if (peerLabel === "爸") await fulfilTalkWants().catch(() => undefined);
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
             event: "voice-call-start",
+            direction,
+            peer: peerLabel,
             ...(wokeFromRest ? { interruptedRest: true } : {}),
           });
           const target = herAgent() ?? (await resumeHer(true));
@@ -9769,8 +9780,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             clearTimeout(prev.timer);
             prev.resolve("");
           }
+          const callIntro =
+            direction === "outbound"
+              ? `你给${peerLabel}拨出的实时语音通话已经接通。`
+              : `${peerLabel}打来了实时语音通话，已经接通。`;
           const prompt =
-            (wokeFromRest ? "（刚才的小憩被打断，爸打来了实时语音通话，已经接通。）\n" : "（爸打来了实时语音通话，已经接通。）\n") +
+            (wokeFromRest ? `（刚才的小憩被打断，${callIntro}）\n` : `（${callIntro}）\n`) +
             "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
           const replyPromise = new Promise<string>((resolve) => {
             const timer = setTimeout(() => {
@@ -9832,11 +9847,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return { ok: true };
       },
       voiceIncoming: async (caller: string, windowTitle?: string) => {
+        const callerLabel =
+          caller === "700003" || caller === "示例联系人A" || caller === "爸"
+            ? "爸"
+            : caller && caller !== "对方"
+              ? caller
+              : "有人";
         const wokeFromRest = await interruptRest("voice-call-incoming");
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
           event: "qq-call-incoming",
-          caller,
+          caller: callerLabel,
           ...(windowTitle ? { window: windowTitle } : {}),
           ...(wokeFromRest ? { interruptedRest: true } : {}),
         });
@@ -9851,7 +9872,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             {
               type: "text",
               text:
-                (wokeFromRest ? `（小憩被 QQ 来电打断：${caller} 正在给你打 QQ 实时语音电话。）\n` : `（QQ 来电响铃：${caller} 正在给你打 QQ 实时语音电话。）\n`) +
+                (wokeFromRest
+                  ? `（小憩被 QQ 来电打断：${callerLabel}正在给你打 QQ 实时语音电话。）\n`
+                  : `（QQ 来电响铃：${callerLabel}正在给你打 QQ 实时语音电话。）\n`) +
                 '（可以调用 qq_call(action="answer") 接听，或 qq_call(action="reject") 拒接，也可以不操作让它自然响铃。）',
             },
           ],
@@ -9859,7 +9882,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         return { ok: true };
       },
-      voiceTurn: async (text: string, speaker = "爸", mode: "call" | "message" = "message") => {
+      voiceTurn: async (text: string, rawSpeaker = "对方", mode: "call" | "message" = "message") => {
+        const speaker =
+          rawSpeaker === "700003" || rawSpeaker === "示例联系人A" || rawSpeaker === "爸"
+            ? "爸"
+            : rawSpeaker.trim() || "对方";
         const target = herAgent() ?? (await resumeHer(true));
         if (target === undefined) {
           return { ok: false, error: "她的 DSH 会话暂时不可用" };
