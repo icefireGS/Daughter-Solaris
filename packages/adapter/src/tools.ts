@@ -303,7 +303,7 @@ export interface ToolExtras {
   qqCall?: (
     action: "dial" | "answer" | "reject",
     target?: string,
-  ) => Promise<{ ok: boolean; reason?: string }>;
+  ) => Promise<{ ok: boolean; outcome?: string; reason?: string }>;
   /** 往微信发一句话。没有微信通道时不注册这个工具。 */
   sendWechat?: (
     text: string,
@@ -1630,9 +1630,18 @@ export async function registerHerTools(
             reason: result.reason ?? "",
           });
           if (!result.ok) {
+            if (result.outcome === "rejected") return { text: "对方拒接了 QQ 语音通话。" };
+            if (result.outcome === "no_answer") return { text: "对方未接听 QQ 语音通话。" };
             return { text: `QQ 语音通话操作失败（${result.reason ?? "未知原因"}）。` };
           }
-          if (rawAction === "dial") return { text: "已发起 QQ 语音通话，等待对方接听。" };
+          if (rawAction === "dial") {
+            return {
+              text:
+                result.outcome === "connected"
+                  ? "QQ 语音通话已接通。"
+                  : "已发起 QQ 语音通话，等待对方接听。",
+            };
+          }
           if (rawAction === "answer") return { text: "已点击接听 QQ 语音通话。" };
           return { text: "已拒接 QQ 语音来电。" };
         },

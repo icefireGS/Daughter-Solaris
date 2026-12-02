@@ -380,17 +380,35 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                 ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
                 ctypes.windll.user32.SetForegroundWindow(hwnd)
             main_win.SetFocus()
+            time.sleep(0.3)
+
+            import ctypes.wintypes as wt
+            from PIL import ImageGrab
+
+            user32 = ctypes.windll.user32
+            try:
+                user32.SetProcessDPIAware()
+            except Exception:
+                pass
+            rect = wt.RECT()
+            if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                return {"ok": False, "outcome": "failed", "error": "无法获取桌面 QQ 窗口坐标"}
+            win_w = rect.right - rect.left
+            win_h = rect.bottom - rect.top
+            if win_w < 400 or win_h < 300:
+                return {"ok": False, "outcome": "failed", "error": f"桌面 QQ 窗口尺寸异常 ({win_w}x{win_h})"}
+
+            # 1) Switch to the target conversation first via the left-top "Q 搜索" box
+            search_x = rect.left + int(win_w * 0.16)
+            search_y = rect.top + int(win_h * 0.095)
+            _click_screen_xy(search_x, search_y)
             time.sleep(0.25)
-
-            # Put target into clipboard cleanly via clip.exe (handles Chinese & digits safely)
             subprocess.run(["clip"], input=query.encode("utf-16le"), check=False)
-
-            # Open search box (Ctrl+F), select all, paste target, press Enter to open chat
-            auto.SendKeys("{Ctrl}f", waitTime=0.25)
-            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.55)
+            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.75)
             auto.SendKeys("{Enter}", waitTime=0.65)
 
-            # Find and click "语音通话" button in the chat toolbar (UIA first)
+            # 2) Find and click "语音通话" phone icon in the chat header right toolbar
+            clicked_phone = False
             for ctrl, _depth in auto.WalkControl(main_win, maxDepth=12):
                 try:
                     cname = (ctrl.Name or "").strip()
@@ -401,87 +419,116 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                             inv = ctrl.GetInvokePattern()
                             if inv:
                                 inv.Invoke()
-                        return {"ok": True, "target": query}
+                        clicked_phone = True
+                        break
                 except Exception:
                     continue
 
-            # Fallback when Electron accessibility tree is disabled:
-            # Locate the 5 right-aligned header icons in NTQQ private chat:
-            #   [📞 语音通话] [📹 视频通话] [🖥 屏幕共享] [👤+ 发起群聊] [... 更多]
-            # and click the leftmost one (📞 语音通话).
-            if hwnd:
-                import ctypes.wintypes as wt
-                from PIL import ImageGrab
+            if not clicked_phone:
+                # NTQQ 9.9.37 private chat header has 6 right-aligned icons in the right ~28% strip,
+                # y = 6.0%..13.0% of window height:
+                #   [📞 语音通话] [📹 视频通话] [🖥 屏幕共享] [💻▾ 远程协助] [⊕ 发起群聊] [... 更多]
+                x1 = rect.right - int(win_w * 0.28)
+                x2 = rect.right - int(win_w * 0.015)
+                y1 = rect.top + int(win_h * 0.060)
+                y2 = rect.top + int(win_h * 0.130)
+                img = ImageGrab.grab(bbox=(x1, y1, x2, y2)).convert("L")
+                arr = np.asarray(img, dtype=np.float32)
+                bg = float(np.median(arr))
+                fg = np.abs(arr - bg) > 24.0
+                col_counts = fg.sum(axis=0)
+                clusters: list[tuple[int, int]] = []
+                in_c = False
+                start_c = 0
+                min_w = max(4, int(win_w * 0.005))
+                for idx, val in enumerate(col_counts):
+                    if val >= 2 and not in_c:
+                        in_c = True
+                        start_c = idx
+                    elif val < 2 and in_c:
+                        in_c = False
+                        if idx - start_c >= min_w:
+                            clusters.append((start_c, idx - 1))
+                if in_c and len(col_counts) - start_c >= min_w:
+                    clusters.append((start_c, len(col_counts) - 1))
 
-                user32 = ctypes.windll.user32
-                try:
-                    user32.SetProcessDPIAware()
-                except Exception:
-                    pass
-                rect = wt.RECT()
-                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                    try:
-                        dpi = int(user32.GetDpiForWindow(hwnd)) or 96
-                    except Exception:
-                        dpi = 96
-                    scale = dpi / 96.0
-                    # Header icon strip: right 220 logical px, y = 34..74 logical px
-                    strip_w = int(220 * scale)
-                    y1 = rect.top + int(34 * scale)
-                    y2 = rect.top + int(74 * scale)
-                    x1 = max(rect.left, rect.right - strip_w)
-                    x2 = rect.right
-                    img = ImageGrab.grab(bbox=(x1, y1, x2, y2)).convert("L")
-                    arr = np.asarray(img, dtype=np.float32)
-                    bg = float(np.median(arr))
-                    fg = np.abs(arr - bg) > 22.0
-                    col_counts = fg.sum(axis=0)
-                    # Find contiguous horizontal icon clusters (width >= 6px)
-                    clusters: list[tuple[int, int]] = []
-                    in_c = False
-                    start_c = 0
-                    for idx, val in enumerate(col_counts):
-                        if val >= 2 and not in_c:
-                            in_c = True
-                            start_c = idx
-                        elif val < 2 and in_c:
-                            in_c = False
-                            if idx - start_c >= int(5 * scale):
-                                clusters.append((start_c, idx - 1))
-                    if in_c and len(col_counts) - start_c >= int(5 * scale):
-                        clusters.append((start_c, len(col_counts) - 1))
-
-                    # Merge tiny sub-gaps within the same icon (< 8 logical px)
-                    merged: list[tuple[int, int]] = []
-                    gap_px = int(8 * scale)
-                    for s_i, e_i in clusters:
-                        if merged and (s_i - merged[-1][1]) <= gap_px:
-                            merged[-1] = (merged[-1][0], e_i)
-                        else:
-                            merged.append((s_i, e_i))
-
-                    # Private chat header has 5 right-aligned icons; leftmost of the last 5 is 📞 语音通话
-                    if len(merged) >= 5:
-                        phone_s, phone_e = merged[-5]
-                        click_x = x1 + (phone_s + phone_e) // 2
+                merged: list[tuple[int, int]] = []
+                gap_px = max(6, int(win_w * 0.010))
+                for s_i, e_i in clusters:
+                    if merged and (s_i - merged[-1][1]) <= gap_px:
+                        merged[-1] = (merged[-1][0], e_i)
                     else:
-                        # Standard NTQQ 9.9.37 fallback offset (~162 logical px from right edge)
-                        click_x = rect.right - int(162 * scale)
-                    click_y = rect.top + int(54 * scale)
-                    print(
-                        f"[QQ-Bridge] dial icon clusters={len(merged)} scale={scale:.2f} clicking ({click_x}, {click_y})",
-                        flush=True,
-                    )
-                    _click_screen_xy(click_x, click_y)
-                    # Verify call window popped up within 2s
-                    for _ in range(10):
-                        time.sleep(0.2)
-                        st = inspect_ntqq_call_state()
-                        if st["state"] != "idle":
-                            return {"ok": True, "target": query}
-                    return {"ok": True, "target": query, "note": "clicked phone icon"}
+                        merged.append((s_i, e_i))
 
-            return {"ok": False, "error": "已打开聊天窗口，但未找到「语音通话」按钮"}
+                if len(merged) >= 5:
+                    # Leftmost icon in the right-aligned 6-icon cluster is 📞 语音通话
+                    phone_s, phone_e = merged[0]
+                    click_x = x1 + (phone_s + phone_e) // 2
+                else:
+                    click_x = rect.right - int(win_w * 0.236)
+                click_y = rect.top + int(win_h * 0.095)
+                print(
+                    f"[QQ-Bridge] dial header clusters={len(merged)} win={win_w}x{win_h} clicking ({click_x}, {click_y})",
+                    flush=True,
+                )
+                _click_screen_xy(click_x, click_y)
+
+            # 3) Confirm the '语音通话' window actually opened (never falsely report success!)
+            call_hwnd = 0
+            for _ in range(15):
+                time.sleep(0.2)
+                for w in _iter_qq_call_windows():
+                    call_hwnd = int(getattr(w, "NativeWindowHandle", 0) or 0)
+                    if call_hwnd:
+                        break
+                if call_hwnd:
+                    break
+            if not call_hwnd:
+                return {"ok": False, "outcome": "failed", "error": "点击语音通话图标后未弹出通话窗口"}
+
+            # 4) Wait for call outcome: connected vs rejected vs no_answer (up to 32s)
+            time.sleep(0.8)
+            baseline: Optional[np.ndarray] = None
+            try:
+                cr = wt.RECT()
+                if user32.GetWindowRect(call_hwnd, ctypes.byref(cr)):
+                    cw, ch = cr.right - cr.left, cr.bottom - cr.top
+                    if cw > 100 and ch > 100:
+                        baseline = np.asarray(
+                            ImageGrab.grab(bbox=(cr.left, cr.top + int(ch * 0.30), cr.right, cr.top + int(ch * 0.65))).convert("L"),
+                            dtype=np.float32,
+                        )
+            except Exception:
+                baseline = None
+
+            t_start = time.monotonic()
+            while time.monotonic() - t_start < 32.0:
+                time.sleep(0.45)
+                if not user32.IsWindow(call_hwnd) or not user32.IsWindowVisible(call_hwnd):
+                    elapsed = time.monotonic() - t_start
+                    if elapsed < 20.0:
+                        return {"ok": False, "outcome": "rejected", "error": "对方拒接或挂断了语音通话"}
+                    return {"ok": False, "outcome": "no_answer", "error": "对方未接听"}
+                if baseline is not None and (time.monotonic() - t_start) >= 1.5:
+                    try:
+                        cr = wt.RECT()
+                        if user32.GetWindowRect(call_hwnd, ctypes.byref(cr)):
+                            cw, ch = cr.right - cr.left, cr.bottom - cr.top
+                            cur = np.asarray(
+                                ImageGrab.grab(bbox=(cr.left, cr.top + int(ch * 0.30), cr.right, cr.top + int(ch * 0.65))).convert("L"),
+                                dtype=np.float32,
+                            )
+                            if cur.shape == baseline.shape:
+                                changed_ratio = float(np.mean(np.abs(cur - baseline) > 20.0))
+                                if changed_ratio > 0.035:
+                                    print(f"[QQ-Bridge] outgoing call connected (ui_diff={changed_ratio:.3f})", flush=True)
+                                    return {"ok": True, "outcome": "connected", "target": query}
+                    except Exception:
+                        pass
+
+            # Timeout: no answer -> cancel outgoing call cleanly
+            click_ntqq_hangup()
+            return {"ok": False, "outcome": "no_answer", "error": "对方长时间未接听，已取消呼叫"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:180]}
 
@@ -618,6 +665,18 @@ class QQCallBridge:
                 "autoHangupUi": self.config.auto_hangup_ui,
             },
         }
+
+    def dial(self, target: str) -> dict[str, Any]:
+        """Dial a contact while suppressing premature auto-bridge during outgoing ringing."""
+        self._suppress_auto_until = time.monotonic() + 45.0
+        try:
+            res = dial_ntqq_contact(target)
+        finally:
+            self._suppress_auto_until = 0.0
+        if res.get("ok") and res.get("outcome") == "connected":
+            self._last_started_by_watcher = True
+            self.start()
+        return res
 
     def start(self, loopback_device: Optional[str] = None, output_device: Optional[str] = None) -> dict[str, Any]:
         with self._lock:

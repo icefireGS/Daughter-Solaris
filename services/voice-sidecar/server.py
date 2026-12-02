@@ -422,7 +422,9 @@ async def qq_call_reject() -> dict[str, Any]:
 
 @app.post("/api/qq-call/dial")
 async def qq_call_dial(req: QQCallDialRequest) -> dict[str, Any]:
-    """Proactively initiate an NTQQ voice call to `req.target` (QQ number or nickname)."""
+    """Proactively initiate an NTQQ voice call to `req.target` and wait for connected / rejected / no_answer."""
+    if qq_bridge is not None:
+        return await asyncio.to_thread(qq_bridge.dial, req.target)
     return await asyncio.to_thread(dial_ntqq_contact, req.target)
 
 

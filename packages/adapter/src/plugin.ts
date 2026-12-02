@@ -8418,7 +8418,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                       path: endpoint,
                       method: "POST",
                       headers: { "content-type": "application/json", "content-length": payload.length },
-                      timeout: 15_000,
+                      timeout: action === "dial" ? 45_000 : 15_000,
                     },
                     (res) => {
                       const chunks: Buffer[] = [];
@@ -8431,19 +8431,28 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   req.write(payload);
                   req.end();
                 });
-                const parsed = JSON.parse(resp.buf.toString("utf8")) as { ok?: boolean; error?: string };
+                const parsed = JSON.parse(resp.buf.toString("utf8")) as {
+                  ok?: boolean;
+                  outcome?: string;
+                  error?: string;
+                };
                 appendLog(homeDir, "host.ndjson", {
                   ts: new Date().toISOString(),
                   event: "qq-call-tool",
                   action,
                   ...(dialTarget ? { target: dialTarget } : {}),
                   ok: Boolean(parsed.ok),
+                  ...(parsed.outcome ? { outcome: parsed.outcome } : {}),
                   ...(parsed.error ? { error: parsed.error } : {}),
                 });
                 if (resp.status !== 200 || !parsed.ok) {
-                  return { ok: false, reason: parsed.error || `HTTP ${resp.status}` };
+                  return {
+                    ok: false,
+                    ...(parsed.outcome ? { outcome: parsed.outcome } : {}),
+                    reason: parsed.error || `HTTP ${resp.status}`,
+                  };
                 }
-                return { ok: true };
+                return { ok: true, ...(parsed.outcome ? { outcome: parsed.outcome } : {}) };
               } catch (error) {
                 return { ok: false, reason: String(error).slice(0, 120) };
               }
