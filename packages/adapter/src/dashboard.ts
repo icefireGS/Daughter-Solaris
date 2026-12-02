@@ -49,8 +49,12 @@ export interface DashboardOptions {
     speaker?: string,
     mode?: "call" | "message",
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number>; error?: string }>;
-  /** 本地实时语音通话：通知通话开始/结束。 */
-  voiceSession?: (action: "start" | "end", summary?: string) => Promise<{ ok: boolean }>;
+  /** 本地实时语音通话：通知通话开始/结束（开始时可返回她的接听开场白）。 */
+  voiceSession?: (
+    action: "start" | "end",
+    summary?: string,
+    durationSec?: number,
+  ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number> }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -1696,10 +1700,11 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       req.on("end", () => {
         void (async () => {
           try {
-            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown });
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown; summary?: unknown; durationSec?: unknown });
             const action = parsed.action === "end" ? "end" : "start";
             const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2000) : "";
-            const result = (await options.voiceSession?.(action, summary)) ?? { ok: true };
+            const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : undefined;
+            const result = (await options.voiceSession?.(action, summary, durationSec)) ?? { ok: true };
             res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
             res.end(JSON.stringify(result));
           } catch (error) {

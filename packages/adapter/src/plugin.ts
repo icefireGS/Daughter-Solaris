@@ -9508,24 +9508,77 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           message: starved ? `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。` : `${stateLabel}。`,
         };
       },
-      voiceSession: async (action: "start" | "end", summary?: string) => {
+      voiceSession: async (action: "start" | "end", summary?: string, durationSec?: number) => {
         voiceCallActive = action === "start";
         if (action === "start") {
           resetBoredomIdle();
-        } else {
+          await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+          await fulfilTalkWants().catch(() => undefined);
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "voice-call-start",
+          });
+          const target = herAgent() ?? (await resumeHer(true));
+          if (target === undefined) return { ok: true };
           if (pendingVoiceTurn !== null) {
-            const pending = pendingVoiceTurn;
+            const prev = pendingVoiceTurn;
             pendingVoiceTurn = null;
-            clearTimeout(pending.timer);
-            pending.resolve("");
+            clearTimeout(prev.timer);
+            prev.resolve("");
           }
-          // 挂断实时语音通话后，把通话期间暂存的 QQ/微信消息补投出去
-          void flushQq();
-          void flushWechat();
+          const prompt =
+            "（爸打来了实时语音通话，已经接通。）\n" +
+            "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
+          const replyPromise = new Promise<string>((resolve) => {
+            const timer = setTimeout(() => {
+              if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
+                const chunks = pendingVoiceTurn.chunks;
+                pendingVoiceTurn = null;
+                resolve(chunks.join("\n").trim());
+              }
+            }, 25_000);
+            timer.unref?.();
+            pendingVoiceTurn = { chunks: [], resolve, timer };
+          });
+          target.followup({
+            id: "voice-start-" + Date.now().toString(36),
+            role: "user",
+            content: [{ type: "text", text: prompt }],
+            source: { kind: "user" },
+          });
+          const reply = await replyPromise;
+          let emotion: Record<string, number> | undefined;
+          try {
+            emotion = JSON.parse(readFileSync(joinPath(homeDir, "emotion.json"), "utf8")) as Record<string, number>;
+          } catch {
+            emotion = undefined;
+          }
+          return { ok: true, reply, ...(emotion === undefined ? {} : { emotion }) };
         }
+        if (pendingVoiceTurn !== null) {
+          const pending = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(pending.timer);
+          pending.resolve("");
+        }
+        const durLabel =
+          durationSec === undefined || durationSec < 60
+            ? `${Math.max(1, durationSec ?? 1)} 秒`
+            : `${Math.round(durationSec / 60)} 分钟`;
+        const target = herAgent();
+        target?.followup({
+          id: "voice-end-" + Date.now().toString(36),
+          role: "user",
+          content: [{ type: "text", text: `（实时语音通话已挂断，通话时长约 ${durLabel}。）` }],
+          source: { kind: "user" },
+        });
+        // 挂断实时语音通话后，把通话期间暂存的 QQ/微信消息补投出去
+        void flushQq();
+        void flushWechat();
         appendLog(homeDir, "host.ndjson", {
           ts: new Date().toISOString(),
-          event: action === "start" ? "voice-call-start" : "voice-call-end",
+          event: "voice-call-end",
+          ...(durationSec === undefined ? {} : { durationSec }),
           ...(summary ? { summaryChars: summary.length } : {}),
         });
         return { ok: true };
@@ -9542,21 +9595,28 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prev.resolve("");
         }
         await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
-        if (speaker === "爸") await fulfilTalkWants().catch(() => undefined);
+        const isSilenceEvent = text.startsWith("__silence__:");
+        if (speaker === "爸" && !isSilenceEvent) await fulfilTalkWants().catch(() => undefined);
         resetBoredomIdle();
         const voiceThread = "voice:" + speaker;
         const prior = priorOf(voiceThread, 4);
         const channel = mode === "call" ? "实时语音通话" : "语音消息";
-        void appraiseContext({
-          channel,
-          speaker,
-          text,
-          prior,
-          addressed: true,
-          gapMinutes: gapOf(prior),
-        }).catch(() => null);
-        rememberThreadUser(voiceThread, speaker, text, Date.now());
-        const header = mode === "call" ? `（实时语音通话中，${speaker}说：${text}）` : `（语音消息里，${speaker}说：${text}）`;
+        let header: string;
+        if (isSilenceEvent) {
+          const secs = Number(text.slice("__silence__:".length)) || 18;
+          header = `（实时语音通话中，${speaker}已经安静了约 ${secs} 秒没有说话。）`;
+        } else {
+          void appraiseContext({
+            channel,
+            speaker,
+            text,
+            prior,
+            addressed: true,
+            gapMinutes: gapOf(prior),
+          }).catch(() => null);
+          rememberThreadUser(voiceThread, speaker, text, Date.now());
+          header = mode === "call" ? `（实时语音通话中，${speaker}说：${text}）` : `（语音消息里，${speaker}说：${text}）`;
+        }
         const prompt =
           `${header}\n` +
           "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";

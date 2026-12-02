@@ -193,16 +193,28 @@ async def speak_once(req: SpeakRequest) -> Response:
     )
 
 
-async def notify_brain_session(action: str, summary: str = "") -> None:
+async def notify_brain_session(
+    action: str,
+    summary: str = "",
+    duration_sec: Optional[int] = None,
+) -> tuple[str, Optional[dict[str, Any]]]:
     try:
-        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
-            await client.post(
+        payload: dict[str, Any] = {"action": action, "summary": summary}
+        if duration_sec is not None:
+            payload["durationSec"] = duration_sec
+        timeout = 30.0 if action == "start" else 5.0
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            resp = await client.post(
                 f"{BRAIN_URL}/api/voice/session",
                 headers=_brain_headers(),
-                json={"action": action, "summary": summary},
+                json=payload,
             )
+            if resp.status_code == 200:
+                data = resp.json()
+                return str(data.get("reply", "")).strip(), data.get("emotion")
     except Exception:
         pass
+    return "", None
 
 
 async def ask_brain(user_text: str, mode: str = "message") -> tuple[str, Optional[dict[str, Any]]]:
@@ -251,6 +263,10 @@ async def ws_call(ws: WebSocket) -> None:
 
     await ws.accept()
     in_live_call = False
+    call_started_at = 0.0
+    last_activity_at = time.monotonic()
+    silence_nudges = 0
+    silence_task: Optional[asyncio.Task[None]] = None
 
     vad = asr_engine.create_vad()
     vad_buf = np.empty(0, dtype=np.float32)
@@ -261,23 +277,6 @@ async def ws_call(ws: WebSocket) -> None:
     transcript_log: list[str] = []
     speaking = False
 
-    async def enter_live_call() -> None:
-        nonlocal in_live_call
-        global active_calls
-        if not in_live_call:
-            in_live_call = True
-            active_calls += 1
-            await notify_brain_session("start")
-
-    async def leave_live_call() -> None:
-        nonlocal in_live_call
-        global active_calls
-        if in_live_call:
-            in_live_call = False
-            active_calls = max(0, active_calls - 1)
-            summary = "\n".join(transcript_log[-12:])
-            await notify_brain_session("end", summary)
-
     async def send_json_safe(payload: dict[str, Any]) -> None:
         try:
             await ws.send_json(payload)
@@ -285,42 +284,11 @@ async def ws_call(ws: WebSocket) -> None:
             pass
         await hub.emit(payload)
 
-    async def cancel_current_reply() -> None:
-        nonlocal reply_task, speaking
-        current_cancel.set()
-        if reply_task is not None and not reply_task.done():
-            reply_task.cancel()
-            try:
-                await reply_task
-            except (asyncio.CancelledError, Exception):
-                pass
-        reply_task = None
-        speaking = False
-        await send_json_safe({"type": "interrupt", "ts": time.time()})
-
-    async def handle_utterance(user_text: str, asr_ms: float, mode: str) -> None:
-        nonlocal current_cancel, speaking
-        await cancel_current_reply()
-        current_cancel = threading.Event()
-        cancel_ev = current_cancel
-
-        transcript_log.append(f"爸：{user_text}")
-        await send_json_safe({
-            "type": "transcript",
-            "role": "user",
-            "text": user_text,
-            "asrMs": round(asr_ms, 1),
-            "ts": time.time(),
-        })
-        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
-
-        t_brain = time.perf_counter()
-        reply_text, emotion = await ask_brain(user_text, mode=mode)
-        brain_ms = (time.perf_counter() - t_brain) * 1000.0
+    async def speak_reply(reply_text: str, emotion: Optional[dict[str, Any]], asr_ms: float, brain_ms: float, cancel_ev: threading.Event) -> None:
+        nonlocal speaking, last_activity_at
         if cancel_ev.is_set() or not reply_text:
             await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
             return
-
         transcript_log.append(f"索拉里斯：{reply_text}")
         if emotion is not None:
             await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
@@ -331,15 +299,12 @@ async def ws_call(ws: WebSocket) -> None:
             "brainMs": round(brain_ms, 1),
             "ts": time.time(),
         })
-
         sentences = split_sentences(reply_text)
         if not sentences:
             await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
             return
-
         speaking = True
         await send_json_safe({"type": "state", "state": "speaking", "ts": time.time()})
-
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[Optional[Any]] = asyncio.Queue()
 
@@ -376,9 +341,115 @@ async def ws_call(ws: WebSocket) -> None:
         finally:
             await worker_fut
             speaking = False
+            last_activity_at = time.monotonic()
             await send_json_safe({"type": "rms", "value": 0.0, "ts": time.time()})
             if not cancel_ev.is_set():
                 await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+
+    async def silence_watcher() -> None:
+        nonlocal silence_nudges, reply_task, last_activity_at
+        thresholds = [18, 35]
+        try:
+            while in_live_call:
+                await asyncio.sleep(2.0)
+                if not in_live_call or speaking or (reply_task is not None and not reply_task.done()):
+                    last_activity_at = time.monotonic()
+                    continue
+                if silence_nudges >= len(thresholds):
+                    continue
+                wait_sec = thresholds[silence_nudges]
+                if time.monotonic() - last_activity_at >= wait_sec:
+                    silence_nudges += 1
+                    last_activity_at = time.monotonic()
+                    reply_task = asyncio.create_task(handle_silence(wait_sec))
+        except asyncio.CancelledError:
+            pass
+
+    async def handle_silence(secs: int) -> None:
+        nonlocal current_cancel
+        current_cancel = threading.Event()
+        cancel_ev = current_cancel
+        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
+        t0 = time.perf_counter()
+        reply_text, emotion = await ask_brain(f"__silence__:{secs}", mode="call")
+        brain_ms = (time.perf_counter() - t0) * 1000.0
+        await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
+
+    async def greet_on_call_start() -> None:
+        nonlocal current_cancel, last_activity_at
+        current_cancel = threading.Event()
+        cancel_ev = current_cancel
+        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
+        t0 = time.perf_counter()
+        reply_text, emotion = await notify_brain_session("start")
+        brain_ms = (time.perf_counter() - t0) * 1000.0
+        last_activity_at = time.monotonic()
+        await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
+
+    async def enter_live_call() -> None:
+        nonlocal in_live_call, call_started_at, last_activity_at, silence_nudges, silence_task, reply_task
+        global active_calls
+        if not in_live_call:
+            in_live_call = True
+            call_started_at = time.monotonic()
+            last_activity_at = call_started_at
+            silence_nudges = 0
+            active_calls += 1
+            reply_task = asyncio.create_task(greet_on_call_start())
+            silence_task = asyncio.create_task(silence_watcher())
+
+    async def leave_live_call() -> None:
+        nonlocal in_live_call, silence_task
+        global active_calls
+        if silence_task is not None and not silence_task.done():
+            silence_task.cancel()
+            try:
+                await silence_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        silence_task = None
+        if in_live_call:
+            in_live_call = False
+            active_calls = max(0, active_calls - 1)
+            dur = int(max(1, time.monotonic() - call_started_at)) if call_started_at > 0 else 1
+            summary = "\n".join(transcript_log[-12:])
+            await notify_brain_session("end", summary, duration_sec=dur)
+
+    async def cancel_current_reply() -> None:
+        nonlocal reply_task, speaking
+        current_cancel.set()
+        if reply_task is not None and not reply_task.done():
+            reply_task.cancel()
+            try:
+                await reply_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        reply_task = None
+        speaking = False
+        await send_json_safe({"type": "interrupt", "ts": time.time()})
+
+    async def handle_utterance(user_text: str, asr_ms: float, mode: str) -> None:
+        nonlocal current_cancel, last_activity_at, silence_nudges
+        await cancel_current_reply()
+        current_cancel = threading.Event()
+        cancel_ev = current_cancel
+        last_activity_at = time.monotonic()
+        silence_nudges = 0
+
+        transcript_log.append(f"爸：{user_text}")
+        await send_json_safe({
+            "type": "transcript",
+            "role": "user",
+            "text": user_text,
+            "asrMs": round(asr_ms, 1),
+            "ts": time.time(),
+        })
+        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
+
+        t_brain = time.perf_counter()
+        reply_text, emotion = await ask_brain(user_text, mode=mode)
+        brain_ms = (time.perf_counter() - t_brain) * 1000.0
+        await speak_reply(reply_text, emotion, asr_ms, brain_ms, cancel_ev)
 
     await send_json_safe({
         "type": "ready",
