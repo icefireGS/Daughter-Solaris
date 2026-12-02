@@ -423,9 +423,13 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
             if search_diff < 0.02:
                 return {"ok": False, "outcome": "failed", "error": "搜索框未展开结果，已取消拨号以避免误拨"}
 
-            # Select the first matched contact row in NTQQ's search dropdown and open chat
-            auto.SendKeys("{Down}", waitTime=0.25)
-            auto.SendKeys("{Enter}", waitTime=0.70)
+            # Click directly on the first matched contact row in NTQQ's search dropdown
+            # (below the "联系人" section header at ~14%-17.5%, first row is ~18%-24.5% of window height)
+            first_row_x = rect.left + int(win_w * 0.16)
+            first_row_y = rect.top + int(win_h * 0.21)
+            print(f"[QQ-Bridge] clicking first search result at ({first_row_x}, {first_row_y})", flush=True)
+            _click_screen_xy(first_row_x, first_row_y)
+            time.sleep(0.65)
 
             # 2) Find and click "语音通话" phone icon in the chat header right toolbar
             clicked_phone = False
