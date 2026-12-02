@@ -7710,18 +7710,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           message.kind !== "group" || groupOpen || (groups.length > 0 && groups.includes(message.groupId ?? ""));
         // QQ 语音条自动转文字（仅对私聊和白名单群调用本地 voice-sidecar SenseVoiceSmall ~50ms）
         if (groupAllowed && (message.records ?? 0) > 0 && bridge !== null) {
+          const directPath = message.recordSources?.find((s) => s !== "" && existsSync(s)) ?? "";
           const recordFile = message.recordFiles?.[0] ?? message.recordSources?.[0] ?? "";
-          if (recordFile !== "") {
+          if (directPath !== "" || recordFile !== "") {
             try {
-              const rec = await bridge.getRecord(recordFile, "wav");
-              const payload =
-                rec.ok && rec.path
-                  ? { path: rec.path }
-                  : rec.ok && rec.base64
-                    ? { base64: rec.base64, ext: "wav" }
-                    : existsSync(recordFile)
-                      ? { path: recordFile }
+              let payload: { path?: string; base64?: string; ext?: string } | null =
+                directPath !== "" ? { path: directPath } : null;
+              if (payload === null && recordFile !== "") {
+                const rec = await bridge.getRecord(recordFile, "wav");
+                payload =
+                  rec.ok && rec.path
+                    ? { path: rec.path }
+                    : rec.ok && rec.base64
+                      ? { base64: rec.base64, ext: "wav" }
                       : null;
+              }
               if (payload !== null) {
                 const resp = await fetch("http://127.0.0.1:7790/api/transcribe", {
                   method: "POST",
@@ -8362,30 +8365,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 } catch {
                   emotion = undefined;
                 }
-                let wavBuf: Buffer;
+                let silkBuf: Buffer;
                 try {
                   const resp = await fetch("http://127.0.0.1:7790/api/speak-wav", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ text, ...(emotion === undefined ? {} : { emotion }) }),
+                    body: JSON.stringify({ text, format: "silk", ...(emotion === undefined ? {} : { emotion }) }),
                     signal: AbortSignal.timeout(25_000),
                   });
                   if (!resp.ok) {
                     return { ok: false, reason: `本地语音合成失败（HTTP ${resp.status}）` };
                   }
-                  wavBuf = Buffer.from(await resp.arrayBuffer());
+                  silkBuf = Buffer.from(await resp.arrayBuffer());
                 } catch {
                   return { ok: false, reason: "本地语音服务（127.0.0.1:7790）没连上，语音条没发出去" };
                 }
                 const tmpDir = joinPath(homeDir, "tmp");
                 await mkdir(tmpDir, { recursive: true }).catch(() => undefined);
-                const wavPath = joinPath(tmpDir, `qq-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.wav`);
-                await writeFile(wavPath, wavBuf);
+                const silkPath = joinPath(tmpDir, `qq-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.silk`);
+                await writeFile(silkPath, silkBuf);
                 const cleanTimer = setTimeout(() => {
-                  void unlink(wavPath).catch(() => undefined);
+                  void unlink(silkPath).catch(() => undefined);
                 }, 60_000);
                 cleanTimer.unref?.();
-                return await bridgeRef.replyRecordTo(kind, id, wavPath);
+                return await bridgeRef.replyRecordTo(kind, id, silkPath);
               };
               const targetId = (to ?? "").trim();
               if (targetId === "") {

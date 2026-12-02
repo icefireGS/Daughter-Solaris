@@ -175,6 +175,7 @@ class SpeakRequest(BaseModel):
     text: str
     style: Optional[str] = None
     emotion: Optional[dict[str, Any]] = None
+    format: Optional[str] = "wav"
 
 
 class TranscribeRequest(BaseModel):
@@ -202,15 +203,17 @@ async def speak_once(req: SpeakRequest) -> Response:
 
 @app.post("/api/speak-wav")
 async def speak_wav(req: SpeakRequest) -> Response:
-    """Synthesize speech with live emotion tone and return a standard 24kHz PCM16 WAV (for QQ voice messages)."""
+    """Synthesize speech with live emotion tone and return WAV or native Tencent SILK v3 (for QQ voice messages)."""
     if tts_engine is None:
         raise HTTPException(status_code=503, detail="TTS engine not loaded")
     sentences = split_sentences(req.text)
     if not sentences:
         raise HTTPException(status_code=400, detail="Empty text")
+    want_silk = (req.format or "wav").lower() == "silk"
 
     def _run() -> bytes:
         import io
+        import tempfile
         import soundfile as sf
 
         pcm_parts = []
@@ -220,25 +223,42 @@ async def speak_wav(req: SpeakRequest) -> Response:
         raw = b"".join(pcm_parts)
         if not raw:
             raise ValueError("TTS returned empty audio")
+        if want_silk:
+            import pilk
+
+            fd_pcm, pcm_path = tempfile.mkstemp(prefix="solaris-tts-", suffix=".pcm")
+            fd_silk, silk_path = tempfile.mkstemp(prefix="solaris-tts-", suffix=".silk")
+            os.close(fd_pcm)
+            os.close(fd_silk)
+            try:
+                Path(pcm_path).write_bytes(raw)
+                pilk.encode(pcm_path, silk_path, pcm_rate=tts_engine.sample_rate, tencent=True)
+                return Path(silk_path).read_bytes()
+            finally:
+                for p in (pcm_path, silk_path):
+                    try:
+                        os.unlink(p)
+                    except Exception:
+                        pass
         arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
         buf = io.BytesIO()
         sf.write(buf, arr, tts_engine.sample_rate, format="WAV", subtype="PCM_16")
         return buf.getvalue()
 
     try:
-        wav_bytes = await asyncio.to_thread(_run)
+        audio_bytes = await asyncio.to_thread(_run)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)[:200])
     return Response(
-        content=wav_bytes,
-        media_type="audio/wav",
+        content=audio_bytes,
+        media_type="audio/silk" if want_silk else "audio/wav",
         headers={"X-Sample-Rate": str(tts_engine.sample_rate)},
     )
 
 
 @app.post("/api/transcribe")
 async def transcribe_file(req: TranscribeRequest) -> dict[str, Any]:
-    """Transcribe a local audio file or base64 audio (WAV/FLAC/OGG/MP3) using local SenseVoiceSmall."""
+    """Transcribe a local audio file or base64 audio (SILK/AMR/WAV/FLAC/OGG/MP3) using local SenseVoiceSmall."""
     if asr_engine is None:
         raise HTTPException(status_code=503, detail="ASR engine not loaded")
     if not req.path and not req.base64:
@@ -252,6 +272,7 @@ async def transcribe_file(req: TranscribeRequest) -> dict[str, Any]:
         import soxr
 
         tmp_path: Optional[Path] = None
+        pcm_tmp: Optional[Path] = None
         try:
             if req.path:
                 src = Path(req.path)
@@ -266,23 +287,35 @@ async def transcribe_file(req: TranscribeRequest) -> dict[str, Any]:
                 tmp_path.write_bytes(raw)
                 src = tmp_path
 
-            try:
-                data, sr = sf.read(str(src), dtype="float32")
-                if data.ndim > 1:
-                    data = data.mean(axis=1)
-                if sr != SAMPLE_RATE:
-                    data = soxr.resample(data, sr, SAMPLE_RATE)
-            except Exception:
-                data, _ = librosa.load(str(src), sr=SAMPLE_RATE, mono=True)
-                data = data.astype(np.float32)
+            header = src.read_bytes()[:16]
+            if b"#!SILK_V3" in header:
+                import pilk
+
+                fd_pcm, pcm_name = tempfile.mkstemp(prefix="solaris-silk-", suffix=".pcm")
+                os.close(fd_pcm)
+                pcm_tmp = Path(pcm_name)
+                pilk.decode(str(src), str(pcm_tmp))
+                pcm_24k = np.fromfile(str(pcm_tmp), dtype=np.int16).astype(np.float32) / 32768.0
+                data = soxr.resample(pcm_24k, 24_000, SAMPLE_RATE)
+            else:
+                try:
+                    data, sr = sf.read(str(src), dtype="float32")
+                    if data.ndim > 1:
+                        data = data.mean(axis=1)
+                    if sr != SAMPLE_RATE:
+                        data = soxr.resample(data, sr, SAMPLE_RATE)
+                except Exception:
+                    data, _ = librosa.load(str(src), sr=SAMPLE_RATE, mono=True)
+                    data = data.astype(np.float32)
 
             return asr_engine.transcribe(data)
         finally:
-            if tmp_path is not None:
-                try:
-                    tmp_path.unlink()
-                except Exception:
-                    pass
+            for p in (tmp_path, pcm_tmp):
+                if p is not None:
+                    try:
+                        p.unlink()
+                    except Exception:
+                        pass
 
     try:
         text, asr_ms = await asyncio.to_thread(_run)
