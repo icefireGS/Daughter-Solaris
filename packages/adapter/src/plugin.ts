@@ -9523,7 +9523,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         resetBoredomIdle();
         const prompt =
           `（实时语音通话中，${speaker}说：${text}）\n` +
-          "（语音通话里直接输出要说出口的口语短句，不用 markdown 或代码块，不要报情绪或身体数值，不需要调用 qq_reply。）";
+          "（语音通话里直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
         const replyPromise = new Promise<string>((resolve) => {
           const timer = setTimeout(() => {
             if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
