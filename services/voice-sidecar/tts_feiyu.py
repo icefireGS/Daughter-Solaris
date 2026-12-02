@@ -165,13 +165,13 @@ class FeiyuCosyVoice3Engine:
             )
             self.sample_rate = int(getattr(self._voice, "sample_rate", 24_000))
             # Low-latency streaming tuning:
-            # 1) Smaller initial token hop so first audio chunk yields sooner (~0.6s instead of 2.5s)
-            self._initial_token_hop = int(os.environ.get("SOLARIS_TOKEN_HOP", "15"))
+            # 1) Smaller initial token hop so first audio chunk yields sooner (~0.45s instead of 1.1s)
+            self._initial_token_hop = int(os.environ.get("SOLARIS_TOKEN_HOP", "10"))
             if hasattr(self._voice.model, "token_hop_len"):
                 self._voice.model.token_hop_len = self._initial_token_hop
-                self._voice.model.token_max_hop_len = int(os.environ.get("SOLARIS_TOKEN_MAX_HOP", "45"))
-            # 2) Reduce Flow Matching ODE steps from 10 -> 5 (~45% faster per chunk)
-            flow_steps = int(os.environ.get("SOLARIS_FLOW_STEPS", "5"))
+                self._voice.model.token_max_hop_len = int(os.environ.get("SOLARIS_TOKEN_MAX_HOP", "40"))
+            # 2) Reduce Flow Matching ODE steps from 10 -> 4 (~55% faster per chunk)
+            flow_steps = int(os.environ.get("SOLARIS_FLOW_STEPS", "4"))
             if hasattr(self._voice.model, "flow") and hasattr(self._voice.model.flow, "decoder"):
                 orig_dec_forward = self._voice.model.flow.decoder.forward
 

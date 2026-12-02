@@ -299,6 +299,11 @@ export interface ToolExtras {
     expectReply?: boolean,
     voice?: boolean,
   ) => Promise<{ ok: boolean; reason?: string; intercepted?: boolean }>;
+  /** 控制桌面 QQ 实时语音通话：拨打、接听或拒接。 */
+  qqCall?: (
+    action: "dial" | "answer" | "reject",
+    target?: string,
+  ) => Promise<{ ok: boolean; reason?: string }>;
   /** 往微信发一句话。没有微信通道时不注册这个工具。 */
   sendWechat?: (
     text: string,
@@ -1588,6 +1593,48 @@ export async function registerHerTools(
                 ? prefix + "（原稿，润色失败）"
                 : prefix + "（原稿）";
           return { text: label + "：\n" + (final === "" ? text : final) };
+        },
+      }),
+    );
+  }
+
+  if (extras.qqCall !== undefined) {
+    const qqCall = extras.qqCall;
+    registerWrapped(
+      defineTool({
+        name: "qq_call",
+        description:
+          "控制 QQ 实时语音通话：dial 主动拨打语音电话，answer 接听来电，reject 拒接来电。接通后会进入实时语音通话；通话中输出 [挂断] 可结束通话。",
+        parameters: {
+          action: {
+            type: "string",
+            required: true,
+            description: "操作类型：dial（拨打）、answer（接听）、reject（拒接）",
+          },
+          target: {
+            type: "string",
+            description: "仅 dial 时使用：对方 QQ 号或昵称；不填默认拨给爸。",
+          },
+        },
+        output: textOut,
+        execute: async (args: { action?: string; target?: string }) => {
+          const rawAction = String(args.action ?? "").trim().toLowerCase();
+          if (rawAction !== "dial" && rawAction !== "answer" && rawAction !== "reject") {
+            return { text: "action 必须是 dial、answer 或 reject。" };
+          }
+          const target = typeof args.target === "string" ? args.target.trim() : undefined;
+          const result = await qqCall(rawAction, target && target !== "" ? target : undefined);
+          extras.onActionOutcome?.("qq_call", result.ok ? "ok" : "failed", {
+            action: rawAction,
+            target: target ?? "",
+            reason: result.reason ?? "",
+          });
+          if (!result.ok) {
+            return { text: `QQ 语音通话操作失败（${result.reason ?? "未知原因"}）。` };
+          }
+          if (rawAction === "dial") return { text: "已发起 QQ 语音通话，等待对方接听。" };
+          if (rawAction === "answer") return { text: "已点击接听 QQ 语音通话。" };
+          return { text: "已拒接 QQ 语音来电。" };
         },
       }),
     );

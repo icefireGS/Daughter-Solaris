@@ -138,7 +138,7 @@ def _iter_qq_call_windows():
 
 
 def inspect_ntqq_call_state() -> dict[str, Any]:
-    """Inspect NTQQ desktop windows via UI Automation. Returns {'state': 'idle'|'ringing'|'in_call', 'window': str}."""
+    """Inspect NTQQ desktop windows via UI Automation. Returns {'state': 'idle'|'ringing'|'in_call', 'window': str, 'caller': str}."""
     try:
         import uiautomation as auto
 
@@ -147,8 +147,9 @@ def inspect_ntqq_call_state() -> dict[str, Any]:
                 title = (win.Name or "").strip()
                 has_accept = False
                 has_hangup = False
+                caller_hint = ""
                 try:
-                    # Walk shallowly for Accept / Hangup buttons
+                    # Walk shallowly for Accept / Hangup buttons & caller label
                     for ctrl, _depth in auto.WalkControl(win, maxDepth=8):
                         cname = (ctrl.Name or "").strip()
                         if not cname:
@@ -157,15 +158,22 @@ def inspect_ntqq_call_state() -> dict[str, Any]:
                             has_accept = True
                         if any(k in cname for k in ("挂断", "结束通话", "取消")):
                             has_hangup = True
+                        if (
+                            not caller_hint
+                            and ctrl.ControlTypeName in ("TextControl", "DocumentControl")
+                            and 1 <= len(cname) <= 24
+                            and not any(k in cname for k in ("语音通话", "视频通话", "邀请你", "正在呼叫", "等待对方", "接听", "拒绝", "挂断", "静音", "扬声器", "00:"))
+                        ):
+                            caller_hint = cname
                 except Exception:
                     pass
                 if has_accept:
-                    return {"state": "ringing", "window": title}
+                    return {"state": "ringing", "window": title, "caller": caller_hint}
                 if has_hangup or "通话" in title:
-                    return {"state": "in_call", "window": title}
+                    return {"state": "in_call", "window": title, "caller": caller_hint}
     except Exception:
         pass
-    return {"state": "idle", "window": ""}
+    return {"state": "idle", "window": "", "caller": ""}
 
 
 def click_ntqq_button(keywords: tuple[str, ...]) -> bool:
@@ -235,8 +243,73 @@ def click_ntqq_hangup() -> bool:
 
 
 def click_ntqq_accept() -> bool:
-    """Click the Accept button in NTQQ (only when explicitly triggered)."""
+    """Click the Accept button in NTQQ (only when Solaris chooses to answer)."""
     return click_ntqq_button(("接听", "接受"))
+
+
+def click_ntqq_reject() -> bool:
+    """Click the Reject/Hangup button in NTQQ (only when Solaris chooses to reject)."""
+    if click_ntqq_button(("拒绝", "拒接", "忽略", "挂断")):
+        return True
+    return click_ntqq_hangup()
+
+
+def dial_ntqq_contact(target: str) -> dict[str, Any]:
+    """Initiate an NTQQ voice call to `target` (QQ number or nickname) via UI Automation."""
+    query = (target or "").strip()
+    if not query:
+        return {"ok": False, "error": "target required"}
+    try:
+        import subprocess
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            root = auto.GetRootControl()
+            main_win = None
+            for win in root.GetChildren():
+                try:
+                    wname = (win.Name or "").strip()
+                    wcls = (win.ClassName or "").strip()
+                    if wname == "QQ" and "Chrome_WidgetWin" in wcls:
+                        main_win = win
+                        break
+                except Exception:
+                    continue
+            if main_win is None:
+                return {"ok": False, "error": "未找到桌面 QQ 主窗口（请确认 QQ 窗口未关闭）"}
+
+            hwnd = int(getattr(main_win, "NativeWindowHandle", 0) or 0)
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            main_win.SetFocus()
+            time.sleep(0.25)
+
+            # Put target into clipboard cleanly via clip.exe (handles Chinese & digits safely)
+            subprocess.run(["clip"], input=query.encode("utf-16le"), check=False)
+
+            # Open search box (Ctrl+F), select all, paste target, press Enter to open chat
+            auto.SendKeys("{Ctrl}f", waitTime=0.25)
+            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.55)
+            auto.SendKeys("{Enter}", waitTime=0.65)
+
+            # Find and click "语音通话" button in the chat toolbar
+            for ctrl, _depth in auto.WalkControl(main_win, maxDepth=12):
+                try:
+                    cname = (ctrl.Name or "").strip()
+                    if cname == "语音通话" or (cname and "语音通话" in cname and ctrl.ControlTypeName in ("ButtonControl", "CustomControl", "TextControl", "ImageControl")):
+                        try:
+                            ctrl.Click(simulateMove=False)
+                        except Exception:
+                            inv = ctrl.GetInvokePattern()
+                            if inv:
+                                inv.Invoke()
+                        return {"ok": True, "target": query}
+                except Exception:
+                    continue
+            return {"ok": False, "error": "已打开聊天窗口，但未找到「语音通话」按钮"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:180]}
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +344,8 @@ class QQCallBridge:
         self._watcher_thread: Optional[threading.Thread] = None
         self._watcher_stop = threading.Event()
         self._suppress_auto_until: float = 0.0
+        self._last_ring_notified_at: float = 0.0
+        self.on_incoming_call: Optional[Any] = None
 
         self._status: str = "idle"  # idle | connecting | active | error
         self._error: str = ""
@@ -301,6 +376,20 @@ class QQCallBridge:
                 st = info["state"]
                 self._ntqq_state = st
                 self._ntqq_window = info["window"]
+                if st == "ringing" and prev_state != "ringing":
+                    now_m = time.monotonic()
+                    if now_m - self._last_ring_notified_at >= 20.0:
+                        self._last_ring_notified_at = now_m
+                        caller = info.get("caller") or "对方"
+                        print(f"[QQ-Bridge] NTQQ incoming call ringing from {caller!r} ({self._ntqq_window!r})", flush=True)
+                        cb = self.on_incoming_call
+                        if callable(cb):
+                            threading.Thread(
+                                target=cb,
+                                args=(caller, self._ntqq_window),
+                                name="qq-incoming-notify",
+                                daemon=True,
+                            ).start()
                 if self.config.auto_bridge:
                     if st == "in_call" and not self._running and time.monotonic() >= self._suppress_auto_until:
                         print(f"[QQ-Bridge] NTQQ call detected ({self._ntqq_window!r}), auto-starting bridge", flush=True)

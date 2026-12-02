@@ -89,20 +89,35 @@ try {
         exit 0
     }
 
-    if (-not (Test-Path (Join-Path $shell 'QQ.exe'))) {
-        Log "shell missing: $shell"
-        exit 1
+    $desktopRoot = 'D:\SnowCat.Portable\Solaris.QQ.Desktop'
+    $desktopFw = Join-Path $desktopRoot 'napcat-framework'
+    $desktopLauncher = Join-Path $desktopFw 'napimain.exe'
+    if (Test-Path $desktopLauncher) {
+        Log 'starting Solaris Desktop QQ + NapCat.Framework'
+        Set-Content -Path $lastLaunchFile -Value ((Get-Date).ToString('o')) -Encoding ASCII
+        foreach ($n in 'https_proxy','HTTPS_PROXY','http_proxy','HTTP_PROXY') {
+            Remove-Item "Env:$n" -ErrorAction SilentlyContinue
+        }
+        $qqExe = Join-Path $desktopRoot 'QQ.exe'
+        $injDll = Join-Path $desktopFw 'napiloader.dll'
+        $mainJs = ($desktopFw.Replace('\', '/')) + '/nativeLoader.cjs'
+        Start-Process -FilePath $desktopLauncher -ArgumentList @($qqExe, $injDll, $mainJs) -WorkingDirectory $desktopFw
+    } else {
+        if (-not (Test-Path (Join-Path $shell 'QQ.exe'))) {
+            Log "shell missing: $shell"
+            exit 1
+        }
+
+        # Ensure injector files are present (idempotent).
+        $buildDir = 'D:\SnowCat.Portable\tools\build'
+        Copy-Item (Join-Path $buildDir 'winmm-v8.dll') (Join-Path $shell 'winmm.dll') -Force -ErrorAction SilentlyContinue
+        Copy-Item (Join-Path $buildDir 'snowcat-boot.js') (Join-Path $shell 'snowcat-boot.js') -Force -ErrorAction SilentlyContinue
+        Copy-Item (Join-Path $buildDir 'napcat.mjs') (Join-Path $shell 'napcat.mjs') -Force -ErrorAction SilentlyContinue
+
+        Log 'starting SnowCat shell'
+        Set-Content -Path $lastLaunchFile -Value ((Get-Date).ToString('o')) -Encoding ASCII
+        Start-Process -FilePath (Join-Path $shell 'QQ.exe') -ArgumentList @('--enable-logging','-q',$uin) -WorkingDirectory $shell
     }
-
-    # Ensure injector files are present (idempotent).
-    $buildDir = 'D:\SnowCat.Portable\tools\build'
-    Copy-Item (Join-Path $buildDir 'winmm-v8.dll') (Join-Path $shell 'winmm.dll') -Force -ErrorAction SilentlyContinue
-    Copy-Item (Join-Path $buildDir 'snowcat-boot.js') (Join-Path $shell 'snowcat-boot.js') -Force -ErrorAction SilentlyContinue
-    Copy-Item (Join-Path $buildDir 'napcat.mjs') (Join-Path $shell 'napcat.mjs') -Force -ErrorAction SilentlyContinue
-
-    Log 'starting SnowCat shell'
-    Set-Content -Path $lastLaunchFile -Value ((Get-Date).ToString('o')) -Encoding ASCII
-    Start-Process -FilePath (Join-Path $shell 'QQ.exe') -ArgumentList @('--enable-logging','-q',$uin) -WorkingDirectory $shell
 
     $deadline = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $deadline) {

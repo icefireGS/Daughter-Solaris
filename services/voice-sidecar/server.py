@@ -31,7 +31,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from asr_vad import LocalVoiceRecognizer, SAMPLE_RATE, compute_rms, pcm16_to_float32
-from qq_audio_bridge import QQCallBridge, list_wasapi_audio_devices
+from qq_audio_bridge import (
+    QQCallBridge,
+    click_ntqq_accept,
+    click_ntqq_reject,
+    dial_ntqq_contact,
+    list_wasapi_audio_devices,
+)
 from tts_feiyu import FeiyuCosyVoice3Engine
 
 ROOT = Path(__file__).resolve().parent
@@ -139,6 +145,19 @@ def init_engines() -> None:
         )
     if qq_bridge is None:
         qq_bridge = QQCallBridge(ws_url=f"ws://127.0.0.1:{VOICE_PORT}/ws/call")
+
+        def _notify_incoming(caller: str, window_title: str) -> None:
+            try:
+                with httpx.Client(timeout=10.0, trust_env=False) as client:
+                    client.post(
+                        f"{BRAIN_URL}/api/voice/incoming",
+                        headers=_brain_headers(),
+                        json={"caller": caller, "window": window_title},
+                    )
+            except Exception as exc:
+                print(f"[QQ-Bridge] notify incoming failed: {exc}", flush=True)
+
+        qq_bridge.on_incoming_call = _notify_incoming
         qq_bridge.start_watcher()
 
 
@@ -381,6 +400,30 @@ async def qq_call_stop() -> dict[str, Any]:
     if qq_bridge is None:
         return {"running": False, "status": "idle"}
     return await asyncio.to_thread(qq_bridge.stop)
+
+
+class QQCallDialRequest(BaseModel):
+    target: str = "700003"
+
+
+@app.post("/api/qq-call/answer")
+async def qq_call_answer() -> dict[str, Any]:
+    """Answer an incoming NTQQ voice call (invoked only when Solaris chooses to answer)."""
+    ok = await asyncio.to_thread(click_ntqq_accept)
+    return {"ok": ok}
+
+
+@app.post("/api/qq-call/reject")
+async def qq_call_reject() -> dict[str, Any]:
+    """Reject an incoming NTQQ voice call (invoked only when Solaris chooses to reject)."""
+    ok = await asyncio.to_thread(click_ntqq_reject)
+    return {"ok": ok}
+
+
+@app.post("/api/qq-call/dial")
+async def qq_call_dial(req: QQCallDialRequest) -> dict[str, Any]:
+    """Proactively initiate an NTQQ voice call to `req.target` (QQ number or nickname)."""
+    return await asyncio.to_thread(dial_ntqq_contact, req.target)
 
 
 async def notify_brain_session(

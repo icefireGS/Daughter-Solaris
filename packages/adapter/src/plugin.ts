@@ -8392,6 +8392,62 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ...(bridgeRef === null
         ? {}
         : {
+            qqCall: async (action: "dial" | "answer" | "reject", target?: string) => {
+              const endpoint =
+                action === "dial"
+                  ? "/api/qq-call/dial"
+                  : action === "answer"
+                    ? "/api/qq-call/answer"
+                    : "/api/qq-call/reject";
+              const dialTarget =
+                action === "dial"
+                  ? target && target.trim() !== ""
+                    ? target.trim()
+                    : "700003"
+                  : undefined;
+              const payload = Buffer.from(
+                dialTarget !== undefined ? JSON.stringify({ target: dialTarget }) : "{}",
+                "utf8",
+              );
+              try {
+                const resp = await new Promise<{ status: number; buf: Buffer }>((resolve, reject) => {
+                  const req = httpRequest(
+                    {
+                      hostname: "127.0.0.1",
+                      port: 7790,
+                      path: endpoint,
+                      method: "POST",
+                      headers: { "content-type": "application/json", "content-length": payload.length },
+                      timeout: 15_000,
+                    },
+                    (res) => {
+                      const chunks: Buffer[] = [];
+                      res.on("data", (c: Buffer) => chunks.push(c));
+                      res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+                    },
+                  );
+                  req.on("timeout", () => req.destroy(new Error("timeout")));
+                  req.on("error", reject);
+                  req.write(payload);
+                  req.end();
+                });
+                const parsed = JSON.parse(resp.buf.toString("utf8")) as { ok?: boolean; error?: string };
+                appendLog(homeDir, "host.ndjson", {
+                  ts: new Date().toISOString(),
+                  event: "qq-call-tool",
+                  action,
+                  ...(dialTarget ? { target: dialTarget } : {}),
+                  ok: Boolean(parsed.ok),
+                  ...(parsed.error ? { error: parsed.error } : {}),
+                });
+                if (resp.status !== 200 || !parsed.ok) {
+                  return { ok: false, reason: parsed.error || `HTTP ${resp.status}` };
+                }
+                return { ok: true };
+              } catch (error) {
+                return { ok: false, reason: String(error).slice(0, 120) };
+              }
+            },
             sendQq: async (text: string, to?: string, expectReply = false, voice = false) => {
               if (isResting()) return { ok: false, reason: "正在小憩，醒来再发" };
               // 等不等回音由她自己判断：expect_reply=true 才挂等待，
@@ -9761,6 +9817,32 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           endedBy,
           ...(durationSec === undefined ? {} : { durationSec }),
           ...(summary ? { summaryChars: summary.length } : {}),
+        });
+        return { ok: true };
+      },
+      voiceIncoming: async (caller: string, windowTitle?: string) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "qq-call-incoming",
+          caller,
+          ...(windowTitle ? { window: windowTitle } : {}),
+        });
+        const target = herAgent() ?? (await resumeHer(true));
+        if (target === undefined) return { ok: false };
+        resetBoredomIdle();
+        markProactiveWake("qq-call-incoming");
+        target.followup({
+          id: "voice-incoming-" + Date.now().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text:
+                `（QQ 来电响铃：${caller} 正在给你打 QQ 实时语音电话。）\n` +
+                '（可以调用 qq_call(action="answer") 接听，或 qq_call(action="reject") 拒接，也可以不操作让它自然响铃。）',
+            },
+          ],
+          source: { kind: "user" },
         });
         return { ok: true };
       },

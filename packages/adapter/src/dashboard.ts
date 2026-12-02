@@ -56,6 +56,8 @@ export interface DashboardOptions {
     durationSec?: number,
     endedBy?: "user" | "solaris",
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number> }>;
+  /** QQ 来电响铃通知：交由 Solaris 自己决定接听或拒接。 */
+  voiceIncoming?: (caller: string, windowTitle?: string) => Promise<{ ok: boolean }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -1707,6 +1709,29 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
             const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : undefined;
             const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
             const result = (await options.voiceSession?.(action, summary, durationSec, endedBy)) ?? { ok: true };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/incoming" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 8_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { caller?: unknown; window?: unknown });
+            const caller = typeof parsed.caller === "string" && parsed.caller.trim() !== "" ? parsed.caller.trim().slice(0, 60) : "对方";
+            const win = typeof parsed.window === "string" ? parsed.window.slice(0, 80) : "";
+            const result = (await options.voiceIncoming?.(caller, win)) ?? { ok: true };
             res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
             res.end(JSON.stringify(result));
           } catch (error) {
