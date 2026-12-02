@@ -590,19 +590,22 @@ class QQCallBridge:
 
             async with websockets.connect(self.config.ws_url, max_size=None, proxy=None) as ws:
                 self._status = "active"
+                sending_paused = False
                 await ws.send(json.dumps({"type": "mode", "mode": "call"}))
 
                 async def _send_loop() -> None:
                     while not self._stop_ev.is_set():
                         try:
                             pcm = await asyncio.wait_for(in_queue.get(), timeout=0.2)
-                            await ws.send(pcm)
+                            if not sending_paused:
+                                await ws.send(pcm)
                         except asyncio.TimeoutError:
                             continue
                         except Exception:
                             break
 
                 async def _recv_loop() -> None:
+                    nonlocal sending_paused
                     while not self._stop_ev.is_set():
                         try:
                             msg = await asyncio.wait_for(ws.recv(), timeout=0.2)
@@ -629,6 +632,7 @@ class QQCallBridge:
                                 _drain_queue(out_queue)
                             elif etype == "hangup" and ev.get("by") == "solaris":
                                 print("[QQ-Bridge] Solaris chose to hang up — waiting for farewell audio then closing", flush=True)
+                                sending_paused = True
                                 self._suppress_auto_until = time.monotonic() + 8.0
                                 # Wait briefly for queued farewell audio to finish playing (up to 6s)
                                 deadline = time.monotonic() + 6.0

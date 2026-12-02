@@ -499,6 +499,7 @@ async def ws_call(ws: WebSocket) -> None:
 
     await ws.accept()
     in_live_call = False
+    hung_up = False
     call_started_at = 0.0
     last_activity_at = time.monotonic()
     silence_nudges = 0
@@ -658,7 +659,7 @@ async def ws_call(ws: WebSocket) -> None:
         brain_ms: float,
         cancel_ev: threading.Event,
     ) -> None:
-        nonlocal last_activity_at
+        nonlocal last_activity_at, hung_up
         wants_hangup = bool(re.search(r"[\[【]\s*挂断\s*[\]】]", reply_text))
         spoken = re.sub(r"[\[【]\s*挂断\s*[\]】]", "", reply_text).strip()
         cleaned = re.sub(r"[\s\[\]【】()（）.。…]+", "", spoken)
@@ -669,6 +670,7 @@ async def ws_call(ws: WebSocket) -> None:
                 await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
             last_activity_at = time.monotonic()
         if wants_hangup and in_live_call and not cancel_ev.is_set():
+            hung_up = True
             await send_json_safe({"type": "hangup", "by": "solaris", "ts": time.time()})
             await leave_live_call(ended_by="solaris")
 
@@ -723,6 +725,8 @@ async def ws_call(ws: WebSocket) -> None:
             if msg["type"] == "websocket.disconnect":
                 break
             if msg.get("bytes") is not None:
+                if hung_up:
+                    continue
                 await enter_live_call()
                 samples = pcm16_to_float32(msg["bytes"])
                 if samples.size == 0:
