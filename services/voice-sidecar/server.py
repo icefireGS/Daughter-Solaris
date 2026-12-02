@@ -254,14 +254,16 @@ async def ws_call(ws: WebSocket) -> None:
     speaking = False
 
     async def enter_live_call() -> None:
-        nonlocal in_live_call, active_calls
+        nonlocal in_live_call
+        global active_calls
         if not in_live_call:
             in_live_call = True
             active_calls += 1
             await notify_brain_session("start")
 
     async def leave_live_call() -> None:
-        nonlocal in_live_call, active_calls
+        nonlocal in_live_call
+        global active_calls
         if in_live_call:
             in_live_call = False
             active_calls = max(0, active_calls - 1)
