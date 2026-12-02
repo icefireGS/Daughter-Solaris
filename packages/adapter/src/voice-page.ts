@@ -60,8 +60,9 @@ export const VOICE_PAGE = `<!doctype html>
       <button id="callBtn" class="primary">开始通话</button>
       <button id="muteBtn" disabled>静音</button>
       <button id="interruptBtn" disabled>打断</button>
-      <select id="styleSel" title="肥鱼声线">
-        <option value="cute" selected>声线：可爱 (cute)</option>
+      <select id="styleSel" title="声线选择">
+        <option value="solaris" selected>声线：索拉里斯（微调自然）</option>
+        <option value="cute">声线：可爱 (cute)</option>
         <option value="gentle">声线：温柔 (gentle)</option>
       </select>
     </div>
@@ -217,7 +218,7 @@ export const VOICE_PAGE = `<!doctype html>
           const msg = JSON.parse(ev.data);
           if (msg.type === "ready") {
             outRate = msg.sampleRateOut || 24000;
-            styleSel.value = msg.style || "cute";
+            styleSel.value = msg.style || "solaris";
           } else if (msg.type === "state") {
             setState(msg.state);
           } else if (msg.type === "interrupt") {

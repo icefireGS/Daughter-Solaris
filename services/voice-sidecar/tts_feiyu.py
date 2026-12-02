@@ -41,9 +41,17 @@ class FeiyuCosyVoice3Engine:
         if not manifest_path.exists():
             raise FileNotFoundError(f"FeiyuVoice manifest.json not found: {manifest_path}")
         self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.styles: dict[str, dict] = self.manifest["styles"]
+        self.styles: dict[str, dict] = dict(self.manifest["styles"])
+        # Register Solaris custom tuned preset if present (base llm.pt + mild F0/formant reference)
+        solaris_ref = self.feiyu_package / "references" / "solaris_mild.wav"
+        if solaris_ref.exists() and "cute" in self.styles:
+            self.styles["solaris"] = {
+                "llm_checkpoint": f"{self.manifest['base_model_dir']}/llm.pt",
+                "reference_audio": "references/solaris_mild.wav",
+                "reference_text": self.styles["cute"]["reference_text"],
+            }
         if default_style not in self.styles:
-            self.default_style = self.manifest.get("default_style", next(iter(self.styles)))
+            self.default_style = "solaris" if "solaris" in self.styles else self.manifest.get("default_style", next(iter(self.styles)))
 
         self.current_style: str = ""
         self.sample_rate: int = 24_000

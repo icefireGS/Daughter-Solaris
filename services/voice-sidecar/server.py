@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent
 MODELS_DIR = ROOT / "models"
 VENDOR_DIR = ROOT / "vendor"
 
-DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "cute")
+DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "solaris")
 BRAIN_URL = os.environ.get("SOLARIS_BRAIN_URL", "http://127.0.0.1:7788")
 DAUGHTER_HOME = Path(os.environ.get("SOLARIS_HOME", r"C:\Users\USER\daughter"))
 VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
