@@ -209,12 +209,15 @@ class FeiyuCosyVoice3Engine:
             if self.fp16 and self._torch.cuda.is_available():
                 self._voice.model.llm.half()
             self._voice.model.llm.eval()
-            # Pre-cache zero-shot speaker embedding & prompt audio features in memory for low latency
-            params = self.manifest["inference"]
+            # Pre-cache speaker audio features (flow prompt tokens, mel feat, speaker embedding).
+            # Note: CosyVoice's frontend_instruct2 reuses spk2info[id]['prompt_text'] when
+            # zero_shot_spk_id is set, so we store a clean instruct prompt here (NEVER the
+            # reference transcript, which would otherwise be spoken verbatim!) and update
+            # prompt_text dynamically per utterance in stream_synthesize.
             ref_audio = str((self.feiyu_package / selected["reference_audio"]).resolve())
-            prompt_text = params["prompt_prefix"] + selected["reference_text"]
+            default_instruct, _, _ = emotion_to_instruct_and_speed(None)
             if hasattr(self._voice, "add_zero_shot_spk"):
-                self._voice.add_zero_shot_spk(prompt_text, ref_audio, style)
+                self._voice.add_zero_shot_spk(default_instruct, ref_audio, style)
             self.current_style = style
             return self.current_style
 
@@ -249,9 +252,14 @@ class FeiyuCosyVoice3Engine:
             first = True
             print(f"[TTS] style={self.current_style} mood={mood_tag} speed={use_speed:.2f} text={clean[:40]!r}", flush=True)
             with self._torch.inference_mode():
-                use_cached_spk = hasattr(self._voice, "add_zero_shot_spk") and self.current_style in getattr(
-                    self._voice.frontend, "spk2info", {}
-                )
+                spk2info = getattr(self._voice.frontend, "spk2info", {})
+                use_cached_spk = hasattr(self._voice, "add_zero_shot_spk") and self.current_style in spk2info
+                if use_cached_spk:
+                    # Update cached prompt_text to the live emotion instruct so frontend_instruct2
+                    # actually applies the emotion cue instead of speaking a stale prompt_text.
+                    instruct_tok, instruct_len = self._voice.frontend._extract_text_token(instruct)
+                    spk2info[self.current_style]["prompt_text"] = instruct_tok
+                    spk2info[self.current_style]["prompt_text_len"] = instruct_len
                 gen = self._voice.inference_instruct2(
                     clean,
                     instruct,
