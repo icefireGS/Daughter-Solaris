@@ -54,7 +54,7 @@ export const VOICE_PAGE = `<!doctype html>
     <div class="orb-row">
       <div id="orb" class="orb idle"></div>
       <div>
-        <div id="stateText" class="status-title">未连接</div>
+        <div id="stateText" class="status-title">正在检测语音服务…</div>
         <div id="metricsText" class="status-sub">本地 Sidecar：ws://127.0.0.1:7790/ws/call</div>
       </div>
     </div>
@@ -108,11 +108,31 @@ export const VOICE_PAGE = `<!doctype html>
   let activeSources = [];
 
   const STATE_LABEL = {
-    idle: "未连接",
+    idle: "语音服务已就绪 · 点击「开始通话」",
     listening: "正在听你说话…",
     thinking: "她在想怎么回…",
     speaking: "她正在说话…",
   };
+
+  async function probeHealth() {
+    if (ws) return;
+    try {
+      const r = await fetch("http://127.0.0.1:7790/health", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.ok) {
+        stateText.textContent = "语音服务已就绪 · 点击「开始通话」";
+        metricsText.textContent = "本地 Sidecar 在线 · 当前声线：" + (d.style || "solaris") + " · 24 kHz";
+        if (d.style) styleSel.value = d.style;
+        return;
+      }
+      stateText.textContent = "语音模型加载中…";
+    } catch {
+      stateText.textContent = "语音服务未启动";
+      metricsText.textContent = "未连上 127.0.0.1:7790，请先运行 scripts/start-voice-sidecar.vbs";
+    }
+  }
+  void probeHealth();
 
   function setState(st) {
     orb.className = "orb " + (st || "idle");
