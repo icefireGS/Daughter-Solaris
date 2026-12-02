@@ -22,8 +22,8 @@ class LocalVoiceRecognizer:
         sensevoice_dir: Path,
         num_threads: int = 4,
         vad_threshold: float = 0.38,
-        min_silence_duration: float = 0.55,
-        min_speech_duration: float = 0.2,
+        min_silence_duration: float = 0.38,
+        min_speech_duration: float = 0.18,
     ) -> None:
         if not vad_model.exists():
             raise FileNotFoundError(f"Silero VAD model not found: {vad_model}")

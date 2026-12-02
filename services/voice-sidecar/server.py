@@ -113,6 +113,11 @@ def split_sentences(text: str) -> list[str]:
             merged[-1] = merged[-1] + part
         else:
             merged.append(part)
+    # Eagerly split the very first sentence on comma if long, so TTS starts speaking sooner
+    if merged and len(merged[0]) > 10:
+        first_clauses = [c.strip() for c in re.split(r"(?<=[，,、])\s*", merged[0], maxsplit=1) if c.strip()]
+        if len(first_clauses) == 2 and len(first_clauses[0]) >= 3 and len(first_clauses[1]) >= 3:
+            merged = [first_clauses[0], first_clauses[1], *merged[1:]]
     return merged
 
 

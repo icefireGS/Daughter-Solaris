@@ -164,6 +164,24 @@ class FeiyuCosyVoice3Engine:
                 load_vllm=False,
             )
             self.sample_rate = int(getattr(self._voice, "sample_rate", 24_000))
+            # Low-latency streaming tuning:
+            # 1) Smaller initial token hop so first audio chunk yields sooner (~0.6s instead of 1.5-2.0s)
+            if hasattr(self._voice.model, "token_hop_len"):
+                self._voice.model.token_hop_len = int(os.environ.get("SOLARIS_TOKEN_HOP", "15"))
+                self._voice.model.token_max_hop_len = int(os.environ.get("SOLARIS_TOKEN_MAX_HOP", "45"))
+            # 2) Reduce Flow Matching ODE steps from 10 -> 5 (~45% faster per chunk)
+            flow_steps = int(os.environ.get("SOLARIS_FLOW_STEPS", "5"))
+            if hasattr(self._voice.model, "flow") and hasattr(self._voice.model.flow, "decoder"):
+                orig_dec_forward = self._voice.model.flow.decoder.forward
+
+                def _fast_decoder_forward(*args, **kwargs):
+                    if "n_timesteps" in kwargs:
+                        kwargs["n_timesteps"] = min(int(kwargs["n_timesteps"]), flow_steps)
+                    elif len(args) >= 3 and isinstance(args[2], int):
+                        args = (*args[:2], min(args[2], flow_steps), *args[3:])
+                    return orig_dec_forward(*args, **kwargs)
+
+                self._voice.model.flow.decoder.forward = _fast_decoder_forward
         finally:
             ort.InferenceSession = orig_session
 
@@ -227,10 +245,14 @@ class FeiyuCosyVoice3Engine:
             first = True
             print(f"[TTS] style={self.current_style} mood={mood_tag} speed={use_speed:.2f} text={clean[:40]!r}", flush=True)
             with self._torch.inference_mode():
+                use_cached_spk = hasattr(self._voice, "add_zero_shot_spk") and self.current_style in getattr(
+                    self._voice.frontend, "spk2info", {}
+                )
                 gen = self._voice.inference_instruct2(
                     clean,
                     instruct,
-                    ref_audio,
+                    "" if use_cached_spk else ref_audio,
+                    zero_shot_spk_id=self.current_style if use_cached_spk else "",
                     stream=True,
                     speed=use_speed,
                     text_frontend=False,
