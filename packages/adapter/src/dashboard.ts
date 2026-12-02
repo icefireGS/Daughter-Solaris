@@ -758,7 +758,7 @@ const PAGE = `<!DOCTYPE html>
 <body>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
-<div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a></div>
+<div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a></div>
 <details class="glossary">
   <summary>事件字段说明（点开对照）</summary>
   <div class="gloss-body">
@@ -1536,7 +1536,7 @@ const TOOLS_PAGE = `<!DOCTYPE html>
 <body>
 <h1>索拉里斯 · 工具</h1>
 <div class="sub" id="gen">插件工具调用统计（不含 read/write/pwsh 等原生工具）</div>
-<div class="tabs"><a href="/">状态</a><a class="active" href="/tools">工具</a></div>
+<div class="tabs"><a href="/">状态</a><a class="active" href="/tools">工具</a><a href="/voice">语音</a></div>
 <div class="cards" id="summary"></div>
 <div class="panel">
   <div class="panel-head"><h2>全部插件工具</h2><button id="unused">只看没用过</button></div>
