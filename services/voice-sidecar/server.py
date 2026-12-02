@@ -347,32 +347,38 @@ async def ws_call(ws: WebSocket) -> None:
                 await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
 
     async def silence_watcher() -> None:
+        """Adaptive call heartbeat: 15s -> 30s -> 60s -> 120s (repeats every 120s; resets when user speaks)."""
         nonlocal silence_nudges, reply_task, last_activity_at
-        thresholds = [18, 35]
+        intervals = [15, 30, 60, 120]
         try:
             while in_live_call:
                 await asyncio.sleep(2.0)
                 if not in_live_call or speaking or (reply_task is not None and not reply_task.done()):
                     last_activity_at = time.monotonic()
                     continue
-                if silence_nudges >= len(thresholds):
-                    continue
-                wait_sec = thresholds[silence_nudges]
-                if time.monotonic() - last_activity_at >= wait_sec:
+                wait_sec = intervals[min(silence_nudges, len(intervals) - 1)]
+                silent_for = time.monotonic() - last_activity_at
+                if silent_for >= wait_sec:
                     silence_nudges += 1
                     last_activity_at = time.monotonic()
-                    reply_task = asyncio.create_task(handle_silence(wait_sec))
+                    total_sec = int(max(1, time.monotonic() - call_started_at)) if call_started_at > 0 else int(silent_for)
+                    reply_task = asyncio.create_task(handle_call_heartbeat(int(silent_for), total_sec))
         except asyncio.CancelledError:
             pass
 
-    async def handle_silence(secs: int) -> None:
-        nonlocal current_cancel
+    async def handle_call_heartbeat(silent_sec: int, total_sec: int) -> None:
+        nonlocal current_cancel, last_activity_at
         current_cancel = threading.Event()
         cancel_ev = current_cancel
-        await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
         t0 = time.perf_counter()
-        reply_text, emotion = await ask_brain(f"__silence__:{secs}", mode="call")
+        reply_text, emotion = await ask_brain(f"__call_heartbeat__:{silent_sec}:{total_sec}", mode="call")
         brain_ms = (time.perf_counter() - t0) * 1000.0
+        cleaned = re.sub(r"[\s\[\]【】()（）.。…]+", "", reply_text)
+        if not cleaned or cleaned == "沉默":
+            if emotion is not None:
+                await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
+            last_activity_at = time.monotonic()
+            return
         await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
 
     async def greet_on_call_start() -> None:

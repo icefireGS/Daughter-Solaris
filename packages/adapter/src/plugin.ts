@@ -9595,16 +9595,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prev.resolve("");
         }
         await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
-        const isSilenceEvent = text.startsWith("__silence__:");
-        if (speaker === "爸" && !isSilenceEvent) await fulfilTalkWants().catch(() => undefined);
+        const isHeartbeat = text.startsWith("__call_heartbeat__:");
+        if (speaker === "爸" && !isHeartbeat) await fulfilTalkWants().catch(() => undefined);
         resetBoredomIdle();
         const voiceThread = "voice:" + speaker;
         const prior = priorOf(voiceThread, 4);
         const channel = mode === "call" ? "实时语音通话" : "语音消息";
-        let header: string;
-        if (isSilenceEvent) {
-          const secs = Number(text.slice("__silence__:".length)) || 18;
-          header = `（实时语音通话中，${speaker}已经安静了约 ${secs} 秒没有说话。）`;
+        let prompt: string;
+        if (isHeartbeat) {
+          const [, silentRaw, totalRaw] = text.split(":");
+          const silentSec = Number(silentRaw) || 15;
+          const totalSec = Number(totalRaw) || silentSec;
+          const totalLabel = totalSec < 60 ? `${totalSec} 秒` : `${Math.floor(totalSec / 60)} 分 ${totalSec % 60} 秒`;
+          prompt =
+            `（实时语音通话心跳：通话已进行 ${totalLabel}，距离上一句已安静约 ${silentSec} 秒。）\n` +
+            "（要开口就输出口语短句；不出声就只回复 [沉默]，不用 markdown 或代码块，不需要调用 qq_reply。）";
         } else {
           void appraiseContext({
             channel,
@@ -9615,11 +9620,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             gapMinutes: gapOf(prior),
           }).catch(() => null);
           rememberThreadUser(voiceThread, speaker, text, Date.now());
-          header = mode === "call" ? `（实时语音通话中，${speaker}说：${text}）` : `（语音消息里，${speaker}说：${text}）`;
+          const header = mode === "call" ? `（实时语音通话中，${speaker}说：${text}）` : `（语音消息里，${speaker}说：${text}）`;
+          prompt =
+            `${header}\n` +
+            "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
         }
-        const prompt =
-          `${header}\n` +
-          "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
         const replyPromise = new Promise<string>((resolve) => {
           const timer = setTimeout(() => {
             if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
