@@ -3843,6 +3843,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let qqLoginInvalidNudged = false;
   const checkQqHealth = async (): Promise<void> => {
     if (bridge === null) return;
+    if (existsSync(joinPath(homeDir, "memory", ".qq-maintenance"))) return;
     if (bridge.connected()) {
       qqDownSince = 0;
       qqDownNudged = false;
