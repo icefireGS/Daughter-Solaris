@@ -137,14 +137,66 @@ def _iter_qq_call_windows():
             continue
 
 
+def _click_screen_xy(x: int, y: int) -> None:
+    """Click an absolute screen coordinate via Win32 mouse_event."""
+    user32 = ctypes.windll.user32
+    MOUSEEVENTF_LEFTDOWN = 0x0002
+    MOUSEEVENTF_LEFTUP = 0x0004
+    user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.05)
+    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    time.sleep(0.04)
+    user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
+def _scan_call_window_buttons(hwnd: int) -> dict[str, Any]:
+    """Detect green (Accept) and red (Reject/Hangup) circular buttons in an NTQQ call window via pixel scan."""
+    res: dict[str, Any] = {"accept": None, "reject": None}
+    if not hwnd:
+        return res
+    try:
+        import ctypes.wintypes as wt
+        from PIL import ImageGrab
+
+        user32 = ctypes.windll.user32
+        rect = wt.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return res
+        w = rect.right - rect.left
+        h = rect.bottom - rect.top
+        if w < 120 or h < 120:
+            return res
+        # Scan bottom 50% of the call window where Accept (green) and Reject/Hangup (red) buttons live
+        y_off = int(h * 0.50)
+        img = ImageGrab.grab(bbox=(rect.left, rect.top + y_off, rect.right, rect.bottom))
+        arr = np.asarray(img, dtype=np.int16)
+        if arr.ndim != 3 or arr.shape[2] < 3:
+            return res
+        r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+
+        green_mask = (g > 150) & ((g - r) > 38) & ((g - b) > 20)
+        ys, xs = np.nonzero(green_mask)
+        if xs.size >= 120:
+            res["accept"] = (rect.left + int(np.mean(xs)), rect.top + y_off + int(np.mean(ys)))
+
+        red_mask = (r > 175) & ((r - g) > 55) & ((r - b) > 50)
+        rys, rxs = np.nonzero(red_mask)
+        if rxs.size >= 120:
+            res["reject"] = (rect.left + int(np.mean(rxs)), rect.top + y_off + int(np.mean(rys)))
+    except Exception as exc:
+        print(f"[QQ-Bridge] button pixel scan error: {exc}", flush=True)
+    return res
+
+
 def inspect_ntqq_call_state() -> dict[str, Any]:
-    """Inspect NTQQ desktop windows via UI Automation. Returns {'state': 'idle'|'ringing'|'in_call', 'window': str, 'caller': str}."""
+    """Inspect NTQQ desktop windows via UIA + button color scan. Returns {'state': 'idle'|'ringing'|'in_call', 'window': str, 'caller': str}."""
     try:
         import uiautomation as auto
 
         with auto.UIAutomationInitializerInThread():
             for win in _iter_qq_call_windows():
                 title = (win.Name or "").strip()
+                hwnd = int(getattr(win, "NativeWindowHandle", 0) or 0)
                 has_accept = False
                 has_hangup = False
                 caller_hint = ""
@@ -167,6 +219,11 @@ def inspect_ntqq_call_state() -> dict[str, Any]:
                             caller_hint = cname
                 except Exception:
                     pass
+                # Fallback to pixel scan when Electron accessibility tree is disabled
+                if not has_accept and hwnd:
+                    btns = _scan_call_window_buttons(hwnd)
+                    if btns["accept"] is not None:
+                        has_accept = True
                 if has_accept:
                     return {"state": "ringing", "window": title, "caller": caller_hint}
                 if has_hangup or "通话" in title:
@@ -244,13 +301,53 @@ def click_ntqq_hangup() -> bool:
 
 def click_ntqq_accept() -> bool:
     """Click the Accept button in NTQQ (only when Solaris chooses to answer)."""
-    return click_ntqq_button(("接听", "接受"))
+    if click_ntqq_button(("接听", "接受")):
+        return True
+    try:
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            for win in _iter_qq_call_windows():
+                hwnd = int(getattr(win, "NativeWindowHandle", 0) or 0)
+                if not hwnd:
+                    continue
+                ctypes.windll.user32.ShowWindow(hwnd, 9)
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+                time.sleep(0.15)
+                btns = _scan_call_window_buttons(hwnd)
+                if btns["accept"] is not None:
+                    gx, gy = btns["accept"]
+                    print(f"[QQ-Bridge] clicking green Accept button at ({gx}, {gy})", flush=True)
+                    _click_screen_xy(gx, gy)
+                    return True
+    except Exception as exc:
+        print(f"[QQ-Bridge] accept pixel click error: {exc}", flush=True)
+    return False
 
 
 def click_ntqq_reject() -> bool:
     """Click the Reject/Hangup button in NTQQ (only when Solaris chooses to reject)."""
     if click_ntqq_button(("拒绝", "拒接", "忽略", "挂断")):
         return True
+    try:
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            for win in _iter_qq_call_windows():
+                hwnd = int(getattr(win, "NativeWindowHandle", 0) or 0)
+                if not hwnd:
+                    continue
+                ctypes.windll.user32.ShowWindow(hwnd, 9)
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+                time.sleep(0.15)
+                btns = _scan_call_window_buttons(hwnd)
+                if btns["reject"] is not None:
+                    rx, ry = btns["reject"]
+                    print(f"[QQ-Bridge] clicking red Reject button at ({rx}, {ry})", flush=True)
+                    _click_screen_xy(rx, ry)
+                    return True
+    except Exception as exc:
+        print(f"[QQ-Bridge] reject pixel click error: {exc}", flush=True)
     return click_ntqq_hangup()
 
 
