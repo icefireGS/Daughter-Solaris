@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
+import logging
 import queue
 import threading
 import time
@@ -12,6 +14,9 @@ from typing import Any, Optional
 import numpy as np
 import soxr
 import websockets
+
+logging.getLogger("comtypes").setLevel(logging.WARNING)
+logging.getLogger("uiautomation").setLevel(logging.WARNING)
 
 TARGET_IN_SR = 16_000
 TTS_OUT_SR = 24_000
@@ -190,8 +195,43 @@ def click_ntqq_button(keywords: tuple[str, ...]) -> bool:
 
 
 def click_ntqq_hangup() -> bool:
-    """Click the Hangup button in NTQQ when Solaris chooses to end the call."""
-    return click_ntqq_button(("挂断", "结束通话", "取消"))
+    """End the active NTQQ voice call when Solaris chooses [挂断].
+
+    Tries UIA named buttons first; if NTQQ renders the hangup button as an
+    unlabeled Electron icon, falls back to WM_CLOSE on the call window (and
+    confirms any '挂断/确定' prompt if NTQQ shows one).
+    """
+    if click_ntqq_button(("挂断", "结束通话", "取消")):
+        return True
+    try:
+        import uiautomation as auto
+
+        WM_CLOSE = 0x0010
+        closed_any = False
+        with auto.UIAutomationInitializerInThread():
+            for win in _iter_qq_call_windows():
+                # Log discovered child button names for diagnostics
+                names = []
+                try:
+                    for ctrl, _depth in auto.WalkControl(win, maxDepth=10):
+                        cname = (ctrl.Name or "").strip()
+                        if cname and cname not in names:
+                            names.append(cname)
+                except Exception:
+                    pass
+                print(f"[QQ-Bridge] hangup UIA names in {win.Name!r}: {names[:15]}", flush=True)
+                hwnd = int(getattr(win, "NativeWindowHandle", 0) or 0)
+                if hwnd:
+                    ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+                    closed_any = True
+        if closed_any:
+            time.sleep(0.35)
+            # In case NTQQ shows a confirmation dialog ("确定结束通话？")
+            click_ntqq_button(("确定", "挂断", "结束通话"))
+            return True
+    except Exception as exc:
+        print(f"[QQ-Bridge] WM_CLOSE hangup error: {exc}", flush=True)
+    return False
 
 
 def click_ntqq_accept() -> bool:
@@ -220,7 +260,7 @@ class QQCallBridge:
         self.config = QQBridgeConfig(
             loopback_device=devs["defaultLoopback"],
             output_device=devs["defaultOutput"],
-            auto_bridge=False,
+            auto_bridge=True,
             auto_hangup_ui=True,
             ws_url=ws_url,
         )
@@ -230,6 +270,7 @@ class QQCallBridge:
         self._runner_thread: Optional[threading.Thread] = None
         self._watcher_thread: Optional[threading.Thread] = None
         self._watcher_stop = threading.Event()
+        self._suppress_auto_until: float = 0.0
 
         self._status: str = "idle"  # idle | connecting | active | error
         self._error: str = ""
@@ -261,7 +302,7 @@ class QQCallBridge:
                 self._ntqq_state = st
                 self._ntqq_window = info["window"]
                 if self.config.auto_bridge:
-                    if st == "in_call" and not self._running:
+                    if st == "in_call" and not self._running and time.monotonic() >= self._suppress_auto_until:
                         print(f"[QQ-Bridge] NTQQ call detected ({self._ntqq_window!r}), auto-starting bridge", flush=True)
                         self._last_started_by_watcher = True
                         try:
@@ -499,11 +540,12 @@ class QQCallBridge:
                                 _drain_queue(out_queue)
                             elif etype == "hangup" and ev.get("by") == "solaris":
                                 print("[QQ-Bridge] Solaris chose to hang up — waiting for farewell audio then closing", flush=True)
+                                self._suppress_auto_until = time.monotonic() + 8.0
                                 # Wait briefly for queued farewell audio to finish playing (up to 6s)
                                 deadline = time.monotonic() + 6.0
                                 while not out_queue.empty() and time.monotonic() < deadline:
                                     await asyncio.sleep(0.1)
-                                await asyncio.sleep(0.4)
+                                await asyncio.sleep(0.5)
                                 if self.config.auto_hangup_ui:
                                     clicked = await asyncio.to_thread(click_ntqq_hangup)
                                     print(f"[QQ-Bridge] NTQQ hangup button clicked={clicked}", flush=True)
