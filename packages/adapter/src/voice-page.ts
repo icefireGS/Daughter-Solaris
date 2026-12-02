@@ -68,6 +68,9 @@ export const VOICE_PAGE = `<!doctype html>
         <option value="cute">声线：可爱 (cute)</option>
         <option value="gentle">声线：温柔 (gentle)</option>
       </select>
+      <select id="micSel" title="选择麦克风" style="max-width:220px;">
+        <option value="">麦克风：系统默认</option>
+      </select>
     </div>
   </div>
 
@@ -94,6 +97,7 @@ export const VOICE_PAGE = `<!doctype html>
   const muteBtn = document.getElementById("muteBtn");
   const interruptBtn = document.getElementById("interruptBtn");
   const styleSel = document.getElementById("styleSel");
+  const micSel = document.getElementById("micSel");
   const logEl = document.getElementById("log");
   const textInput = document.getElementById("textInput");
   const sendTextBtn = document.getElementById("sendTextBtn");
@@ -243,19 +247,40 @@ export const VOICE_PAGE = `<!doctype html>
     };
   }
 
+  async function refreshMics() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === "audioinput");
+      const prev = micSel.value;
+      micSel.innerHTML = '<option value="">麦克风：系统默认</option>';
+      for (const d of inputs) {
+        const opt = document.createElement("option");
+        opt.value = d.deviceId;
+        opt.textContent = "麦：" + (d.label || ("设备 " + d.deviceId.slice(0, 6)));
+        micSel.appendChild(opt);
+      }
+      if (prev) micSel.value = prev;
+    } catch {}
+  }
+  void refreshMics();
+
   async function startCall() {
     callBtn.disabled = true;
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === "suspended") await audioCtx.resume();
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-      });
+      const audioConstraint = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      };
+      if (micSel.value) audioConstraint.deviceId = { exact: micSel.value };
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+      void refreshMics();
+      const trackLabel = (mediaStream.getAudioTracks()[0] && mediaStream.getAudioTracks()[0].label) || "默认麦克风";
+      metricsText.textContent = "已打开：" + trackLabel;
       ensureWs(() => {
         ws.send(JSON.stringify({ type: "mode", mode: "call" }));
         const source = audioCtx.createMediaStreamSource(mediaStream);
@@ -265,6 +290,15 @@ export const VOICE_PAGE = `<!doctype html>
         processor.onaudioprocess = (ev) => {
           if (muted || !ws || ws.readyState !== WebSocket.OPEN) return;
           const raw = ev.inputBuffer.getChannelData(0);
+          // 本地直接驱动音量条，方便立刻确认麦克风是否收到声音
+          let sumSq = 0;
+          for (let i = 0; i < raw.length; i++) sumSq += raw[i] * raw[i];
+          const localRms = Math.sqrt(sumSq / Math.max(1, raw.length));
+          if (activeSources.length === 0) {
+            const pct = Math.min(100, Math.round(localRms * 350));
+            rmsBar.style.width = pct + "%";
+            orb.style.transform = "scale(" + (1 + Math.min(0.22, localRms * 1.1)) + ")";
+          }
           const f16 = downsampleTo16k(raw, audioCtx.sampleRate);
           const i16 = new Int16Array(f16.length);
           for (let i = 0; i < f16.length; i++) {
