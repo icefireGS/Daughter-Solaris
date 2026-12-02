@@ -41,6 +41,30 @@ export async function readBaseline(
   }
 }
 
+/**
+ * 读取落盘的情绪原值，不做清醒态的时间衰减与耦合反馈。
+ * 供睡眠/小憩/晕厥按拍结算使用，避免在睡着期间把清醒态的孤独→焦虑/烦躁耦合反复叠上去。
+ */
+export async function readEmotionRaw(
+  fs: FileSystemPort,
+  homeDir: string,
+  now: Date,
+): Promise<EmotionState> {
+  const path = homePath(homeDir, FILE);
+  const baseline = await readBaseline(fs, homeDir);
+
+  if (!(await fs.exists(path))) {
+    return { ...baseline, at: now.getTime() };
+  }
+
+  try {
+    const raw = JSON.parse(await fs.readFile(path)) as Partial<EmotionState>;
+    return { ...baseline, ...raw, at: raw.at ?? now.getTime() };
+  } catch {
+    return { ...baseline, at: now.getTime() };
+  }
+}
+
 export async function readEmotion(
   fs: FileSystemPort,
   homeDir: string,

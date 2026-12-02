@@ -137,6 +137,7 @@ import {
   appendEventSafe,
   tickEmotion,
   readEmotion,
+  readEmotionRaw,
   adjustBody,
   touchTalk,
   whoIs,
@@ -913,13 +914,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   /** 每拍（约 1 分钟）的睡眠恢复量；不同事件不同设计。 */
   const SLEEP_PER_TICK = {
     night: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.20 / 240 },
+      // 夜间长睡（6 小时 ≈ 360 拍）：显著缓解焦虑/烦躁、温和回升愉悦，孤独只微幅累加（约 +0.09/夜，原 +0.30/夜）。
+      emotion: {
+        valence: 0.16 / 240,
+        anxiety: -0.25 / 240,
+        irritation: -0.22 / 240,
+        energy: 0.18 / 240,
+        loneliness: 0.06 / 240,
+      },
       // 整夜按拍回；一晚 6 小时约 +0.90，避免醒来只剩半条命。
       // （不是醒时单次结算——睡眠恢复应该连续发生。）
       body: { stamina: 0.60 / 240, fatigue: -1.44 / 240 },
     },
     rest: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
+      // 白天小憩：不额外累加孤独，避免「心情差→去小憩→孤独更高→愉悦更低→再小憩」死循环。
+      emotion: {
+        valence: 0.12 / 240,
+        anxiety: -0.25 / 240,
+        irritation: -0.22 / 240,
+        energy: 0.15 / 240,
+        loneliness: 0,
+      },
       body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 },
     },
     faint: {
@@ -949,7 +964,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const applySleepTick = async (kind: keyof typeof SLEEP_PER_TICK, now: Date): Promise<void> => {
     const profile = SLEEP_PER_TICK[kind];
     try {
-      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      // 必须用 readEmotionRaw：睡眠/小憩期间不能叠加清醒态的孤独→焦虑/烦躁耦合。
+      const current = await readEmotionRaw(nodeFileSystem, homeDir, now);
       const next = { ...current, at: now.getTime() } as typeof current;
       for (const [key, delta] of Object.entries(profile.emotion) as Array<[keyof typeof current, number]>) {
         const value = Number(current[key]);

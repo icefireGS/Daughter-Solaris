@@ -318,6 +318,7 @@ export {
   feelEvent,
   feelEventScaled,
   readEmotion,
+  readEmotionRaw,
   recoverBodyFromFaint,
   recoverBodyFromRest,
   adjustBody,
