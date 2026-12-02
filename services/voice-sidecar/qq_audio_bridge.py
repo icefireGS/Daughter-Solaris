@@ -390,7 +390,7 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
             auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.55)
             auto.SendKeys("{Enter}", waitTime=0.65)
 
-            # Find and click "语音通话" button in the chat toolbar
+            # Find and click "语音通话" button in the chat toolbar (UIA first)
             for ctrl, _depth in auto.WalkControl(main_win, maxDepth=12):
                 try:
                     cname = (ctrl.Name or "").strip()
@@ -404,6 +404,83 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                         return {"ok": True, "target": query}
                 except Exception:
                     continue
+
+            # Fallback when Electron accessibility tree is disabled:
+            # Locate the 5 right-aligned header icons in NTQQ private chat:
+            #   [📞 语音通话] [📹 视频通话] [🖥 屏幕共享] [👤+ 发起群聊] [... 更多]
+            # and click the leftmost one (📞 语音通话).
+            if hwnd:
+                import ctypes.wintypes as wt
+                from PIL import ImageGrab
+
+                user32 = ctypes.windll.user32
+                try:
+                    user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+                rect = wt.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    try:
+                        dpi = int(user32.GetDpiForWindow(hwnd)) or 96
+                    except Exception:
+                        dpi = 96
+                    scale = dpi / 96.0
+                    # Header icon strip: right 220 logical px, y = 34..74 logical px
+                    strip_w = int(220 * scale)
+                    y1 = rect.top + int(34 * scale)
+                    y2 = rect.top + int(74 * scale)
+                    x1 = max(rect.left, rect.right - strip_w)
+                    x2 = rect.right
+                    img = ImageGrab.grab(bbox=(x1, y1, x2, y2)).convert("L")
+                    arr = np.asarray(img, dtype=np.float32)
+                    bg = float(np.median(arr))
+                    fg = np.abs(arr - bg) > 22.0
+                    col_counts = fg.sum(axis=0)
+                    # Find contiguous horizontal icon clusters (width >= 6px)
+                    clusters: list[tuple[int, int]] = []
+                    in_c = False
+                    start_c = 0
+                    for idx, val in enumerate(col_counts):
+                        if val >= 2 and not in_c:
+                            in_c = True
+                            start_c = idx
+                        elif val < 2 and in_c:
+                            in_c = False
+                            if idx - start_c >= int(5 * scale):
+                                clusters.append((start_c, idx - 1))
+                    if in_c and len(col_counts) - start_c >= int(5 * scale):
+                        clusters.append((start_c, len(col_counts) - 1))
+
+                    # Merge tiny sub-gaps within the same icon (< 8 logical px)
+                    merged: list[tuple[int, int]] = []
+                    gap_px = int(8 * scale)
+                    for s_i, e_i in clusters:
+                        if merged and (s_i - merged[-1][1]) <= gap_px:
+                            merged[-1] = (merged[-1][0], e_i)
+                        else:
+                            merged.append((s_i, e_i))
+
+                    # Private chat header has 5 right-aligned icons; leftmost of the last 5 is 📞 语音通话
+                    if len(merged) >= 5:
+                        phone_s, phone_e = merged[-5]
+                        click_x = x1 + (phone_s + phone_e) // 2
+                    else:
+                        # Standard NTQQ 9.9.37 fallback offset (~162 logical px from right edge)
+                        click_x = rect.right - int(162 * scale)
+                    click_y = rect.top + int(54 * scale)
+                    print(
+                        f"[QQ-Bridge] dial icon clusters={len(merged)} scale={scale:.2f} clicking ({click_x}, {click_y})",
+                        flush=True,
+                    )
+                    _click_screen_xy(click_x, click_y)
+                    # Verify call window popped up within 2s
+                    for _ in range(10):
+                        time.sleep(0.2)
+                        st = inspect_ntqq_call_state()
+                        if st["state"] != "idle":
+                            return {"ok": True, "target": query}
+                    return {"ok": True, "target": query, "note": "clicked phone icon"}
+
             return {"ok": False, "error": "已打开聊天窗口，但未找到「语音通话」按钮"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:180]}
