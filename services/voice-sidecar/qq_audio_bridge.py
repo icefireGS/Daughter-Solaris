@@ -479,12 +479,19 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
         if not tray.Exists(0.5, 0.1):
             return False
 
-        # Restrict search strictly to TrayNotifyWnd (bottom-right notification area)
-        notify = tray.PaneControl(searchDepth=4, ClassName="TrayNotifyWnd")
-        search_root = notify if notify.Exists(0.3, 0.1) else tray
+        # Note: on Windows 11, notification icons live in XAML islands inside Shell_TrayWnd
+        # (not the legacy TrayNotifyWnd), so walk Shell_TrayWnd directly while strictly
+        # filtering to the right-side notification area (x > 65% screen width) and excluding pinned apps.
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+        screen_w = int(ctypes.windll.user32.GetSystemMetrics(0) or 1920)
+        min_tray_x = int(screen_w * 0.65)
+        search_root = tray
 
         chevron = None
-        for ctrl, _depth in auto.WalkControl(search_root, maxDepth=10):
+        for ctrl, _depth in auto.WalkControl(search_root, maxDepth=12):
             try:
                 if _is_qq_tray_button(ctrl, min_tray_x):
                     name = (ctrl.Name or "").strip()
@@ -493,7 +500,7 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
                     return True
                 cname = (ctrl.Name or "").strip()
                 if chevron is None and ctrl.ControlTypeName == "ButtonControl" and (
-                    "隐藏的图标" in cname or "Hidden Icons" in cname
+                    "隐藏的图标" in cname or "Hidden Icons" in cname or "通知 V 形" in cname
                 ):
                     chevron = ctrl
             except Exception:
@@ -502,20 +509,20 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
         # If QQ is folded inside the "^" hidden tray overflow popup, open it and click QQ there
         if chevron is not None:
             chevron.Click(simulateMove=False)
-            time.sleep(0.35)
+            time.sleep(0.40)
             for cls_name in ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"):
                 ov = root.WindowControl(searchDepth=1, ClassName=cls_name)
                 if not ov.Exists(0.25, 0.05):
                     ov = root.PaneControl(searchDepth=1, ClassName=cls_name)
                 if ov.Exists(0.25, 0.05):
-                    for ctrl, _depth in auto.WalkControl(ov, maxDepth=10):
+                    for ctrl, _depth in auto.WalkControl(ov, maxDepth=12):
                         if _is_qq_tray_button(ctrl, 0):
                             name = (ctrl.Name or "").strip()
                             ctrl.Click(simulateMove=False)
                             print(f"[QQ-Bridge] clicked overflow tray icon {name!r}", flush=True)
                             return True
-                    # Close overflow popup if not found
-                    auto.SendKeys("{Esc}", waitTime=0.1)
+                    # Click chevron again to close overflow popup (never send Esc/modifier keys)
+                    chevron.Click(simulateMove=False)
                     break
     except Exception as exc:
         print(f"[QQ-Bridge] tray icon lookup failed: {exc}", flush=True)
@@ -543,9 +550,8 @@ def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
         _force_foreground(hwnd)
         return main_win, hwnd
 
-    # 1) Hidden in tray: click QQ's tray icon FIRST so Electron's own show/restore
-    #    handler runs cleanly (forcing Win32 SW_SHOW directly on a tray-hidden Electron
-    #    window can leave the window unresponsive to clicks!).
+    # 1) Hidden in tray: click QQ's notification-area tray icon so Electron's own
+    #    show/restore handler runs cleanly. Never send global modifier hotkeys or SW_SHOW.
     if _click_ntqq_tray_icon(auto):
         for _ in range(12):
             time.sleep(0.2)
@@ -553,18 +559,6 @@ def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
             if main_win is not None and hwnd:
                 _force_foreground(hwnd)
                 return main_win, hwnd
-
-    # 2) Fallback: try NTQQ's default global show/hide hotkey Ctrl+Alt+Z
-    try:
-        auto.SendKeys("{Ctrl}{Alt}z", waitTime=0.4)
-        for _ in range(8):
-            time.sleep(0.2)
-            main_win, hwnd = _scan_visible()
-            if main_win is not None and hwnd:
-                _force_foreground(hwnd)
-                return main_win, hwnd
-    except Exception:
-        pass
 
     return None, 0
 
