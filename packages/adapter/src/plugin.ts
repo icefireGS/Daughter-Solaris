@@ -7811,11 +7811,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 }
               }
             } catch (error) {
+              const errMsg = String(error).slice(0, 120);
+              const isOffline = /ECONNREFUSED|ECONNRESET|socket hang up|timeout/i.test(errMsg);
+              if (isOffline) {
+                const offlineTag = "[语音（语音服务当前已关闭，无法听取内容）]";
+                message.text = message.text.includes("[语音]")
+                  ? message.text.replace("[语音]", offlineTag)
+                  : `${message.text} ${offlineTag}`.trim();
+              }
               appendLog(homeDir, "host.ndjson", {
                 ts: new Date().toISOString(),
-                event: "qq-record-transcribe-failed",
+                event: isOffline ? "qq-record-voice-service-off" : "qq-record-transcribe-failed",
                 thread: threadKey,
-                error: String(error).slice(0, 120),
+                error: errMsg,
               });
             }
           }
@@ -8455,7 +8463,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 }
                 return { ok: true, ...(parsed.outcome ? { outcome: parsed.outcome } : {}) };
               } catch (error) {
-                return { ok: false, reason: String(error).slice(0, 120) };
+                const msg = String(error).slice(0, 120);
+                if (/ECONNREFUSED|ECONNRESET|socket hang up/i.test(msg)) {
+                  return { ok: false, reason: "语音服务当前已关闭，暂时无法进行 QQ 语音通话" };
+                }
+                return { ok: false, reason: msg };
               }
             },
             sendQq: async (text: string, to?: string, expectReply = false, voice = false) => {
@@ -8516,7 +8528,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                   }
                   silkBuf = resp.buf;
                 } catch {
-                  return { ok: false, reason: "本地语音服务（127.0.0.1:7790）没连上，语音条没发出去" };
+                  return { ok: false, reason: "语音服务当前已关闭，暂时无法发送语音条（可以改发文字）" };
                 }
                 const tmpDir = joinPath(homeDir, "tmp");
                 await mkdir(tmpDir, { recursive: true }).catch(() => undefined);
