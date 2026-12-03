@@ -73,10 +73,18 @@ try {
     }
 
     # Port down does not mean QQ is not running: it may be waiting for login.
-    # Do not launch another QQ while one is already running.
-    $existing = @(Get-Process QQ -ErrorAction SilentlyContinue)
+    # Only count live Solaris QQ processes (ignore unrelated/zombie QQ.exe with inaccessible path).
+    $existing = @(
+        Get-CimInstance Win32_Process -Filter "Name='QQ.exe'" -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.ExecutablePath -and (
+                    $_.ExecutablePath -like 'D:\SnowCat.Portable\Solaris.QQ.Desktop\*' -or
+                    $_.ExecutablePath -like 'D:\SnowCat.Portable\SnowCat.9.9.37-54395.Shell\*'
+                )
+            }
+    )
     if ($existing.Count -gt 0) {
-        Log ('qq process already running (count=' + $existing.Count + '), waiting for login; not starting another')
+        Log ('solaris qq process already running (count=' + $existing.Count + '), waiting for login; not starting another')
         $loginDeadline = (Get-Date).AddSeconds(60)
         while ((Get-Date) -lt $loginDeadline) {
             if (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue) {
