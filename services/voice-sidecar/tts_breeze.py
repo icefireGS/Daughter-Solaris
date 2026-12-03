@@ -281,7 +281,7 @@ class BreezeTTS2Engine:
                         continue
                     wav = np.frombuffer(buf, dtype=np.int16).astype(np.float32) / 32768.0
                     # Gentle loudness boost (Breeze raw output sits around ~0.04 RMS) with soft peak protection
-                    gain = float(os.environ.get("BREEZE_GAIN", "2.2"))
+                    gain = float(os.environ.get("BREEZE_GAIN", "2.6"))
                     if gain != 1.0 and wav.size:
                         wav = np.clip(wav * gain, -0.96, 0.96)
                         buf = (wav * 32767.0).astype(np.int16).tobytes()
