@@ -160,16 +160,37 @@ def _iter_qq_call_windows():
             continue
 
 
-def _click_screen_xy(x: int, y: int) -> None:
-    """Click an absolute screen coordinate via Win32 mouse_event."""
+def _click_screen_xy(x: int, y: int, hwnd: int = 0, restore_cursor: bool = True) -> None:
+    """Click an absolute screen coordinate via Win32 mouse_event, immune to accidental mouse drift.
+
+    Briefly confines the cursor to the 1x1 target pixel via ClipCursor (works without admin)
+    during the ~35ms click and restores the user's cursor position immediately afterwards.
+    """
+    import ctypes.wintypes as wt
+
     user32 = ctypes.windll.user32
     MOUSEEVENTF_LEFTDOWN = 0x0002
     MOUSEEVENTF_LEFTUP = 0x0004
-    user32.SetCursorPos(int(x), int(y))
-    time.sleep(0.05)
-    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-    time.sleep(0.04)
-    user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    ix, iy = int(x), int(y)
+
+    orig_pt = wt.POINT()
+    has_orig = bool(restore_cursor and user32.GetCursorPos(ctypes.byref(orig_pt)))
+
+    if hwnd:
+        _force_foreground(hwnd)
+
+    clip_rect = wt.RECT(ix, iy, ix + 1, iy + 1)
+    try:
+        user32.ClipCursor(ctypes.byref(clip_rect))
+        user32.SetCursorPos(ix, iy)
+        time.sleep(0.015)
+        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        time.sleep(0.020)
+        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    finally:
+        user32.ClipCursor(None)
+        if has_orig:
+            user32.SetCursorPos(orig_pt.x, orig_pt.y)
 
 
 def _scan_call_window_buttons(hwnd: int) -> dict[str, Any]:
@@ -341,7 +362,7 @@ def click_ntqq_accept() -> bool:
                 if btns["accept"] is not None:
                     gx, gy = btns["accept"]
                     print(f"[QQ-Bridge] clicking green Accept button at ({gx}, {gy})", flush=True)
-                    _click_screen_xy(gx, gy)
+                    _click_screen_xy(gx, gy, hwnd=hwnd)
                     return True
     except Exception as exc:
         print(f"[QQ-Bridge] accept pixel click error: {exc}", flush=True)
@@ -367,7 +388,7 @@ def click_ntqq_reject() -> bool:
                 if btns["reject"] is not None:
                     rx, ry = btns["reject"]
                     print(f"[QQ-Bridge] clicking red Reject button at ({rx}, {ry})", flush=True)
-                    _click_screen_xy(rx, ry)
+                    _click_screen_xy(rx, ry, hwnd=hwnd)
                     return True
     except Exception as exc:
         print(f"[QQ-Bridge] reject pixel click error: {exc}", flush=True)
@@ -527,117 +548,140 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
             if win_w < 400 or win_h < 300:
                 return {"ok": False, "outcome": "failed", "error": f"桌面 QQ 窗口尺寸异常 ({win_w}x{win_h})"}
 
-            # 1) Switch to the target conversation first via the left-top "Q 搜索" box.
-            #    Capture the left contact list area BEFORE searching so we can verify
-            #    the search dropdown actually opened (never dial the wrong chat!).
-            list_bbox = (
-                rect.left + int(win_w * 0.06),
-                rect.top + int(win_h * 0.14),
-                rect.left + int(win_w * 0.30),
-                rect.top + int(win_h * 0.36),
-            )
-            before_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
+            # 1+2+3) Search target, open first result, click 📞 icon, and confirm call window.
+            # Retry once automatically if accidental mouse/focus interference interrupts a step.
+            call_hwnd = 0
+            last_step_error = "点击语音通话图标后未弹出通话窗口"
+            for attempt in range(2):
+                if attempt > 0:
+                    print(f"[QQ-Bridge] dial attempt 1 interrupted ({last_step_error}), retrying...", flush=True)
+                    _force_foreground(hwnd)
+                    auto.SendKeys("{Esc}", waitTime=0.15)
+                    time.sleep(0.25)
+                    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                        return {"ok": False, "outcome": "failed", "error": "无法获取桌面 QQ 窗口坐标"}
+                    win_w = rect.right - rect.left
+                    win_h = rect.bottom - rect.top
 
-            search_x = rect.left + int(win_w * 0.16)
-            search_y = rect.top + int(win_h * 0.095)
-            _click_screen_xy(search_x, search_y)
-            time.sleep(0.30)
-            auto.SetClipboardText(query)
-            time.sleep(0.08)
-            auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.90)
+                # 1) Switch to the target conversation first via the left-top "Q 搜索" box.
+                #    Capture the left contact list area BEFORE searching so we can verify
+                #    the search dropdown actually opened (never dial the wrong chat!).
+                _force_foreground(hwnd)
+                time.sleep(0.10)
+                list_bbox = (
+                    rect.left + int(win_w * 0.06),
+                    rect.top + int(win_h * 0.14),
+                    rect.left + int(win_w * 0.30),
+                    rect.top + int(win_h * 0.36),
+                )
+                before_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
 
-            after_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
-            search_diff = float(np.mean(np.abs(after_search - before_search) > 15.0))
-            print(f"[QQ-Bridge] dial search target={query!r} dropdown_diff={search_diff:.3f}", flush=True)
-            if search_diff < 0.02:
-                return {"ok": False, "outcome": "failed", "error": "搜索框未展开结果，已取消拨号以避免误拨"}
+                search_x = rect.left + int(win_w * 0.16)
+                search_y = rect.top + int(win_h * 0.095)
+                _click_screen_xy(search_x, search_y, hwnd=hwnd)
+                time.sleep(0.25)
+                auto.SetClipboardText(query)
+                time.sleep(0.06)
+                _force_foreground(hwnd)
+                auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.85)
 
-            # Click directly on the first matched contact row in NTQQ's search dropdown
-            # (below the "联系人" section header at ~14%-17.5%, first row is ~18%-24.5% of window height)
-            first_row_x = rect.left + int(win_w * 0.16)
-            first_row_y = rect.top + int(win_h * 0.21)
-            print(f"[QQ-Bridge] clicking first search result at ({first_row_x}, {first_row_y})", flush=True)
-            _click_screen_xy(first_row_x, first_row_y)
-            time.sleep(0.65)
-
-            # 2) Find and click "语音通话" phone icon in the chat header right toolbar
-            clicked_phone = False
-            for ctrl, _depth in auto.WalkControl(main_win, maxDepth=12):
-                try:
-                    cname = (ctrl.Name or "").strip()
-                    if cname == "语音通话" or (cname and "语音通话" in cname and ctrl.ControlTypeName in ("ButtonControl", "CustomControl", "TextControl", "ImageControl")):
-                        try:
-                            ctrl.Click(simulateMove=False)
-                        except Exception:
-                            inv = ctrl.GetInvokePattern()
-                            if inv:
-                                inv.Invoke()
-                        clicked_phone = True
-                        break
-                except Exception:
+                after_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
+                search_diff = float(np.mean(np.abs(after_search - before_search) > 15.0))
+                print(f"[QQ-Bridge] dial search target={query!r} attempt={attempt+1} dropdown_diff={search_diff:.3f}", flush=True)
+                if search_diff < 0.02:
+                    last_step_error = "搜索框未展开结果，已取消拨号以避免误拨"
                     continue
 
-            if not clicked_phone:
-                # NTQQ 9.9.37 private chat header has 6 right-aligned icons in the right ~28% strip,
-                # y = 6.0%..13.0% of window height:
-                #   [📞 语音通话] [📹 视频通话] [🖥 屏幕共享] [💻▾ 远程协助] [⊕ 发起群聊] [... 更多]
-                x1 = rect.right - int(win_w * 0.28)
-                x2 = rect.right - int(win_w * 0.015)
-                y1 = rect.top + int(win_h * 0.060)
-                y2 = rect.top + int(win_h * 0.130)
-                img = ImageGrab.grab(bbox=(x1, y1, x2, y2)).convert("L")
-                arr = np.asarray(img, dtype=np.float32)
-                bg = float(np.median(arr))
-                fg = np.abs(arr - bg) > 24.0
-                col_counts = fg.sum(axis=0)
-                clusters: list[tuple[int, int]] = []
-                in_c = False
-                start_c = 0
-                min_w = max(4, int(win_w * 0.005))
-                for idx, val in enumerate(col_counts):
-                    if val >= 2 and not in_c:
-                        in_c = True
-                        start_c = idx
-                    elif val < 2 and in_c:
-                        in_c = False
-                        if idx - start_c >= min_w:
-                            clusters.append((start_c, idx - 1))
-                if in_c and len(col_counts) - start_c >= min_w:
-                    clusters.append((start_c, len(col_counts) - 1))
+                # Click directly on the first matched contact row in NTQQ's search dropdown
+                # (below the "联系人" section header at ~14%-17.5%, first row is ~18%-24.5% of window height)
+                first_row_x = rect.left + int(win_w * 0.16)
+                first_row_y = rect.top + int(win_h * 0.21)
+                print(f"[QQ-Bridge] clicking first search result at ({first_row_x}, {first_row_y})", flush=True)
+                _click_screen_xy(first_row_x, first_row_y, hwnd=hwnd)
+                time.sleep(0.60)
 
-                merged: list[tuple[int, int]] = []
-                gap_px = max(6, int(win_w * 0.010))
-                for s_i, e_i in clusters:
-                    if merged and (s_i - merged[-1][1]) <= gap_px:
-                        merged[-1] = (merged[-1][0], e_i)
+                # 2) Find and click "语音通话" phone icon in the chat header right toolbar
+                _force_foreground(hwnd)
+                clicked_phone = False
+                for ctrl, _depth in auto.WalkControl(main_win, maxDepth=12):
+                    try:
+                        cname = (ctrl.Name or "").strip()
+                        if cname == "语音通话" or (cname and "语音通话" in cname and ctrl.ControlTypeName in ("ButtonControl", "CustomControl", "TextControl", "ImageControl")):
+                            try:
+                                ctrl.Click(simulateMove=False)
+                            except Exception:
+                                inv = ctrl.GetInvokePattern()
+                                if inv:
+                                    inv.Invoke()
+                            clicked_phone = True
+                            break
+                    except Exception:
+                        continue
+
+                if not clicked_phone:
+                    # NTQQ 9.9.37 private chat header has 6 right-aligned icons in the right ~28% strip,
+                    # y = 6.0%..13.0% of window height:
+                    #   [📞 语音通话] [📹 视频通话] [🖥 屏幕共享] [💻▾ 远程协助] [⊕ 发起群聊] [... 更多]
+                    x1 = rect.right - int(win_w * 0.28)
+                    x2 = rect.right - int(win_w * 0.015)
+                    y1 = rect.top + int(win_h * 0.060)
+                    y2 = rect.top + int(win_h * 0.130)
+                    img = ImageGrab.grab(bbox=(x1, y1, x2, y2)).convert("L")
+                    arr = np.asarray(img, dtype=np.float32)
+                    bg = float(np.median(arr))
+                    fg = np.abs(arr - bg) > 24.0
+                    col_counts = fg.sum(axis=0)
+                    clusters: list[tuple[int, int]] = []
+                    in_c = False
+                    start_c = 0
+                    min_w = max(4, int(win_w * 0.005))
+                    for idx, val in enumerate(col_counts):
+                        if val >= 2 and not in_c:
+                            in_c = True
+                            start_c = idx
+                        elif val < 2 and in_c:
+                            in_c = False
+                            if idx - start_c >= min_w:
+                                clusters.append((start_c, idx - 1))
+                    if in_c and len(col_counts) - start_c >= min_w:
+                        clusters.append((start_c, len(col_counts) - 1))
+
+                    merged: list[tuple[int, int]] = []
+                    gap_px = max(6, int(win_w * 0.010))
+                    for s_i, e_i in clusters:
+                        if merged and (s_i - merged[-1][1]) <= gap_px:
+                            merged[-1] = (merged[-1][0], e_i)
+                        else:
+                            merged.append((s_i, e_i))
+
+                    if len(merged) >= 5:
+                        # Leftmost icon in the right-aligned 6-icon cluster is 📞 语音通话
+                        phone_s, phone_e = merged[0]
+                        click_x = x1 + (phone_s + phone_e) // 2
                     else:
-                        merged.append((s_i, e_i))
+                        click_x = rect.right - int(win_w * 0.236)
+                    click_y = rect.top + int(win_h * 0.095)
+                    print(
+                        f"[QQ-Bridge] dial header clusters={len(merged)} win={win_w}x{win_h} clicking ({click_x}, {click_y})",
+                        flush=True,
+                    )
+                    _click_screen_xy(click_x, click_y, hwnd=hwnd)
 
-                if len(merged) >= 5:
-                    # Leftmost icon in the right-aligned 6-icon cluster is 📞 语音通话
-                    phone_s, phone_e = merged[0]
-                    click_x = x1 + (phone_s + phone_e) // 2
-                else:
-                    click_x = rect.right - int(win_w * 0.236)
-                click_y = rect.top + int(win_h * 0.095)
-                print(
-                    f"[QQ-Bridge] dial header clusters={len(merged)} win={win_w}x{win_h} clicking ({click_x}, {click_y})",
-                    flush=True,
-                )
-                _click_screen_xy(click_x, click_y)
-
-            # 3) Confirm the '语音通话' window actually opened (never falsely report success!)
-            call_hwnd = 0
-            for _ in range(15):
-                time.sleep(0.2)
-                for w in _iter_qq_call_windows():
-                    call_hwnd = int(getattr(w, "NativeWindowHandle", 0) or 0)
+                # 3) Confirm the '语音通话' window actually opened (never falsely report success!)
+                for _ in range(14):
+                    time.sleep(0.2)
+                    for w in _iter_qq_call_windows():
+                        call_hwnd = int(getattr(w, "NativeWindowHandle", 0) or 0)
+                        if call_hwnd:
+                            break
                     if call_hwnd:
                         break
                 if call_hwnd:
                     break
+                last_step_error = "点击语音通话图标后未弹出通话窗口"
+
             if not call_hwnd:
-                return {"ok": False, "outcome": "failed", "error": "点击语音通话图标后未弹出通话窗口"}
+                return {"ok": False, "outcome": "failed", "error": last_step_error}
 
             # 4) Wait for call outcome: connected vs rejected vs no_answer (up to 32s)
             time.sleep(0.8)
