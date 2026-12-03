@@ -160,12 +160,8 @@ def _iter_qq_call_windows():
             continue
 
 
-def _click_screen_xy(x: int, y: int, hwnd: int = 0, restore_cursor: bool = True) -> None:
-    """Click an absolute screen coordinate via Win32 mouse_event, immune to accidental mouse drift.
-
-    Briefly confines the cursor to the 1x1 target pixel via ClipCursor (works without admin)
-    during the ~35ms click and restores the user's cursor position immediately afterwards.
-    """
+def _click_screen_xy(x: int, y: int, hwnd: int = 0, restore_cursor: bool = False) -> None:
+    """Click an absolute screen coordinate via Win32 mouse_event."""
     import ctypes.wintypes as wt
 
     user32 = ctypes.windll.user32
@@ -179,18 +175,14 @@ def _click_screen_xy(x: int, y: int, hwnd: int = 0, restore_cursor: bool = True)
     if hwnd:
         _force_foreground(hwnd)
 
-    clip_rect = wt.RECT(ix, iy, ix + 1, iy + 1)
-    try:
-        user32.ClipCursor(ctypes.byref(clip_rect))
-        user32.SetCursorPos(ix, iy)
-        time.sleep(0.015)
-        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        time.sleep(0.020)
-        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-    finally:
-        user32.ClipCursor(None)
-        if has_orig:
-            user32.SetCursorPos(orig_pt.x, orig_pt.y)
+    user32.SetCursorPos(ix, iy)
+    time.sleep(0.025)
+    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    time.sleep(0.025)
+    user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    if has_orig:
+        time.sleep(0.02)
+        user32.SetCursorPos(orig_pt.x, orig_pt.y)
 
 
 def _scan_call_window_buttons(hwnd: int) -> dict[str, Any]:
@@ -396,13 +388,10 @@ def click_ntqq_reject() -> bool:
 
 
 def _force_foreground(hwnd: int) -> None:
-    """Reliably restore and bring a window (including hidden tray windows) to the foreground
-    WITHOUT synthesizing Alt keys (which steal focus from Electron input boxes).
-    """
+    """Bring an already-visible (or minimized) QQ window to the foreground cleanly."""
     import ctypes.wintypes as wt
 
     user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
     try:
         user32.SetWindowPos.argtypes = [
             wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT,
@@ -411,18 +400,13 @@ def _force_foreground(hwnd: int) -> None:
         user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
         user32.SetForegroundWindow.argtypes = [wt.HWND]
         user32.BringWindowToTop.argtypes = [wt.HWND]
-        user32.IsWindowVisible.argtypes = [wt.HWND]
         user32.IsIconic.argtypes = [wt.HWND]
         user32.GetForegroundWindow.restype = wt.HWND
 
-        if not user32.IsWindowVisible(hwnd):
-            user32.ShowWindow(hwnd, 5)  # SW_SHOW (hidden in tray)
         if user32.IsIconic(hwnd):
-            user32.ShowWindow(hwnd, 9)  # SW_RESTORE (minimized)
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
         if user32.GetForegroundWindow() == hwnd:
             return
-        # Briefly toggle TOPMOST -> NOTOPMOST (with proper 64-bit HWND(-1)/HWND(-2))
-        # so Windows unconditionally raises QQ above every normal window.
         HWND_TOPMOST = wt.HWND(-1)
         HWND_NOTOPMOST = wt.HWND(-2)
         SWP_NOMOVE = 0x0002
@@ -430,18 +414,8 @@ def _force_foreground(hwnd: int) -> None:
         SWP_SHOWWINDOW = 0x0040
         user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
         user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
-        fg = user32.GetForegroundWindow()
-        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
-        cur_tid = kernel32.GetCurrentThreadId()
-        attached = False
-        if fg_tid and fg_tid != cur_tid:
-            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
-        try:
-            user32.SetForegroundWindow(hwnd)
-            user32.BringWindowToTop(hwnd)
-        finally:
-            if attached:
-                user32.AttachThreadInput(fg_tid, cur_tid, False)
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
     except Exception as exc:
         print(f"[QQ-Bridge] _force_foreground error: {exc}", flush=True)
 
@@ -520,31 +494,28 @@ def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
         _force_foreground(hwnd)
         return main_win, hwnd
 
-    # 1) Hidden in tray: restore hidden Chrome_WidgetWin_1 ("QQ") via Win32 ShowWindow
-    hidden_hwnd = _find_hidden_ntqq_hwnd()
-    if hidden_hwnd:
-        print(f"[QQ-Bridge] restoring hidden NTQQ main window hwnd={hidden_hwnd} from tray", flush=True)
-        _force_foreground(hidden_hwnd)
-        time.sleep(0.45)
-        main_win, hwnd = _scan_visible()
-        if main_win is not None and hwnd:
-            return main_win, hwnd
-        # Even if UIA hasn't refreshed yet, we can use ControlFromHandle directly
-        try:
-            ctrl = auto.ControlFromHandle(hidden_hwnd)
-            if ctrl is not None:
-                return ctrl, hidden_hwnd
-        except Exception:
-            pass
-
-    # 2) Fallback: click QQ tray icon in taskbar notification area
+    # 1) Hidden in tray: click QQ's tray icon FIRST so Electron's own show/restore
+    #    handler runs cleanly (forcing Win32 SW_SHOW directly on a tray-hidden Electron
+    #    window can leave the window unresponsive to clicks!).
     if _click_ntqq_tray_icon(auto):
-        for _ in range(10):
+        for _ in range(12):
             time.sleep(0.2)
             main_win, hwnd = _scan_visible()
             if main_win is not None and hwnd:
                 _force_foreground(hwnd)
                 return main_win, hwnd
+
+    # 2) Fallback: try NTQQ's default global show/hide hotkey Ctrl+Alt+Z
+    try:
+        auto.SendKeys("{Ctrl}{Alt}z", waitTime=0.4)
+        for _ in range(8):
+            time.sleep(0.2)
+            main_win, hwnd = _scan_visible()
+            if main_win is not None and hwnd:
+                _force_foreground(hwnd)
+                return main_win, hwnd
+    except Exception:
+        pass
 
     return None, 0
 
