@@ -374,6 +374,123 @@ def click_ntqq_reject() -> bool:
     return click_ntqq_hangup()
 
 
+def _force_foreground(hwnd: int) -> None:
+    """Reliably restore and bring a window (including hidden tray windows) to the foreground."""
+    user32 = ctypes.windll.user32
+    try:
+        user32.ShowWindow(hwnd, 5)  # SW_SHOW (needed if hidden in tray)
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE (needed if minimized)
+        # Tap Alt key briefly so Windows allows SetForegroundWindow from background process
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+
+def _find_hidden_ntqq_hwnd() -> int:
+    """Find the NTQQ main Chrome_WidgetWin_1 HWND even when minimized/hidden in the system tray."""
+    import ctypes.wintypes as wt
+
+    user32 = ctypes.windll.user32
+    user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowExW.restype = wt.HWND
+    user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+
+    best_hwnd = 0
+    best_area = -1
+    hwnd = 0
+    while True:
+        hwnd = user32.FindWindowExW(None, hwnd, "Chrome_WidgetWin_1", None)
+        if not hwnd:
+            break
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, buf, 256)
+        if buf.value.strip() != "QQ":
+            continue
+        r = wt.RECT()
+        area = 0
+        if user32.GetWindowRect(hwnd, ctypes.byref(r)):
+            area = max(0, r.right - r.left) * max(0, r.bottom - r.top)
+        if area > best_area:
+            best_area = area
+            best_hwnd = int(hwnd)
+    return best_hwnd
+
+
+def _click_ntqq_tray_icon(auto: Any) -> bool:
+    """Fallback: locate and click the QQ icon in the Windows system tray."""
+    try:
+        root = auto.GetRootControl()
+        tray = root.PaneControl(searchDepth=1, ClassName="Shell_TrayWnd")
+        if not tray.Exists(0.5, 0.1):
+            return False
+        for ctrl, _depth in auto.WalkControl(tray, maxDepth=10):
+            try:
+                name = (ctrl.Name or "").strip()
+                ctype = ctrl.ControlTypeName
+                if ctype in ("ButtonControl", "MenuItemControl") and (name == "QQ" or name.startswith("QQ ")):
+                    ctrl.Click(simulateMove=False)
+                    print(f"[QQ-Bridge] clicked tray icon '{name}'", flush=True)
+                    return True
+            except Exception:
+                continue
+    except Exception as exc:
+        print(f"[QQ-Bridge] tray icon lookup failed: {exc}", flush=True)
+    return False
+
+
+def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
+    """Return (uia_control, hwnd) for NTQQ main window, restoring from system tray if hidden."""
+    def _scan_visible() -> tuple[Any, int]:
+        root = auto.GetRootControl()
+        for win in root.GetChildren():
+            try:
+                wname = (win.Name or "").strip()
+                wcls = (win.ClassName or "").strip()
+                if wname == "QQ" and "Chrome_WidgetWin" in wcls:
+                    h = int(getattr(win, "NativeWindowHandle", 0) or 0)
+                    if h:
+                        return win, h
+            except Exception:
+                continue
+        return None, 0
+
+    main_win, hwnd = _scan_visible()
+    if main_win is not None and hwnd:
+        _force_foreground(hwnd)
+        return main_win, hwnd
+
+    # 1) Hidden in tray: restore hidden Chrome_WidgetWin_1 ("QQ") via Win32 ShowWindow
+    hidden_hwnd = _find_hidden_ntqq_hwnd()
+    if hidden_hwnd:
+        print(f"[QQ-Bridge] restoring hidden NTQQ main window hwnd={hidden_hwnd} from tray", flush=True)
+        _force_foreground(hidden_hwnd)
+        time.sleep(0.45)
+        main_win, hwnd = _scan_visible()
+        if main_win is not None and hwnd:
+            return main_win, hwnd
+        # Even if UIA hasn't refreshed yet, we can use ControlFromHandle directly
+        try:
+            ctrl = auto.ControlFromHandle(hidden_hwnd)
+            if ctrl is not None:
+                return ctrl, hidden_hwnd
+        except Exception:
+            pass
+
+    # 2) Fallback: click QQ tray icon in taskbar notification area
+    if _click_ntqq_tray_icon(auto):
+        for _ in range(10):
+            time.sleep(0.2)
+            main_win, hwnd = _scan_visible()
+            if main_win is not None and hwnd:
+                _force_foreground(hwnd)
+                return main_win, hwnd
+
+    return None, 0
+
+
 def dial_ntqq_contact(target: str) -> dict[str, Any]:
     """Initiate an NTQQ voice call to `target` (QQ number or nickname) via UI Automation."""
     query = (target or "").strip()
@@ -384,26 +501,15 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
         import uiautomation as auto
 
         with auto.UIAutomationInitializerInThread():
-            root = auto.GetRootControl()
-            main_win = None
-            for win in root.GetChildren():
-                try:
-                    wname = (win.Name or "").strip()
-                    wcls = (win.ClassName or "").strip()
-                    if wname == "QQ" and "Chrome_WidgetWin" in wcls:
-                        main_win = win
-                        break
-                except Exception:
-                    continue
-            if main_win is None:
-                return {"ok": False, "error": "未找到桌面 QQ 主窗口（请确认 QQ 窗口未关闭）"}
+            main_win, hwnd = _find_or_restore_ntqq_main(auto)
+            if main_win is None or not hwnd:
+                return {"ok": False, "error": "未找到桌面 QQ 主窗口（请确认桌面 QQ 已登录运行）"}
 
-            hwnd = int(getattr(main_win, "NativeWindowHandle", 0) or 0)
-            if hwnd:
-                ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-                ctypes.windll.user32.SetForegroundWindow(hwnd)
-            main_win.SetFocus()
-            time.sleep(0.3)
+            try:
+                main_win.SetFocus()
+            except Exception:
+                pass
+            time.sleep(0.35)
 
             import ctypes.wintypes as wt
             from PIL import ImageGrab
