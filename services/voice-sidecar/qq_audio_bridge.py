@@ -399,18 +399,32 @@ def _force_foreground(hwnd: int) -> None:
     """Reliably restore and bring a window (including hidden tray windows) to the foreground
     WITHOUT synthesizing Alt keys (which steal focus from Electron input boxes).
     """
+    import ctypes.wintypes as wt
+
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
     try:
+        user32.SetWindowPos.argtypes = [
+            wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT,
+        ]
+        user32.SetWindowPos.restype = wt.BOOL
+        user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+        user32.SetForegroundWindow.argtypes = [wt.HWND]
+        user32.BringWindowToTop.argtypes = [wt.HWND]
+        user32.IsWindowVisible.argtypes = [wt.HWND]
+        user32.IsIconic.argtypes = [wt.HWND]
+        user32.GetForegroundWindow.restype = wt.HWND
+
         if not user32.IsWindowVisible(hwnd):
             user32.ShowWindow(hwnd, 5)  # SW_SHOW (hidden in tray)
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, 9)  # SW_RESTORE (minimized)
         if user32.GetForegroundWindow() == hwnd:
             return
-        # Briefly toggle TOPMOST -> NOTOPMOST so Windows reliably raises the window above others
-        HWND_TOPMOST = -1
-        HWND_NOTOPMOST = -2
+        # Briefly toggle TOPMOST -> NOTOPMOST (with proper 64-bit HWND(-1)/HWND(-2))
+        # so Windows unconditionally raises QQ above every normal window.
+        HWND_TOPMOST = wt.HWND(-1)
+        HWND_NOTOPMOST = wt.HWND(-2)
         SWP_NOMOVE = 0x0002
         SWP_NOSIZE = 0x0001
         SWP_SHOWWINDOW = 0x0040
@@ -428,8 +442,8 @@ def _force_foreground(hwnd: int) -> None:
         finally:
             if attached:
                 user32.AttachThreadInput(fg_tid, cur_tid, False)
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[QQ-Bridge] _force_foreground error: {exc}", flush=True)
 
 
 def _find_hidden_ntqq_hwnd() -> int:
@@ -608,7 +622,14 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
 
                 search_x = rect.left + int(win_w * 0.16)
                 search_y = rect.top + int(win_h * 0.095)
-                _click_screen_xy(search_x, search_y, hwnd=hwnd)
+                # Verify QQ is actually on top at (search_x, search_y)
+                user32.WindowFromPoint.argtypes = [wt.POINT]
+                user32.WindowFromPoint.restype = wt.HWND
+                user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+                user32.GetAncestor.restype = wt.HWND
+                hit_hwnd = user32.WindowFromPoint(wt.POINT(search_x, search_y))
+                hit_root = user32.GetAncestor(hit_hwnd, 2) if hit_hwnd else 0  # GA_ROOT = 2
+                _click_screen_xy(search_x, search_y, hwnd=hwnd, restore_cursor=False)
                 time.sleep(0.25)
                 auto.SetClipboardText(query)
                 time.sleep(0.06)
@@ -617,10 +638,22 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                 after_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
                 search_diff = float(np.mean(np.abs(after_search - before_search) > 15.0))
                 print(
-                    f"[QQ-Bridge] dial search target={query!r} attempt={attempt+1} rect=({rect.left},{rect.top},{win_w}x{win_h}) dropdown_diff={search_diff:.3f}",
+                    f"[QQ-Bridge] dial search target={query!r} attempt={attempt+1} rect=({rect.left},{rect.top},{win_w}x{win_h}) click=({search_x},{search_y}) hit_qq={int(hit_root)==int(hwnd)} dropdown_diff={search_diff:.3f}",
                     flush=True,
                 )
                 if search_diff < 0.04:
+                    try:
+                        from pathlib import Path
+                        from PIL import ImageDraw
+
+                        dbg = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom))
+                        draw = ImageDraw.Draw(dbg)
+                        rx, ry = search_x - rect.left, search_y - rect.top
+                        draw.ellipse((rx - 10, ry - 10, rx + 10, ry + 10), outline="red", width=3)
+                        dbg_path = Path(__file__).resolve().parent / ".runtime" / "dial_debug.png"
+                        dbg.save(dbg_path)
+                    except Exception:
+                        pass
                     last_step_error = "搜索框未展开结果，已取消拨号以避免误拨"
                     continue
 
