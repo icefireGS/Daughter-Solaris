@@ -21,66 +21,89 @@ logging.getLogger("uiautomation").setLevel(logging.WARNING)
 TARGET_IN_SR = 16_000
 TTS_OUT_SR = 24_000
 
+_PA_LOCK = threading.Lock()
+_AUDIO_DEVICES_CACHE: Optional[dict[str, Any]] = None
+_AUDIO_DEVICES_CACHE_TS = 0.0
+_AUDIO_DEVICES_CACHE_TTL = 30.0
+_PA_ACTIVE_BRIDGES = 0
 
-def list_wasapi_audio_devices() -> dict[str, Any]:
-    """Enumerate Windows WASAPI playback devices (TTS -> QQ Mic) and loopback devices (QQ Speaker -> Solaris ASR)."""
-    import pyaudiowpatch as pyaudio
 
-    p = pyaudio.PyAudio()
-    outputs: list[dict[str, Any]] = []
-    loopbacks: list[dict[str, Any]] = []
-    try:
-        wasapi_idx: Optional[int] = None
-        for i in range(p.get_host_api_count()):
-            info = p.get_host_api_info_by_index(i)
-            if "WASAPI" in str(info.get("name", "")):
-                wasapi_idx = i
-                break
+def list_wasapi_audio_devices(force: bool = False) -> dict[str, Any]:
+    """Enumerate Windows WASAPI playback devices (TTS -> QQ Mic) and loopback devices (QQ Speaker -> Solaris ASR).
 
-        for i in range(p.get_device_count()):
-            d = p.get_device_info_by_index(i)
-            if wasapi_idx is not None and d.get("hostApi") != wasapi_idx:
-                continue
-            if d.get("maxOutputChannels", 0) > 0 and not d.get("isLoopbackDevice", False):
-                outputs.append({
+    Serialized & cached because PortAudio (pyaudiowpatch) Pa_Initialize/Pa_Terminate
+    is not thread-safe and can segfault (0xc0000005) if called concurrently from
+    multiple FastAPI worker threads or while a bridge stream is open.
+    """
+    global _AUDIO_DEVICES_CACHE, _AUDIO_DEVICES_CACHE_TS
+    with _PA_LOCK:
+        now = time.monotonic()
+        if (
+            _AUDIO_DEVICES_CACHE is not None
+            and (_PA_ACTIVE_BRIDGES > 0 or (not force and (now - _AUDIO_DEVICES_CACHE_TS) < _AUDIO_DEVICES_CACHE_TTL))
+        ):
+            return _AUDIO_DEVICES_CACHE
+
+        import pyaudiowpatch as pyaudio
+
+        p = pyaudio.PyAudio()
+        outputs: list[dict[str, Any]] = []
+        loopbacks: list[dict[str, Any]] = []
+        try:
+            wasapi_idx: Optional[int] = None
+            for i in range(p.get_host_api_count()):
+                info = p.get_host_api_info_by_index(i)
+                if "WASAPI" in str(info.get("name", "")):
+                    wasapi_idx = i
+                    break
+
+            for i in range(p.get_device_count()):
+                d = p.get_device_info_by_index(i)
+                if wasapi_idx is not None and d.get("hostApi") != wasapi_idx:
+                    continue
+                if d.get("maxOutputChannels", 0) > 0 and not d.get("isLoopbackDevice", False):
+                    outputs.append({
+                        "index": int(d["index"]),
+                        "name": str(d["name"]),
+                        "channels": int(d["maxOutputChannels"]),
+                        "sampleRate": int(d["defaultSampleRate"]),
+                    })
+
+            for d in p.get_loopback_device_info_generator():
+                loopbacks.append({
                     "index": int(d["index"]),
                     "name": str(d["name"]),
-                    "channels": int(d["maxOutputChannels"]),
+                    "channels": int(d["maxInputChannels"]),
                     "sampleRate": int(d["defaultSampleRate"]),
                 })
+        finally:
+            p.terminate()
 
-        for d in p.get_loopback_device_info_generator():
-            loopbacks.append({
-                "index": int(d["index"]),
-                "name": str(d["name"]),
-                "channels": int(d["maxInputChannels"]),
-                "sampleRate": int(d["defaultSampleRate"]),
-            })
-    finally:
-        p.terminate()
+        def _pick_default_output() -> str:
+            for kw in ("CABLE Input", "VB-Audio", "Virtual Cable"):
+                for d in outputs:
+                    if kw.lower() in d["name"].lower():
+                        return d["name"]
+            return outputs[0]["name"] if outputs else ""
 
-    def _pick_default_output() -> str:
-        for kw in ("CABLE Input", "VB-Audio", "Virtual Cable"):
-            for d in outputs:
-                if kw.lower() in d["name"].lower():
-                    return d["name"]
-        return outputs[0]["name"] if outputs else ""
+        def _pick_default_loopback() -> str:
+            for kw in ("Pico Streaming Speaker", "Steam Streaming Speakers", "CABLE-B Input", "CABLE Input"):
+                for d in loopbacks:
+                    if kw.lower() in d["name"].lower():
+                        return d["name"]
+            return loopbacks[0]["name"] if loopbacks else ""
 
-    def _pick_default_loopback() -> str:
-        for kw in ("Pico Streaming Speaker", "Steam Streaming Speakers", "CABLE-B Input", "CABLE Input"):
-            for d in loopbacks:
-                if kw.lower() in d["name"].lower():
-                    return d["name"]
-        return loopbacks[0]["name"] if loopbacks else ""
-
-    vb_installed = any("cable input" in d["name"].lower() for d in outputs)
-    return {
-        "outputs": outputs,
-        "loopbacks": loopbacks,
-        "defaultOutput": _pick_default_output(),
-        "defaultLoopback": _pick_default_loopback(),
-        "vbCableInstalled": vb_installed,
-    }
+        vb_installed = any("cable input" in d["name"].lower() for d in outputs)
+        result = {
+            "outputs": outputs,
+            "loopbacks": loopbacks,
+            "defaultOutput": _pick_default_output(),
+            "defaultLoopback": _pick_default_loopback(),
+            "vbCableInstalled": vb_installed,
+        }
+        _AUDIO_DEVICES_CACHE = result
+        _AUDIO_DEVICES_CACHE_TS = now
+        return result
 
 
 def _find_wasapi_device(p: Any, name_hint: str, *, loopback: bool) -> dict[str, Any]:
@@ -757,9 +780,12 @@ class QQCallBridge:
             self._outbound_rms = 0.0
 
     async def _bridge_async(self) -> None:
+        global _PA_ACTIVE_BRIDGES
         import pyaudiowpatch as pyaudio
 
-        p = pyaudio.PyAudio()
+        with _PA_LOCK:
+            _PA_ACTIVE_BRIDGES += 1
+            p = pyaudio.PyAudio()
         in_stream = None
         out_stream = None
         out_queue: queue.Queue[Optional[bytes]] = queue.Queue(maxsize=256)
@@ -942,7 +968,11 @@ class QQCallBridge:
                     out_stream.close()
                 except Exception:
                     pass
-            p.terminate()
+            with _PA_LOCK:
+                try:
+                    p.terminate()
+                finally:
+                    _PA_ACTIVE_BRIDGES = max(0, _PA_ACTIVE_BRIDGES - 1)
 
 
 def _put_drop_oldest(q: asyncio.Queue[bytes], item: bytes) -> None:
