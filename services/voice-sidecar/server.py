@@ -38,6 +38,7 @@ from qq_audio_bridge import (
     dial_ntqq_contact,
     list_wasapi_audio_devices,
 )
+from tts_breeze import BreezeTTS2Engine
 from tts_feiyu import FeiyuCosyVoice3Engine
 
 ROOT = Path(__file__).resolve().parent
@@ -45,6 +46,7 @@ MODELS_DIR = ROOT / "models"
 VENDOR_DIR = ROOT / "vendor"
 
 DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "solaris")
+TTS_ENGINE = os.environ.get("SOLARIS_TTS_ENGINE", "breeze").strip().lower()
 BRAIN_URL = os.environ.get("SOLARIS_BRAIN_URL", "http://127.0.0.1:7788")
 DAUGHTER_HOME = Path(os.environ.get("SOLARIS_HOME", r"C:\Users\USER\daughter"))
 VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
@@ -103,7 +105,7 @@ class EventHub:
 
 hub = EventHub()
 asr_engine: Optional[LocalVoiceRecognizer] = None
-tts_engine: Optional[FeiyuCosyVoice3Engine] = None
+tts_engine: Optional[Any] = None
 qq_bridge: Optional[QQCallBridge] = None
 active_calls: int = 0
 
@@ -137,12 +139,24 @@ def init_engines() -> None:
             sensevoice_dir=MODELS_DIR / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
         )
     if tts_engine is None:
-        tts_engine = FeiyuCosyVoice3Engine(
-            cosyvoice_repo=VENDOR_DIR / "CosyVoice",
-            feiyu_package=MODELS_DIR / "FeiyuVoice-CosyVoice3",
-            default_style=DEFAULT_STYLE,
-            fp16=USE_FP16,
-        )
+        breeze_exe = VENDOR_DIR / "breeze-tts-2" / "breeze-tts-2-v0.1.7-windows-x64-vulkan" / "breeze-server.exe"
+        breeze_model = MODELS_DIR / "breeze-tts-2" / "breeze-tts-2-q8_0.gguf"
+        if TTS_ENGINE == "breeze" and breeze_exe.exists() and breeze_model.exists():
+            tts_engine = BreezeTTS2Engine(
+                server_exe=breeze_exe,
+                model_gguf=breeze_model,
+                voices_dir=MODELS_DIR / "breeze-tts-2" / "voices",
+                log_file=ROOT / ".runtime" / "breeze-server.log",
+                port=int(os.environ.get("BREEZE_PORT", "7791")),
+                default_style=DEFAULT_STYLE,
+            )
+        else:
+            tts_engine = FeiyuCosyVoice3Engine(
+                cosyvoice_repo=VENDOR_DIR / "CosyVoice",
+                feiyu_package=MODELS_DIR / "FeiyuVoice-CosyVoice3",
+                default_style=DEFAULT_STYLE,
+                fp16=USE_FP16,
+            )
     if qq_bridge is None:
         qq_bridge = QQCallBridge(ws_url=f"ws://127.0.0.1:{VOICE_PORT}/ws/call")
 
@@ -170,6 +184,7 @@ async def on_startup() -> None:
 async def health() -> dict[str, Any]:
     return {
         "ok": asr_engine is not None and tts_engine is not None,
+        "engine": type(tts_engine).__name__ if tts_engine else "loading",
         "style": tts_engine.current_style if tts_engine else DEFAULT_STYLE,
         "styles": list(tts_engine.styles.keys()) if tts_engine else [],
         "sampleRate": tts_engine.sample_rate if tts_engine else 24_000,
