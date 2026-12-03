@@ -396,15 +396,38 @@ def click_ntqq_reject() -> bool:
 
 
 def _force_foreground(hwnd: int) -> None:
-    """Reliably restore and bring a window (including hidden tray windows) to the foreground."""
+    """Reliably restore and bring a window (including hidden tray windows) to the foreground
+    WITHOUT synthesizing Alt keys (which steal focus from Electron input boxes).
+    """
     user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
     try:
-        user32.ShowWindow(hwnd, 5)  # SW_SHOW (needed if hidden in tray)
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE (needed if minimized)
-        # Tap Alt key briefly so Windows allows SetForegroundWindow from background process
-        user32.keybd_event(0x12, 0, 0, 0)
-        user32.keybd_event(0x12, 0, 2, 0)
-        user32.SetForegroundWindow(hwnd)
+        if not user32.IsWindowVisible(hwnd):
+            user32.ShowWindow(hwnd, 5)  # SW_SHOW (hidden in tray)
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE (minimized)
+        if user32.GetForegroundWindow() == hwnd:
+            return
+        # Briefly toggle TOPMOST -> NOTOPMOST so Windows reliably raises the window above others
+        HWND_TOPMOST = -1
+        HWND_NOTOPMOST = -2
+        SWP_NOMOVE = 0x0002
+        SWP_NOSIZE = 0x0001
+        SWP_SHOWWINDOW = 0x0040
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        user32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+        fg = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+        cur_tid = kernel32.GetCurrentThreadId()
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+        try:
+            user32.SetForegroundWindow(hwnd)
+            user32.BringWindowToTop(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
     except Exception:
         pass
 
@@ -564,10 +587,17 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                     win_h = rect.bottom - rect.top
 
                 # 1) Switch to the target conversation first via the left-top "Q 搜索" box.
-                #    Capture the left contact list area BEFORE searching so we can verify
-                #    the search dropdown actually opened (never dial the wrong chat!).
+                #    Re-read window rect AFTER restoring/raising from tray so coordinates are exact.
                 _force_foreground(hwnd)
-                time.sleep(0.10)
+                time.sleep(0.25)
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    return {"ok": False, "outcome": "failed", "error": "无法获取桌面 QQ 窗口坐标"}
+                win_w = rect.right - rect.left
+                win_h = rect.bottom - rect.top
+                if win_w < 400 or win_h < 300:
+                    last_step_error = f"桌面 QQ 窗口尺寸异常 ({win_w}x{win_h})"
+                    continue
+
                 list_bbox = (
                     rect.left + int(win_w * 0.06),
                     rect.top + int(win_h * 0.14),
@@ -582,13 +612,15 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                 time.sleep(0.25)
                 auto.SetClipboardText(query)
                 time.sleep(0.06)
-                _force_foreground(hwnd)
                 auto.SendKeys("{Ctrl}a{Ctrl}v", waitTime=0.85)
 
                 after_search = np.asarray(ImageGrab.grab(bbox=list_bbox).convert("L"), dtype=np.float32)
                 search_diff = float(np.mean(np.abs(after_search - before_search) > 15.0))
-                print(f"[QQ-Bridge] dial search target={query!r} attempt={attempt+1} dropdown_diff={search_diff:.3f}", flush=True)
-                if search_diff < 0.02:
+                print(
+                    f"[QQ-Bridge] dial search target={query!r} attempt={attempt+1} rect=({rect.left},{rect.top},{win_w}x{win_h}) dropdown_diff={search_diff:.3f}",
+                    flush=True,
+                )
+                if search_diff < 0.04:
                     last_step_error = "搜索框未展开结果，已取消拨号以避免误拨"
                     continue
 
