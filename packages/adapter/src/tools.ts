@@ -784,10 +784,10 @@ export async function registerHerTools(
     defineTool({
       name: "remember",
       description:
-        "记东西，一个工具管三类：principle 原则（最多10条）/ habit 习惯（最多15条）/ important 重要的事（最多20条）。三条都每轮在眼前；满了要先 demote 一条。action=update 时按 match 改写。每条最多 50 字。",
+        "记东西，一个工具管四类：principle 原则（最多10条）/ habit 习惯（最多15条）/ important 重要的事（最多20条）/ want 想要的事。前三类每轮都在眼前，满了要先 demote 一条，action=update 时按 match 改写。每条最多 50 字。",
       parameters: {
-        action: { type: "string", description: "add（默认）或 update" },
-        kind: { type: "string", required: true, description: "principle / habit / important" },
+        action: { type: "string", description: "add（默认）或 update（want 只支持 add）" },
+        kind: { type: "string", required: true, description: "principle / habit / important / want" },
         text: { type: "string", required: true, description: "要记的内容，最多 50 字" },
         match: { type: "string", description: "update 时：改哪条（原文/片段/序号）" },
         demote: { type: "string", description: "满了时：要降级的那条（原文/片段/序号）" },
@@ -798,6 +798,10 @@ export async function registerHerTools(
         const kind = String(args.kind ?? "").trim();
         const text = String(args.text ?? "").trim().slice(0, 50);
         if (text === "") return { text: "没有要记的内容。" };
+        if (kind === "want") {
+          await addWant(nodeFileSystem, homeDir, { what: text, since: new Date().toISOString() });
+          return { text: `记下了：想要${text}` };
+        }
         if (kind === "principle" || kind === "habit" || kind === "important") {
           if (action === "update") {
             const match = String(args.match ?? "").trim();
@@ -874,7 +878,7 @@ export async function registerHerTools(
           await addImportant(nodeFileSystem, homeDir, [text]);
           return { text: "记住了：" + text };
         }
-        return { text: "kind 要是 principle / habit / important。" };
+        return { text: "kind 要是 principle / habit / important / want。" };
       },
     }),
   );
@@ -1333,23 +1337,6 @@ export async function registerHerTools(
 
   registerWrapped(
     defineTool({
-      name: "want",
-      description: "记下一件自己想要的事。",
-      parameters: {
-        what: { type: "string", required: true, description: "想要什么" },
-      },
-      output: textOut,
-      execute: async (args: Record<string, unknown>) => {
-        const what = String(args.what ?? "").trim().slice(0, 60);
-        if (what === "") return { text: "没有说想要什么。" };
-        await addWant(nodeFileSystem, homeDir, { what, since: new Date().toISOString() });
-        return { text: `记下了：想要${what}` };
-      },
-    }),
-  );
-
-  registerWrapped(
-    defineTool({
       name: "finish_commitment",
       description:
         "把一件已经做完、或者不用再做的事从欠着清单里销掉。做完了先跟爸说，再调用这个。",
@@ -1479,44 +1466,6 @@ export async function registerHerTools(
         } catch (error) {
           return { text: `没打开：${String(error).slice(0, 80)}` };
         }
-      },
-    }),
-  );
-
-  registerWrapped(
-    defineTool({
-      name: "solaris_peek",
-      description:
-        "调试用：看一眼她的当前状态（情绪、会话、最近的心跳）。只读，不改任何东西。",
-      parameters: {},
-      output: textOut,
-      execute: async () => {
-        const parts: string[] = [];
-        try {
-          const state = JSON.parse(await readFile(join(homeDir, "emotion.json"), "utf8")) as Record<
-            string,
-            number
-          >;
-          const n = (key: string): string => Number(state[key] ?? 0).toFixed(2);
-          parts.push(
-            `情绪 愉悦${n("valence")} 能量${n("energy")} 焦虑${n("anxiety")} 烦躁${n("irritation")} 孤独${n("loneliness")} 安心${n("security")}`,
-          );
-        } catch {
-          parts.push("情绪读不到");
-        }
-        try {
-          const life = JSON.parse(await readFile(join(homeDir, "state.json"), "utf8")) as {
-            mood?: { valence?: number; energy?: number; labels?: string[] };
-            doing?: { current?: string };
-          };
-          const labels = (life.mood?.labels ?? []).join("、");
-          parts.push(
-            `心情 ${labels === "" ? "说不上" : labels}｜手头 ${life.doing?.current ?? "?"}`,
-          );
-        } catch {
-          parts.push("状态读不到");
-        }
-        return { text: parts.join("\n") };
       },
     }),
   );
