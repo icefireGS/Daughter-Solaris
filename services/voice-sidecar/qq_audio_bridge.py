@@ -509,9 +509,9 @@ def _click_ntqq_tray_icon(auto: Any, double: bool = False) -> bool:
             return False
 
         # Note: on Windows 11, notification icons live in XAML islands inside Shell_TrayWnd.
-        # Walk with a tight depth (maxDepth=6) and time budget (2.5s) so UIA never hangs on widgets.
+        # Walk with a tight depth (maxDepth=6) and time budget (3.0s) so UIA never hangs on widgets.
         chevron = None
-        walk_deadline = time.monotonic() + 2.5
+        walk_deadline = time.monotonic() + 3.0
         for ctrl, _depth in auto.WalkControl(tray, maxDepth=6):
             if time.monotonic() > walk_deadline:
                 break
@@ -521,11 +521,10 @@ def _click_ntqq_tray_icon(auto: Any, double: bool = False) -> bool:
                     _click_tray_ctrl(ctrl, double=double)
                     print(f"[QQ-Bridge] clicked notification tray icon {name!r} double={double}", flush=True)
                     return True
-                cname = (ctrl.Name or "").strip()
-                if chevron is None and ctrl.ControlTypeName == "ButtonControl" and (
-                    "隐藏的图标" in cname or "Hidden Icons" in cname or "通知 V 形" in cname
-                ):
-                    chevron = ctrl
+                if chevron is None and ctrl.ControlTypeName == "ButtonControl":
+                    cname = (ctrl.Name or "").strip()
+                    if "隐藏的图标" in cname or "Hidden Icons" in cname or "通知 V 形" in cname:
+                        chevron = ctrl
             except Exception:
                 continue
 
@@ -579,7 +578,8 @@ def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
             user32.GetWindowTextW(hwnd, buf, 256)
             if buf.value.strip() == "QQ":
                 r = wt.RECT()
-                if user32.GetWindowRect(hwnd, ctypes.byref(r)) and (r.right - r.left) >= 400 and (r.bottom - r.top) >= 300:
+                is_min = bool(user32.IsIconic(hwnd))
+                if is_min or (user32.GetWindowRect(hwnd, ctypes.byref(r)) and (r.right - r.left) >= 400 and (r.bottom - r.top) >= 300):
                     try:
                         return auto.ControlFromHandle(hwnd), int(hwnd)
                     except Exception:

@@ -451,12 +451,30 @@ async def qq_call_restore_window() -> dict[str, Any]:
         import uiautomation as auto
         from qq_audio_bridge import _find_or_restore_ntqq_main
 
+        user32 = ctypes.windll.user32
+        user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
+        user32.FindWindowExW.restype = wt.HWND
+        user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+        user32.IsWindowVisible.argtypes = [wt.HWND]
+        user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
         with auto.UIAutomationInitializerInThread():
             win, hwnd = _find_or_restore_ntqq_main(auto)
             if not win or not hwnd:
-                return {"ok": False, "error": "not_found"}
+                cw = []
+                h = 0
+                while True:
+                    h = user32.FindWindowExW(None, h, "Chrome_WidgetWin_1", None)
+                    if not h:
+                        break
+                    b = ctypes.create_unicode_buffer(128)
+                    user32.GetWindowTextW(h, b, 128)
+                    if b.value:
+                        r = wt.RECT()
+                        user32.GetWindowRect(h, ctypes.byref(r))
+                        cw.append({"hwnd": int(h), "vis": bool(user32.IsWindowVisible(h)), "title": b.value[:40], "w": r.right - r.left, "h": r.bottom - r.top})
+                return {"ok": False, "error": "not_found", "chromeWins": cw}
             r = wt.RECT()
-            ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+            user32.GetWindowRect(hwnd, ctypes.byref(r))
             return {"ok": True, "hwnd": int(hwnd), "rect": [r.left, r.top, r.right - r.left, r.bottom - r.top]}
 
     return await asyncio.to_thread(_run)
