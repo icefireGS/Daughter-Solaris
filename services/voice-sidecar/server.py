@@ -442,6 +442,25 @@ async def qq_call_reject() -> dict[str, Any]:
     return {"ok": ok}
 
 
+@app.post("/api/qq-call/restore-window")
+async def qq_call_restore_window() -> dict[str, Any]:
+    """Restore NTQQ main window from system tray (for testing/diagnostics without dialing)."""
+    def _run() -> dict[str, Any]:
+        import ctypes, ctypes.wintypes as wt
+        import uiautomation as auto
+        from qq_audio_bridge import _find_or_restore_ntqq_main
+
+        with auto.UIAutomationInitializerInThread():
+            win, hwnd = _find_or_restore_ntqq_main(auto)
+            if not win or not hwnd:
+                return {"ok": False, "error": "not_found"}
+            r = wt.RECT()
+            ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+            return {"ok": True, "hwnd": int(hwnd), "rect": [r.left, r.top, r.right - r.left, r.bottom - r.top]}
+
+    return await asyncio.to_thread(_run)
+
+
 @app.post("/api/qq-call/dial")
 async def qq_call_dial(req: QQCallDialRequest) -> dict[str, Any]:
     """Proactively initiate an NTQQ voice call to `req.target` and wait for connected / rejected / no_answer."""

@@ -451,7 +451,32 @@ def _find_hidden_ntqq_hwnd() -> int:
     return best_hwnd
 
 
-def _click_ntqq_tray_icon(auto: Any) -> bool:
+def _click_tray_ctrl(ctrl: Any, double: bool = False) -> None:
+    """Invoke/click a Windows 11 tray icon. Prefers UIA InvokePattern (DPI-independent on Win11 XAML)."""
+    if not double:
+        try:
+            inv = ctrl.GetInvokePattern()
+            if inv is not None:
+                inv.Invoke()
+                return
+        except Exception:
+            pass
+    br = getattr(ctrl, "BoundingRectangle", None)
+    if br is not None and (br.right - br.left) > 2 and (br.bottom - br.top) > 2:
+        cx = (br.left + br.right) // 2
+        cy = (br.top + br.bottom) // 2
+        _click_screen_xy(cx, cy)
+        if double:
+            time.sleep(0.08)
+            _click_screen_xy(cx, cy)
+        return
+    if double:
+        ctrl.DoubleClick(simulateMove=False)
+    else:
+        ctrl.Click(simulateMove=False)
+
+
+def _click_ntqq_tray_icon(auto: Any, double: bool = False) -> bool:
     """Locate and click the QQ icon in the Windows system tray notification area (NEVER pinned taskbar shortcuts)."""
     def _is_qq_tray_button(ctrl: Any, min_x: int) -> bool:
         try:
@@ -461,7 +486,7 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
                 return False
             if not name or "已固定" in name or "固定" in name or "pinned" in name.lower():
                 return False
-            if not (name == "QQ" or name.startswith("QQ ") or name.startswith("QQ-") or "QQ" in name):
+            if not (name == "QQ" or name.startswith("QQ:") or name.startswith("QQ ") or name.startswith("QQ-") or "700014" in name):
                 return False
             # Reject pinned/running taskbar app buttons on the left/center of the taskbar
             br = ctrl.BoundingRectangle
@@ -472,6 +497,10 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
             return False
 
     try:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
         screen_w = int(ctypes.windll.user32.GetSystemMetrics(0) or 1920)
         min_tray_x = int(screen_w * 0.65)
         root = auto.GetRootControl()
@@ -479,24 +508,18 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
         if not tray.Exists(0.5, 0.1):
             return False
 
-        # Note: on Windows 11, notification icons live in XAML islands inside Shell_TrayWnd
-        # (not the legacy TrayNotifyWnd), so walk Shell_TrayWnd directly while strictly
-        # filtering to the right-side notification area (x > 65% screen width) and excluding pinned apps.
-        try:
-            ctypes.windll.user32.SetProcessDPIAware()
-        except Exception:
-            pass
-        screen_w = int(ctypes.windll.user32.GetSystemMetrics(0) or 1920)
-        min_tray_x = int(screen_w * 0.65)
-        search_root = tray
-
+        # Note: on Windows 11, notification icons live in XAML islands inside Shell_TrayWnd.
+        # Walk with a tight depth (maxDepth=6) and time budget (2.5s) so UIA never hangs on widgets.
         chevron = None
-        for ctrl, _depth in auto.WalkControl(search_root, maxDepth=12):
+        walk_deadline = time.monotonic() + 2.5
+        for ctrl, _depth in auto.WalkControl(tray, maxDepth=6):
+            if time.monotonic() > walk_deadline:
+                break
             try:
                 if _is_qq_tray_button(ctrl, min_tray_x):
                     name = (ctrl.Name or "").strip()
-                    ctrl.Click(simulateMove=False)
-                    print(f"[QQ-Bridge] clicked notification tray icon {name!r}", flush=True)
+                    _click_tray_ctrl(ctrl, double=double)
+                    print(f"[QQ-Bridge] clicked notification tray icon {name!r} double={double}", flush=True)
                     return True
                 cname = (ctrl.Name or "").strip()
                 if chevron is None and ctrl.ControlTypeName == "ButtonControl" and (
@@ -508,21 +531,24 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
 
         # If QQ is folded inside the "^" hidden tray overflow popup, open it and click QQ there
         if chevron is not None:
-            chevron.Click(simulateMove=False)
-            time.sleep(0.40)
+            _click_tray_ctrl(chevron, double=False)
+            time.sleep(0.45)
             for cls_name in ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"):
                 ov = root.WindowControl(searchDepth=1, ClassName=cls_name)
                 if not ov.Exists(0.25, 0.05):
                     ov = root.PaneControl(searchDepth=1, ClassName=cls_name)
                 if ov.Exists(0.25, 0.05):
-                    for ctrl, _depth in auto.WalkControl(ov, maxDepth=12):
+                    ov_deadline = time.monotonic() + 2.5
+                    for ctrl, _depth in auto.WalkControl(ov, maxDepth=6):
+                        if time.monotonic() > ov_deadline:
+                            break
                         if _is_qq_tray_button(ctrl, 0):
                             name = (ctrl.Name or "").strip()
-                            ctrl.Click(simulateMove=False)
-                            print(f"[QQ-Bridge] clicked overflow tray icon {name!r}", flush=True)
+                            _click_tray_ctrl(ctrl, double=double)
+                            print(f"[QQ-Bridge] clicked overflow tray icon {name!r} double={double}", flush=True)
                             return True
                     # Click chevron again to close overflow popup (never send Esc/modifier keys)
-                    chevron.Click(simulateMove=False)
+                    _click_tray_ctrl(chevron, double=False)
                     break
     except Exception as exc:
         print(f"[QQ-Bridge] tray icon lookup failed: {exc}", flush=True)
@@ -531,34 +557,50 @@ def _click_ntqq_tray_icon(auto: Any) -> bool:
 
 def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
     """Return (uia_control, hwnd) for NTQQ main window, restoring from system tray if hidden."""
+    import ctypes.wintypes as wt
+
+    user32 = ctypes.windll.user32
+    user32.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
+    user32.FindWindowExW.restype = wt.HWND
+    user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    user32.IsWindowVisible.argtypes = [wt.HWND]
+    user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+
     def _scan_visible() -> tuple[Any, int]:
-        root = auto.GetRootControl()
-        for win in root.GetChildren():
-            try:
-                wname = (win.Name or "").strip()
-                wcls = (win.ClassName or "").strip()
-                if wname == "QQ" and "Chrome_WidgetWin" in wcls:
-                    h = int(getattr(win, "NativeWindowHandle", 0) or 0)
-                    if h:
-                        return win, h
-            except Exception:
+        # Fast Win32 scan (<1ms) instead of slow UIA root.GetChildren()
+        hwnd = 0
+        while True:
+            hwnd = user32.FindWindowExW(None, hwnd, "Chrome_WidgetWin_1", None)
+            if not hwnd:
+                break
+            if not user32.IsWindowVisible(hwnd):
                 continue
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            if buf.value.strip() == "QQ":
+                r = wt.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(r)) and (r.right - r.left) >= 400 and (r.bottom - r.top) >= 300:
+                    try:
+                        return auto.ControlFromHandle(hwnd), int(hwnd)
+                    except Exception:
+                        return None, int(hwnd)
         return None, 0
 
     main_win, hwnd = _scan_visible()
-    if main_win is not None and hwnd:
+    if hwnd:
         _force_foreground(hwnd)
         return main_win, hwnd
 
-    # 1) Hidden in tray: click QQ's notification-area tray icon so Electron's own
-    #    show/restore handler runs cleanly. Never send global modifier hotkeys or SW_SHOW.
-    if _click_ntqq_tray_icon(auto):
-        for _ in range(12):
-            time.sleep(0.2)
-            main_win, hwnd = _scan_visible()
-            if main_win is not None and hwnd:
-                _force_foreground(hwnd)
-                return main_win, hwnd
+    # 1) Hidden in tray: invoke/click QQ's notification-area tray icon (try Invoke/single-click, then double-click)
+    #    so Electron's own show/restore handler runs cleanly. Never send global modifier hotkeys or SW_SHOW.
+    for dbl in (False, True):
+        if _click_ntqq_tray_icon(auto, double=dbl):
+            for _ in range(10):
+                time.sleep(0.2)
+                main_win, hwnd = _scan_visible()
+                if hwnd:
+                    _force_foreground(hwnd)
+                    return main_win, hwnd
 
     return None, 0
 
