@@ -452,22 +452,71 @@ def _find_hidden_ntqq_hwnd() -> int:
 
 
 def _click_ntqq_tray_icon(auto: Any) -> bool:
-    """Fallback: locate and click the QQ icon in the Windows system tray."""
+    """Locate and click the QQ icon in the Windows system tray notification area (NEVER pinned taskbar shortcuts)."""
+    def _is_qq_tray_button(ctrl: Any, min_x: int) -> bool:
+        try:
+            name = (ctrl.Name or "").strip()
+            ctype = ctrl.ControlTypeName
+            if ctype not in ("ButtonControl", "MenuItemControl"):
+                return False
+            if not name or "已固定" in name or "固定" in name or "pinned" in name.lower():
+                return False
+            if not (name == "QQ" or name.startswith("QQ ") or name.startswith("QQ-") or "QQ" in name):
+                return False
+            # Reject pinned/running taskbar app buttons on the left/center of the taskbar
+            br = ctrl.BoundingRectangle
+            if br is not None and min_x > 0 and br.left < min_x:
+                return False
+            return True
+        except Exception:
+            return False
+
     try:
+        screen_w = int(ctypes.windll.user32.GetSystemMetrics(0) or 1920)
+        min_tray_x = int(screen_w * 0.65)
         root = auto.GetRootControl()
         tray = root.PaneControl(searchDepth=1, ClassName="Shell_TrayWnd")
         if not tray.Exists(0.5, 0.1):
             return False
-        for ctrl, _depth in auto.WalkControl(tray, maxDepth=10):
+
+        # Restrict search strictly to TrayNotifyWnd (bottom-right notification area)
+        notify = tray.PaneControl(searchDepth=4, ClassName="TrayNotifyWnd")
+        search_root = notify if notify.Exists(0.3, 0.1) else tray
+
+        chevron = None
+        for ctrl, _depth in auto.WalkControl(search_root, maxDepth=10):
             try:
-                name = (ctrl.Name or "").strip()
-                ctype = ctrl.ControlTypeName
-                if ctype in ("ButtonControl", "MenuItemControl") and (name == "QQ" or name.startswith("QQ ")):
+                if _is_qq_tray_button(ctrl, min_tray_x):
+                    name = (ctrl.Name or "").strip()
                     ctrl.Click(simulateMove=False)
-                    print(f"[QQ-Bridge] clicked tray icon '{name}'", flush=True)
+                    print(f"[QQ-Bridge] clicked notification tray icon {name!r}", flush=True)
                     return True
+                cname = (ctrl.Name or "").strip()
+                if chevron is None and ctrl.ControlTypeName == "ButtonControl" and (
+                    "隐藏的图标" in cname or "Hidden Icons" in cname
+                ):
+                    chevron = ctrl
             except Exception:
                 continue
+
+        # If QQ is folded inside the "^" hidden tray overflow popup, open it and click QQ there
+        if chevron is not None:
+            chevron.Click(simulateMove=False)
+            time.sleep(0.35)
+            for cls_name in ("TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"):
+                ov = root.WindowControl(searchDepth=1, ClassName=cls_name)
+                if not ov.Exists(0.25, 0.05):
+                    ov = root.PaneControl(searchDepth=1, ClassName=cls_name)
+                if ov.Exists(0.25, 0.05):
+                    for ctrl, _depth in auto.WalkControl(ov, maxDepth=10):
+                        if _is_qq_tray_button(ctrl, 0):
+                            name = (ctrl.Name or "").strip()
+                            ctrl.Click(simulateMove=False)
+                            print(f"[QQ-Bridge] clicked overflow tray icon {name!r}", flush=True)
+                            return True
+                    # Close overflow popup if not found
+                    auto.SendKeys("{Esc}", waitTime=0.1)
+                    break
     except Exception as exc:
         print(f"[QQ-Bridge] tray icon lookup failed: {exc}", flush=True)
     return False
