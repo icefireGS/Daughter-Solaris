@@ -605,7 +605,7 @@ def _find_or_restore_ntqq_main(auto: Any) -> tuple[Any, int]:
     return None, 0
 
 
-def dial_ntqq_contact(target: str) -> dict[str, Any]:
+def dial_ntqq_contact(target: str, dry_run: bool = False) -> dict[str, Any]:
     """Initiate an NTQQ voice call to `target` (QQ number or nickname) via UI Automation."""
     query = (target or "").strip()
     if not query:
@@ -783,9 +783,18 @@ def dial_ntqq_contact(target: str) -> dict[str, Any]:
                         click_x = rect.right - int(win_w * 0.236)
                     click_y = rect.top + int(win_h * 0.095)
                     print(
-                        f"[QQ-Bridge] dial header clusters={len(merged)} win={win_w}x{win_h} clicking ({click_x}, {click_y})",
+                        f"[QQ-Bridge] dial header clusters={len(merged)} win={win_w}x{win_h} clicking ({click_x}, {click_y}) dry_run={dry_run}",
                         flush=True,
                     )
+                    if dry_run:
+                        return {
+                            "ok": True,
+                            "outcome": "dry_run",
+                            "rect": [rect.left, rect.top, win_w, win_h],
+                            "searchDiff": round(search_diff, 3),
+                            "clusters": len(merged),
+                            "phoneClick": [click_x, click_y],
+                        }
                     _click_screen_xy(click_x, click_y, hwnd=hwnd)
 
                 # 3) Confirm the '语音通话' window actually opened (never falsely report success!)

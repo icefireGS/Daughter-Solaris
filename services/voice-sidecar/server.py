@@ -426,6 +426,7 @@ async def qq_call_stop() -> dict[str, Any]:
 
 class QQCallDialRequest(BaseModel):
     target: str = "700003"
+    dryRun: bool = False
 
 
 @app.post("/api/qq-call/answer")
@@ -464,6 +465,8 @@ async def qq_call_restore_window() -> dict[str, Any]:
 @app.post("/api/qq-call/dial")
 async def qq_call_dial(req: QQCallDialRequest) -> dict[str, Any]:
     """Proactively initiate an NTQQ voice call to `req.target` and wait for connected / rejected / no_answer."""
+    if req.dryRun:
+        return await asyncio.to_thread(dial_ntqq_contact, req.target, True)
     if qq_bridge is not None:
         return await asyncio.to_thread(qq_bridge.dial, req.target)
     return await asyncio.to_thread(dial_ntqq_contact, req.target)

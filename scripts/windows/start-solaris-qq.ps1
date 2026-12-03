@@ -114,16 +114,26 @@ try {
     $desktopRoot = 'D:\SnowCat.Portable\Solaris.QQ.Desktop'
     $desktopFw = Join-Path $desktopRoot 'napcat-framework'
     $desktopLauncher = Join-Path $desktopFw 'napimain.exe'
+    $desktopBat = 'D:\SnowCat.Portable\start-solaris-qq-native.bat'
     if (Test-Path $desktopLauncher) {
-        Log 'starting Solaris Desktop QQ + NapCat.Framework'
+        Log 'starting Solaris Desktop QQ + NapCat.Framework (Medium integrity)'
         Set-Content -Path $lastLaunchFile -Value ((Get-Date).ToString('o')) -Encoding ASCII
         foreach ($n in 'https_proxy','HTTPS_PROXY','http_proxy','HTTP_PROXY') {
             Remove-Item "Env:$n" -ErrorAction SilentlyContinue
         }
-        $qqExe = Join-Path $desktopRoot 'QQ.exe'
-        $injDll = Join-Path $desktopFw 'napiloader.dll'
-        $mainJs = ($desktopFw.Replace('\', '/')) + '/nativeLoader.cjs'
-        Start-Process -FilePath $desktopLauncher -ArgumentList @($qqExe, $injDll, $mainJs) -WorkingDirectory $desktopFw
+        # If this script is running elevated (e.g. from Watchdog), launch via explorer.exe
+        # so QQ.exe runs at Medium integrity and Windows UIPI never blocks voice-sidecar UI clicks.
+        $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator
+        )
+        if ($isAdmin -and (Test-Path $desktopBat)) {
+            Start-Process -FilePath 'explorer.exe' -ArgumentList $desktopBat
+        } else {
+            $qqExe = Join-Path $desktopRoot 'QQ.exe'
+            $injDll = Join-Path $desktopFw 'napiloader.dll'
+            $mainJs = ($desktopFw.Replace('\', '/')) + '/nativeLoader.cjs'
+            Start-Process -FilePath $desktopLauncher -ArgumentList @($qqExe, $injDll, $mainJs) -WorkingDirectory $desktopFw
+        }
     } else {
         if (-not (Test-Path (Join-Path $shell 'QQ.exe'))) {
             Log "shell missing: $shell"
