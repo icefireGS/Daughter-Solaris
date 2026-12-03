@@ -546,6 +546,8 @@ async def ws_call(ws: WebSocket) -> None:
     reply_task: Optional[asyncio.Task[None]] = None
     transcript_log: list[str] = []
     speaking = False
+    opening_done = asyncio.Event()
+    opening_done.set()
 
     async def send_json_safe(payload: dict[str, Any]) -> None:
         try:
@@ -658,7 +660,10 @@ async def ws_call(ws: WebSocket) -> None:
         cancel_ev = current_cancel
         await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
         t0 = time.perf_counter()
-        reply_text, emotion = await notify_brain_session("start", peer=call_peer, direction=call_direction)
+        try:
+            reply_text, emotion = await notify_brain_session("start", peer=call_peer, direction=call_direction)
+        finally:
+            opening_done.set()
         brain_ms = (time.perf_counter() - t0) * 1000.0
         last_activity_at = time.monotonic()
         await speak_reply(reply_text, emotion, 0.0, brain_ms, cancel_ev)
@@ -672,6 +677,7 @@ async def ws_call(ws: WebSocket) -> None:
             last_activity_at = call_started_at
             silence_nudges = 0
             active_calls += 1
+            opening_done.clear()
             reply_task = asyncio.create_task(greet_on_call_start())
             silence_task = asyncio.create_task(silence_watcher())
 
@@ -714,22 +720,37 @@ async def ws_call(ws: WebSocket) -> None:
             await send_json_safe({"type": "hangup", "by": "solaris", "ts": time.time()})
             await leave_live_call(ended_by="solaris")
 
-    async def cancel_current_reply() -> None:
+    async def cancel_current_reply(target_task: Optional[asyncio.Task[None]] = None) -> None:
         nonlocal reply_task, speaking
         current_cancel.set()
-        if reply_task is not None and not reply_task.done():
-            reply_task.cancel()
+        task_to_cancel = target_task if target_task is not None else reply_task
+        me = asyncio.current_task()
+        if task_to_cancel is not None and task_to_cancel is not me and not task_to_cancel.done():
+            task_to_cancel.cancel()
             try:
-                await reply_task
+                await task_to_cancel
             except (asyncio.CancelledError, Exception):
                 pass
-        reply_task = None
+        if task_to_cancel is reply_task:
+            reply_task = None
         speaking = False
         await send_json_safe({"type": "interrupt", "ts": time.time()})
 
-    async def handle_utterance(user_text: str, asr_ms: float, mode: str) -> None:
+    async def handle_utterance(
+        user_text: str,
+        asr_ms: float,
+        mode: str,
+        prev_task: Optional[asyncio.Task[None]] = None,
+    ) -> None:
         nonlocal current_cancel, last_activity_at, silence_nudges
-        await cancel_current_reply()
+        # Let call-start handshake finish registering on DSH before sending the first user turn,
+        # so "通话已经接通" is never overtaken or scrambled by an early ASR segment.
+        if mode == "call" and not opening_done.is_set():
+            try:
+                await asyncio.wait_for(opening_done.wait(), timeout=6.0)
+            except asyncio.TimeoutError:
+                pass
+        await cancel_current_reply(prev_task)
         current_cancel = threading.Event()
         cancel_ev = current_cancel
         last_activity_at = time.monotonic()
@@ -788,12 +809,15 @@ async def ws_call(ws: WebSocket) -> None:
                         # IMPORTANT: copy samples BEFORE vad.pop() (sherpa-onnx 2.x frees front on pop)
                         seg_samples = np.array(vad.front.samples, dtype=np.float32, copy=True)
                         vad.pop()
-                        if seg_samples.size < int(SAMPLE_RATE * 0.25):
+                        since_call_start = (time.monotonic() - call_started_at) if call_started_at > 0 else 99.0
+                        min_seg_sec = 0.60 if since_call_start < 1.2 else 0.35
+                        if seg_samples.size < int(SAMPLE_RATE * min_seg_sec):
                             continue
                         text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
                         print(f"[ASR] len={seg_samples.size/SAMPLE_RATE:.2f}s text={text!r} ({asr_ms:.1f}ms)", flush=True)
                         if text:
-                            reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call"))
+                            prev = reply_task
+                            reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call", prev))
             elif msg.get("text") is not None:
                 try:
                     data = json.loads(msg["text"])

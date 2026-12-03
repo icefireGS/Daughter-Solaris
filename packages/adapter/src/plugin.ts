@@ -462,6 +462,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let voiceCallActive = false;
   let voiceServiceStartingUntil = 0;
   interface PendingVoiceTurn {
+    promptId: string;
+    promptPrefix: string;
+    armed: boolean;
     chunks: string[];
     resolve: (reply: string) => void;
     timer: ReturnType<typeof setTimeout>;
@@ -493,10 +496,33 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         herReplyInTurn = false;
         return;
       }
+      if (record.type === "user/message") {
+        if (pendingVoiceTurn !== null && !pendingVoiceTurn.armed) {
+          const msgObj = data["message"] as { id?: unknown; content?: unknown } | undefined;
+          const evId = String(msgObj?.id ?? data["id"] ?? "");
+          const rawContent = msgObj?.content ?? data["content"];
+          let evText = "";
+          if (typeof rawContent === "string") {
+            evText = rawContent;
+          } else if (Array.isArray(rawContent)) {
+            evText = rawContent
+              .map((part) => (typeof part === "object" && part !== null && "text" in part ? String((part as { text?: unknown }).text ?? "") : ""))
+              .join("");
+          }
+          if (
+            (evId !== "" && evId === pendingVoiceTurn.promptId) ||
+            (pendingVoiceTurn.promptPrefix !== "" && evText.includes(pendingVoiceTurn.promptPrefix))
+          ) {
+            pendingVoiceTurn.armed = true;
+            pendingVoiceTurn.chunks = [];
+          }
+        }
+        return;
+      }
       if (record.type === "turn/end") {
         herTurnActive = false;
         herReplyInTurn = false;
-        if (pendingVoiceTurn !== null) {
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
           const pending = pendingVoiceTurn;
           pendingVoiceTurn = null;
           clearTimeout(pending.timer);
@@ -520,7 +546,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       }
       if (record.type === "assistant/message") {
         noteActivityText(data);
-        if (pendingVoiceTurn !== null) {
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
           const text = extractAssistantText(data).trim();
           if (text !== "") pendingVoiceTurn.chunks.push(text);
         }
@@ -4106,6 +4132,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }, 0) / persistent.length;
     const composite = positiveLoad - 0.7 * negativeLoad;
     if (negativeLoad >= 0.8 || composite <= 0.05) return;
+    if (voiceCallActive) return;
     if (now - lastPositiveMoodNudgeAt < POSITIVE_COOLDOWN_MS) return;
     if (now - lastTalkAt < 2 * 60_000) return;
     const target = await resumeHer();
@@ -4148,6 +4175,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const emotionNudge = async (): Promise<void> => {
+    if (voiceCallActive) return;
     if (isFixedSleep()) return;
     if (await isCustomEventRunning()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null);
@@ -9800,6 +9828,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           const prompt =
             (wokeFromRest ? `（刚才的小憩被打断，${callIntro}）\n` : `（${callIntro}）\n`) +
             "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
+          const promptId = "voice-start-" + Date.now().toString(36);
+          const promptPrefix = prompt.slice(0, 24);
           const replyPromise = new Promise<string>((resolve) => {
             const timer = setTimeout(() => {
               if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
@@ -9809,14 +9839,19 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               }
             }, 25_000);
             timer.unref?.();
-            pendingVoiceTurn = { chunks: [], resolve, timer };
+            pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], resolve, timer };
           });
-          target.followup({
-            id: "voice-start-" + Date.now().toString(36),
-            role: "user",
+          const startMsg = {
+            id: promptId,
+            role: "user" as const,
             content: [{ type: "text", text: prompt }],
-            source: { kind: "user" },
-          });
+            source: { kind: "user" as const },
+          };
+          if (herTurnActive && target.steer !== undefined) {
+            target.steer(startMsg);
+          } else {
+            target.followup(startMsg);
+          }
           const reply = await replyPromise;
           let emotion: Record<string, number> | undefined;
           try {
@@ -10027,6 +10062,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             `${header}\n` +
             "（直接输出要说出口的口语短句，不用 markdown 或代码块，不需要调用 qq_reply。）";
         }
+        const promptId = "voice-" + Date.now().toString(36);
+        const promptPrefix = prompt.slice(0, 24);
         const replyPromise = new Promise<string>((resolve) => {
           const timer = setTimeout(() => {
             if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
@@ -10036,10 +10073,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             }
           }, 35_000);
           timer.unref?.();
-          pendingVoiceTurn = { chunks: [], resolve, timer };
+          pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], resolve, timer };
         });
         const msg = {
-          id: "voice-" + Date.now().toString(36),
+          id: promptId,
           role: "user" as const,
           content: [{ type: "text", text: prompt }],
           source: { kind: "user" as const },
