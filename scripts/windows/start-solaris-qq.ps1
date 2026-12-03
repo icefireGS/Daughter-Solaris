@@ -73,7 +73,9 @@ try {
     }
 
     # Port down does not mean QQ is not running: it may be waiting for login.
-    # Only count live Solaris QQ processes (ignore unrelated/zombie QQ.exe with inaccessible path).
+    # Only count live Solaris QQ processes; if they have been stuck without port 3001
+    # for > 3 minutes (or after a 60s grace wait), terminate the stale Solaris QQ processes
+    # so we can relaunch cleanly instead of getting stuck forever.
     $existing = @(
         Get-CimInstance Win32_Process -Filter "Name='QQ.exe'" -ErrorAction SilentlyContinue |
             Where-Object {
@@ -84,17 +86,29 @@ try {
             }
     )
     if ($existing.Count -gt 0) {
-        Log ('solaris qq process already running (count=' + $existing.Count + '), waiting for login; not starting another')
-        $loginDeadline = (Get-Date).AddSeconds(60)
-        while ((Get-Date) -lt $loginDeadline) {
-            if (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue) {
-                Log 'up (3001 listening)'
-                exit 0
+        $oldestAgeSec = 0
+        foreach ($p in $existing) {
+            if ($p.CreationDate) {
+                $ageSec = ((Get-Date) - $p.CreationDate).TotalSeconds
+                if ($ageSec -gt $oldestAgeSec) { $oldestAgeSec = $ageSec }
             }
-            Start-Sleep -Seconds 3
         }
-        Log 'still waiting for login; leaving existing process alone'
-        exit 0
+        if ($oldestAgeSec -lt 180) {
+            Log ('solaris qq process already running (count=' + $existing.Count + ', age=' + [math]::Round($oldestAgeSec) + 's), waiting up to 60s for login')
+            $loginDeadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $loginDeadline) {
+                if (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue) {
+                    Log 'up (3001 listening)'
+                    exit 0
+                }
+                Start-Sleep -Seconds 3
+            }
+        }
+        Log ('cleaning stale solaris qq processes (count=' + $existing.Count + ') with no 3001 listener')
+        foreach ($p in $existing) {
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Seconds 2
     }
 
     $desktopRoot = 'D:\SnowCat.Portable\Solaris.QQ.Desktop'
