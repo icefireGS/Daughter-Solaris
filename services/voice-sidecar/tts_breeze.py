@@ -248,7 +248,8 @@ class BreezeTTS2Engine:
 
         form: dict[str, str] = {
             "text": clean,
-            "cfg_scale": os.environ.get("BREEZE_CFG_SCALE", "1.35"),
+            "cfg_scale": os.environ.get("BREEZE_CFG_SCALE", "1.2"),
+            "temperature": os.environ.get("BREEZE_TEMPERATURE", "0.65"),
             "seed": os.environ.get("BREEZE_SEED", "42"),
         }
         if spec["mode"] == "voice":

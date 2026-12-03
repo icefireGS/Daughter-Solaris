@@ -256,9 +256,16 @@ async def speak_wav(req: SpeakRequest) -> Response:
         import soundfile as sf
 
         pcm_parts = []
-        for sent in sentences:
-            for c in tts_engine.stream_synthesize(sent, style=req.style, emotion=req.emotion):
+        if type(tts_engine).__name__ == "BreezeTTS2Engine":
+            # Breeze-TTS-2 handles sentence splitting internally while conditioning each
+            # sentence on the previous one so timbre and prosody stay smooth end-to-end.
+            full_clean = " ".join(sentences)
+            for c in tts_engine.stream_synthesize(full_clean, style=req.style, emotion=req.emotion):
                 pcm_parts.append(c.pcm16)
+        else:
+            for sent in sentences:
+                for c in tts_engine.stream_synthesize(sent, style=req.style, emotion=req.emotion):
+                    pcm_parts.append(c.pcm16)
         raw = b"".join(pcm_parts)
         if not raw:
             raise ValueError("TTS returned empty audio")
@@ -573,13 +580,20 @@ async def ws_call(ws: WebSocket) -> None:
 
         def _tts_worker() -> None:
             try:
-                for sent in sentences:
-                    if cancel_ev.is_set():
-                        break
-                    for chunk in tts_engine.stream_synthesize(sent, cancel_event=cancel_ev, emotion=emotion):
+                if type(tts_engine).__name__ == "BreezeTTS2Engine":
+                    full_clean = " ".join(sentences)
+                    for chunk in tts_engine.stream_synthesize(full_clean, cancel_event=cancel_ev, emotion=emotion):
                         if cancel_ev.is_set():
                             break
                         loop.call_soon_threadsafe(queue.put_nowait, chunk)
+                else:
+                    for sent in sentences:
+                        if cancel_ev.is_set():
+                            break
+                        for chunk in tts_engine.stream_synthesize(sent, cancel_event=cancel_ev, emotion=emotion):
+                            if cancel_ev.is_set():
+                                break
+                            loop.call_soon_threadsafe(queue.put_nowait, chunk)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 
