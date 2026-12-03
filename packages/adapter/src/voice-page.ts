@@ -152,19 +152,20 @@ export const VOICE_PAGE = `<!doctype html>
   async function probeHealth() {
     if (ws) return;
     try {
-      const r = await fetch("http://127.0.0.1:7790/health", { cache: "no-store" });
+      const r = await fetch("/api/voice-sidecar/health", { cache: "no-store" });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const d = await r.json();
       if (d && d.ok) {
         stateText.textContent = "语音服务已就绪 · 点击「开始通话」";
-        metricsText.textContent = "本地 Sidecar 在线 · 当前声线：" + (d.style || "solaris") + " · 24 kHz";
+        metricsText.textContent =
+          "Sidecar 在线 · " + (d.engine || "TTS") + " · 声线：" + (d.style || "solaris") + " · 24 kHz";
         if (d.style) styleSel.value = d.style;
         return;
       }
       stateText.textContent = "语音模型加载中…";
     } catch {
-      stateText.textContent = "语音服务未启动";
-      metricsText.textContent = "未连上 127.0.0.1:7790，请先运行 scripts/start-voice-sidecar.vbs";
+      stateText.textContent = "语音服务已关闭（0 显存）";
+      metricsText.textContent = "点击「启用语音服务」按需加载语音模型";
     }
   }
   void probeHealth();
@@ -413,7 +414,7 @@ export const VOICE_PAGE = `<!doctype html>
 
   async function loadQqDevices() {
     try {
-      const r = await fetch("http://127.0.0.1:7790/api/audio-devices", { cache: "no-store" });
+      const r = await fetch("/api/voice-sidecar/audio-devices", { cache: "no-store" });
       if (!r.ok) return;
       const d = await r.json();
       const prevLb = qqLoopbackSel.value;
@@ -446,7 +447,7 @@ export const VOICE_PAGE = `<!doctype html>
 
   async function pollQqStatus() {
     try {
-      const r = await fetch("http://127.0.0.1:7790/api/qq-call/status", { cache: "no-store" });
+      const r = await fetch("/api/voice-sidecar/qq-call/status", { cache: "no-store" });
       if (!r.ok) return;
       const s = await r.json();
       qqRunning = Boolean(s.running);
@@ -471,7 +472,7 @@ export const VOICE_PAGE = `<!doctype html>
 
   async function saveQqConfig() {
     try {
-      await fetch("http://127.0.0.1:7790/api/qq-call/config", {
+      await fetch("/api/voice-sidecar/qq-call/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -491,9 +492,9 @@ export const VOICE_PAGE = `<!doctype html>
     qqBridgeBtn.disabled = true;
     try {
       if (qqRunning) {
-        await fetch("http://127.0.0.1:7790/api/qq-call/stop", { method: "POST" });
+        await fetch("/api/voice-sidecar/qq-call/stop", { method: "POST" });
       } else {
-        await fetch("http://127.0.0.1:7790/api/qq-call/start", {
+        await fetch("/api/voice-sidecar/qq-call/start", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

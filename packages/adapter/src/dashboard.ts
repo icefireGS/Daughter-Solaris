@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VOICE_PAGE } from "./voice-page.js";
@@ -1848,6 +1848,49 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
             res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
           }
         })();
+      });
+      return;
+    }
+    if (url.pathname.startsWith("/api/voice-sidecar/")) {
+      const subPath = url.pathname.slice("/api/voice-sidecar".length);
+      const targetPath = subPath === "/health" ? "/health" : `/api${subPath}`;
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 100_000) req.destroy();
+      });
+      req.on("end", () => {
+        const payload = body.length > 0 ? Buffer.from(body, "utf8") : undefined;
+        const proxyReq = httpRequest(
+          {
+            hostname: "127.0.0.1",
+            port: 7790,
+            path: targetPath,
+            method: req.method ?? "GET",
+            headers: payload
+              ? { "content-type": "application/json", "content-length": payload.length }
+              : {},
+            timeout: 15_000,
+          },
+          (proxyRes) => {
+            const chunks: Buffer[] = [];
+            proxyRes.on("data", (c: Buffer) => chunks.push(c));
+            proxyRes.on("end", () => {
+              res.writeHead(proxyRes.statusCode ?? 502, {
+                "content-type": String(proxyRes.headers["content-type"] ?? "application/json; charset=utf-8"),
+                "cache-control": "no-store",
+              });
+              res.end(Buffer.concat(chunks));
+            });
+          },
+        );
+        proxyReq.on("timeout", () => proxyReq.destroy(new Error("timeout")));
+        proxyReq.on("error", () => {
+          res.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: "voice-sidecar offline" }));
+        });
+        if (payload) proxyReq.write(payload);
+        proxyReq.end();
       });
       return;
     }
