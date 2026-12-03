@@ -27,7 +27,7 @@ def emotion_to_breeze_instruction(emotion: Optional[dict]) -> tuple[str, str]:
     """Map Solaris's live emotion snapshot to a Breeze TTS 2 delivery instruction."""
     if not isinstance(emotion, dict):
         return (
-            "Speak very softly, gently, and quietly like a shy, thoughtful young girl, slow and unhurried.",
+            "Speak softly and naturally at a normal, casual conversational pace like a young girl chatting with her dad, not reading aloud.",
             "neutral",
         )
     valence = float(emotion.get("valence", 0.0) or 0.0)
@@ -38,31 +38,31 @@ def emotion_to_breeze_instruction(emotion: Optional[dict]) -> tuple[str, str]:
 
     if valence <= -0.35 or (valence <= -0.15 and loneliness >= 0.55):
         return (
-            "Speak very softly, quietly, and slowly like a downcast, gentle young girl, hushed and restrained.",
+            "Speak softly and quietly like a slightly downcast young girl talking naturally, gentle and restrained.",
             "low-mood",
         )
     if irritation >= 0.45:
         return (
-            "Speak briefly in a quiet, slightly sulky, flat young girl's tone, not cheerful.",
+            "Speak casually and briefly in a quiet, slightly sulky, natural young girl's tone.",
             "irritated",
         )
     if anxiety >= 0.45:
         return (
-            "Speak cautiously in a very quiet, timid, slightly nervous young girl's voice.",
+            "Speak quietly and cautiously at a natural conversational pace like a slightly nervous young girl.",
             "anxious",
         )
     if energy <= 0.35:
         return (
-            "Speak very softly and slowly in a sleepy, tired, gentle young girl's voice.",
+            "Speak softly in a relaxed, slightly sleepy young girl's conversational voice.",
             "tired",
         )
     if valence >= 0.45 and irritation < 0.3 and anxiety < 0.3:
         return (
-            "Speak softly, warmly, and gently like a happy, sweet young girl, light and natural.",
+            "Speak warmly and brightly at a lively, natural conversational pace like a happy young girl chatting.",
             "happy",
         )
     return (
-        "Speak very softly, gently, and quietly like a shy, thoughtful young girl, slow and unhurried.",
+        "Speak softly and naturally at a normal, casual conversational pace like a young girl chatting with her dad, not reading aloud.",
         "calm",
     )
 
