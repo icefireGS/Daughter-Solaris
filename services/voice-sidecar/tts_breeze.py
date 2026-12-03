@@ -26,7 +26,10 @@ SOLARIS_ANCHOR_TEXT = "爸，我今天画了一张画，晚上还看了会儿窗
 def emotion_to_breeze_instruction(emotion: Optional[dict]) -> tuple[str, str]:
     """Map Solaris's live emotion snapshot to a Breeze TTS 2 delivery instruction."""
     if not isinstance(emotion, dict):
-        return ("Speak clearly, naturally, and gently in a calm everyday voice.", "neutral")
+        return (
+            "Speak very softly, gently, and quietly like a shy, thoughtful young girl, slow and unhurried.",
+            "neutral",
+        )
     valence = float(emotion.get("valence", 0.0) or 0.0)
     energy = float(emotion.get("energy", 0.7) or 0.7)
     anxiety = float(emotion.get("anxiety", 0.1) or 0.1)
@@ -35,30 +38,33 @@ def emotion_to_breeze_instruction(emotion: Optional[dict]) -> tuple[str, str]:
 
     if valence <= -0.35 or (valence <= -0.15 and loneliness >= 0.55):
         return (
-            "Speak softly, quietly, and slowly with a slightly downcast, gentle, restrained tone.",
+            "Speak very softly, quietly, and slowly like a downcast, gentle young girl, hushed and restrained.",
             "low-mood",
         )
     if irritation >= 0.45:
         return (
-            "Speak briefly in a slightly grumpy, sulky, flat tone, not cheerful.",
+            "Speak briefly in a quiet, slightly sulky, flat young girl's tone, not cheerful.",
             "irritated",
         )
     if anxiety >= 0.45:
         return (
-            "Speak cautiously in a quiet, slightly nervous, tentative voice.",
+            "Speak cautiously in a very quiet, timid, slightly nervous young girl's voice.",
             "anxious",
         )
     if energy <= 0.35:
         return (
-            "Speak softly and slowly in a sleepy, tired, low-energy voice.",
+            "Speak very softly and slowly in a sleepy, tired, gentle young girl's voice.",
             "tired",
         )
     if valence >= 0.45 and irritation < 0.3 and anxiety < 0.3:
         return (
-            "Speak brightly and warmly with a light, cheerful, happy tone.",
+            "Speak softly, warmly, and gently like a happy, sweet young girl, light and natural.",
             "happy",
         )
-    return ("Speak clearly, naturally, and gently in a calm everyday voice.", "calm")
+    return (
+        "Speak very softly, gently, and quietly like a shy, thoughtful young girl, slow and unhurried.",
+        "calm",
+    )
 
 
 class BreezeTTS2Engine:
@@ -242,7 +248,7 @@ class BreezeTTS2Engine:
 
         form: dict[str, str] = {
             "text": clean,
-            "cfg_scale": os.environ.get("BREEZE_CFG_SCALE", "1.0"),
+            "cfg_scale": os.environ.get("BREEZE_CFG_SCALE", "1.35"),
             "seed": os.environ.get("BREEZE_SEED", "42"),
         }
         if spec["mode"] == "voice":
