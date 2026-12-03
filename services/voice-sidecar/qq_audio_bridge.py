@@ -814,7 +814,7 @@ def dial_ntqq_contact(target: str, dry_run: bool = False) -> dict[str, Any]:
                 return {"ok": False, "outcome": "failed", "error": last_step_error}
 
             # 4) Wait for call outcome: connected vs rejected vs no_answer (up to 32s)
-            time.sleep(0.8)
+            time.sleep(0.45)
             baseline: Optional[np.ndarray] = None
             try:
                 cr = wt.RECT()
@@ -830,13 +830,13 @@ def dial_ntqq_contact(target: str, dry_run: bool = False) -> dict[str, Any]:
 
             t_start = time.monotonic()
             while time.monotonic() - t_start < 32.0:
-                time.sleep(0.45)
+                time.sleep(0.20)
                 if not user32.IsWindow(call_hwnd) or not user32.IsWindowVisible(call_hwnd):
                     elapsed = time.monotonic() - t_start
                     if elapsed < 20.0:
                         return {"ok": False, "outcome": "rejected", "error": "对方拒接或挂断了语音通话"}
                     return {"ok": False, "outcome": "no_answer", "error": "对方未接听"}
-                if baseline is not None and (time.monotonic() - t_start) >= 1.5:
+                if baseline is not None and (time.monotonic() - t_start) >= 0.6:
                     try:
                         cr = wt.RECT()
                         if user32.GetWindowRect(call_hwnd, ctypes.byref(cr)):

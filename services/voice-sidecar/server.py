@@ -110,6 +110,34 @@ qq_bridge: Optional[QQCallBridge] = None
 active_calls: int = 0
 
 
+_ASR_NOISE_WORDS = frozenset({
+    "the", "a", "an", "i", "you", "it", "is", "to", "of", "in", "on", "at",
+    "oh", "ah", "uh", "um", "mm", "hmm", "hm", "er", "eh", "ha", "heh",
+    "ok", "okay", "yeah", "yea", "yep", "yes", "no", "hey", "hi", "bye",
+    "thanks", "thank you", "thank", "please", "sorry", "well", "so", "and", "but",
+})
+
+
+def _is_asr_noise_hallucination(text: str, seg_sec: float, seg_rms: float, since_call_start: float) -> bool:
+    """Filter SenseVoice short English/noise hallucinations (e.g. 'The.', 'Okay.') on line clicks/static."""
+    t = (text or "").strip()
+    if not t:
+        return True
+    # Drop very quiet static right after call connects
+    if since_call_start < 1.8 and seg_rms < 0.015 and seg_sec < 1.5:
+        return True
+    # If text contains any CJK character, keep it (never filter real Chinese speech)
+    if re.search(r"[\u4e00-\u9fff]", t):
+        return False
+    norm = re.sub(r"[^a-zA-Z\s]+", "", t).strip().lower()
+    norm = re.sub(r"\s+", " ", norm)
+    if not norm:
+        return True
+    if seg_sec < 1.5 and norm in _ASR_NOISE_WORDS:
+        return True
+    return False
+
+
 def split_sentences(text: str) -> list[str]:
     clean = re.sub(r"```[\s\S]*?```", "", text)
     clean = re.sub(r"[`*_#>~]", "", clean).strip()
@@ -853,8 +881,16 @@ async def ws_call(ws: WebSocket) -> None:
                         min_seg_sec = 0.60 if since_call_start < 1.2 else 0.35
                         if seg_samples.size < int(SAMPLE_RATE * min_seg_sec):
                             continue
+                        seg_sec = seg_samples.size / SAMPLE_RATE
+                        seg_rms = compute_rms(seg_samples)
                         text, asr_ms = await asyncio.to_thread(asr_engine.transcribe, seg_samples)
-                        print(f"[ASR] len={seg_samples.size/SAMPLE_RATE:.2f}s text={text!r} ({asr_ms:.1f}ms)", flush=True)
+                        if _is_asr_noise_hallucination(text, seg_sec, seg_rms, since_call_start):
+                            print(
+                                f"[ASR] filtered noise len={seg_sec:.2f}s rms={seg_rms:.4f} text={text!r} ({asr_ms:.1f}ms)",
+                                flush=True,
+                            )
+                            continue
+                        print(f"[ASR] len={seg_sec:.2f}s text={text!r} ({asr_ms:.1f}ms)", flush=True)
                         if text:
                             prev = reply_task
                             reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call", prev))
