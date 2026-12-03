@@ -1091,6 +1091,8 @@ class QQCallBridge:
 
             # Frame size ~32ms at device sample rate
             in_frames = max(256, int(round(in_sr * 0.032)))
+            in_resampler = soxr.ResampleStream(in_sr, TARGET_IN_SR, 1, dtype="float32") if in_sr != TARGET_IN_SR else None
+            out_resampler = soxr.ResampleStream(TTS_OUT_SR, out_sr, 1, dtype="float32") if out_sr != TTS_OUT_SR else None
 
             def _in_callback(in_data, frame_count, time_info, status_flags):
                 if self._stop_ev.is_set():
@@ -1099,11 +1101,13 @@ class QQCallBridge:
                     raw = np.frombuffer(in_data, dtype=np.int16).astype(np.float32) / 32768.0
                     if in_ch > 1:
                         raw = raw.reshape(-1, in_ch).mean(axis=1)
-                    if in_sr != TARGET_IN_SR:
-                        mono_16k = soxr.resample(raw, in_sr, TARGET_IN_SR)
+                    if in_resampler is not None:
+                        mono_16k = in_resampler.resample_chunk(raw)
                     else:
                         mono_16k = raw
-                    self._inbound_rms = float(np.sqrt(np.mean(np.square(mono_16k, dtype=np.float32)))) if mono_16k.size else 0.0
+                    if mono_16k.size == 0:
+                        return (None, pyaudio.paContinue)
+                    self._inbound_rms = float(np.sqrt(np.mean(np.square(mono_16k, dtype=np.float32))))
                     pcm16 = (np.clip(mono_16k, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
                     loop.call_soon_threadsafe(_put_drop_oldest, in_queue, pcm16)
                 except Exception:
@@ -1130,29 +1134,57 @@ class QQCallBridge:
             )
 
             def _playback_worker() -> None:
+                # Accumulate a ~240ms pre-buffer at the start of each utterance so Breeze TTS's
+                # initial 0.56x->1.5x ramp-up never causes WASAPI buffer underruns or stutter.
+                PREBUF_BYTES = int(TTS_OUT_SR * 2 * 0.24)
+                in_utterance = False
+                pending_buf = bytearray()
+
+                def _write_pcm24k(raw_bytes: bytes) -> None:
+                    if not raw_bytes:
+                        return
+                    mono_24k = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+                    if mono_24k.size == 0:
+                        return
+                    self._outbound_rms = float(np.sqrt(np.mean(np.square(mono_24k, dtype=np.float32))))
+                    if out_resampler is not None:
+                        resampled = out_resampler.resample_chunk(mono_24k)
+                    else:
+                        resampled = mono_24k
+                    if resampled.size == 0:
+                        return
+                    if out_ch > 1:
+                        interleaved = np.repeat(resampled[:, None], out_ch, axis=1).reshape(-1)
+                    else:
+                        interleaved = resampled
+                    out_bytes = (np.clip(interleaved, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
+                    out_stream.write(out_bytes)
+
                 while not self._stop_ev.is_set():
                     try:
-                        chunk = out_queue.get(timeout=0.1)
+                        chunk = out_queue.get(timeout=0.18)
                     except queue.Empty:
+                        if pending_buf:
+                            try:
+                                _write_pcm24k(bytes(pending_buf))
+                            except Exception as exc:
+                                print(f"[QQ-Bridge] playback flush error: {exc}", flush=True)
+                            pending_buf.clear()
+                        in_utterance = False
                         self._outbound_rms = 0.0
                         continue
                     if chunk is None:
                         break
                     try:
-                        mono_24k = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32768.0
-                        if mono_24k.size == 0:
-                            continue
-                        self._outbound_rms = float(np.sqrt(np.mean(np.square(mono_24k, dtype=np.float32))))
-                        if out_sr != TTS_OUT_SR:
-                            resampled = soxr.resample(mono_24k, TTS_OUT_SR, out_sr)
+                        if not in_utterance:
+                            pending_buf.extend(chunk)
+                            if len(pending_buf) < PREBUF_BYTES:
+                                continue
+                            in_utterance = True
+                            _write_pcm24k(bytes(pending_buf))
+                            pending_buf.clear()
                         else:
-                            resampled = mono_24k
-                        if out_ch > 1:
-                            interleaved = np.repeat(resampled[:, None], out_ch, axis=1).reshape(-1)
-                        else:
-                            interleaved = resampled
-                        out_bytes = (np.clip(interleaved, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-                        out_stream.write(out_bytes)
+                            _write_pcm24k(chunk)
                     except Exception as exc:
                         print(f"[QQ-Bridge] playback error: {exc}", flush=True)
                 self._outbound_rms = 0.0

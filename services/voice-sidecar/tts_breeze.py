@@ -128,7 +128,7 @@ class BreezeTTS2Engine:
             "--port", str(self.port),
             "--ws-port", str(self.port + 1),
             "--voices-dir", str(self.voices_dir),
-            "--chunk-first", os.environ.get("BREEZE_CHUNK_FIRST", "1"),
+            "--chunk-first", os.environ.get("BREEZE_CHUNK_FIRST", "4"),
             "--chunk-max", os.environ.get("BREEZE_CHUNK_MAX", "16"),
             "--split-chars", "240",
         ]
