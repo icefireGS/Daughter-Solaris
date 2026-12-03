@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { promisify } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -460,6 +460,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let herReplyInTurn = false;
   let activeInboundThread: string | null = null;
   let voiceCallActive = false;
+  let voiceServiceStartingUntil = 0;
   interface PendingVoiceTurn {
     chunks: string[];
     resolve: (reply: string) => void;
@@ -9881,6 +9882,92 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           source: { kind: "user" },
         });
         return { ok: true };
+      },
+      voiceService: async (action: "status" | "start" | "stop") => {
+        const probeVoiceHealth = async (): Promise<{ running: boolean; engine?: string }> => {
+          try {
+            const resp = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+              const req = httpRequest(
+                { hostname: "127.0.0.1", port: 7790, path: "/health", method: "GET", timeout: 1500 },
+                (res) => {
+                  const chunks: Buffer[] = [];
+                  res.on("data", (c: Buffer) => chunks.push(c));
+                  res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+                },
+              );
+              req.on("timeout", () => req.destroy(new Error("timeout")));
+              req.on("error", reject);
+              req.end();
+            });
+            if (resp.status === 200) {
+              const parsed = JSON.parse(resp.body) as { ok?: boolean; engine?: string };
+              if (parsed.ok) return { running: true, ...(parsed.engine ? { engine: parsed.engine } : {}) };
+            }
+          } catch {
+            // offline
+          }
+          return { running: false };
+        };
+
+        if (action === "status") {
+          const st = await probeVoiceHealth();
+          if (st.running) voiceServiceStartingUntil = 0;
+          return {
+            ok: true,
+            running: st.running,
+            starting: !st.running && Date.now() < voiceServiceStartingUntil,
+            ...(st.engine ? { engine: st.engine } : {}),
+          };
+        }
+
+        if (action === "stop") {
+          voiceServiceStartingUntil = 0;
+          // Best-effort stop any active QQ call bridge first
+          await new Promise<void>((resolve) => {
+            const req = httpRequest(
+              { hostname: "127.0.0.1", port: 7790, path: "/api/qq-call/stop", method: "POST", timeout: 1500 },
+              (res) => {
+                res.resume();
+                res.on("end", () => resolve());
+              },
+            );
+            req.on("timeout", () => { req.destroy(); resolve(); });
+            req.on("error", () => resolve());
+            req.end();
+          });
+          // Terminate both voice-sidecar (pythonw/python) and breeze-server.exe to release 100% VRAM
+          await new Promise<void>((resolve) => {
+            const psCmd =
+              "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='breeze-server.exe'\" | " +
+              "Where-Object { $_.CommandLine -like '*voice-sidecar*server.py*' -or $_.Name -eq 'breeze-server.exe' } | " +
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+            const child = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psCmd], {
+              windowsHide: true,
+              stdio: "ignore",
+            });
+            child.on("close", () => resolve());
+            child.on("error", () => resolve());
+          });
+          appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "voice-service-stop" });
+          return { ok: true, running: false, starting: false };
+        }
+
+        // action === "start"
+        const existing = await probeVoiceHealth();
+        if (existing.running) {
+          voiceServiceStartingUntil = 0;
+          return { ok: true, running: true, starting: false, ...(existing.engine ? { engine: existing.engine } : {}) };
+        }
+        voiceServiceStartingUntil = Date.now() + 45_000;
+        const vbsPath = "D:\\Daughter-Solaris\\scripts\\start-voice-sidecar.vbs";
+        const child = spawn("wscript.exe", [vbsPath], {
+          detached: true,
+          windowsHide: true,
+          stdio: "ignore",
+        });
+        child.unref();
+        appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "voice-service-start" });
+        return { ok: true, running: false, starting: true };
       },
       voiceTurn: async (text: string, rawSpeaker = "对方", mode: "call" | "message" = "message") => {
         const speaker =

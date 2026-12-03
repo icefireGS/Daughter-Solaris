@@ -60,6 +60,7 @@ export const VOICE_PAGE = `<!doctype html>
     </div>
     <div class="meter"><div id="rmsBar"></div></div>
     <div class="controls">
+      <button id="svcToggleBtn">语音服务：检测中…</button>
       <button id="callBtn" class="primary">开始通话</button>
       <button id="muteBtn" disabled>静音</button>
       <button id="interruptBtn" disabled>打断</button>
@@ -541,6 +542,60 @@ export const VOICE_PAGE = `<!doctype html>
   void pollQqStatus();
   setInterval(pollQqStatus, 800);
   connectEvents();
+
+  // --- Voice Service On/Off Toggle (VRAM control) ---
+  const svcToggleBtn = document.getElementById("svcToggleBtn");
+  let svcRunning = false;
+  async function pollVoiceSvc() {
+    if (!svcToggleBtn) return;
+    try {
+      const r = await fetch("/api/voice/service", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const wasRunning = svcRunning;
+      svcRunning = Boolean(d.running);
+      if (svcRunning) {
+        svcToggleBtn.textContent = "关闭语音服务（释放显存）";
+        svcToggleBtn.className = "danger";
+        svcToggleBtn.disabled = false;
+        if (!wasRunning) {
+          void probeHealth();
+          void loadQqDevices();
+        }
+      } else if (d.starting) {
+        svcToggleBtn.textContent = "正在启动语音模型…";
+        svcToggleBtn.className = "";
+        svcToggleBtn.disabled = true;
+        stateText.textContent = "语音服务启动中（约 10 秒）…";
+      } else {
+        svcToggleBtn.textContent = "启用语音服务";
+        svcToggleBtn.className = "primary";
+        svcToggleBtn.disabled = false;
+        if (!ws) {
+          stateText.textContent = "语音服务已关闭（0 显存）";
+          metricsText.textContent = "点击「启用语音服务」按需加载 Breeze TTS 2";
+        }
+      }
+    } catch {}
+  }
+  if (svcToggleBtn) {
+    svcToggleBtn.addEventListener("click", async () => {
+      svcToggleBtn.disabled = true;
+      const action = svcRunning ? "stop" : "start";
+      if (action === "stop" && mediaStream) stopCall();
+      svcToggleBtn.textContent = action === "stop" ? "正在关闭释放显存…" : "正在启动语音模型…";
+      try {
+        await fetch("/api/voice/service", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+      } catch {}
+      setTimeout(pollVoiceSvc, 800);
+    });
+    void pollVoiceSvc();
+    setInterval(pollVoiceSvc, 3000);
+  }
 })();
 </script>
 </body>

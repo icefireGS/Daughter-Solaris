@@ -60,6 +60,10 @@ export interface DashboardOptions {
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number> }>;
   /** QQ 来电响铃通知：交由 Solaris 自己决定接听或拒接。 */
   voiceIncoming?: (caller: string, windowTitle?: string) => Promise<{ ok: boolean }>;
+  /** 语音服务（voice-sidecar + Breeze TTS）启停控制：关闭可完全释放显存。 */
+  voiceService?: (
+    action: "status" | "start" | "stop",
+  ) => Promise<{ ok: boolean; running: boolean; starting?: boolean; engine?: string; error?: string }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -768,11 +772,24 @@ const PAGE = `<!DOCTYPE html>
   .tabs a { display:inline-flex; align-items:center; gap:6px; color:var(--dim); text-decoration:none; border:1px solid transparent; border-radius:8px; padding:6px 16px; font-size:13px; font-weight:500; transition:all .15s ease; }
   .tabs a:hover { color:var(--text); background:#ffffff0c; }
   .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:4px 0 16px; }
+  .topbar .tabs { margin:0; }
+  .voice-sw { display:inline-flex; align-items:center; gap:8px; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:#0b111d; color:var(--text); font-size:12px; cursor:pointer; transition:all .15s ease; }
+  .voice-sw:hover { border-color:#5b9dff88; background:#121c30; }
+  .voice-sw:disabled { opacity:.6; cursor:wait; }
+  .voice-sw .dot { width:8px; height:8px; border-radius:50%; background:var(--dim); }
+  .voice-sw.on { border-color:#34d39966; background:#34d39914; }
+  .voice-sw.on .dot { background:#34d399; box-shadow:0 0 8px #34d39988; }
+  .voice-sw.busy { border-color:#fbbf2466; background:#fbbf2414; }
+  .voice-sw.busy .dot { background:#fbbf24; }
 </style></head>
 <body>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
-<div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a></div>
+<div class="topbar">
+  <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a></div>
+  <button id="voiceSvcBtn" class="voice-sw" title="开启或关闭本地语音服务（关闭后立即释放全部 GPU 显存）"><span class="dot"></span><span id="voiceSvcLabel">语音服务：检测中…</span></button>
+</div>
 <details class="glossary">
   <summary>事件字段说明（点开对照）</summary>
   <div class="gloss-body">
@@ -1506,6 +1523,52 @@ document.getElementById('groupAdd').addEventListener('click', function () {
 });
 loadGroups();
 
+const voiceSvcBtn = document.getElementById('voiceSvcBtn');
+const voiceSvcLabel = document.getElementById('voiceSvcLabel');
+let voiceSvcRunning = false;
+let voiceSvcBusy = false;
+async function pollVoiceService() {
+  if (!voiceSvcBtn || !voiceSvcLabel) return;
+  try {
+    const r = await fetch('/api/voice/service', { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    voiceSvcRunning = Boolean(d.running);
+    voiceSvcBusy = Boolean(d.starting);
+    if (voiceSvcRunning) {
+      voiceSvcBtn.className = 'voice-sw on';
+      voiceSvcLabel.textContent = '语音服务：已启用（点此关闭释放显存）';
+      voiceSvcBtn.disabled = false;
+    } else if (voiceSvcBusy) {
+      voiceSvcBtn.className = 'voice-sw busy';
+      voiceSvcLabel.textContent = '语音服务：启动加载模型中…';
+      voiceSvcBtn.disabled = true;
+    } else {
+      voiceSvcBtn.className = 'voice-sw';
+      voiceSvcLabel.textContent = '语音服务：已关闭 · 0 显存（点此启用）';
+      voiceSvcBtn.disabled = false;
+    }
+  } catch {}
+}
+if (voiceSvcBtn) {
+  voiceSvcBtn.addEventListener('click', async () => {
+    voiceSvcBtn.disabled = true;
+    const action = voiceSvcRunning ? 'stop' : 'start';
+    voiceSvcBtn.className = 'voice-sw busy';
+    voiceSvcLabel.textContent = action === 'stop' ? '语音服务：正在关闭释放显存…' : '语音服务：正在启动模型…';
+    try {
+      await fetch('/api/voice/service', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+    } catch {}
+    setTimeout(pollVoiceService, 800);
+  });
+  pollVoiceService();
+  setInterval(pollVoiceService, 3000);
+}
+
 tick();
 setInterval(tick, 2000);tick();
 setInterval(tick, 2000);
@@ -1748,6 +1811,41 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
           } catch (error) {
             res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/service" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        void (async () => {
+          try {
+            const result = (await options.voiceService?.("status")) ?? { ok: false, running: false };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 4_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown });
+            const action = parsed.action === "stop" ? "stop" : parsed.action === "start" ? "start" : "status";
+            const result = (await options.voiceService?.(action)) ?? { ok: false, running: false, error: "not configured" };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
           }
         })();
       });
