@@ -38,6 +38,34 @@ ALERT = Path(r"D:\daughter-wechat\pc-login-alert.json")
 QR_FILE = Path(r"D:\daughter-wechat\pc-login-qr.png")
 WEXIN = Path(r"C:\Program Files\Tencent\Weixin\Weixin.exe")
 ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "192.0.2.1:5555")
+
+
+def _resolve_adb_serial() -> str:
+    """Return the currently online ADB device serial (auto-detecting IP changes via adb devices)."""
+    try:
+        from adbutils import adb as _adb
+
+        devs = [d.serial for d in _adb.device_list() if getattr(d, "state", "device") == "device"]
+        if ADB_SERIAL in devs:
+            return ADB_SERIAL
+        if devs:
+            return devs[0]
+    except Exception:
+        pass
+    try:
+        out = subprocess.check_output(["adb", "devices"], text=True, timeout=5)
+        devs = []
+        for line in out.splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] == "device":
+                devs.append(parts[0])
+        if ADB_SERIAL in devs:
+            return ADB_SERIAL
+        if devs:
+            return devs[0]
+    except Exception:
+        pass
+    return ADB_SERIAL
 TOKEN = os.environ.get("WECHAT_TOKEN", "REDACTED")
 STARTUP_COOLDOWN = 90.0
 
@@ -309,7 +337,7 @@ def _click_text(d, needle: str, timeout: float = 2.0) -> bool:
 def phone_confirm() -> bool:
     """点手机上的「登录 Windows 电脑」通知，并尝试确认按钮。"""
     try:
-        d = u2.connect(ADB_SERIAL)
+        d = u2.connect(_resolve_adb_serial())
         d.screen_on()
         time.sleep(0.4)
         # 展开通知栏
@@ -350,7 +378,7 @@ def phone_confirm() -> bool:
 def phone_scan_qr(qr_path: Path) -> bool:
     """把 PC 二维码推到手机相册，用微信扫一扫的「相册」扫。"""
     try:
-        d = u2.connect(ADB_SERIAL)
+        d = u2.connect(_resolve_adb_serial())
         d.screen_on()
         remote = "/sdcard/DCIM/pc-login-qr.png"
         d.push(str(qr_path), remote)
