@@ -230,7 +230,23 @@ def state_of(img) -> str:
 
 def click_window_point(hwnd: int, x: int, y: int) -> None:
     left, top, _, _ = window_rect(hwnd)
-    pyautogui.click(left + x, top + y)
+    # Try PostMessageW directly to hwnd first (works even when Windows lock screen / LogonUI is active!)
+    try:
+        pt = wintypes.POINT(left + x, top + y)
+        ctypes.windll.user32.ScreenToClient(hwnd, ctypes.byref(pt))
+        lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+        win32gui.PostMessage(hwnd, win32con.WM_MOUSEMOVE, 0, lparam)
+        time.sleep(0.03)
+        win32gui.PostMessage(hwnd, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, lparam)
+        time.sleep(0.05)
+        win32gui.PostMessage(hwnd, win32con.WM_LBUTTONUP, 0, lparam)
+        time.sleep(0.15)
+    except Exception:
+        pass
+    try:
+        pyautogui.click(left + x, top + y)
+    except Exception:
+        pass
 
 
 def focus_window(hwnd: int) -> None:
