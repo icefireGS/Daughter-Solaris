@@ -344,12 +344,26 @@ def _click_text(d, needle: str, timeout: float = 2.0) -> bool:
         time.sleep(0.35)
 
 
+def _wake_and_unlock(d) -> None:
+    """Wake phone screen and swipe up if stuck on the lock screen (no PIN)."""
+    try:
+        d.screen_on()
+        time.sleep(0.35)
+        w, h = d.window_size()
+        # Check if lock screen is active (keyguard / 上滑解锁)
+        if d(textContains="上滑解锁").exists(timeout=0.4) or "keyguard" in str(d.app_current().get("package", "")).lower():
+            d.swipe(w // 2, int(h * 0.80), w // 2, int(h * 0.22), 0.2)
+            time.sleep(0.7)
+    except Exception:
+        pass
+
+
 def phone_confirm() -> bool:
     """点手机上的「登录 Windows 电脑」通知，并尝试确认按钮。"""
     try:
         d = u2.connect(_resolve_adb_serial())
-        d.screen_on()
-        time.sleep(0.4)
+        _wake_and_unlock(d)
+        time.sleep(0.3)
         # 展开通知栏
         try:
             d.open_notification()
@@ -389,7 +403,7 @@ def phone_scan_qr(qr_path: Path) -> bool:
     """把 PC 二维码推到手机相册，用微信扫一扫的「相册」扫。"""
     try:
         d = u2.connect(_resolve_adb_serial())
-        d.screen_on()
+        _wake_and_unlock(d)
         remote = "/sdcard/DCIM/pc-login-qr.png"
         d.push(str(qr_path), remote)
         d.shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{remote}")
