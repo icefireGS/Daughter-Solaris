@@ -1226,9 +1226,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       resetBoredomIdle();
       const wakeMsg =
         excessMinutes > 45
-          ? `（小憩醒了。休息了 ${totalMinutes} 分钟，今天白天累计睡了 ${todayMinutes} 分钟——睡太久了，醒来太阳穴发胀头疼、人发昏，心情反而更差了。）`
+          ? `（小憩醒了。这次休息了 ${totalMinutes} 分钟，今天白天累计已经睡了 ${todayMinutes} 分钟——今天睡太久了，醒来太阳穴发胀头疼、人发昏，心情反而更差了。）`
           : excessMinutes > 0
-            ? `（小憩醒了。休息了 ${totalMinutes} 分钟，今天白天累计睡了 ${todayMinutes} 分钟——睡得有点多，醒来脑子发沉、有点头疼。）`
+            ? `（小憩醒了。这次休息了 ${totalMinutes} 分钟，今天白天累计已经睡了 ${todayMinutes} 分钟——今天睡得有点多，醒来脑子发沉、有点头疼。）`
             : `（小憩醒了。休息了 ${totalMinutes} 分钟。）`;
       await notifyWake("rest", wakeMsg).catch(() => undefined);
       return;
