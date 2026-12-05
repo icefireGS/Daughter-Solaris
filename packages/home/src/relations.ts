@@ -1,4 +1,10 @@
-import { MigrationRegistry, STATE_SCHEMA_VERSION, isoZoned, type State } from "@daughter/contracts";
+import {
+  MAX_RELATIONS_SUMMARY,
+  MigrationRegistry,
+  STATE_SCHEMA_VERSION,
+  isoZoned,
+  type State,
+} from "@daughter/contracts";
 import { bumpWarmth, clampWarmth } from "@daughter/core";
 import { readEntities } from "./entities.js";
 import { StateStore, type FileSystemPort } from "@daughter/state";
@@ -45,15 +51,30 @@ export async function touchRelation(
     return { before, after, changed: false };
   }
 
+  const nextSummary: State["relations_summary"] = {
+    ...state.relations_summary,
+    [touch.person]: {
+      warmth: after,
+      last: isoZoned(now, timezone),
+    },
+  };
+  const keys = Object.keys(nextSummary);
+  if (keys.length > MAX_RELATIONS_SUMMARY) {
+    const evictable = keys
+      .filter((k) => k !== "father" && k !== touch.person)
+      .sort((a, b) => {
+        const ta = Date.parse(nextSummary[a]?.last ?? "") || 0;
+        const tb = Date.parse(nextSummary[b]?.last ?? "") || 0;
+        return ta - tb;
+      });
+    while (Object.keys(nextSummary).length > MAX_RELATIONS_SUMMARY && evictable.length > 0) {
+      const victim = evictable.shift();
+      if (victim !== undefined) delete nextSummary[victim];
+    }
+  }
   const next: State = {
     ...state,
-    relations_summary: {
-      ...state.relations_summary,
-      [touch.person]: {
-        warmth: after,
-        last: isoZoned(now, timezone),
-      },
-    },
+    relations_summary: nextSummary,
   };
   await store.save(next);
 
@@ -77,21 +98,30 @@ export async function decayRelation(
   return touchRelation(fs, homeDir, { person, delta, now, timezone });
 }
 
-/** 按 QQ 号找实体的亲密度：找不到就回中性 0.5。 */
+/** 按 QQ 号或微信 ID 找实体的亲密度：找不到就回中性 0.5。 */
 export async function warmthForUser(
   fs: FileSystemPort,
   homeDir: string,
   userId: string,
 ): Promise<number> {
   const entities = await readEntities(fs, homeDir).catch(() => []);
-  const entity = entities.find((item) => String(item.identity?.qq ?? "") === String(userId));
+  const target = String(userId);
+  const entity = entities.find(
+    (item) =>
+      String(item.identity?.qq ?? "") === target ||
+      (item.accounts ?? []).some((acc) => String(acc.id) === target),
+  );
   if (entity === undefined) return 0.5;
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
   const { state } = await store.load();
   const summary = state.relations_summary;
-  const keys = entity.names.some((name) => /爸|父亲/.test(name))
-    ? ["father", ...entity.names]
-    : entity.names;
+  const candidateNames = [
+    ...(entity.preferred ? [entity.preferred] : []),
+    ...entity.names,
+  ];
+  const keys = candidateNames.some((name) => /爸|父亲/.test(name))
+    ? ["father", ...candidateNames]
+    : candidateNames;
   for (const key of keys) {
     const warmth = summary[key]?.warmth;
     if (typeof warmth === "number") return clampWarmth(warmth);
@@ -111,18 +141,21 @@ export async function readWarmth(
 }
 
 
-/** 一天一次的关系衰减：久不联系，亲近感慢慢回到中立。 */
+/** 一天一次的关系衰减：超过 24 小时没联系的人，亲近感才慢慢回到中立。 */
 export async function decayRelationsDaily(
   fs: FileSystemPort,
   homeDir: string,
-  _now: Date = new Date(),
+  now: Date = new Date(),
 ): Promise<{ decayed: string[] }> {
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY);
   const { state } = await store.load();
   const summary = { ...state.relations_summary };
   const decayed: string[] = [];
+  const DAY_MS = 24 * 60 * 60 * 1000;
 
   for (const [person, relation] of Object.entries(summary)) {
+    const lastMs = Date.parse(relation.last ?? "");
+    if (Number.isFinite(lastMs) && now.getTime() - lastMs < DAY_MS) continue;
     const warmth = clampWarmth(relation.warmth ?? 0.5);
     const delta = (0.5 - warmth) * 0.05;
     if (Math.abs(delta) < 1e-4) continue;

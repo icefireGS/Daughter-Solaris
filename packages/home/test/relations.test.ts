@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeWarmth, bumpWarmth, clampWarmth, wantsToApproach } from "@daughter/core";
-import { initHome, inspectHome, touchRelation } from "@daughter/home";
+import { decayRelationsDaily, initHome, inspectHome, touchRelation } from "@daughter/home";
 import { MemoryFileSystem } from "@daughter/state";
 
 const DIR = "/home/daughter";
@@ -69,5 +69,37 @@ describe("关系存在她的档案里", () => {
 
     const again = await touchRelation(fs, DIR, { person: "father", delta: -1, now: NOW, timezone: TZ });
     expect(again.changed).toBe(false);
+  });
+
+  it("24 小时内刚聊过的人不会在每日衰减里掉好感", async () => {
+    const fs = new MemoryFileSystem();
+    await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
+    await touchRelation(fs, DIR, { person: "father", delta: 0.2, now: NOW, timezone: TZ });
+
+    const twoHoursLater = new Date(NOW.getTime() + 2 * 60 * 60 * 1000);
+    const r1 = await decayRelationsDaily(fs, DIR, twoHoursLater);
+    expect(r1.decayed).not.toContain("father");
+
+    const twoDaysLater = new Date(NOW.getTime() + 48 * 60 * 60 * 1000);
+    const r2 = await decayRelationsDaily(fs, DIR, twoDaysLater);
+    expect(r2.decayed).toContain("father");
+  });
+
+  it("超过 12 人时淘汰最久未联系的条目且不淘汰 father", async () => {
+    const fs = new MemoryFileSystem();
+    await initHome(fs, { dir: DIR, timezone: TZ, now: NOW });
+    for (let i = 1; i <= 14; i++) {
+      await touchRelation(fs, DIR, {
+        person: `朋友${i}`,
+        delta: 0.05,
+        now: new Date(NOW.getTime() + i * 60_000),
+        timezone: TZ,
+      });
+    }
+    const after = await inspectHome(fs, DIR);
+    const keys = Object.keys(after.state?.relations_summary ?? {});
+    expect(keys.length).toBeLessThanOrEqual(12);
+    expect(keys).toContain("father");
+    expect(keys).toContain("朋友14");
   });
 });

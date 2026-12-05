@@ -74,6 +74,7 @@ import {
   readMood,
   readStop,
   readWarmth,
+  touchRelation,
   warmthForUser,
   readEntities,
   migrateEntityAccounts,
@@ -5297,6 +5298,94 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const APPRAISAL_STREAK_WINDOW_MS = 10 * 60_000;
   const negativeStreaks = new Map<string, { count: number; lastAt: number }>();
   const positiveStreaks = new Map<string, { count: number; lastAt: number }>();
+  const WARMTH_TALK_COOLDOWN_MS = 10 * 60_000;
+  const lastTalkWarmthAt = new Map<string, number>();
+
+  /** 把说话人字符串归一成 state.relations_summary 的规范键（爸 -> "father"，其余优先实体 preferred 名）。 */
+  const resolveRelationKey = async (rawSpeaker: string): Promise<string | null> => {
+    const trimmed = rawSpeaker.trim();
+    if (trimmed === "" || trimmed === "系统" || trimmed === "对方" || trimmed === "未知") return null;
+    const qqMatch = trimmed.match(/QQ\s*(\d{5,15})/i);
+    const wxMatch = trimmed.match(/(wxid_[a-zA-Z0-9_-]+)/);
+    const clean = trimmed
+      .replace(/[（(]\s*(?:QQ|微信)[^）)]*[）)]/gi, "")
+      .trim();
+    if (clean === "爸" || clean === "老爸" || clean === "父亲" || clean === "示例联系人A" || clean === "示例联系人B") {
+      return "father";
+    }
+    try {
+      const entities = await readEntities(nodeFileSystem, homeDir);
+      const qqId = qqMatch?.[1];
+      const wxId = wxMatch?.[1];
+      const match = entities.find((item) => {
+        if (item.id === "entity:self") return false;
+        if (qqId !== undefined) {
+          if (String(item.identity?.qq ?? "") === qqId) return true;
+          if ((item.accounts ?? []).some((a) => String(a.id) === qqId)) return true;
+        }
+        if (wxId !== undefined) {
+          if ((item.accounts ?? []).some((a) => String(a.id) === wxId)) return true;
+          if (item.names.includes(wxId)) return true;
+        }
+        if (clean !== "" && (item.preferred === clean || item.names.includes(clean))) return true;
+        return false;
+      });
+      if (match !== undefined) {
+        const allNames = [...(match.preferred ? [match.preferred] : []), ...match.names];
+        if (allNames.some((n) => /爸|父亲/.test(n))) return "father";
+        return match.preferred ?? match.names[0] ?? (clean || null);
+      }
+    } catch {
+      // 读不到实体表就退回清洗后的名字
+    }
+    return clean === "" ? null : clean;
+  };
+
+  /** 根据对话或情绪评估事件更新对应人物的好感度（state.relations_summary）。 */
+  const updateRelationWarmth = async (
+    rawSpeaker: string,
+    event: EmotionEvent,
+    intensity: number,
+    channel: string,
+  ): Promise<void> => {
+    const person = await resolveRelationKey(rawSpeaker);
+    if (person === null) return;
+    const nowMs = Date.now();
+    let delta = 0;
+    if (event === "praised" || event === "understood") {
+      delta = Math.min(0.035, Math.max(0.01, 0.03 * intensity));
+      lastTalkWarmthAt.set(person, nowMs);
+    } else if (event === "scolded" || event === "withheld") {
+      delta = -Math.min(0.04, Math.max(0.01, 0.035 * intensity));
+    } else if (event === "ignored") {
+      delta = -0.01;
+    } else if (event === "talked") {
+      const prevAt = lastTalkWarmthAt.get(person) ?? 0;
+      if (nowMs - prevAt < WARMTH_TALK_COOLDOWN_MS) return;
+      lastTalkWarmthAt.set(person, nowMs);
+      delta = 0.015;
+    } else {
+      return;
+    }
+    const touched = await touchRelation(nodeFileSystem, homeDir, {
+      person,
+      delta,
+      now: new Date(nowMs),
+      timezone: "Asia/Shanghai",
+    }).catch(() => null);
+    if (touched !== null && touched.changed) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date(nowMs).toISOString(),
+        event: "relation-warmth",
+        person,
+        what: event,
+        channel,
+        before: Number(touched.before.toFixed(4)),
+        after: Number(touched.after.toFixed(4)),
+        delta: Number((touched.after - touched.before).toFixed(4)),
+      });
+    }
+  };
   const streakScale = (
     streaks: Map<string, { count: number; lastAt: number }>,
     key: string,
@@ -5454,6 +5543,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const finalIntensity = capPositiveEventIntensity(result.event, appliedIntensity);
       const beforeValence = (await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null))?.valence ?? null;
       const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, finalIntensity, new Date());
+      await updateRelationWarmth(context.speaker, result.event, finalIntensity, context.channel);
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
       );
@@ -6553,6 +6643,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const warmth = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
         const base = silenceScale("ignored", Math.max(0.05, warmth));
         await feelEvent("ignored", base * Math.pow(0.6, index));
+        await updateRelationWarmth("QQ " + qqId, "ignored", base, "QQ 私聊");
         await noteIgnored(nodeFileSystem, homeDir, personEntityId(qqId), Date.now()).catch(
           () => undefined,
         );
@@ -8695,7 +8786,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           if (entity === undefined) return null;
           const name = entity.preferred ?? entity.names[0] ?? q;
           const notes = buildEntityNotes(entity, name);
-          const warmth = await readWarmth(nodeFileSystem, homeDir, name).catch(() => 0.5);
+          const isFatherEntity = [name, ...entity.names].some((n) => /爸|父亲/.test(n));
+          const warmth = await readWarmth(nodeFileSystem, homeDir, isFatherEntity ? "father" : name).catch(() => 0.5);
           return [
             name + (entity.identity?.qq === undefined ? "" : "（QQ " + entity.identity.qq + "）"),
             ...notes,
