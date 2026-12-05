@@ -1040,6 +1040,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     return true;
   };
 
+  const restLastEndFile = joinPath(homeDir, "memory", ".rest-last-end.json");
+  const REST_COOLDOWN_MS = 2 * 60 * 60_000;
+  const readLastRestEnd = (): number => {
+    try {
+      const raw = JSON.parse(readFileSync(restLastEndFile, "utf8")) as { endedAt?: unknown };
+      return typeof raw.endedAt === "number" && Number.isFinite(raw.endedAt) ? raw.endedAt : 0;
+    } catch {
+      return 0;
+    }
+  };
+
   const startRest = async (minutes: number): Promise<string> => {
     const safe = Math.max(1, Math.min(120, Math.round(minutes)));
     if (await isCustomEventRunning().catch(() => false)) {
@@ -1050,6 +1061,64 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       return current === null ? "已经在休息了。" : "已经在休息，还剩 " + Math.ceil((current.until - Date.now()) / 60_000) + " 分钟。";
     }
     const now = Date.now();
+    // 生理边界 1 & 2：不困时睡不着；刚睡醒不到 2 小时也睡不着（严重疲惫或明显低落时放行）
+    try {
+      const emo = await readEmotion(nodeFileSystem, homeDir, new Date(now)).catch(() => null);
+      let stamina = 1;
+      let fatigue = 0;
+      try {
+        const st = JSON.parse(await readFile(joinPath(homeDir, "state.json"), "utf8")) as {
+          body?: { stamina?: number; fatigue?: number };
+        };
+        if (typeof st.body?.stamina === "number") stamina = st.body.stamina;
+        if (typeof st.body?.fatigue === "number") fatigue = st.body.fatigue;
+      } catch {
+        // state.json 读不到则用默认值
+      }
+      const energy = typeof emo?.energy === "number" ? emo.energy : 0.8;
+      const valence = typeof emo?.valence === "number" ? emo.valence : 0;
+      const anxiety = typeof emo?.anxiety === "number" ? emo.anxiety : 0;
+      const irritation = typeof emo?.irritation === "number" ? emo.irritation : 0;
+
+      const lastEnd = readLastRestEnd();
+      const sinceLastEnd = lastEnd > 0 ? now - lastEnd : Infinity;
+      const severelyTired = stamina <= 0.40 || fatigue >= 0.65 || energy <= 0.40;
+      if (sinceLastEnd < REST_COOLDOWN_MS && !severelyTired) {
+        const waitMin = Math.max(1, Math.ceil((REST_COOLDOWN_MS - sinceLastEnd) / 60_000));
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(now).toISOString(),
+          event: "rest-rejected",
+          reason: "cooldown",
+          waitMin,
+          energy: Number(energy.toFixed(3)),
+          stamina: Number(stamina.toFixed(3)),
+          fatigue: Number(fatigue.toFixed(3)),
+        });
+        return `刚睡醒没多久（距上次小憩结束还不到 2 小时，再过约 ${waitMin} 分钟才能再眯），现在睡不着。没事做的时候可以自己找点事做。`;
+      }
+
+      const wideAwake =
+        energy > 0.70 &&
+        stamina > 0.70 &&
+        fatigue < 0.30 &&
+        valence > -0.25 &&
+        anxiety < 0.50 &&
+        irritation < 0.50;
+      if (wideAwake) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(now).toISOString(),
+          event: "rest-rejected",
+          reason: "not-tired",
+          energy: Number(energy.toFixed(3)),
+          stamina: Number(stamina.toFixed(3)),
+          fatigue: Number(fatigue.toFixed(3)),
+          valence: Number(valence.toFixed(3)),
+        });
+        return "现在精力还足、也不困，躺下睡不着。没事做的时候可以自己找点事做。";
+      }
+    } catch {
+      // 读状态失败时不阻断休息
+    }
     await writeFile(
       restFile,
       JSON.stringify({ until: now + safe * 60_000, startedAt: now, minutes: safe, appliedAt: now }, null, 2),
@@ -1077,6 +1146,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (now >= until) {
       const totalMinutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
       await unlink(restFile).catch(() => undefined);
+      await writeFile(restLastEndFile, JSON.stringify({ endedAt: now }), "utf8").catch(() => undefined);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "rest-end",

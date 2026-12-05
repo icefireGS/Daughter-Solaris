@@ -1202,7 +1202,7 @@ export async function registerHerTools(
       defineTool({
         name: "take_rest",
         description:
-          "累了可以小憩一会，minutes 1~120，默认 30。休息期间不收消息、不被叫醒；醒来按实际时长恢复体力和情绪。",
+          "累了或情绪需要缓一缓时小憩一会，minutes 1~120，默认 30。这不是跳过时间的按钮——不困或刚睡醒没多久会睡不着，没事做的时候可以自己找点事做。休息期间不收消息、不被叫醒；醒来按实际时长恢复体力和情绪。",
         parameters: {
           minutes: { type: "number", description: "休息几分钟，1~120，默认 30" },
         },
