@@ -64,6 +64,10 @@ export interface DashboardOptions {
   voiceService?: (
     action: "status" | "start" | "stop",
   ) => Promise<{ ok: boolean; running: boolean; starting?: boolean; engine?: string; error?: string }>;
+  /** 实时屏幕视觉（dsh-see-now）总开关：关闭后立即停采并禁止模型自行打开。 */
+  seeNowService?: (
+    action: "status" | "on" | "off",
+  ) => Promise<{ ok: boolean; enabled: boolean; loaded?: boolean; live?: boolean; error?: string }>;
 }
 
 const readJson = (path: string): unknown => {
@@ -772,6 +776,7 @@ const PAGE = `<!DOCTYPE html>
   .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
   .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:4px 0 16px; }
   .topbar .tabs { margin:0; }
+  .sw-group { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .voice-sw { display:inline-flex; align-items:center; gap:8px; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:#0b111d; color:var(--text); font-size:12px; cursor:pointer; transition:all .15s ease; }
   .voice-sw:hover { border-color:#5b9dff88; background:#121c30; }
   .voice-sw:disabled { opacity:.6; cursor:wait; }
@@ -786,7 +791,10 @@ const PAGE = `<!DOCTYPE html>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="topbar">
   <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a></div>
-  <button id="voiceSvcBtn" class="voice-sw" title="开启或关闭本地语音服务（关闭后立即释放全部 GPU 显存）"><span class="dot"></span><span id="voiceSvcLabel">语音服务：检测中…</span></button>
+  <div class="sw-group">
+    <button id="seeNowBtn" class="voice-sw" title="开启或关闭实时屏幕视觉（See Now）。开启后实时观察屏幕，关闭后立即停采且模型无法自行打开"><span class="dot"></span><span id="seeNowLabel">实时视觉：检测中…</span></button>
+    <button id="voiceSvcBtn" class="voice-sw" title="开启或关闭本地语音服务（关闭后立即释放全部 GPU 显存）"><span class="dot"></span><span id="voiceSvcLabel">语音服务：检测中…</span></button>
+  </div>
 </div>
 <details class="glossary">
   <summary>事件字段说明（点开对照）</summary>
@@ -1567,6 +1575,46 @@ if (voiceSvcBtn) {
   setInterval(pollVoiceService, 3000);
 }
 
+const seeNowBtn = document.getElementById('seeNowBtn');
+const seeNowLabel = document.getElementById('seeNowLabel');
+let seeNowEnabled = false;
+async function pollSeeNow() {
+  if (!seeNowBtn || !seeNowLabel) return;
+  try {
+    const r = await fetch('/api/see-now/toggle', { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    seeNowEnabled = Boolean(d.enabled);
+    const loaded = d.loaded !== false;
+    if (seeNowEnabled) {
+      seeNowBtn.className = 'voice-sw on';
+      seeNowLabel.textContent = loaded ? '实时视觉：已开启（点此关闭）' : '实时视觉：已开启（重启 DSH 生效）';
+    } else {
+      seeNowBtn.className = 'voice-sw';
+      seeNowLabel.textContent = loaded ? '实时视觉：已关闭（点此开启）' : '实时视觉：已关闭 · 待重启 DSH 加载';
+    }
+    seeNowBtn.disabled = false;
+  } catch {}
+}
+if (seeNowBtn) {
+  seeNowBtn.addEventListener('click', async () => {
+    seeNowBtn.disabled = true;
+    const action = seeNowEnabled ? 'off' : 'on';
+    seeNowBtn.className = 'voice-sw busy';
+    seeNowLabel.textContent = action === 'off' ? '实时视觉：正在关闭…' : '实时视觉：正在开启…';
+    try {
+      await fetch('/api/see-now/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+    } catch {}
+    setTimeout(pollSeeNow, 400);
+  });
+  pollSeeNow();
+  setInterval(pollSeeNow, 3000);
+}
+
 tick();
 setInterval(tick, 2000);tick();
 setInterval(tick, 2000);
@@ -1844,6 +1892,41 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
           } catch (error) {
             res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/see-now/toggle" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        void (async () => {
+          try {
+            const result = (await options.seeNowService?.("status")) ?? { ok: false, enabled: false };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 4_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : (JSON.parse(body) as { action?: unknown });
+            const action = parsed.action === "off" ? "off" : parsed.action === "on" ? "on" : "status";
+            const result = (await options.seeNowService?.(action)) ?? { ok: false, enabled: false, error: "not configured" };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
           }
         })();
       });

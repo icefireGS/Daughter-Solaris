@@ -10295,6 +10295,83 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "voice-service-start" });
         return { ok: true, running: false, starting: true };
       },
+      seeNowService: async (action: "status" | "on" | "off") => {
+        const dshHome = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
+        const cfgPath = joinPath(dshHome, "see-now.json");
+        const readSeeNowCfg = (): Record<string, unknown> => {
+          try {
+            const raw = readFileSync(cfgPath, "utf8").replace(/^\uFEFF/, "");
+            const parsed = JSON.parse(raw) as unknown;
+            return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+              ? (parsed as Record<string, unknown>)
+              : {};
+          } catch {
+            return {};
+          }
+        };
+        type SeenowCmdLike = {
+          name?: string;
+          handler?: (inv: { rawInput: string; agent: unknown }) => unknown | Promise<unknown>;
+        };
+        const findSeenowCommand = (): SeenowCmdLike | null => {
+          try {
+            const rawCtx = ctx as unknown as {
+              get?: (k: string) => unknown;
+              commands?: unknown;
+            };
+            const cmds = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : undefined) ?? rawCtx.commands;
+            if (!cmds || typeof cmds !== "object") return null;
+            const c = cmds as {
+              get?: (name: string) => SeenowCmdLike | undefined;
+              list?: () => SeenowCmdLike[];
+            };
+            if (typeof c.get === "function") {
+              const found = c.get("seenow");
+              if (found && typeof found.handler === "function") return found;
+            }
+            if (typeof c.list === "function") {
+              const found = c.list().find((item) => item?.name === "seenow");
+              if (found && typeof found.handler === "function") return found;
+            }
+          } catch {
+            // commands service unavailable
+          }
+          return null;
+        };
+
+        const cmd = findSeenowCommand();
+        const loaded = cmd !== null;
+        if (action === "status") {
+          const cfg = readSeeNowCfg();
+          return { ok: true, enabled: cfg.enabled !== false, loaded };
+        }
+
+        const want = action === "on";
+        let live = false;
+        if (cmd?.handler) {
+          try {
+            await cmd.handler({ rawInput: want ? "on" : "off", agent: herAgent() ?? null });
+            live = true;
+          } catch {
+            live = false;
+          }
+        }
+        try {
+          const prev = readSeeNowCfg();
+          await mkdir(dshHome, { recursive: true });
+          await writeFile(cfgPath, JSON.stringify({ ...prev, enabled: want }, null, 2) + "\n", "utf8");
+        } catch (err) {
+          return { ok: false, enabled: want, loaded, live, error: String(err).slice(0, 160) };
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "see-now-toggle",
+          enabled: want,
+          loaded,
+          live,
+        });
+        return { ok: true, enabled: want, loaded, live };
+      },
       voiceTurn: async (text: string, rawSpeaker = "对方", mode: "call" | "message" = "message") => {
         const speaker =
           rawSpeaker === "700003" || rawSpeaker === "示例联系人A" || rawSpeaker === "爸"
