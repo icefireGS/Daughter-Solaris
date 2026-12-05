@@ -1588,10 +1588,10 @@ async function pollSeeNow() {
     const loaded = d.loaded !== false;
     if (seeNowEnabled) {
       seeNowBtn.className = 'voice-sw on';
-      seeNowLabel.textContent = loaded ? '实时视觉：允许按需开启（点此禁用）' : '实时视觉：允许按需开启（待重启 DSH）';
+      seeNowLabel.textContent = '实时视觉：允许按需开启（点此禁用）';
     } else {
       seeNowBtn.className = 'voice-sw';
-      seeNowLabel.textContent = loaded ? '实时视觉：已禁用（点此允许）' : '实时视觉：已禁用（待重启 DSH）';
+      seeNowLabel.textContent = '实时视觉：已禁用（点此允许）';
     }
     seeNowBtn.disabled = false;
   } catch {}
