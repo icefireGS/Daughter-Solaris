@@ -3868,12 +3868,139 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let qqDownSince = 0;
   let qqDownNudged = false;
   let qqLoginInvalidNudged = false;
+  let qqBackfillInFlight = false;
+  const backfillQqMissed = async (reason: string): Promise<void> => {
+    if (bridge === null || !bridge.connected() || qqBackfillInFlight) return;
+    qqBackfillInFlight = true;
+    try {
+      const since = await lastInboundAt(nodeFileSystem, homeDir);
+      if (since === null) {
+        await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+        return;
+      }
+      const bindings = await readBindings(nodeFileSystem, homeDir);
+      const fatherQq = fatherAccountsOf(bindings, "qq")[0];
+      const names = new Map<string, string>();
+      if (fatherQq !== undefined) names.set(fatherQq, "爸");
+      const friends = await bridge.listFriends().catch(() => []);
+      for (const f of friends) {
+        if (f.userId === "") continue;
+        if (!names.has(f.userId)) names.set(f.userId, f.name || f.userId);
+        if (names.size >= 30) break;
+      }
+      if (names.size === 0) return;
+
+      const seenFile = joinPath(homeDir, "memory", ".qq-backfill-seen.json");
+      let seenIds: string[] = [];
+      try {
+        const parsed = JSON.parse(readFileSync(seenFile, "utf8")) as unknown;
+        if (Array.isArray(parsed)) seenIds = parsed.map((x) => String(x));
+      } catch {
+        seenIds = [];
+      }
+      const seenSet = new Set(seenIds);
+
+      const mdSections: string[] = [];
+      const awayLines: string[] = [];
+      let totalMissed = 0;
+
+      for (const [friendId, label] of names) {
+        try {
+          const raw = await bridge.friendHistory(friendId, 20);
+          const missed = filterMissed(raw as never[], { sinceMs: since, fromUserId: friendId })
+            .filter((m) => !seenSet.has(m.messageId));
+          if (missed.length === 0) continue;
+          const fileLines: string[] = [];
+          const shortLines: string[] = [];
+          for (const m of missed) {
+            seenSet.add(m.messageId);
+            seenIds.push(m.messageId);
+            totalMissed += 1;
+            const tLabel = new Date(m.time * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+            fileLines.push(`- [${tLabel}] ${m.text.replace(/\s+/g, " ")}`);
+            shortLines.push(`- ${m.text.replace(/\s+/g, " ").slice(0, 80)}`);
+          }
+          mdSections.push(`## ${label}（QQ ${friendId}）\n${fileLines.join("\n")}`);
+          awayLines.push(`【${label}】\n${shortLines.slice(-6).join("\n")}`);
+        } catch {
+          // 单个好友拉不到就跳过
+        }
+      }
+
+      if (totalMissed === 0) return;
+
+      const now = new Date();
+      const pad2 = (n: number): string => String(n).padStart(2, "0");
+      const shanghai = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+      const stamp = `${shanghai.getFullYear()}-${pad2(shanghai.getMonth() + 1)}-${pad2(shanghai.getDate())}-${pad2(shanghai.getHours())}${pad2(shanghai.getMinutes())}`;
+      const archiveDir = joinPath(homeDir, "memory", "qq-missed");
+      await mkdir(archiveDir, { recursive: true });
+      const archivePath = joinPath(archiveDir, `${stamp}.md`);
+      const mdBody = [
+        `# QQ 断线/断网期间错过的私聊消息（${stamp}）`,
+        "",
+        `触发原因：${reason}｜共 ${mdSections.length} 位好友、${totalMissed} 条消息`,
+        "",
+        ...mdSections,
+        "",
+      ].join("\n");
+      await writeFile(archivePath, mdBody, "utf8");
+      await writeFile(seenFile, JSON.stringify(seenIds.slice(-300)), "utf8").catch(() => undefined);
+      await touchInbound(nodeFileSystem, homeDir).catch(() => undefined);
+      await rememberAway(
+        nodeFileSystem,
+        homeDir,
+        `我不在的时候，QQ 上错过了这些消息（已存档到 ${archivePath}）：\n` + awayLines.join("\n"),
+      ).catch(() => undefined);
+
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "qq-backfill",
+        reason,
+        friends: mdSections.length,
+        messages: totalMissed,
+        file: archivePath,
+      });
+
+      if (!voiceCallActive && !isFixedSleep()) {
+        const target = await resumeHer().catch(() => undefined);
+        if (target !== undefined) {
+          markProactiveWake("qq-backfill");
+          target.followup({
+            id: "qq-backfill-" + Date.now().toString(36),
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `（QQ 断线/断网恢复了：离线期间有 ${mdSections.length} 位好友发来过共 ${totalMissed} 条私聊消息，已存档到 ${archivePath}。）`,
+              },
+            ],
+            source: { kind: "user" },
+          });
+        }
+      }
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "qq-backfill-failed",
+        reason,
+        error: String(error instanceof Error ? error.message : error).slice(0, 160),
+      });
+    } finally {
+      qqBackfillInFlight = false;
+    }
+  };
+
   const checkQqHealth = async (): Promise<void> => {
     if (bridge === null) return;
     if (existsSync(joinPath(homeDir, "memory", ".qq-maintenance"))) return;
     if (bridge.connected()) {
+      const wasWsDown = qqDownSince > 0;
       qqDownSince = 0;
       qqDownNudged = false;
+      if (wasWsDown) {
+        void backfillQqMissed("ws-recovered");
+      }
       if (Date.now() - qqLoginAt >= 60_000) {
         qqLoginAt = Date.now();
         const login = await bridge.loginInfo().catch((error: unknown) => ({
@@ -3895,6 +4022,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         if (login.ok) {
           qqLoginDownSince = 0;
           qqLoginInvalidNudged = false;
+          if (was === false) {
+            void backfillQqMissed("login-recovered");
+          }
         } else {
           if (qqLoginDownSince === 0) qqLoginDownSince = Date.now();
           if (Date.now() - qqLoginDownSince >= 90_000 && !qqLoginInvalidNudged) {
@@ -7676,6 +7806,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       url: qqConfig.url,
       ...(qqConfig.token === undefined ? {} : { token: qqConfig.token }),
       ...(qqConfig.selfId === undefined ? {} : { selfId: qqConfig.selfId }),
+      onConnected: async () => {
+        void backfillQqMissed("ws-connected");
+      },
       onFriendRequest: async (request) => {
         pendingFriendRequests.set(request.flag, { ...request, at: Date.now() });
         if (pendingFriendRequests.size > 5) {

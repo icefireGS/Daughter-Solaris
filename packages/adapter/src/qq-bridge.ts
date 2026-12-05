@@ -23,6 +23,8 @@ export interface QqBridgeOptions {
     nickname: string | null;
     comment: string;
   }) => void | Promise<void>;
+  /** WebSocket 连上或重连成功时回调。 */
+  onConnected?: () => void | Promise<void>;
   onLog?: (entry: Record<string, unknown>) => void;
 }
 
@@ -59,6 +61,10 @@ export interface QqBridge {
   ): Promise<{ ok: boolean; path?: string; base64?: string; url?: string; error?: string }>;
   /** 群名（拿不到就 null）。 */
   groupName(groupId: string): string | null;
+  /** 好友列表（供断线补历史使用）。 */
+  listFriends(): Promise<Array<{ userId: string; name: string }>>;
+  /** 拉取某个好友最近 count 条私聊历史。 */
+  friendHistory(userId: string, count?: number): Promise<unknown[]>;
   /** 标记"现在该往这里回"（投递群消息时用）。 */
   setTarget(target: { kind: "private" | "group"; id: string }): void;
   stop(): void;
@@ -93,6 +99,13 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
     url: options.url,
     ...(options.token === undefined ? {} : { token: options.token }),
     ...(options.selfId === undefined ? {} : { selfId: options.selfId }),
+    onConnected: async () => {
+      try {
+        await options.onConnected?.();
+      } catch (error) {
+        options.onLog?.({ event: "qq-on-connected-failed", error: String(error).slice(0, 160) });
+      }
+    },
     onFriendRequest: async (request) => {
       try {
         await options.onFriendRequest?.(request);
@@ -326,6 +339,19 @@ export function startQqBridge(options: QqBridgeOptions): QqBridge {
       }
     },
     connected: () => client.connected(),
+    listFriends: () => client.listFriends(),
+    friendHistory: async (userId: string, count = 20) => {
+      if (!client.connected()) return [];
+      try {
+        const response = (await client.call("get_friend_msg_history", {
+          user_id: Number(userId),
+          count,
+        }, 8_000)) as { data?: { messages?: unknown[] } } | null;
+        return Array.isArray(response?.data?.messages) ? response.data.messages : [];
+      } catch {
+        return [];
+      }
+    },
     lastUser: () => lastUser,
     lastTarget: () => target,
     setTarget: (next: { kind: "private" | "group"; id: string }) => {
