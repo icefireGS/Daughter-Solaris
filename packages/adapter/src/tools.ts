@@ -44,6 +44,8 @@ import {
   removeEntityAccount,
   removeEntityRelation,
   addWant,
+  addScar,
+  appendImpression,
   readEntities,
   setPreferredName,
   setGender,
@@ -375,6 +377,8 @@ export interface ToolExtras {
   }) => Promise<string>;
   /** 习惯清单变了：让 her prompt 立刻重读，不留到下一轮。 */
   onHabitsChanged?: () => Promise<void> | void;
+  /** 把人物称呼/账号解析成印象页线程 key（如 qq:123 / wx:wxid_xxx）。 */
+  resolveImpressionThread?: (target: string) => Promise<{ thread: string; label: string } | null>;
   /** 有没有"还没 feel"的事件；有就先不许回话。 */
   hasPendingFeel?: () => boolean;
   /** 独立评估是否正在跑；正在跑时，发消息要先等它结束。 */
@@ -784,11 +788,12 @@ export async function registerHerTools(
     defineTool({
       name: "remember",
       description:
-        "记东西，一个工具管四类：principle 原则（最多10条）/ habit 习惯（最多15条）/ important 重要的事（最多20条）/ want 想要的事。前三类每轮都在眼前，满了要先 demote 一条，action=update 时按 match 改写。每条最多 50 字。",
+        "记东西，一个工具管七类：principle 原则（最多10条）/ habit 习惯（最多15条）/ important 重要的事（最多20条）/ want 想要的事 / impression 对某个人的印象（配 target，不填默认当前聊天对象）/ scar 抹不掉的伤疤 / guilt 内疚的事。前三类每轮都在眼前，满了要先 demote 一条，action=update 时按 match 改写。每条最多 50 字。",
       parameters: {
-        action: { type: "string", description: "add（默认）或 update（want 只支持 add）" },
-        kind: { type: "string", required: true, description: "principle / habit / important / want" },
+        action: { type: "string", description: "add（默认）或 update（仅 principle/habit/important 支持 update）" },
+        kind: { type: "string", required: true, description: "principle / habit / important / want / impression / scar / guilt" },
         text: { type: "string", required: true, description: "要记的内容，最多 50 字" },
+        target: { type: "string", description: "kind=impression 时：对谁的印象（称呼/QQ/wxid；不填默认当前聊天对象）" },
         match: { type: "string", description: "update 时：改哪条（原文/片段/序号）" },
         demote: { type: "string", description: "满了时：要降级的那条（原文/片段/序号）" },
       },
@@ -801,6 +806,19 @@ export async function registerHerTools(
         if (kind === "want") {
           await addWant(nodeFileSystem, homeDir, { what: text, since: new Date().toISOString() });
           return { text: `记下了：想要${text}` };
+        }
+        if (kind === "scar" || kind === "guilt") {
+          await addScar(nodeFileSystem, homeDir, text, { kind });
+          return { text: kind === "guilt" ? `记下了（内疚）：${text}` : `记下了（伤疤）：${text}` };
+        }
+        if (kind === "impression") {
+          const target = String(args.target ?? "").trim();
+          const resolved = await extras.resolveImpressionThread?.(target);
+          if (!resolved) {
+            return { text: "不确定这是对谁的印象：请写上 target（对方的称呼、QQ 号或 wxid）。" };
+          }
+          await appendImpression(nodeFileSystem, homeDir, resolved.thread, text);
+          return { text: `记下了对「${resolved.label}」的印象：${text}` };
         }
         if (kind === "principle" || kind === "habit" || kind === "important") {
           if (action === "update") {

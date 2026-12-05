@@ -42,6 +42,10 @@ import {
   type Observation,
   EMOTION_BASELINE,
   describeWarmth,
+  addGap,
+  closeUnderstood,
+  describeGap,
+  mostTense,
 } from "@daughter/core";
 import {
   auditHome,
@@ -112,6 +116,11 @@ import {
   readRumination,
   writeRumination,
   advanceRumination,
+  maybeStartRumination,
+  readScars,
+  ageGaps,
+  readGaps,
+  writeGaps,
   advanceBody,
   setBodyFullness,
   advanceCollapse,
@@ -5301,6 +5310,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   const WARMTH_TALK_COOLDOWN_MS = 10 * 60_000;
   const lastTalkWarmthAt = new Map<string, number>();
 
+  /** 强度足够高的事件进入反刍队列，之后按小时衰减回响。 */
+  const triggerRumination = async (
+    event: EmotionEvent,
+    intensity: number,
+    why: string,
+  ): Promise<void> => {
+    try {
+      const nowMs = Date.now();
+      const cur = await readRumination(nodeFileSystem, homeDir);
+      const next = maybeStartRumination(cur, event, intensity, why, nowMs);
+      if (next.active.length > cur.active.length) {
+        await writeRumination(nodeFileSystem, homeDir, next);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(nowMs).toISOString(),
+          event: "rumination-started",
+          what: event,
+          intensity: Number(intensity.toFixed(3)),
+          why: why.slice(0, 60),
+        });
+      }
+    } catch {
+      // 反刍触发失败不影响主流程
+    }
+  };
+
   /** 把说话人字符串归一成 state.relations_summary 的规范键（爸 -> "father"，其余优先实体 preferred 名）。 */
   const resolveRelationKey = async (rawSpeaker: string): Promise<string | null> => {
     const trimmed = rawSpeaker.trim();
@@ -5543,6 +5577,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const finalIntensity = capPositiveEventIntensity(result.event, appliedIntensity);
       const beforeValence = (await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null))?.valence ?? null;
       const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, finalIntensity, new Date());
+      await triggerRumination(result.event, finalIntensity, result.why);
       await updateRelationWarmth(context.speaker, result.event, finalIntensity, context.channel);
       void writeFile(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => undefined,
@@ -6558,6 +6593,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       const finalIntensity = capPositiveEventIntensity(event, intensity);
       const beforeValence = (await readEmotion(nodeFileSystem, homeDir, new Date()).catch(() => null))?.valence ?? null;
       const after = await feelEventScaled(nodeFileSystem, homeDir, event, finalIntensity, new Date());
+      await triggerRumination(event, finalIntensity, event);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "emotion-event",
@@ -6811,6 +6847,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           people: decay.decayed,
         });
       }
+      await ageGaps(nodeFileSystem, homeDir, 1).catch(() => undefined);
       await writeFile(joinPath(homeDir, "memory", ".memory-nightly-" + day), "1", "utf8").catch(
         () => undefined,
       );
@@ -9147,6 +9184,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onActionOutcome(tool, outcome, detail),
       onWonder: async (topic: string) => {
         const result = await wonderAbout(nodeFileSystem, homeDir, topic);
+        try {
+          const curGaps = await readGaps(nodeFileSystem, homeDir);
+          const nextGaps = addGap(curGaps, topic, isoZoned(new Date(), "Asia/Shanghai"));
+          if (nextGaps.length !== curGaps.length) {
+            await writeGaps(nodeFileSystem, homeDir, nextGaps);
+          }
+        } catch {
+          // 缺口写入失败不影响 wonder
+        }
         if (result.added) {
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
@@ -9158,6 +9204,15 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       onResolveQuestion: async (topic: string, answer: string) => {
         const result = await resolveQuestion(nodeFileSystem, homeDir, topic, answer);
+        try {
+          const curGaps = await readGaps(nodeFileSystem, homeDir);
+          const { gaps: nextGaps, closed } = closeUnderstood(curGaps, `${topic} ${answer}`.trim());
+          if (closed.length > 0) {
+            await writeGaps(nodeFileSystem, homeDir, nextGaps);
+          }
+        } catch {
+          // 缺口闭合失败不影响 resolve_question
+        }
         if (result.resolved) {
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
@@ -9189,6 +9244,50 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         } catch {
           // 重读失败不影响这次工具调用
         }
+      },
+      resolveImpressionThread: async (rawTarget: string) => {
+        const clean = rawTarget.trim();
+        if (clean === "") {
+          if (activeInboundThread !== null && activeInboundThread.trim() !== "") {
+            return { thread: activeInboundThread, label: activeInboundThread };
+          }
+          return null;
+        }
+        if (/^(qq|wx|wechat|group):/i.test(clean)) {
+          return { thread: clean, label: clean };
+        }
+        if (/^\d{5,15}$/.test(clean)) {
+          return { thread: `qq:${clean}`, label: clean };
+        }
+        if (/^wxid_/i.test(clean)) {
+          return { thread: `wechat:${clean}`, label: clean };
+        }
+        try {
+          const entities = await readEntities(nodeFileSystem, homeDir);
+          const match = entities.find(
+            (item) =>
+              item.id !== "entity:self" &&
+              (item.preferred === clean ||
+                item.names.includes(clean) ||
+                String(item.identity?.qq ?? "") === clean ||
+                (item.accounts ?? []).some((a) => String(a.id) === clean)),
+          );
+          if (match !== undefined) {
+            const label = match.preferred ?? match.names[0] ?? clean;
+            const qq = match.identity?.qq ?? match.accounts?.find((a) => a.platform === "qq")?.id;
+            if (qq !== undefined && String(qq) !== "") {
+              return { thread: `qq:${qq}`, label };
+            }
+            const wx = match.accounts?.find((a) => a.platform === "wechat")?.id;
+            if (wx !== undefined && String(wx) !== "") {
+              return { thread: `wechat:${wx}`, label };
+            }
+            return { thread: label, label };
+          }
+        } catch {
+          // 读实体失败则直接按称呼建页
+        }
+        return { thread: clean, label: clean };
       },
       onRest: async (minutes: number) => {
         const text = await startRest(minutes);
@@ -12055,26 +12154,58 @@ async function loadHome(homeDir: string, personOverride?: HomePerson): Promise<H
   const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => 0.5);
   const graphLines = await buildGraphLines(homeDir, [person.name, FATHER.name]);
   let personNotes: string[] = [];
+  let matchedEntity: Awaited<ReturnType<typeof readEntities>>[number] | undefined;
   try {
     const entities = await readEntities(nodeFileSystem, homeDir);
-    const match = entities.find(
+    matchedEntity = entities.find(
       (entity) =>
         (person.uin !== undefined && String(entity.identity?.qq ?? "") === person.uin) ||
         entity.names.includes(person.name) ||
         entity.preferred === person.name,
     );
-    if (match !== undefined) personNotes = buildEntityNotes(match, person.name);
+    if (matchedEntity !== undefined) personNotes = buildEntityNotes(matchedEntity, person.name);
   } catch {
     // 档案读不到就不写
   }
+  let personImpressions: string[] = [];
+  {
+    const candidateThreads = [
+      ...(person.uin !== undefined ? [`qq:${person.uin}`] : []),
+      ...(matchedEntity?.identity?.qq !== undefined ? [`qq:${matchedEntity.identity.qq}`] : []),
+      ...(matchedEntity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+      person.name,
+    ];
+    for (const t of candidateThreads) {
+      const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+      if (imp !== null) {
+        const lines = imp
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line !== "");
+        if (lines.length > 0) {
+          personImpressions = lines;
+          break;
+        }
+      }
+    }
+  }
+  const scars = await readScars(nodeFileSystem, homeDir).catch(() => []);
+  const gaps = await readGaps(nodeFileSystem, homeDir).catch(() => []);
+  const describedGap = describeGap(mostTense(gaps), new Date());
   if (person.others !== undefined && person.others.length > 0) {
     personNotes.push("此刻群里还有：" + person.others.slice(0, 8).join("、") + "。");
   }
+  const personaPerson: PersonaPerson = {
+    ...person,
+    ...(personImpressions.length === 0 ? {} : { impressions: personImpressions }),
+  };
   return {
     persona: renderPersona({
       core,
       state,
-      person,
+      person: personaPerson,
+      ...(scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) }),
+      ...(describedGap === null ? {} : { gap: describedGap }),
       ...(style === "" ? {} : { style }),
       ...(warmth === undefined ? {} : { warmth }),
       ...(graphLines.length === 0 ? {} : { graphLines }),

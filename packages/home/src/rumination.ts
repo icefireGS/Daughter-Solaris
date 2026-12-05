@@ -107,7 +107,7 @@ export function advance(
     if (nextStage >= MAX_STAGES || nextIntensity < MIN_INTENSITY) continue;
 
     effects.push({ event: entry.event, intensity: nextIntensity * EFFECT_SCALE });
-    active.push({ ...entry, intensity: nextIntensity, stage: nextStage });
+    active.push({ ...entry, intensity: nextIntensity, stage: nextStage, at: now });
   }
 
   return { state: { active }, effects };

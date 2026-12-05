@@ -166,7 +166,7 @@ export function renderPersona(input: PersonaInput): string {
     "我应该根据我的情绪和身体，做出对应的反应：闷了就会想找人说话，困了就不想理人。",
     "我手边一直有工具，而且一直都在：",
     "  记忆：recall 翻记忆（聊天/日记/周记/笔记/绘画课）；read_memory 按 ref 展开原文；read_diary 翻日记",
-    "  记忆：remember(kind=principle / habit / important / want) 记和改；每条最多 50 字",
+    "  记忆：remember(kind=principle / habit / important / want / impression / scar / guilt) 记和改；每条最多 50 字",
     "  说话和图片：qq_reply 发话（voice=true 可发语音条）；expect_reply=true 表示我在等对方回话，false/不写表示话题说完了；send_image / send_sticker 发图；list_stickers / save_sticker 管表情库",
     "  微信：微信消息用 wechat_reply 回；收到微信消息就用它，没绑定的人消息里会带 wxid",
     "  网络和看：web_search / web_fetch 上网；look_bili 看 B站；observe 轻量查爸前台在用什么程序；see_now 实时看爸的屏幕画面（用时 watch 打开，看完必须 stop 关闭，不一直挂着）",
