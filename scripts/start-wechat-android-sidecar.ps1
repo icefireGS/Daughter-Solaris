@@ -7,27 +7,72 @@ $log = "D:\daughter-wechat\android-sidecar.log"
 & $adb start-server | Out-Null
 Start-Sleep -Seconds 1
 
-# Prefer Wi-Fi; after phone reboot re-enable tcpip if USB is present.
-$wifi = "192.0.2.1:5555"
 $usbSerial = "ANDROID_USB_SERIAL"
-$devices = (& $adb devices) -join "`n"
-if ($devices -match [regex]::Escape($usbSerial)) {
-    & $adb tcpip 5555 | Out-Null
-    Start-Sleep -Seconds 2
-}
-& $adb connect $wifi | Out-Null
-Start-Sleep -Seconds 2
-$devices = (& $adb devices) -join "`n"
-if ($devices -match [regex]::Escape($wifi)) {
-    $serial = $wifi
-} elseif ($devices -match [regex]::Escape($usbSerial)) {
-    $serial = $usbSerial
-} else {
-    $serial = $wifi
+$knownWifi = @("192.0.2.1:5555", "192.0.2.1:5555")
+
+function Resolve-AndroidSerial {
+    & $adb start-server | Out-Null
+    $devices = (& $adb devices) -join "`n"
+    if ($devices -match [regex]::Escape($usbSerial)) {
+        & $adb tcpip 5555 | Out-Null
+        Start-Sleep -Seconds 2
+    }
+
+    # 1) Try known Wi-Fi IPs first (fast path)
+    foreach ($candidate in $knownWifi) {
+        & $adb connect $candidate | Out-Null
+    }
+    Start-Sleep -Seconds 1
+    $devices = (& $adb devices) -join "`n"
+    foreach ($candidate in $knownWifi) {
+        if ($devices -match ([regex]::Escape($candidate) + "\s+device\b")) {
+            return $candidate
+        }
+    }
+
+    # 2) Auto-scan current local LAN subnet for port 5555 (handles DHCP / router switches)
+    $scanScript = @'
+import socket, concurrent.futures
+def check(ip):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.30)
+    try:
+        return ip if s.connect_ex((ip, 5555)) == 0 else None
+    finally:
+        s.close()
+s0 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s0.connect(("8.8.8.8", 80))
+    local_ip = s0.getsockname()[0]
+except Exception:
+    local_ip = "192.0.2.1"
+finally:
+    s0.close()
+prefix = ".".join(local_ip.split(".")[:3])
+with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
+    for ip in ex.map(check, [f"{prefix}.{i}" for i in range(1, 255)]):
+        if ip:
+            print(ip + ":5555")
+            break
+'@
+    $discovered = ($scanScript | & $python - 2>$null | Select-Object -First 1)
+    if ($discovered) {
+        $discovered = $discovered.Trim()
+        & $adb connect $discovered | Out-Null
+        Start-Sleep -Seconds 1
+        $devices = (& $adb devices) -join "`n"
+        if ($devices -match ([regex]::Escape($discovered) + "\s+device\b")) {
+            return $discovered
+        }
+    }
+
+    if ($devices -match ([regex]::Escape($usbSerial) + "\s+device\b")) {
+        return $usbSerial
+    }
+    return $knownWifi[0]
 }
 
 $env:WECHAT_TOKEN = "REDACTED"
-$env:WECHAT_ANDROID_SERIAL = $serial
 $targetName = [char]0x7238
 $env:WECHAT_TARGET_NAME = [string]$targetName
 $env:WECHAT_TARGET_WXID = "wxid_demo_1"
@@ -39,6 +84,8 @@ $env:WECHAT_UI_MONITOR = "0"
 $env:WECHAT_FRIEND_POLL = "0"
 
 while ($true) {
+    $serial = Resolve-AndroidSerial
+    $env:WECHAT_ANDROID_SERIAL = $serial
     Add-Content -Path $log -Value "[$(Get-Date -Format o)] start sidecar serial=$serial"
     & $python $sidecar *>> $log
     Add-Content -Path $log -Value "[$(Get-Date -Format o)] sidecar exited, retry in 10s"
