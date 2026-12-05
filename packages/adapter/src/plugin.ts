@@ -10348,9 +10348,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         const want = action === "on";
         let live = false;
-        if (cmd?.handler) {
+        if (!want && cmd?.handler) {
           try {
-            await cmd.handler({ rawInput: want ? "on" : "off", agent: herAgent() ?? null });
+            await cmd.handler({ rawInput: "off", agent: herAgent() ?? null });
             live = true;
           } catch {
             live = false;
