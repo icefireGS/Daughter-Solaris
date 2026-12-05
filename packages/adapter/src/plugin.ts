@@ -1042,13 +1042,81 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
   const restLastEndFile = joinPath(homeDir, "memory", ".rest-last-end.json");
   const REST_COOLDOWN_MS = 2 * 60 * 60_000;
-  const readLastRestEnd = (): number => {
+  const REST_OVERSLEEP_THRESHOLD_MIN = 90;
+  interface RestHistoryState {
+    endedAt: number;
+    day: string;
+    todayMinutes: number;
+  }
+  const shanghaiDayOf = (ms: number): string => isoZoned(new Date(ms), "Asia/Shanghai").slice(0, 10);
+  const readRestHistory = (nowMs: number): RestHistoryState => {
+    const today = shanghaiDayOf(nowMs);
     try {
-      const raw = JSON.parse(readFileSync(restLastEndFile, "utf8")) as { endedAt?: unknown };
-      return typeof raw.endedAt === "number" && Number.isFinite(raw.endedAt) ? raw.endedAt : 0;
+      const raw = JSON.parse(readFileSync(restLastEndFile, "utf8")) as Partial<RestHistoryState>;
+      const endedAt = typeof raw.endedAt === "number" && Number.isFinite(raw.endedAt) ? raw.endedAt : 0;
+      const sameDay = raw.day === today;
+      const todayMinutes =
+        sameDay && typeof raw.todayMinutes === "number" && Number.isFinite(raw.todayMinutes)
+          ? Math.max(0, raw.todayMinutes)
+          : 0;
+      return { endedAt, day: today, todayMinutes };
     } catch {
-      return 0;
+      return { endedAt: 0, day: today, todayMinutes: 0 };
     }
+  };
+  const readLastRestEnd = (): number => readRestHistory(Date.now()).endedAt;
+
+  /** 白天小憩结束时记录累计时长；若今天白天累计超过 90 分钟，触发过量睡眠生理反应（头疼/发沉/心情变差）。 */
+  const recordRestEndAndCheckOversleep = async (
+    actualMinutes: number,
+    nowMs: number,
+  ): Promise<{ todayMinutes: number; excessMinutes: number }> => {
+    const prev = readRestHistory(nowMs);
+    const todayMinutes = Math.round(prev.todayMinutes + Math.max(0, actualMinutes));
+    await writeFile(
+      restLastEndFile,
+      JSON.stringify({ endedAt: nowMs, day: prev.day, todayMinutes }),
+      "utf8",
+    ).catch(() => undefined);
+
+    const excessMinutes = Math.max(0, todayMinutes - REST_OVERSLEEP_THRESHOLD_MIN);
+    if (excessMinutes <= 0) {
+      return { todayMinutes, excessMinutes: 0 };
+    }
+
+    const factor = Math.min(1, excessMinutes / 90);
+    const dValence = -(0.08 + 0.16 * factor);
+    const dIrritation = 0.06 + 0.12 * factor;
+    const dEnergy = -(0.06 + 0.12 * factor);
+    const dFatigue = 0.08 + 0.14 * factor;
+    const dStamina = -(0.04 + 0.08 * factor);
+    try {
+      const nowDate = new Date(nowMs);
+      const current = await readEmotionRaw(nodeFileSystem, homeDir, nowDate);
+      const next = {
+        ...current,
+        at: nowMs,
+        valence: Math.max(-1, Math.min(1, Number(current.valence ?? 0) + dValence)),
+        irritation: Math.max(0, Math.min(1, Number(current.irritation ?? 0) + dIrritation)),
+        energy: Math.max(0, Math.min(1, Number(current.energy ?? 0.5) + dEnergy)),
+      };
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      await adjustBody(nodeFileSystem, homeDir, { stamina: dStamina, fatigue: dFatigue }, nowDate);
+    } catch {
+      // 过量睡眠惩罚写入失败不影响醒来流程
+    }
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date(nowMs).toISOString(),
+      event: "rest-oversleep",
+      todayMinutes,
+      excessMinutes,
+      dValence: Number(dValence.toFixed(3)),
+      dIrritation: Number(dIrritation.toFixed(3)),
+      dEnergy: Number(dEnergy.toFixed(3)),
+      dFatigue: Number(dFatigue.toFixed(3)),
+      dStamina: Number(dStamina.toFixed(3)),
+    });
+    return { todayMinutes, excessMinutes };
   };
 
   const startRest = async (minutes: number): Promise<string> => {
@@ -1146,15 +1214,23 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     if (now >= until) {
       const totalMinutes = Math.max(1, Math.min(120, Number(raw.minutes ?? 1)));
       await unlink(restFile).catch(() => undefined);
-      await writeFile(restLastEndFile, JSON.stringify({ endedAt: now }), "utf8").catch(() => undefined);
+      const appliedMin = Number(((until - startedAt) / 60_000).toFixed(2));
+      const { todayMinutes, excessMinutes } = await recordRestEndAndCheckOversleep(appliedMin, now);
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "rest-end",
         minutes: totalMinutes,
-        appliedMinutes: Number(((until - startedAt) / 60_000).toFixed(2)),
+        appliedMinutes: appliedMin,
+        todayMinutes,
       });
       resetBoredomIdle();
-      await notifyWake("rest", "（小憩醒了。休息了 " + totalMinutes + " 分钟。）").catch(() => undefined);
+      const wakeMsg =
+        excessMinutes > 45
+          ? `（小憩醒了。休息了 ${totalMinutes} 分钟，今天白天累计睡了 ${todayMinutes} 分钟——睡太久了，醒来太阳穴发胀头疼、人发昏，心情反而更差了。）`
+          : excessMinutes > 0
+            ? `（小憩醒了。休息了 ${totalMinutes} 分钟，今天白天累计睡了 ${todayMinutes} 分钟——睡得有点多，醒来脑子发沉、有点头疼。）`
+            : `（小憩醒了。休息了 ${totalMinutes} 分钟。）`;
+      await notifyWake("rest", wakeMsg).catch(() => undefined);
       return;
     }
   };
