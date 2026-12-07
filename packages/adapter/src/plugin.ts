@@ -471,6 +471,78 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   let activeInboundThread: string | null = null;
   let voiceCallActive = false;
   let voiceServiceStartingUntil = 0;
+  let lastVoiceAutoRestoreAt = 0;
+  const voiceServiceStatePath = joinPath(homeDir, "memory", "voice-service.json");
+  const readVoiceDesired = (): boolean => {
+    try {
+      const raw = readFileSync(voiceServiceStatePath, "utf8").replace(/^\uFEFF/, "");
+      const parsed = JSON.parse(raw) as { enabled?: unknown };
+      return parsed.enabled === true;
+    } catch {
+      return false;
+    }
+  };
+  const writeVoiceDesired = async (enabled: boolean): Promise<void> => {
+    try {
+      await mkdir(joinPath(homeDir, "memory"), { recursive: true });
+      await writeFile(
+        voiceServiceStatePath,
+        JSON.stringify({ enabled, updatedAt: new Date().toISOString() }, null, 2) + "\n",
+        "utf8",
+      );
+    } catch {
+      // ignore persistence error
+    }
+  };
+  const probeVoiceHealth = async (): Promise<{ running: boolean; engine?: string }> => {
+    try {
+      const resp = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest(
+          { hostname: "127.0.0.1", port: 7790, path: "/health", method: "GET", timeout: 1500 },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (c: Buffer) => chunks.push(c));
+            res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+          },
+        );
+        req.on("timeout", () => req.destroy(new Error("timeout")));
+        req.on("error", reject);
+        req.end();
+      });
+      if (resp.status === 200) {
+        const parsed = JSON.parse(resp.body) as { ok?: boolean; engine?: string };
+        if (parsed.ok) return { running: true, ...(parsed.engine ? { engine: parsed.engine } : {}) };
+      }
+    } catch {
+      // offline
+    }
+    return { running: false };
+  };
+  const launchVoiceSidecar = (): void => {
+    voiceServiceStartingUntil = Date.now() + 45_000;
+    const vbsPath = "D:\\Daughter-Solaris\\scripts\\start-voice-sidecar.vbs";
+    const child = spawn("wscript.exe", [vbsPath], {
+      detached: true,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    child.unref();
+  };
+  /** 记住开关状态：仅当用户开启了语音服务且进程掉线/开机未起时自动拉回，冷却 2 分钟。 */
+  const ensureVoiceService = async (): Promise<void> => {
+    if (!readVoiceDesired()) return;
+    const nowMs = Date.now();
+    if (nowMs < voiceServiceStartingUntil) return;
+    if (nowMs - lastVoiceAutoRestoreAt < 120_000) return;
+    const st = await probeVoiceHealth();
+    if (st.running) {
+      voiceServiceStartingUntil = 0;
+      return;
+    }
+    lastVoiceAutoRestoreAt = nowMs;
+    launchVoiceSidecar();
+    appendLog(homeDir, "host.ndjson", { ts: new Date(nowMs).toISOString(), event: "voice-service-auto-restore" });
+  };
   interface PendingVoiceTurn {
     promptId: string;
     promptPrefix: string;
@@ -9827,6 +9899,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             .catch(() => undefined);
           await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
+          await ensureVoiceService().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await moodAlertNudge().catch(() => undefined);
           await positiveMoodNudge().catch(() => undefined);
@@ -10401,31 +10474,6 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         return { ok: true };
       },
       voiceService: async (action: "status" | "start" | "stop") => {
-        const probeVoiceHealth = async (): Promise<{ running: boolean; engine?: string }> => {
-          try {
-            const resp = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-              const req = httpRequest(
-                { hostname: "127.0.0.1", port: 7790, path: "/health", method: "GET", timeout: 1500 },
-                (res) => {
-                  const chunks: Buffer[] = [];
-                  res.on("data", (c: Buffer) => chunks.push(c));
-                  res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
-                },
-              );
-              req.on("timeout", () => req.destroy(new Error("timeout")));
-              req.on("error", reject);
-              req.end();
-            });
-            if (resp.status === 200) {
-              const parsed = JSON.parse(resp.body) as { ok?: boolean; engine?: string };
-              if (parsed.ok) return { running: true, ...(parsed.engine ? { engine: parsed.engine } : {}) };
-            }
-          } catch {
-            // offline
-          }
-          return { running: false };
-        };
-
         if (action === "status") {
           const st = await probeVoiceHealth();
           if (st.running) voiceServiceStartingUntil = 0;
@@ -10439,6 +10487,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
 
         if (action === "stop") {
           voiceServiceStartingUntil = 0;
+          await writeVoiceDesired(false);
           // Best-effort stop any active QQ call bridge first
           await new Promise<void>((resolve) => {
             const req = httpRequest(
@@ -10470,19 +10519,13 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
 
         // action === "start"
+        await writeVoiceDesired(true);
         const existing = await probeVoiceHealth();
         if (existing.running) {
           voiceServiceStartingUntil = 0;
           return { ok: true, running: true, starting: false, ...(existing.engine ? { engine: existing.engine } : {}) };
         }
-        voiceServiceStartingUntil = Date.now() + 45_000;
-        const vbsPath = "D:\\Daughter-Solaris\\scripts\\start-voice-sidecar.vbs";
-        const child = spawn("wscript.exe", [vbsPath], {
-          detached: true,
-          windowsHide: true,
-          stdio: "ignore",
-        });
-        child.unref();
+        launchVoiceSidecar();
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "voice-service-start" });
         return { ok: true, running: false, starting: true };
       },

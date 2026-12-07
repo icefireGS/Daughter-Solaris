@@ -1536,7 +1536,7 @@ let voiceSvcBusy = false;
 async function pollVoiceService() {
   if (!voiceSvcBtn || !voiceSvcLabel) return;
   try {
-    const r = await fetch('/api/voice/service', { cache: 'no-store' });
+    const r = await fetch(withToken('/api/voice/service'), { cache: 'no-store' });
     if (!r.ok) return;
     const d = await r.json();
     voiceSvcRunning = Boolean(d.running);
@@ -1563,7 +1563,7 @@ if (voiceSvcBtn) {
     voiceSvcBtn.className = 'voice-sw busy';
     voiceSvcLabel.textContent = action === 'stop' ? '语音服务：正在关闭释放显存…' : '语音服务：正在启动模型…';
     try {
-      await fetch('/api/voice/service', {
+      await fetch(withToken('/api/voice/service'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -1581,7 +1581,7 @@ let seeNowEnabled = false;
 async function pollSeeNow() {
   if (!seeNowBtn || !seeNowLabel) return;
   try {
-    const r = await fetch('/api/see-now/toggle', { cache: 'no-store' });
+    const r = await fetch(withToken('/api/see-now/toggle'), { cache: 'no-store' });
     if (!r.ok) return;
     const d = await r.json();
     seeNowEnabled = Boolean(d.enabled);
@@ -1603,7 +1603,7 @@ if (seeNowBtn) {
     seeNowBtn.className = 'voice-sw busy';
     seeNowLabel.textContent = action === 'off' ? '实时视觉：正在关闭…' : '实时视觉：正在开启…';
     try {
-      await fetch('/api/see-now/toggle', {
+      await fetch(withToken('/api/see-now/toggle'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
