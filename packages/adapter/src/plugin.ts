@@ -5976,9 +5976,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     rrule?: string;
   }): Promise<string> => {
     const once = request.kind === "once";
+    const rawStartAt = request.startAt.trim();
     let startAt = 0;
-    if (!once) {
-      const parsed = parseCustomStart(request.startAt);
+    if (!once || rawStartAt !== "") {
+      const parsed = parseCustomStart(rawStartAt);
       if (parsed === null) return "开始时间看不懂，请用 YYYY-MM-DD HH:mm。";
       if (parsed <= Date.now() + 30_000) return "开始时间要在至少 1 分钟后。";
       if (parsed > Date.now() + 30 * 24 * 3_600_000) return "最远只能申请 30 天内的事件。";
@@ -6038,10 +6039,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       await notifyHerCustomEvent(
         result.approved
-          ? once
-            ? "（一次性事件已创建：" + event.title + "。随时可以调 custom_event(action=start, key=" + event.id + ") 开始，持续 " +
+          ? once && startAt === 0
+            ? "（一次性事件已创建：" + event.title + "。未设提醒时间，随时可以调 custom_event(action=start, key=" + event.id + ") 开始，持续 " +
               event.durationMinutes + " 分钟。审核依据：" + result.why + "）"
-            : "（自定义事件已创建：" + event.title + "。开始：" +
+            : "（" + (once ? "一次性定时事件" : "自定义事件") + "已创建：" + event.title + "。到点提醒：" +
               isoZoned(new Date(startAt), "Asia/Shanghai") +
               (event.recurrence === "daily" ? "，每天同一时间提醒"
                 : event.recurrence === "weekdays" ? "，周一至周五提醒"
@@ -6605,7 +6606,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } catch {
         continue;
       }
-      if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
+      if (event.startAt > 0 && event.status === "approved" && now.getTime() >= event.startAt) {
         if (event.startNotifiedAt !== undefined) {
           const nextTick = nextRecurrenceStart(
             event.startAt,

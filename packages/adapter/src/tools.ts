@@ -1281,9 +1281,9 @@ export async function registerHerTools(
         action: { type: "string", required: true, description: "request / list / start / end / cancel" },
         title: { type: "string", description: "request：事件标题，短一点" },
         prompt: { type: "string", description: "request：到点后要提醒自己的提示词" },
-        startAt: { type: "string", description: "request：开始时间 YYYY-MM-DD HH:mm（上海时间）；一次性可不填" },
+        startAt: { type: "string", description: "request：开始时间 YYYY-MM-DD HH:mm（上海时间）；定时事件必填，一次性事件填了会到点提醒、不填则随时手动开始" },
         durationMinutes: { type: "number", description: "request：持续分钟数，1~1440" },
-        kind: { type: "string", description: "request：scheduled=定时 / once=一次性" },
+        kind: { type: "string", description: "request：scheduled=定时（可配重复）/ once=一次性（填了 startAt 也会到点提醒一次）" },
         recurrence: {
           type: "string",
           description: "request：none/daily/weekdays/weekly/monthly/hourly/minutely/custom",
