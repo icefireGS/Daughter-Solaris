@@ -22,7 +22,7 @@ class LocalVoiceRecognizer:
         sensevoice_dir: Path,
         num_threads: int = 4,
         vad_threshold: float = 0.38,
-        min_silence_duration: float = 0.32,
+        min_silence_duration: float = 0.26,
         min_speech_duration: float = 0.16,
     ) -> None:
         if not vad_model.exists():

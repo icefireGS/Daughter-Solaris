@@ -43,11 +43,12 @@ export interface DashboardOptions {
   prompt?: () => { persona: string; state: string };
   /** 强行唤醒她（除晕厥外均可唤醒）。 */
   forceWake?: (note?: string) => Promise<{ ok: boolean; message?: string; error?: string }>;
-  /** 本地实时语音通话：把识别出的语音或网页语音消息送进主会话并等待回复。 */
+  /** 本地实时语音通话：把识别出的语音或网页语音消息送进主会话并等待回复（支持流式 delta 回调）。 */
   voiceTurn?: (
     text: string,
     speaker?: string,
     mode?: "call" | "message",
+    onDelta?: (delta: string) => void,
   ) => Promise<{ ok: boolean; reply?: string; emotion?: Record<string, number>; error?: string }>;
   /** 本地实时语音通话：通知通话开始/结束（开始时可返回她的接听开场白）。 */
   voiceSession?: (
@@ -1800,6 +1801,67 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
           } catch (error) {
             res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/turn-stream" && req.method === "POST") {
+      if (options.voiceTurn === undefined) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "当前宿主未启用实时语音桥接" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 20_000) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          let parsed: { text?: unknown; speaker?: unknown; mode?: unknown };
+          try {
+            parsed = JSON.parse(body) as { text?: unknown; speaker?: unknown; mode?: unknown };
+          } catch {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "invalid json" }));
+            return;
+          }
+          const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+          const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "爸";
+          const mode = parsed.mode === "call" ? "call" : "message";
+          if (text === "") {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "text 不能为空" }));
+            return;
+          }
+          res.writeHead(200, {
+            "content-type": "application/x-ndjson; charset=utf-8",
+            "cache-control": "no-store",
+            "x-accel-buffering": "no",
+          });
+          res.flushHeaders?.();
+          try {
+            const result = await options.voiceTurn!(text, speaker, mode, (delta) => {
+              if (!res.writableEnded && delta !== "") {
+                res.write(JSON.stringify({ type: "delta", text: delta }) + "\n");
+              }
+            });
+            if (!res.writableEnded) {
+              res.write(JSON.stringify({ type: "done", ...result }) + "\n");
+              res.end();
+            }
+          } catch (error) {
+            if (!res.writableEnded) {
+              res.write(
+                JSON.stringify({
+                  type: "done",
+                  ok: false,
+                  error: String(error instanceof Error ? error.message : error).slice(0, 160),
+                }) + "\n",
+              );
+              res.end();
+            }
           }
         })();
       });

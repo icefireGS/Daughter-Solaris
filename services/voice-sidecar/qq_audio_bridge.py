@@ -1134,9 +1134,9 @@ class QQCallBridge:
             )
 
             def _playback_worker() -> None:
-                # Accumulate a ~240ms pre-buffer at the start of each utterance so Breeze TTS's
-                # initial 0.56x->1.5x ramp-up never causes WASAPI buffer underruns or stutter.
-                PREBUF_BYTES = int(TTS_OUT_SR * 2 * 0.24)
+                # Accumulate a ~140ms pre-buffer at the start of each utterance to absorb
+                # Vulkan TTS ramp-up jitter while keeping first-audio latency tight.
+                PREBUF_BYTES = int(TTS_OUT_SR * 2 * 0.14)
                 in_utterance = False
                 pending_buf = bytearray()
 

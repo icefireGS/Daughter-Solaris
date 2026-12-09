@@ -17,11 +17,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import queue as thread_queue
 import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional, Set
+from typing import Any, Callable, Optional, Set
 
 import httpx
 import numpy as np
@@ -116,6 +117,57 @@ _ASR_NOISE_WORDS = frozenset({
     "ok", "okay", "yeah", "yea", "yep", "yes", "no", "hey", "hi", "bye",
     "thanks", "thank you", "thank", "please", "sorry", "well", "so", "and", "but",
 })
+
+_CHECKIN_PHRASES = frozenset({
+    "喂", "喂喂", "喂喂喂", "在吗", "在不在", "听到吗", "听得到吗", "听不到吗",
+    "能听到吗", "听见吗", "听得见吗", "听不见吗", "能听见吗", "听见了吗", "听到了吗",
+    "hello", "hi", "hey", "哈喽", "啊hello", "喂hello", "你好", "你好呀", "有人吗",
+})
+
+_STRONG_CLAUSE_RE = re.compile(r"[。！？!?；;\n]")
+_SOFT_CLAUSE_RE = re.compile(r"[，,、：:…]")
+_CTRL_TAG_RE = re.compile(r"[\[【]\s*(?:挂断|沉默)\s*[\]】]")
+
+
+def _is_thinking_check_in(text: str) -> bool:
+    """Short 'hello / can you hear me?' check-ins should not cancel an already-thinking reply."""
+    norm = re.sub(r"[\s,.!?;:'\"`~，。！？、；：（）()【】\[\]…\-]+", "", text).lower()
+    if not norm:
+        return True
+    return norm in _CHECKIN_PHRASES
+
+
+def _pop_ready_clauses(buf: str, first_clause: bool) -> tuple[list[str], str]:
+    """Pop complete speakable clauses from streaming LLM buffer for low-latency TTS."""
+    out: list[str] = []
+    cur = buf
+    is_first = first_clause
+    while cur:
+        stripped = cur.lstrip()
+        # Hold back while a control tag like [沉默] / [挂断] is still being streamed
+        if stripped.startswith(("[", "【")) and ("]" not in stripped and "】" not in stripped) and len(stripped) < 12:
+            break
+        m_strong = _STRONG_CLAUSE_RE.search(cur)
+        cut_idx = -1
+        if m_strong is not None:
+            candidate = cur[: m_strong.end()].strip()
+            if len(re.sub(r"\s+", "", candidate)) >= (3 if is_first else 4):
+                cut_idx = m_strong.end()
+        if cut_idx < 0:
+            m_soft = _SOFT_CLAUSE_RE.search(cur)
+            if m_soft is not None:
+                candidate = cur[: m_soft.end()].strip()
+                min_soft = 6 if is_first else 18
+                if len(re.sub(r"\s+", "", candidate)) >= min_soft:
+                    cut_idx = m_soft.end()
+        if cut_idx < 0:
+            break
+        piece = cur[:cut_idx].strip()
+        cur = cur[cut_idx:].lstrip()
+        if piece:
+            out.append(piece)
+            is_first = False
+    return out, cur
 
 
 def _is_asr_noise_hallucination(text: str, seg_sec: float, seg_rms: float, since_call_start: float) -> bool:
@@ -569,6 +621,59 @@ async def ask_brain(user_text: str, mode: str = "message", speaker: str = "爸")
         return f"（主会话暂时没连上：{str(exc)[:40]}）", None
 
 
+async def ask_brain_stream(
+    user_text: str,
+    mode: str,
+    speaker: str,
+    on_delta: Callable[[str], None],
+    cancel_ev: threading.Event,
+) -> tuple[str, Optional[dict[str, Any]]]:
+    """Stream text deltas from DSH /api/voice/turn-stream so TTS can start on the first clause."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=45.0, write=10.0, pool=5.0), trust_env=False) as client:
+            async with client.stream(
+                "POST",
+                f"{BRAIN_URL}/api/voice/turn-stream",
+                headers=_brain_headers(),
+                json={"text": user_text, "speaker": speaker or "对方", "mode": mode},
+            ) as resp:
+                if resp.status_code in (404, 501):
+                    # Backwards-compatible fallback before DSH reloads
+                    reply, emotion = await ask_brain(user_text, mode=mode, speaker=speaker)
+                    if reply and not cancel_ev.is_set():
+                        on_delta(reply)
+                    return reply, emotion
+                if resp.status_code != 200:
+                    return f"（主会话返回 HTTP {resp.status_code}）", None
+                accumulated: list[str] = []
+                final_reply = ""
+                final_emotion: Optional[dict[str, Any]] = None
+                async for raw_line in resp.aiter_lines():
+                    if cancel_ev.is_set():
+                        break
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    etype = ev.get("type")
+                    if etype == "delta":
+                        piece = str(ev.get("text") or "")
+                        if piece:
+                            accumulated.append(piece)
+                            on_delta(piece)
+                    elif etype == "done":
+                        final_reply = str(ev.get("reply") or "").strip()
+                        final_emotion = ev.get("emotion")
+                if not final_reply and accumulated:
+                    final_reply = "".join(accumulated).strip()
+                return final_reply, final_emotion
+    except Exception as exc:
+        return f"（主会话暂时没连上：{str(exc)[:40]}）", None
+
+
 @app.websocket("/ws/events")
 async def ws_events(ws: WebSocket) -> None:
     """Dedicated real-time event stream for Live2D and external observers."""
@@ -810,14 +915,11 @@ async def ws_call(ws: WebSocket) -> None:
         mode: str,
         prev_task: Optional[asyncio.Task[None]] = None,
     ) -> None:
-        nonlocal current_cancel, last_activity_at, silence_nudges
-        # Let call-start handshake finish registering on DSH before sending the first user turn,
-        # so "通话已经接通" is never overtaken or scrambled by an early ASR segment.
+        nonlocal current_cancel, last_activity_at, silence_nudges, speaking, hung_up
+        # If user speaks right after call connects before greeting finishes, yield immediately
+        # instead of blocking up to 6s on opening_done.
         if mode == "call" and not opening_done.is_set():
-            try:
-                await asyncio.wait_for(opening_done.wait(), timeout=6.0)
-            except asyncio.TimeoutError:
-                pass
+            opening_done.set()
         await cancel_current_reply(prev_task)
         current_cancel = threading.Event()
         cancel_ev = current_cancel
@@ -835,9 +937,121 @@ async def ws_call(ws: WebSocket) -> None:
         await send_json_safe({"type": "state", "state": "thinking", "ts": time.time()})
 
         t_brain = time.perf_counter()
-        reply_text, emotion = await ask_brain(user_text, mode=mode, speaker=call_peer)
-        brain_ms = (time.perf_counter() - t_brain) * 1000.0
-        await deliver_reply_with_controls(reply_text, emotion, asr_ms, brain_ms, cancel_ev)
+        loop = asyncio.get_running_loop()
+        clause_q: thread_queue.Queue[Optional[str]] = thread_queue.Queue()
+        pcm_q: asyncio.Queue[Optional[Any]] = asyncio.Queue()
+        stream_buf = ""
+        first_clause_sent = False
+        first_clause_ms: Optional[float] = None
+        any_clause_queued = False
+
+        def _enqueue_clause(raw_clause: str) -> None:
+            nonlocal first_clause_sent, first_clause_ms, any_clause_queued
+            spoken = _CTRL_TAG_RE.sub("", raw_clause).strip()
+            cleaned = re.sub(r"[\s\[\]【】()（）.。…]+", "", spoken)
+            if not cleaned or cleaned == "沉默":
+                return
+            if not first_clause_sent:
+                first_clause_sent = True
+                first_clause_ms = (time.perf_counter() - t_brain) * 1000.0
+            any_clause_queued = True
+            clause_q.put(spoken)
+
+        def _on_delta(piece: str) -> None:
+            nonlocal stream_buf
+            if cancel_ev.is_set():
+                return
+            stream_buf += piece
+            ready, stream_buf = _pop_ready_clauses(stream_buf, not first_clause_sent)
+            for c in ready:
+                _enqueue_clause(c)
+
+        def _stream_tts_worker() -> None:
+            try:
+                while not cancel_ev.is_set():
+                    item = clause_q.get()
+                    if item is None or cancel_ev.is_set():
+                        break
+                    for chunk in tts_engine.stream_synthesize(item, cancel_event=cancel_ev, emotion=None):
+                        if cancel_ev.is_set():
+                            break
+                        loop.call_soon_threadsafe(pcm_q.put_nowait, chunk)
+            finally:
+                loop.call_soon_threadsafe(pcm_q.put_nowait, None)
+
+        async def _pcm_sender() -> None:
+            nonlocal speaking, last_activity_at
+            first_audio_sent = False
+            try:
+                while True:
+                    chunk = await pcm_q.get()
+                    if chunk is None or cancel_ev.is_set():
+                        break
+                    if not first_audio_sent:
+                        first_audio_sent = True
+                        speaking = True
+                        await send_json_safe({"type": "state", "state": "speaking", "ts": time.time()})
+                        total_first_ms = (time.perf_counter() - t_brain) * 1000.0
+                        tts_first_ms = chunk.first_chunk_ms or 0.0
+                        print(
+                            f"[VoiceLatency] asr={asr_ms:.0f}ms firstClause={first_clause_ms or 0:.0f}ms "
+                            f"ttsFirst={tts_first_ms:.0f}ms totalFirstAudio={total_first_ms:.0f}ms",
+                            flush=True,
+                        )
+                        await send_json_safe({
+                            "type": "metrics",
+                            "asrMs": round(asr_ms, 1),
+                            "brainMs": round(first_clause_ms if first_clause_ms is not None else total_first_ms, 1),
+                            "ttsFirstChunkMs": round(tts_first_ms, 1),
+                            "ts": time.time(),
+                        })
+                    await send_json_safe({"type": "rms", "value": round(chunk.rms, 4), "ts": time.time()})
+                    await ws.send_bytes(chunk.pcm16)
+            finally:
+                speaking = False
+                last_activity_at = time.monotonic()
+                await send_json_safe({"type": "rms", "value": 0.0, "ts": time.time()})
+
+        tts_fut = loop.run_in_executor(None, _stream_tts_worker)
+        sender_task = asyncio.create_task(_pcm_sender())
+        reply_text = ""
+        emotion: Optional[dict[str, Any]] = None
+        try:
+            reply_text, emotion = await ask_brain_stream(user_text, mode=mode, speaker=call_peer, on_delta=_on_delta, cancel_ev=cancel_ev)
+            brain_ms = (time.perf_counter() - t_brain) * 1000.0
+            if not cancel_ev.is_set():
+                # Flush remaining tail text (or full reply if no delta was streamed)
+                if stream_buf.strip():
+                    _enqueue_clause(stream_buf.strip())
+                    stream_buf = ""
+                elif not any_clause_queued and reply_text:
+                    _enqueue_clause(reply_text)
+        finally:
+            clause_q.put(None)
+            await tts_fut
+            await sender_task
+
+        if cancel_ev.is_set():
+            return
+        wants_hangup = bool(re.search(r"[\[【]\s*挂断\s*[\]】]", reply_text))
+        spoken_full = _CTRL_TAG_RE.sub("", reply_text).strip()
+        if spoken_full:
+            transcript_log.append(f"索拉里斯：{spoken_full}")
+            await send_json_safe({
+                "type": "transcript",
+                "role": "assistant",
+                "text": spoken_full,
+                "brainMs": round(brain_ms, 1),
+                "ts": time.time(),
+            })
+        if emotion is not None:
+            await send_json_safe({"type": "emotion", "emotion": emotion, "ts": time.time()})
+        last_activity_at = time.monotonic()
+        await send_json_safe({"type": "state", "state": "listening", "ts": time.time()})
+        if wants_hangup and in_live_call and not cancel_ev.is_set():
+            hung_up = True
+            await send_json_safe({"type": "hangup", "by": "solaris", "ts": time.time()})
+            await leave_live_call(ended_by="solaris")
 
     await send_json_safe({
         "type": "ready",
@@ -892,6 +1106,16 @@ async def ws_call(ws: WebSocket) -> None:
                             continue
                         print(f"[ASR] len={seg_sec:.2f}s text={text!r} ({asr_ms:.1f}ms)", flush=True)
                         if text:
+                            # Do not cancel an in-flight thinking reply on short check-ins like "听到吗?" / "Hello"
+                            if (
+                                not speaking
+                                and reply_task is not None
+                                and not reply_task.done()
+                                and opening_done.is_set()
+                                and _is_thinking_check_in(text)
+                            ):
+                                print(f"[ASR] kept in-flight reply (ignored thinking check-in: {text!r})", flush=True)
+                                continue
                             prev = reply_task
                             reply_task = asyncio.create_task(handle_utterance(text, asr_ms, "call", prev))
             elif msg.get("text") is not None:

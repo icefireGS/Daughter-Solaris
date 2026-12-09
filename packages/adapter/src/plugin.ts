@@ -548,6 +548,8 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     promptPrefix: string;
     armed: boolean;
     chunks: string[];
+    streamedText: string;
+    onDelta?: (delta: string) => void;
     resolve: (reply: string) => void;
     timer: ReturnType<typeof setTimeout>;
   }
@@ -597,6 +599,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           ) {
             pendingVoiceTurn.armed = true;
             pendingVoiceTurn.chunks = [];
+            pendingVoiceTurn.streamedText = "";
           }
         }
         return;
@@ -626,11 +629,31 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         noteActivityResult(data);
         return;
       }
+      if (record.type === "assistant/chunk") {
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
+          const chunk = data["chunk"] as { type?: unknown; text?: unknown; delta?: unknown } | undefined;
+          const ctype = String(chunk?.type ?? "");
+          if (ctype === "text-delta" || ctype === "text_delta" || ctype === "content-delta") {
+            const piece = String(chunk?.text ?? chunk?.delta ?? "");
+            if (piece !== "") {
+              pendingVoiceTurn.streamedText += piece;
+              pendingVoiceTurn.onDelta?.(piece);
+            }
+          }
+        }
+        return;
+      }
       if (record.type === "assistant/message") {
         noteActivityText(data);
         if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
           const text = extractAssistantText(data).trim();
-          if (text !== "") pendingVoiceTurn.chunks.push(text);
+          if (text !== "") {
+            pendingVoiceTurn.chunks.push(text);
+            if (pendingVoiceTurn.streamedText.trim() === "") {
+              pendingVoiceTurn.onDelta?.(text);
+            }
+            pendingVoiceTurn.streamedText = "";
+          }
         }
       }
     });
@@ -10383,7 +10406,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
               }
             }, 25_000);
             timer.unref?.();
-            pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], resolve, timer };
+            pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], streamedText: "", resolve, timer };
           });
           const startMsg = {
             id: promptId,
@@ -10607,7 +10630,12 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         });
         return { ok: true, enabled: want, loaded, live };
       },
-      voiceTurn: async (text: string, rawSpeaker = "对方", mode: "call" | "message" = "message") => {
+      voiceTurn: async (
+        text: string,
+        rawSpeaker = "对方",
+        mode: "call" | "message" = "message",
+        onDelta?: (delta: string) => void,
+      ) => {
         const speaker =
           rawSpeaker === "700003" || rawSpeaker === "示例联系人A" || rawSpeaker === "爸"
             ? "爸"
@@ -10664,7 +10692,16 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
             }
           }, 35_000);
           timer.unref?.();
-          pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], resolve, timer };
+          pendingVoiceTurn = {
+            promptId,
+            promptPrefix,
+            armed: false,
+            chunks: [],
+            streamedText: "",
+            ...(onDelta === undefined ? {} : { onDelta }),
+            resolve,
+            timer,
+          };
         });
         const msg = {
           id: promptId,
