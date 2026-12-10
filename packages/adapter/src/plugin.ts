@@ -212,6 +212,8 @@ import {
   buildMemoryCatalog,
   formatMemoryAuditNotice,
   runMemoryAudit,
+  extractUserUtterance,
+  flashMemories,
 } from "./memory-tools.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
@@ -12024,7 +12026,7 @@ ${hostLine}`;
 
     const decision = await next();
 
-    // P1-1: 实时情绪/身体刻度只在新一轮第 1 步追加到消息末尾，不修改 System Prompt 前缀（保护 Prompt Cache）
+    // P1-1: 实时情绪/身体刻度 + 高阈值被动记忆闪回只在新一轮第 1 步追加到消息末尾，不修改 System Prompt 前缀（保护 Prompt Cache）
     if (
       isHerPreStep &&
       (payload.step === undefined || payload.step === 1) &&
@@ -12032,7 +12034,38 @@ ${hostLine}`;
       decision !== null &&
       Array.isArray((decision as { messages?: unknown[] }).messages)
     ) {
-      const dynamicState = buildDynamicStatePrompt();
+      let dynamicState = buildDynamicStatePrompt();
+      try {
+        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+        const extracted = extractUserUtterance(lastUserText(preMessages));
+        if (extracted !== null) {
+          const flashed = await flashMemories(homeDir, extracted.utterance, {
+            allowSemantic: !extracted.isVoiceCall,
+            limit: 2,
+          });
+          if (flashed.length > 0) {
+            const flashLines = flashed.map((h) => {
+              const label = h.title ? h.title : h.time;
+              return `- [${h.ref}] ${label}：${h.excerpt}`;
+            });
+            const block =
+              "【顺带浮出来的旧事（仅供参考，要看全文可调 read_memory(ref)）】\n" +
+              flashLines.join("\n");
+            dynamicState = dynamicState === "" ? block : dynamicState + "\n" + block;
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "memory-flash",
+              query: extracted.utterance.slice(0, 40),
+              count: flashed.length,
+              refs: flashed.map((h) => h.ref),
+              scores: flashed.map((h) => Number(h.score.toFixed(2))),
+              voice: extracted.isVoiceCall,
+            });
+          }
+        }
+      } catch {
+        // 被动闪回失败不影响主流程
+      }
       if (dynamicState !== "") {
         const msgs = (decision as { messages: unknown[] }).messages;
         const alreadyInjected = msgs.some(

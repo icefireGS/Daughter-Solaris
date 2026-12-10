@@ -13,6 +13,9 @@
 
 import { readFile, readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { embed, searchPoints, type EmbeddingConfig, type QdrantConfig } from "@daughter/senses";
+import { listMemoryDocuments } from "@daughter/home";
+import { nodeFileSystem } from "@daughter/state";
 import { readArtClassState } from "./art-class.js";
 
 export type MemoryKind = "events" | "diary" | "weekly" | "notes" | "art-class";
@@ -424,6 +427,173 @@ export async function findMemories(
   });
 
   return hits.slice(0, limit);
+}
+
+const FLASH_SKIP_UTTERANCES = new Set([
+  "嗯", "嗯嗯", "好", "好的", "好呀", "行", "可以", "早", "早安", "早上好", "晚安", "午安",
+  "在吗", "在不在", "哈喽", "你好", "你好呀", "hello", "hi", "ok", "okay", "谢谢", "没事",
+  "知道了", "收到", "哈哈", "哈哈哈", "拜拜", "再见", "喂", "喂喂",
+]);
+
+/** 从 pre-step 的最新 user 文本中提取对方真实说的话；系统通知/短寒暄返回 null。 */
+export function extractUserUtterance(preText: string): { utterance: string; isVoiceCall: boolean } | null {
+  const raw = preText.trim();
+  if (raw === "") return null;
+
+  let text = "";
+  let isVoiceCall = false;
+
+  const voiceMatch = raw.match(/^（实时语音通话中，[^：]+说：([\s\S]+?)）/);
+  const voiceMsgMatch = raw.match(/^（语音消息里，[^：]+说：([\s\S]+?)）/);
+  const qqMatch = raw.match(/^（QQ 上[^：]+说：([\s\S]+?)(?:）\n|）$)/);
+  const wxMatch = raw.match(/^（微信上[^：]+说：([\s\S]+?)(?:）\n|）$)/);
+  if (voiceMatch?.[1]) {
+    text = voiceMatch[1];
+    isVoiceCall = true;
+  } else if (voiceMsgMatch?.[1]) {
+    text = voiceMsgMatch[1];
+  } else if (qqMatch?.[1]) {
+    text = qqMatch[1];
+  } else if (wxMatch?.[1]) {
+    text = wxMatch[1];
+  } else if (raw.startsWith("（") || raw.startsWith("[")) {
+    // 纯系统提醒（自定义事件/小憩/心跳/醒来/看屏幕等）不做被动联想
+    return null;
+  } else {
+    text = raw;
+  }
+
+  const clean = text
+    .replace(/\n（(?:要回话|直接输出|不想回|现在|回复)[\s\S]*$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const norm = clean.replace(/[\s，。！？、,.!?;；：:（）()【】\[\]…~·\-]+/g, "").toLowerCase();
+  if (norm.length < 4 || FLASH_SKIP_UTTERANCES.has(norm)) return null;
+  return { utterance: clean.slice(0, 160), isVoiceCall };
+}
+
+/**
+ * 被动联想闪回（高阈值、宁缺毋滥）：
+ *   1. 本地词法高分命中（score >= 5，耗时 <10ms）；
+ *   2. 文字消息 ≥8 字且本地 0 命中时，走 600ms 超时的 Qdrant 高相似度兜底（cosine >= 0.62）。
+ */
+export async function flashMemories(
+  homeDir: string,
+  query: string,
+  options: { allowSemantic?: boolean; limit?: number; minLexicalScore?: number; minSemanticScore?: number } = {},
+): Promise<MemoryHit[]> {
+  const clean = query.trim();
+  if (clean === "") return [];
+  const limit = Math.max(1, Math.min(3, options.limit ?? 2));
+  const minLexical = options.minLexicalScore ?? 5;
+  const minSemantic = options.minSemanticScore ?? 0.62;
+
+  const lexical = await findMemories(homeDir, { query: clean, limit: 4 }).catch(() => [] as MemoryHit[]);
+  const strongLexical = lexical
+    .filter((h) => h.score >= minLexical)
+    .slice(0, limit)
+    .map((h) => ({ ...h, excerpt: clip(h.excerpt, 90) }));
+  if (strongLexical.length > 0) return strongLexical;
+
+  if (options.allowSemantic === false || clean.length < 8) return [];
+
+  let embedding: EmbeddingConfig | undefined;
+  let qdrant: QdrantConfig | undefined;
+  try {
+    const raw = JSON.parse(
+      (await readFile(join(homeDir, "standalone.json"), "utf8")).replace(/^\uFEFF/, ""),
+    ) as { embedding?: EmbeddingConfig; qdrant?: QdrantConfig };
+    embedding = raw.embedding;
+    qdrant = raw.qdrant;
+  } catch {
+    return [];
+  }
+  if (embedding === undefined || qdrant === undefined) return [];
+
+  const semanticTask = async (): Promise<MemoryHit[]> => {
+    const vecs = await embed([clean], embedding!).catch(() => [] as number[][]);
+    const qv = vecs[0] ?? [];
+    if (qv.length === 0) return [];
+    const points = await searchPoints(qdrant!, qv, 6).catch(() => []);
+    const strongPoints = points.filter((p) => p.score >= minSemantic);
+    if (strongPoints.length === 0) return [];
+
+    const wantIds = new Set(strongPoints.map((p) => p.id));
+    const [rows, isVisible, docs] = await Promise.all([
+      loadEventRows(homeDir),
+      loadShadowFilter(homeDir),
+      listMemoryDocuments(nodeFileSystem, homeDir).catch(() => []),
+    ]);
+
+    const byEventId = new Map<string, EventRow>();
+    // Map raw event id -> EventRow by reading ids only for matched lines
+    let rawEvents = "";
+    try {
+      rawEvents = await readFile(join(homeDir, "memory", "events.ndjson"), "utf8");
+    } catch {
+      rawEvents = "";
+    }
+    if (rawEvents !== "") {
+      const rowByLine = new Map(rows.map((r) => [r.lineNo, r]));
+      const lines = rawEvents.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (!line || !line.includes('"id"')) continue;
+        const row = rowByLine.get(i);
+        if (!row || !isVisible(row)) continue;
+        try {
+          const id = (JSON.parse(line) as { id?: string }).id;
+          if (id && wantIds.has(id)) byEventId.set(id, row);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const byDocId = new Map(docs.map((d) => [d.id, d]));
+
+    const out: MemoryHit[] = [];
+    for (const pt of strongPoints) {
+      if (out.length >= limit) break;
+      const evRow = byEventId.get(pt.id);
+      if (evRow !== undefined) {
+        out.push({
+          ref: `ev:${evRow.lineNo}`,
+          kind: "events",
+          date: evRow.day,
+          time: stampShanghai(evRow.ts),
+          excerpt: clip(evRow.text, 90),
+          score: pt.score,
+        });
+        continue;
+      }
+      const doc = byDocId.get(pt.id);
+      if (doc !== undefined) {
+        const ref = doc.docPath.startsWith("memory/diary/")
+          ? `diary:${basename(doc.docPath, ".md")}`
+          : doc.docPath.startsWith("memory/weekly/")
+            ? `weekly:${basename(doc.docPath)}`
+            : doc.docPath.startsWith("room/notes/")
+              ? `note:room:${basename(doc.docPath)}`
+              : `note:memory:${basename(doc.docPath)}`;
+        out.push({
+          ref,
+          kind: doc.docPath.includes("diary") ? "diary" : doc.docPath.includes("weekly") ? "weekly" : "notes",
+          date: "",
+          time: basename(doc.docPath, ".md"),
+          title: basename(doc.docPath, ".md"),
+          excerpt: clip(doc.text, 90),
+          score: pt.score,
+        });
+      }
+    }
+    return out;
+  };
+
+  const timeout = new Promise<MemoryHit[]>((resolve) => {
+    const t = setTimeout(() => resolve([]), 600);
+    t.unref?.();
+  });
+  return Promise.race([semanticTask().catch(() => [] as MemoryHit[]), timeout]);
 }
 
 /** 按 ref 展开原文（第二段：只读需要展开的那一条）。 */

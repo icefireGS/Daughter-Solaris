@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildMemoryCatalog,
+  extractUserUtterance,
   findMemories,
+  flashMemories,
   formatMemoryAuditNotice,
   readMemoryRef,
   runMemoryAudit,
@@ -96,6 +98,28 @@ describe("统一两段式记忆检索（findMemories + readMemoryRef）", () => 
     const hits = await findMemories(home, { query: "福袋的生日" });
     expect(hits.length).toBeGreaterThanOrEqual(1);
     expect(hits.some((h) => h.excerpt.includes("2025-07-10"))).toBe(true);
+  });
+
+  it("被动记忆闪回：提取真实说话内容、过滤系统提示与寒暄，高阈值命中旧事", async () => {
+    const home = await setupHome();
+    expect(extractUserUtterance("（自定义事件到点 · 托儿所早操）")).toBeNull();
+    expect(extractUserUtterance("（QQ 上爸说：晚安）")).toBeNull();
+    expect(extractUserUtterance("（QQ 上爸说：小橘猫的胡须画好了吗）\n（要回话请调 qq_reply）")).toEqual({
+      utterance: "小橘猫的胡须画好了吗",
+      isVoiceCall: false,
+    });
+    expect(extractUserUtterance("（实时语音通话中，爸说：上次画的小橘猫呢）")).toEqual({
+      utterance: "上次画的小橘猫呢",
+      isVoiceCall: true,
+    });
+
+    const flashed = await flashMemories(home, "小橘猫的胡须画好了吗", { allowSemantic: false });
+    expect(flashed.length).toBeGreaterThanOrEqual(1);
+    expect(flashed.length).toBeLessThanOrEqual(2);
+    expect(flashed[0]!.excerpt).toContain("小橘猫");
+
+    const quiet = await flashMemories(home, "今天天气真不错呀", { allowSemantic: false });
+    expect(quiet).toEqual([]);
   });
 });
 
