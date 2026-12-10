@@ -543,6 +543,84 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     launchVoiceSidecar();
     appendLog(homeDir, "host.ndjson", { ts: new Date(nowMs).toISOString(), event: "voice-service-auto-restore" });
   };
+
+  /** 可选获取 DSH commands 服务（用于空闲时按阈值提前 /compact，防止 40 万+ token 稀释人设风格）。 */
+  let hostCommands: { execute?: (...args: unknown[]) => Promise<unknown> } | null = null;
+  try {
+    const rawCtx = ctx as unknown as {
+      inject?: (deps: string[], cb: (scoped: { commands?: { execute?: (...args: unknown[]) => Promise<unknown> } }) => void) => void;
+      get?: (k: string) => unknown;
+      commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
+    };
+    const direct = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : undefined) ?? rawCtx.commands;
+    if (direct && typeof (direct as { execute?: unknown }).execute === "function") {
+      hostCommands = direct as { execute?: (...args: unknown[]) => Promise<unknown> };
+    } else if (typeof rawCtx.inject === "function") {
+      rawCtx.inject(["commands"], (scoped) => {
+        if (scoped?.commands && typeof scoped.commands.execute === "function") {
+          hostCommands = scoped.commands;
+        }
+      });
+    }
+  } catch {
+    // 宿主不暴露 commands 服务时安静跳过
+  }
+
+  const AUTO_COMPACT_TOKEN_THRESHOLD = 180_000;
+  const AUTO_COMPACT_COOLDOWN_MS = 12 * 3_600_000;
+  let lastAutoCompactAttemptAt = 0;
+  /** 仅当上下文滚到 >= 180k tokens、当前完全空闲、且距上次压缩 >= 12 小时时，先刷完向量索引再安全触发 /compact。 */
+  const maybeAutoCompact = async (): Promise<void> => {
+    if (hostCommands === null || typeof hostCommands.execute !== "function") return;
+    const nowMs = Date.now();
+    if (nowMs - lastAutoCompactAttemptAt < AUTO_COMPACT_COOLDOWN_MS) return;
+    if (herTurnActive || voiceCallActive) return;
+    if (lastTalkAt > 0 && nowMs - lastTalkAt < 15 * 60_000) return;
+    if (await isCustomEventRunning().catch(() => false)) return;
+    const artState = readArtClassState(homeDir);
+    if (artState.active !== null) return;
+    try {
+      const compactedIso = (await readFile(joinPath(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+      const compactedMs = Date.parse(compactedIso);
+      if (Number.isFinite(compactedMs) && nowMs - compactedMs < AUTO_COMPACT_COOLDOWN_MS) return;
+    } catch {
+      // 还没压缩过
+    }
+    let estContextTokens = 0;
+    try {
+      const raw = JSON.parse(await readFile(joinPath(homeDir, "memory", "allowance-turns.json"), "utf8")) as {
+        turns?: Array<{ tokens?: number }>;
+      };
+      const recent = (raw.turns ?? [])
+        .slice(-5)
+        .map((t) => Number(t.tokens ?? 0))
+        .filter((v) => Number.isFinite(v) && v > 0);
+      if (recent.length > 0) estContextTokens = Math.min(...recent);
+    } catch {
+      return;
+    }
+    if (estContextTokens < AUTO_COMPACT_TOKEN_THRESHOLD) return;
+    const owner = herAgent();
+    if (owner === undefined) return;
+    lastAutoCompactAttemptAt = nowMs;
+    // 压缩前先确保全部账本与日记/笔记已入库，防止记忆断层
+    await indexNow().catch(() => undefined);
+    const signal = new AbortController().signal;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date(nowMs).toISOString(),
+      event: "auto-compact-triggered",
+      estContextTokens,
+      threshold: AUTO_COMPACT_TOKEN_THRESHOLD,
+    });
+    const exec = hostCommands.execute;
+    await (exec.length === 3 ? exec(owner, "/compact", signal) : exec(owner, "/compact", [], signal)).catch((err) => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "auto-compact-error",
+        error: String(err instanceof Error ? err.message : err).slice(0, 160),
+      });
+    });
+  };
   interface PendingVoiceTurn {
     promptId: string;
     promptPrefix: string;
@@ -3957,7 +4035,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           } catch {
             runs = [];
           }
-          const next = [...runs, [Number(range.start), Number(range.end)] as [number, number]].slice(-200);
+          const nextRange: [number, number] = [Number(range.start), Number(range.end)];
+          const deduped = runs.filter((r) => !(r[0] === nextRange[0] && r[1] === nextRange[1]));
+          const next = [...deduped, nextRange].slice(-200);
           await writeFile(shadowFile, JSON.stringify(next), "utf8").catch(() => undefined);
           appendLog(homeDir, "host.ndjson", {
             ts: new Date().toISOString(),
@@ -9539,6 +9619,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           "（0~1）/ 崩溃 " + n(collapse) + "（0~1）" + labelText + "。",
         "身体：体力 " + n(body.stamina) + "（0~1）/ 饱腹 " + n(body.fullness) + "（0~1）/ 疲劳 " + n(body.fatigue) + "（0~1）。",
         "收图：群图" + (imagePrefs.group ? "开" : "关") + " / 私聊图" + (imagePrefs.private ? "开" : "关") + "。",
+        "【说话规矩】按 style.md：短句口语（通常 ≤15 字）、说具体的事；不加粗、不用破折号「——」、不写总结或升华金句、不自说自话汇报流水账。",
       ];
       try {
         const allowance = JSON.parse(
@@ -9924,6 +10005,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           await dailySleepTick().catch(() => undefined);
           await checkQqHealth().catch(() => undefined);
           await ensureVoiceService().catch(() => undefined);
+          await maybeAutoCompact().catch(() => undefined);
           await emotionNudge().catch(() => undefined);
           await moodAlertNudge().catch(() => undefined);
           await positiveMoodNudge().catch(() => undefined);

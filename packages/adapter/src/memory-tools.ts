@@ -91,20 +91,64 @@ function stampShanghai(ts: string): string {
   return `${m}/${d} ${hh}:${mm}`;
 }
 
-function tokenize(query: string): string[] {
-  return query
-    .split(/[\s，。？、,.?!：:；;]+/)
-    .map((w) => w.trim().toLowerCase())
-    .filter((w) => w.length >= 1);
+const ZH_STOP_BIGRAMS = new Set([
+  "什么", "怎么", "这个", "那个", "一个", "一下", "一些", "自己", "我们", "你们", "他们", "她们",
+  "可以", "没有", "不是", "就是", "已经", "如果", "因为", "所以", "时候", "东西", "地方", "知道",
+  "记得", "以前", "之前", "后来", "现在", "今天", "昨天", "明天", "上次", "那次", "最近",
+]);
+
+interface QueryTokens {
+  words: string[];
+  bigrams: string[];
 }
 
-function lexicalScore(text: string, words: readonly string[]): number {
-  if (words.length === 0) return 1;
+function parseQueryTokens(query: string): QueryTokens {
+  const rawWords = query
+    .split(/[\s，。？、,.?!：:；;（）()【】\[\]「」『』“”"'·\-]+/)
+    .map((w) => w.trim().toLowerCase())
+    .filter((w) => w.length >= 1);
+  const words: string[] = [];
+  const bigramSet = new Set<string>();
+  for (const w of rawWords) {
+    words.push(w);
+    const cjkParts = w.split(/[的了呢吗吧啊呀哦嘛很都也就在是有和跟把被让给对从向到]+/).filter(Boolean);
+    for (const part of cjkParts) {
+      if (part.length >= 2 && part !== w && /[\u4e00-\u9fff]/.test(part)) {
+        words.push(part);
+      }
+      if (/^[\u4e00-\u9fff]{2,}$/.test(part)) {
+        for (let i = 0; i < part.length - 1; i += 1) {
+          const bg = part.slice(i, i + 2);
+          if (!ZH_STOP_BIGRAMS.has(bg)) bigramSet.add(bg);
+        }
+      }
+    }
+  }
+  return { words: [...new Set(words)], bigrams: [...bigramSet] };
+}
+
+function lexicalScore(text: string, tokens: QueryTokens): number {
+  if (tokens.words.length === 0 && tokens.bigrams.length === 0) return 1;
   const lower = text.toLowerCase();
   let score = 0;
-  for (const w of words) {
-    if (lower.includes(w)) score += 3;
+  let wordHits = 0;
+  for (const w of tokens.words) {
+    if (lower.includes(w)) {
+      score += w.length >= 3 ? 5 : 3;
+      wordHits += 1;
+    }
   }
+  let bigramHits = 0;
+  for (const bg of tokens.bigrams) {
+    if (lower.includes(bg)) {
+      bigramHits += 1;
+    }
+  }
+  if (wordHits === 0) {
+    const minNeeded = tokens.bigrams.length <= 1 ? 1 : 2;
+    if (bigramHits < minNeeded) return 0;
+  }
+  score += bigramHits * 1.5;
   return score;
 }
 
@@ -182,6 +226,11 @@ async function loadShadowFilter(homeDir: string): Promise<(row: EventRow) => boo
   } catch {
     shadowedRuns = [];
   }
+  let maxShadowedSeq = 0;
+  for (const run of shadowedRuns) {
+    const end = Number(run?.[1] ?? 0);
+    if (Number.isFinite(end) && end > maxShadowedSeq) maxShadowedSeq = end;
+  }
   let compactedAt = "";
   try {
     compactedAt = (await readFile(join(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
@@ -190,8 +239,8 @@ async function loadShadowFilter(homeDir: string): Promise<(row: EventRow) => boo
   }
   return (row: EventRow): boolean => {
     if (row.source !== "dsh") return true;
-    if (typeof row.seq === "number") {
-      return shadowedRuns.some((run) => row.seq! >= run[0] && row.seq! <= run[1]);
+    if (typeof row.seq === "number" && maxShadowedSeq > 0) {
+      return row.seq <= maxShadowedSeq;
     }
     return compactedAt !== "" && row.ts <= compactedAt;
   };
@@ -220,7 +269,8 @@ export async function findMemories(
   input: FindMemoriesInput,
 ): Promise<MemoryHit[]> {
   const query = (input.query ?? "").trim();
-  const words = tokenize(query);
+  const tokens = parseQueryTokens(query);
+  const highlightWords = [...tokens.words, ...tokens.bigrams];
   const kinds = new Set<MemoryKind>(
     input.kinds !== undefined && input.kinds.length > 0 ? input.kinds : ALL_MEMORY_KINDS,
   );
@@ -232,21 +282,40 @@ export async function findMemories(
 
   if (kinds.has("events")) {
     const [rows, isVisible] = await Promise.all([loadEventRows(homeDir), loadShadowFilter(homeDir)]);
-    // 若用户显式指定了日期范围，允许翻看该日期全部账本行；否则沿用压缩点过滤
+    // 若用户显式指定了日期范围，允许翻看该日期全部账本行；否则优先检索已压缩区（零命中时再兜底检索 5 分钟前的未压缩记录）
     const useVisible = from === undefined && to === undefined;
+    const beforeEventHits = hits.length;
     for (const row of rows) {
       if (useVisible && !isVisible(row)) continue;
       if (!inDateRange(row.day, from, to)) continue;
-      const score = lexicalScore(row.text, words);
+      const score = lexicalScore(row.text, tokens);
       if (score <= 0) continue;
       hits.push({
         ref: `ev:${row.lineNo}`,
         kind: "events",
         date: row.day,
         time: stampShanghai(row.ts),
-        excerpt: makeExcerptAround(row.text, words, 200),
+        excerpt: makeExcerptAround(row.text, highlightWords, 200),
         score,
       });
+    }
+    if (useVisible && query !== "" && hits.length === beforeEventHits) {
+      const cutoffMs = Date.now() - 5 * 60_000;
+      for (const row of rows) {
+        if (isVisible(row)) continue;
+        const rowMs = Date.parse(row.ts);
+        if (Number.isFinite(rowMs) && rowMs > cutoffMs) continue;
+        const score = lexicalScore(row.text, tokens);
+        if (score <= 0) continue;
+        hits.push({
+          ref: `ev:${row.lineNo}`,
+          kind: "events",
+          date: row.day,
+          time: stampShanghai(row.ts),
+          excerpt: makeExcerptAround(row.text, highlightWords, 200),
+          score,
+        });
+      }
     }
   }
 
@@ -259,7 +328,7 @@ export async function findMemories(
       if (!inDateRange(day, from, to)) continue;
       const text = await readFile(join(dir, name), "utf8").catch(() => "");
       if (text.trim() === "") continue;
-      const score = lexicalScore(text, words);
+      const score = lexicalScore(text, tokens);
       if (score <= 0) continue;
       hits.push({
         ref: `diary:${day}`,
@@ -267,8 +336,8 @@ export async function findMemories(
         date: day,
         time: day,
         title: `日记 ${day}`,
-        excerpt: makeExcerptAround(text, words, 200),
-        score: score + (words.length > 0 ? 1 : 0),
+        excerpt: makeExcerptAround(text, highlightWords, 200),
+        score: score + (highlightWords.length > 0 ? 1 : 0),
       });
     }
   }
@@ -284,7 +353,7 @@ export async function findMemories(
       if (!inDateRange(day, from, to)) continue;
       const text = await readFile(full, "utf8").catch(() => "");
       if (text.trim() === "") continue;
-      const score = lexicalScore(text, words);
+      const score = lexicalScore(text, tokens);
       if (score <= 0) continue;
       hits.push({
         ref: `weekly:${name}`,
@@ -292,8 +361,8 @@ export async function findMemories(
         date: day,
         time: name.replace(/\.md$/, ""),
         title: `周记 ${name.replace(/\.md$/, "")}`,
-        excerpt: makeExcerptAround(text, words, 200),
-        score: score + (words.length > 0 ? 1 : 0),
+        excerpt: makeExcerptAround(text, highlightWords, 200),
+        score: score + (highlightWords.length > 0 ? 1 : 0),
       });
     }
   }
@@ -313,7 +382,7 @@ export async function findMemories(
         if (!inDateRange(day, from, to)) continue;
         const text = await readFile(full, "utf8").catch(() => "");
         if (text.trim() === "") continue;
-        const score = lexicalScore(`${name}\n${text}`, words);
+        const score = lexicalScore(`${name}\n${text}`, tokens);
         if (score <= 0) continue;
         hits.push({
           ref: `note:${scope}:${name}`,
@@ -321,8 +390,8 @@ export async function findMemories(
           date: day,
           time: day,
           title: `笔记 ${name}`,
-          excerpt: makeExcerptAround(text, words, 200),
-          score: score + (words.length > 0 ? 2 : 0),
+          excerpt: makeExcerptAround(text, highlightWords, 200),
+          score: score + (highlightWords.length > 0 ? 2 : 0),
         });
       }
     }
@@ -335,7 +404,7 @@ export async function findMemories(
       const day = lesson.lessonId.slice(0, 10);
       if (!inDateRange(day, from, to)) continue;
       const summary = `绘画私教课 ${lesson.lessonId} 主题：${lesson.topic || "无"}（老师回话 ${lesson.turns} 轮，目录：${lesson.dir}）`;
-      const score = lexicalScore(summary, words);
+      const score = lexicalScore(summary, tokens);
       if (score <= 0) continue;
       hits.push({
         ref: `art:${lesson.lessonId}`,

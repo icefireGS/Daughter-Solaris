@@ -35,6 +35,7 @@ import {
   readHabits,
   readPrinciples,
   hybridRecall,
+  listMemoryDocuments,
   resolveByName,
   addRelation,
   addAlias,
@@ -219,11 +220,19 @@ async function semanticRecall(
   }
   if (embedding === undefined) return [];
 
-  const candidates = letters.map((letter) => ({
-    id: letter.id,
-    when: letter.ts,
-    text: letter.text,
-  }));
+  const docs = await listMemoryDocuments(nodeFileSystem, homeDir).catch(() => []);
+  const candidates = [
+    ...letters.map((letter) => ({
+      id: letter.id,
+      when: letter.ts,
+      text: letter.text,
+    })),
+    ...docs.map((doc) => ({
+      id: doc.id,
+      when: doc.docPath,
+      text: `[${doc.docPath}] ${doc.text}`,
+    })),
+  ];
 
   return hybridRecall(query, candidates, 8, {
     embedding: embedding as never,
@@ -604,13 +613,24 @@ export async function registerHerTools(
         });
 
         const semanticLines: string[] = [];
-        const includeEvents = validKinds.length === 0 || validKinds.includes("events");
-        if (query !== "" && includeEvents && from === undefined && to === undefined && hits.length < limit) {
+        const includeSemantic =
+          validKinds.length === 0 ||
+          validKinds.includes("events") ||
+          validKinds.includes("diary") ||
+          validKinds.includes("weekly") ||
+          validKinds.includes("notes");
+        let keptHits = hits;
+        if (query !== "" && includeSemantic && from === undefined && to === undefined) {
           let shadowedRuns: Array<[number, number]> = [];
           try {
             shadowedRuns = JSON.parse(await readFile(join(homeDir, "memory", ".dsh-shadowed.json"), "utf8")) as Array<[number, number]>;
           } catch {
             shadowedRuns = [];
+          }
+          let maxShadowedSeq = 0;
+          for (const run of shadowedRuns) {
+            const end = Number(run?.[1] ?? 0);
+            if (Number.isFinite(end) && end > maxShadowedSeq) maxShadowedSeq = end;
           }
           let compactedAt = "";
           try {
@@ -620,23 +640,27 @@ export async function registerHerTools(
           }
           const visible = (letter: Letter): boolean => {
             if (letter.source !== "dsh") return true;
-            if (typeof letter.seq === "number") {
-              return shadowedRuns.some((run) => letter.seq! >= run[0] && letter.seq! <= run[1]);
+            if (typeof letter.seq === "number" && maxShadowedSeq > 0) {
+              return letter.seq <= maxShadowedSeq;
             }
             return compactedAt !== "" && letter.ts <= compactedAt;
           };
           const letters = (await readLedger(homeDir)).filter(visible);
           const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
-          const existingTexts = new Set(hits.map((h) => h.excerpt.slice(0, 30)));
+          // Reserve up to 3 slots for semantic hits so Qdrant vector recall always blends with lexical recall
+          const maxSemantic = Math.min(3, Math.max(1, limit - 2));
+          const maxLexical = semantic.length > 0 ? Math.max(limit - maxSemantic, 1) : limit;
+          keptHits = hits.slice(0, maxLexical);
+          const existingTexts = new Set(keptHits.map((h) => h.excerpt.slice(0, 30)));
           for (const s of semantic) {
-            if (semanticLines.length + hits.length >= limit) break;
+            if (semanticLines.length + keptHits.length >= limit) break;
             if (existingTexts.has(s.text.slice(0, 30))) continue;
             semanticLines.push(`[语义] ${stamp(s.when)} ${s.text.slice(0, 200)}`);
           }
         }
 
-        if (hits.length > 0 || semanticLines.length > 0) {
-          const formatted = hits.map((h) => {
+        if (keptHits.length > 0 || semanticLines.length > 0) {
+          const formatted = keptHits.map((h) => {
             const label = h.title ? h.title : h.time;
             return `[${h.ref}] (${h.kind}) ${label}：${h.excerpt}`;
           });

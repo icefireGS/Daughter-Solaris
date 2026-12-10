@@ -76,6 +76,27 @@ describe("统一两段式记忆检索（findMemories + readMemoryRef）", () => 
     const hits = await findMemories(home, { query: "完全不存在的火星飞船" });
     expect(hits).toEqual([]);
   });
+
+  it("中文连写短语靠分词/二元组也能召回，且压缩区间缝隙不再形成记忆黑洞", async () => {
+    const home = await setupHome();
+    await writeFile(
+      join(home, "memory", ".dsh-shadowed.json"),
+      JSON.stringify([[10, 50], [100, 200]]),
+      "utf8",
+    );
+    await writeFile(
+      join(home, "memory", "events.ndjson"),
+      [
+        JSON.stringify({ ts: "2026-11-20T02:00:00Z", type: "turn", source: "dsh", seq: 75, data: { role: "assistant", text: "福袋 2025-07-10 生，今天正好一岁五个月" } }),
+        JSON.stringify({ ts: "2026-12-10T09:00:00Z", type: "turn", source: "dsh", seq: 250, data: { role: "assistant", text: "刚刚聊的一句别的" } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    // seq=75 落在 [10,50] 和 [100,200] 的缝隙里，修复后应能被召回；中文连写 "福袋的生日" 也能命中
+    const hits = await findMemories(home, { query: "福袋的生日" });
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    expect(hits.some((h) => h.excerpt.includes("2025-07-10"))).toBe(true);
+  });
 });
 
 describe("轻量记忆目录与睡前机械体检", () => {
