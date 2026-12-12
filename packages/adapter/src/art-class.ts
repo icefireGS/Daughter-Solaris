@@ -293,6 +293,58 @@ export function archiveActiveLesson(
 }
 
 /**
+ * 取消尚未成功进入对话（0 轮）的活跃课次：清空 active 且不归档到 history，不计入本周配额。
+ */
+export function cancelActiveLesson(
+  state: ArtClassState,
+): { state: ArtClassState; cancelled: ArtClassLesson | null } {
+  if (state.active === null) return { state, cancelled: null };
+  return {
+    state: {
+      ...state,
+      active: null,
+    },
+    cancelled: state.active,
+  };
+}
+
+/**
+ * 从 DSH 错误事件 / turn/end reason 中提取可读错误文案，避免嵌套对象被强转成 "[object Object]"。
+ */
+export function extractArtErrorMessage(value: unknown, fallback = ""): string {
+  const read = (v: unknown, depth: number): string => {
+    if (v === undefined || v === null || depth > 4) return "";
+    if (typeof v === "string") return v.trim();
+    if (v instanceof Error) return v.message.trim() || v.name.trim();
+    if (typeof v !== "object") return String(v).trim();
+    const obj = v as Record<string, unknown>;
+    const msg = typeof obj["message"] === "string" ? obj["message"].trim() : "";
+    const code = typeof obj["code"] === "string" ? obj["code"].trim() : "";
+    if (msg !== "") {
+      return code !== "" && !msg.includes(code) ? `${msg} (${code})` : msg;
+    }
+    if (obj["error"] !== undefined) {
+      const nested = read(obj["error"], depth + 1);
+      if (nested !== "") return nested;
+    }
+    if (obj["cause"] !== undefined) {
+      const nested = read(obj["cause"], depth + 1);
+      if (nested !== "") return nested;
+    }
+    if (code !== "") return code;
+    const kind = typeof obj["kind"] === "string" ? obj["kind"].trim() : "";
+    if (kind !== "") return kind;
+    try {
+      const json = JSON.stringify(obj);
+      return json && json !== "{}" ? json : "";
+    } catch {
+      return "";
+    }
+  };
+  return read(value, 0) || fallback;
+}
+
+/**
  * 生成注入给绘画老师会话的系统提示词。
  * 仅在老师会话装配时返回；其他会话不调用。
  */

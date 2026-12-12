@@ -10,10 +10,12 @@ import {
   archiveActiveLesson,
   buildArtTeacherPrompt,
   canStartLesson,
+  cancelActiveLesson,
   countLessonsInWeek,
   createLessonRecord,
   elapsedMinutes,
   emptyArtClassState,
+  extractArtErrorMessage,
   formatArtClassStatus,
   formatStudentToTeacher,
   formatTeacherToStudent,
@@ -170,5 +172,38 @@ describe("绘画私教课状态机与配额", () => {
     expect(pendingTurn?.message).toBe("我改好了背景");
     expect(elapsedMinutes(resumed!, new Date(tLater.getTime() + 5 * 60_000))).toBe(15);
     expect(countLessonsInWeek(resumedState, lesson.weekKey)).toBe(1);
+  });
+
+  it("0 轮失败课取消时不写入 history、不占用本周配额", () => {
+    const t0 = new Date("2026-12-12T19:00:00+08:00");
+    let state = emptyArtClassState();
+    const l1 = createLessonRecord("D:/fake-home", state, "侧脸头发", t0);
+    state = { ...state, active: l1 };
+    state = pauseActiveLesson(
+      state,
+      "Request timed out. (TIMEOUT)",
+      { kind: "start", message: "", images: [], wrappingUp: false },
+      new Date(t0.getTime() + 60_000),
+    );
+    expect(countLessonsInWeek(state, l1.weekKey)).toBe(1);
+
+    const { state: next, cancelled } = cancelActiveLesson(state);
+    expect(cancelled?.lessonId).toBe(l1.lessonId);
+    expect(next.active).toBeNull();
+    expect(next.history).toHaveLength(0);
+    expect(countLessonsInWeek(next, l1.weekKey)).toBe(0);
+    expect(canStartLesson(next, t0).ok).toBe(true);
+  });
+
+  it("嵌套错误对象解析出可读文案，不再出现 [object Object]", () => {
+    expect(
+      extractArtErrorMessage({
+        kind: "error",
+        error: { message: "Request timed out.", code: "TIMEOUT" },
+      }),
+    ).toBe("Request timed out. (TIMEOUT)");
+    expect(extractArtErrorMessage({ kind: "error", message: "502 Bad Gateway" })).toBe("502 Bad Gateway");
+    expect(extractArtErrorMessage(new Error("ECONNRESET"))).toBe("ECONNRESET");
+    expect(extractArtErrorMessage({}, "未知错误")).toBe("未知错误");
   });
 });

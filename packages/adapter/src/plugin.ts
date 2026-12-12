@@ -192,8 +192,10 @@ import {
   archiveActiveLesson,
   buildArtTeacherPrompt,
   canStartLesson,
+  cancelActiveLesson,
   createLessonRecord,
   elapsedMinutes,
+  extractArtErrorMessage,
   formatArtClassStatus,
   formatStudentToTeacher,
   formatTeacherToStudent,
@@ -2625,32 +2627,63 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       } | undefined;
     }).get?.("sessionController");
 
-    // 1. 已有持久化老师会话：先找内存，再尝试 resume
+    // 1. 已有持久化老师会话：先找内存，再尝试用裸 UUID / 带前缀 ID 恢复；绝不自动新建分身覆盖老会话
     if (artClassState.teacherSessionId !== undefined) {
-      const live = findAgentBySessionId(artClassState.teacherSessionId);
+      const savedTeacherId = artClassState.teacherSessionId;
+      const live = findAgentBySessionId(savedTeacherId);
       if (live !== undefined) {
         ensureTeacherModel(live);
-        await ensureTeacherTitle(live, artClassState.teacherSessionId);
+        await ensureTeacherTitle(live, savedTeacherId);
         return live;
       }
+      const bare = bareId(savedTeacherId);
+      const candidates = Array.from(
+        new Set([bare, savedTeacherId, `session-${bare}`].filter((id) => id !== "")),
+      );
+      let lastError: unknown;
       if (typeof controller?.resume === "function") {
-        try {
-          await controller.resume(artClassState.teacherSessionId);
-          const resumed = findAgentBySessionId(artClassState.teacherSessionId);
-          if (resumed !== undefined) {
-            ensureTeacherModel(resumed);
-            await ensureTeacherTitle(resumed, artClassState.teacherSessionId);
-            return resumed;
+        for (const candidate of candidates) {
+          try {
+            await controller.resume(candidate);
+            const resumed = findAgentBySessionId(savedTeacherId);
+            if (resumed !== undefined) {
+              ensureTeacherModel(resumed);
+              await ensureTeacherTitle(resumed, savedTeacherId);
+              return resumed;
+            }
+          } catch (error) {
+            lastError = error;
           }
-        } catch (error) {
-          appendLog(homeDir, "host.ndjson", {
-            ts: new Date().toISOString(),
-            event: "art-teacher-resume-failed",
-            sessionId: artClassState.teacherSessionId,
-            error: String(error).slice(0, 160),
-          });
         }
       }
+      if (agentsService !== undefined) {
+        const resumable = agentsService as unknown as {
+          resume?: (options: { resumeSessionId: string }) => Promise<{ agent?: AgentHandle }>;
+        };
+        if (typeof resumable.resume === "function") {
+          for (const candidate of candidates) {
+            try {
+              const handle = await resumable.resume({ resumeSessionId: candidate });
+              const resumed = handle.agent ?? findAgentBySessionId(savedTeacherId);
+              if (resumed !== undefined) {
+                ensureTeacherModel(resumed);
+                await ensureTeacherTitle(resumed, savedTeacherId);
+                return resumed;
+              }
+            } catch (error) {
+              lastError = error;
+            }
+          }
+        }
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date().toISOString(),
+        event: "art-teacher-resume-failed",
+        sessionId: savedTeacherId,
+        candidates,
+        error: extractArtErrorMessage(lastError, "resume returned without loading session").slice(0, 160),
+      });
+      return null;
     }
 
     // 2. 创建新的绘画老师会话（挂在 room 工作区下）
@@ -2869,14 +2902,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         : typeof turnEndReason === "object" && turnEndReason !== null
           ? String((turnEndReason as { kind?: unknown }).kind ?? "")
           : "";
-    const reasonDetail =
-      typeof turnEndReason === "object" && turnEndReason !== null
-        ? String(
-            (turnEndReason as { message?: unknown; error?: unknown }).message ??
-              (turnEndReason as { error?: unknown }).error ??
-              reasonKind,
-          )
-        : reasonKind;
+    const reasonDetail = extractArtErrorMessage(turnEndReason, reasonKind);
     const failed =
       pending.error !== undefined ||
       (reasonKind !== "" && reasonKind !== "completed") ||
@@ -2958,7 +2984,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
     if (type === "error" || type.endsWith("/error")) {
       const d = record.data ?? {};
-      artTeacherPendingTurn.error = String(d["message"] ?? d["error"] ?? type).slice(0, 160);
+      artTeacherPendingTurn.error = extractArtErrorMessage(d, type).slice(0, 160);
       return;
     }
     if (type === "turn/end") {
@@ -3186,10 +3212,21 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       if (artClassState.active === null) {
         return "现在没有进行中的绘画私教课。需要开课请调用 art_class(action=\"start\")。";
       }
-      // 暂停态下直接结束：不需要等老师模型恢复，直接归档
+      // 暂停态下直接结束：不需要等老师模型恢复；若老师 0 轮未回复则取消而不扣本周配额
       if (input.action === "end" && isLessonPaused(artClassState.active)) {
         const endedId = artClassState.active.lessonId;
         const endedDir = artClassState.active.dir;
+        if (artClassState.active.turns === 0) {
+          artClassState = cancelActiveLesson(artClassState).state;
+          saveArtClassState(homeDir, artClassState);
+          appendLog(homeDir, "host.ndjson", {
+            ts: now.toISOString(),
+            event: "art-class-cancelled",
+            lessonId: endedId,
+            reason: "paused-zero-turns",
+          });
+          return `已取消暂停中的绘画私教课（${endedId}，老师尚未回复，本次未计入本周次数）。`;
+        }
         artClassState = archiveActiveLesson(artClassState, "student", now).state;
         saveArtClassState(homeDir, artClassState);
         return `已结束暂停中的绘画私教课（${endedId}）。脚本和图画保留在 ${endedDir}。`;
@@ -3236,17 +3273,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         teacher = await ensureArtTeacherAgent();
       } catch (error) {
         if (wrappingUp && endReason !== undefined) {
-          artClassState = archiveActiveLesson(artClassState, endReason, now).state;
+          artClassState =
+            active.turns === 0
+              ? cancelActiveLesson(artClassState).state
+              : archiveActiveLesson(artClassState, endReason, now).state;
           saveArtClassState(homeDir, artClassState);
-          return `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
+          return active.turns === 0
+            ? `老师会话暂时不可用，已取消本节课程（${active.lessonId}，未计入本周次数）。`
+            : `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
         }
         return `暂时连不上绘画老师会话（${String(error).slice(0, 80)}）。`;
       }
       if (teacher === null) {
         if (wrappingUp && endReason !== undefined) {
-          artClassState = archiveActiveLesson(artClassState, endReason, now).state;
+          artClassState =
+            active.turns === 0
+              ? cancelActiveLesson(artClassState).state
+              : archiveActiveLesson(artClassState, endReason, now).state;
           saveArtClassState(homeDir, artClassState);
-          return `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
+          return active.turns === 0
+            ? `老师会话暂时不可用，已取消本节课程（${active.lessonId}，未计入本周次数）。`
+            : `老师会话暂时不可用，已直接结束本节课程（${active.lessonId}）。`;
         }
         return "暂时连不上绘画老师会话。";
       }

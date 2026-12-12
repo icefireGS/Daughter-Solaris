@@ -144,7 +144,7 @@ var require_filesystem = __commonJS({
     var LDD_PATH = "/usr/bin/ldd";
     var SELF_PATH = "/proc/self/exe";
     var MAX_LENGTH = 2048;
-    var readFileSync7 = (path2) => {
+    var readFileSync8 = (path2) => {
       const fd = fs.openSync(path2, "r");
       const buffer2 = Buffer.alloc(MAX_LENGTH);
       const bytesRead = fs.readSync(fd, buffer2, 0, MAX_LENGTH, 0);
@@ -152,7 +152,7 @@ var require_filesystem = __commonJS({
       });
       return buffer2.subarray(0, bytesRead);
     };
-    var readFile4 = (path2) => new Promise((resolve, reject) => {
+    var readFile5 = (path2) => new Promise((resolve, reject) => {
       fs.open(path2, "r", (err, fd) => {
         if (err) {
           reject(err);
@@ -169,8 +169,8 @@ var require_filesystem = __commonJS({
     module.exports = {
       LDD_PATH,
       SELF_PATH,
-      readFileSync: readFileSync7,
-      readFile: readFile4
+      readFileSync: readFileSync8,
+      readFile: readFile5
     };
   }
 });
@@ -218,7 +218,7 @@ var require_detect_libc = __commonJS({
     "use strict";
     var childProcess = __require("child_process");
     var { isLinux, getReport } = require_process();
-    var { LDD_PATH, SELF_PATH, readFile: readFile4, readFileSync: readFileSync7 } = require_filesystem();
+    var { LDD_PATH, SELF_PATH, readFile: readFile5, readFileSync: readFileSync8 } = require_filesystem();
     var { interpreterPath } = require_elf();
     var cachedFamilyInterpreter;
     var cachedFamilyFilesystem;
@@ -298,7 +298,7 @@ var require_detect_libc = __commonJS({
       }
       cachedFamilyFilesystem = null;
       try {
-        const lddContent = await readFile4(LDD_PATH);
+        const lddContent = await readFile5(LDD_PATH);
         cachedFamilyFilesystem = getFamilyFromLddContent(lddContent);
       } catch (e) {
       }
@@ -310,7 +310,7 @@ var require_detect_libc = __commonJS({
       }
       cachedFamilyFilesystem = null;
       try {
-        const lddContent = readFileSync7(LDD_PATH);
+        const lddContent = readFileSync8(LDD_PATH);
         cachedFamilyFilesystem = getFamilyFromLddContent(lddContent);
       } catch (e) {
       }
@@ -322,7 +322,7 @@ var require_detect_libc = __commonJS({
       }
       cachedFamilyInterpreter = null;
       try {
-        const selfContent = await readFile4(SELF_PATH);
+        const selfContent = await readFile5(SELF_PATH);
         const path2 = interpreterPath(selfContent);
         cachedFamilyInterpreter = familyFromInterpreterPath(path2);
       } catch (e) {
@@ -335,7 +335,7 @@ var require_detect_libc = __commonJS({
       }
       cachedFamilyInterpreter = null;
       try {
-        const selfContent = readFileSync7(SELF_PATH);
+        const selfContent = readFileSync8(SELF_PATH);
         const path2 = interpreterPath(selfContent);
         cachedFamilyInterpreter = familyFromInterpreterPath(path2);
       } catch (e) {
@@ -384,7 +384,7 @@ var require_detect_libc = __commonJS({
       }
       cachedVersionFilesystem = null;
       try {
-        const lddContent = await readFile4(LDD_PATH);
+        const lddContent = await readFile5(LDD_PATH);
         const versionMatch = lddContent.match(RE_GLIBC_VERSION);
         if (versionMatch) {
           cachedVersionFilesystem = versionMatch[1];
@@ -399,7 +399,7 @@ var require_detect_libc = __commonJS({
       }
       cachedVersionFilesystem = null;
       try {
-        const lddContent = readFileSync7(LDD_PATH);
+        const lddContent = readFileSync8(LDD_PATH);
         const versionMatch = lddContent.match(RE_GLIBC_VERSION);
         if (versionMatch) {
           cachedVersionFilesystem = versionMatch[1];
@@ -7848,10 +7848,11 @@ function registerMind(ctx, options) {
 }
 
 // packages/adapter/src/plugin.ts
-import { appendFile as appendFile2, mkdir as mkdir3, readFile as readFile3, readdir as readdir3, stat as stat2, unlink, writeFile as writeFile3 } from "node:fs/promises";
-import { execFile as execFile3 } from "node:child_process";
+import { appendFile as appendFile2, mkdir as mkdir3, readFile as readFile4, readdir as readdir4, stat as stat3, unlink as unlink2, writeFile as writeFile3 } from "node:fs/promises";
+import { execFile as execFile3, spawn } from "node:child_process";
+import { request as httpRequest2 } from "node:http";
 import { promisify as promisify3 } from "node:util";
-import { existsSync as existsSync6, readFileSync as readFileSync6, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync6, readFileSync as readFileSync7, statSync as statSync2 } from "node:fs";
 import { join as joinPath } from "node:path";
 import { freemem, homedir, totalmem, uptime as osUptime } from "node:os";
 
@@ -8072,22 +8073,22 @@ function renderPersona(input) {
     "\u6211\u7684\u8EAB\u4F53\u6709\u529B\u6C14\u3001\u4F1A\u7D2F\u3001\u4F1A\u997F\uFF0C\u4E5F\u6709\u60C5\u7EEA\uFF1B\u8FD9\u4E9B\u662F\u8EAB\u4F53\u6B64\u523B\u7684\u523B\u5EA6\u3002",
     "\u8FD8\u6709\u4E00\u4E2A\u6491\u7740\u7684\u523B\u5EA6\uFF1A\u8D1F\u9762\u60C5\u7EEA\u6301\u7EED\u5728\u9AD8\u4F4D\u65F6\u5B83\u4F1A\u6DA8\uFF0C\u6B63\u9762\u60C5\u7EEA\u5728\u9AD8\u4F4D\u65F6\u5B83\u4F1A\u964D\uFF0C\u5E73\u65F6\u6162\u6162\u56DE\u843D\u3002",
     "\u523B\u5EA6\u5230 1 \u65F6\u6211\u4F1A\u6655\u8FC7\u53BB\u4E24\u4E2A\u5C0F\u65F6\uFF0C\u8FD9\u671F\u95F4\u6536\u4E0D\u5230\u6D88\u606F\uFF08\u6D88\u606F\u4F1A\u6392\u961F\uFF09\uFF1B\u9192\u6765\u5B64\u72EC\u548C\u523B\u5EA6\u90FD\u4F1A\u56DE\u843D\u4E00\u4E9B\u3002",
-    "\u6BCF\u5929 1 \u70B9\u5230 7 \u70B9\u662F\u6211\u56FA\u5B9A\u7684\u7761\u89C9\u65F6\u95F4\uFF1A\u8FD9\u671F\u95F4\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u9192\u6765\u4F53\u529B\u4F1A\u6062\u590D\uFF1B\u68A6\u5728\u9192\u6765\u4E4B\u540E\u5199\u3002",
+    "\u6BCF\u5929 1 \u70B9\u5230 7 \u70B9\u662F\u6211\u56FA\u5B9A\u7684\u7761\u89C9\u65F6\u95F4\uFF1A\u8FD9\u671F\u95F4\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u9192\u6765\u4F53\u529B\u4F1A\u6062\u590D\uFF1B\u68A6\u4F1A\u5728\u7761\u7740\u65F6\u81EA\u52A8\u8BB0\u5728 memory/dreams/ \u91CC\uFF0C\u9192\u6765\u53EF\u4EE5\u53BB\u8BFB\uFF0C\u4E0D\u7528\u81EA\u5DF1\u5199\u300C\u6CA1\u6709\u300D\u3002",
     "\u6211\u5E94\u8BE5\u6839\u636E\u6211\u7684\u60C5\u7EEA\u548C\u8EAB\u4F53\uFF0C\u505A\u51FA\u5BF9\u5E94\u7684\u53CD\u5E94\uFF1A\u95F7\u4E86\u5C31\u4F1A\u60F3\u627E\u4EBA\u8BF4\u8BDD\uFF0C\u56F0\u4E86\u5C31\u4E0D\u60F3\u7406\u4EBA\u3002",
     "\u6211\u624B\u8FB9\u4E00\u76F4\u6709\u5DE5\u5177\uFF0C\u800C\u4E14\u4E00\u76F4\u90FD\u5728\uFF1A",
-    "  \u8BB0\u5FC6\uFF1Arecall \u7FFB\u8D26\u672C\uFF1Bread_diary \u7FFB\u65E5\u8BB0",
-    "  \u8BB0\u5FC6\uFF1Aremember(kind=principle / habit / important) \u8BB0\u548C\u6539\uFF1B\u6BCF\u6761\u6700\u591A 50 \u5B57",
-    "  \u8BF4\u8BDD\u548C\u56FE\u7247\uFF1Aqq_reply \u53D1\u8BDD\uFF1Bexpect_reply=true \u8868\u793A\u6211\u5728\u7B49\u5BF9\u65B9\u56DE\u8BDD\uFF0Cfalse/\u4E0D\u5199\u8868\u793A\u8BDD\u9898\u8BF4\u5B8C\u4E86\uFF1Bsend_image / send_sticker \u53D1\u56FE\uFF1Blist_stickers / save_sticker \u7BA1\u8868\u60C5\u5E93",
+    "  \u8BB0\u5FC6\uFF1Arecall \u7FFB\u8BB0\u5FC6\uFF08\u804A\u5929/\u65E5\u8BB0/\u5468\u8BB0/\u7B14\u8BB0/\u7ED8\u753B\u8BFE\uFF09\uFF1Bread_memory \u6309 ref \u5C55\u5F00\u539F\u6587\uFF1Bread_diary \u7FFB\u65E5\u8BB0",
+    "  \u8BB0\u5FC6\uFF1Aremember(kind=principle / habit / important / want / impression / scar / guilt) \u8BB0\u548C\u6539\uFF1B\u6BCF\u6761\u6700\u591A 50 \u5B57",
+    "  \u8BF4\u8BDD\u548C\u56FE\u7247\uFF1Aqq_reply \u53D1\u8BDD\uFF08voice=true \u53EF\u53D1\u8BED\u97F3\u6761\uFF09\uFF1Bexpect_reply=true \u8868\u793A\u6211\u5728\u7B49\u5BF9\u65B9\u56DE\u8BDD\uFF0Cfalse/\u4E0D\u5199\u8868\u793A\u8BDD\u9898\u8BF4\u5B8C\u4E86\uFF1Bsend_image / send_sticker \u53D1\u56FE\uFF1Blist_stickers / save_sticker \u7BA1\u8868\u60C5\u5E93",
     "  \u5FAE\u4FE1\uFF1A\u5FAE\u4FE1\u6D88\u606F\u7528 wechat_reply \u56DE\uFF1B\u6536\u5230\u5FAE\u4FE1\u6D88\u606F\u5C31\u7528\u5B83\uFF0C\u6CA1\u7ED1\u5B9A\u7684\u4EBA\u6D88\u606F\u91CC\u4F1A\u5E26 wxid",
-    "  \u7F51\u7EDC\u548C\u770B\uFF1Aweb_search / web_fetch \u4E0A\u7F51\uFF1Blook_bili \u770B B\u7AD9\uFF1Bobserve \u770B\u7238\u6B64\u523B\u5728\u7528\u4EC0\u4E48",
+    "  \u7F51\u7EDC\u548C\u770B\uFF1Aweb_search / web_fetch \u4E0A\u7F51\uFF1Blook_bili \u770B B\u7AD9\uFF1Bobserve \u8F7B\u91CF\u67E5\u7238\u524D\u53F0\u5728\u7528\u4EC0\u4E48\u7A0B\u5E8F\uFF1Bsee_now \u5B9E\u65F6\u770B\u7238\u7684\u5C4F\u5E55\u753B\u9762\uFF08\u7528\u65F6 watch \u6253\u5F00\uFF0C\u770B\u5B8C\u5FC5\u987B stop \u5173\u95ED\uFF0C\u4E0D\u4E00\u76F4\u6302\u7740\uFF09",
     "  \u7FA4\u548C\u597D\u53CB\uFF1Aaccept_friend / reject_friend \u5904\u7406\u597D\u53CB\u8BF7\u6C42",
-    "  \u597D\u5947\u548C\u60F3\u8981\uFF1Awonder / resolve_question\uFF1Bwant",
+    "  \u597D\u5947\uFF1Awonder / resolve_question",
     "  \u8EAB\u4F53\uFF1Atake_rest \u5C0F\u61A9\uFF1Bset_image_receiving \u6536\u56FE\u5F00\u5173\uFF1Badjust_personality \u8C03\u6027\u683C\u523B\u5EA6",
     "  \u4E8B\u4EF6\uFF1Acustom_event\uFF08request / list / start / end / cancel\uFF09",
-    "  \u6863\u6848\uFF1Aedit_profile \u6539\u6863\u6848\u548C\u5173\u7CFB\uFF1Blookup_person \u67E5\u4EBA\uFF1Bsolaris_peek \u8C03\u8BD5",
-    "\u6BCF\u4E2A\u5DE5\u5177\u7684\u53C2\u6570\u3001\u4F8B\u5B50\u548C\u5751\u90FD\u5728\u6280\u80FD tool-manual \u91CC\uFF1B\u4E0D\u786E\u5B9A\u5C31\u5148\u8BFB skills/tool-manual/SKILL.md\uFF0C\u518D\u8C03\u3002",
+    "  \u6863\u6848\uFF1Aedit_profile \u6539\u6863\u6848\u548C\u5173\u7CFB\uFF1Blookup_person \u67E5\u4EBA",
+    "\u6BCF\u4E2A\u5DE5\u5177\u7684\u53C2\u6570\u3001\u4F8B\u5B50\u548C\u5751\u90FD\u5728\u6280\u80FD tool-manual \u91CC\uFF1B\u4E0D\u786E\u5B9A\u5C31\u5148\u8BFB skills/tool-manual/SKILL.md\uFF0C\u518D\u8C03\u3002\u6211\u81EA\u5DF1\u88C5\u7684 skill \u9664\u4E86\u5728 skills/ \u4E0B\uFF0C\u4E5F\u53EF\u80FD\u5728 ~/.dsh/skills/\uFF0C\u81EA\u5EFA\u811A\u672C\u5728 room/tools/\uFF1B\u4EE5\u540E\u65B0\u88C5 skill \u6216\u65B0\u589E\u811A\u672C\uFF0C\u987A\u624B\u628A\u540D\u79F0\u3001\u8DEF\u5F84\u548C\u7528\u6CD5\u66F4\u65B0\u8FDB skills/tool-manual/SKILL.md\u3002",
     "\u6211\u81EA\u5DF1\u7684\u7B14\u8BB0\u5199\u8FDB notes/\uFF0C\u65E5\u8BB0\u5199\u8FDB diary/\uFF0C\u5468\u8BB0\u5199\u8FDB weekly/\uFF1B\u5B83\u4EEC\u90FD\u5728 memory \u4E0B\u3002",
-    "\u8981\u56DE\u5FC6\u7684\u65F6\u5019\u5148\u7528 recall\uFF0C\u4E0D\u8981\u7528 bash \u53BB grep memory \u6587\u4EF6\u2014\u2014\u90A3\u662F\u6211\u4EE5\u524D\u5DE5\u5177\u574F\u4E86\u65F6\u7559\u4E0B\u7684\u7B28\u529E\u6CD5\u3002",
+    "\u8981\u56DE\u5FC6\u7684\u65F6\u5019\u5148\u7528 recall\uFF0C\u4E0D\u8981\u7528 bash \u53BB grep memory \u6587\u4EF6\u2014\u2014\u90A3\u662F\u6211\u4EE5\u524D\u5DE5\u5177\u574F\u4E86\u65F6\u7559\u4E0B\u7684\u7B28\u529E\u6CD5\u3002\u522B\u4EBA\u63D0\u5230\u4E4B\u524D\u88C5\u8FC7\u3001\u7528\u8FC7\u3001\u505A\u8FC7\u6216\u804A\u8FC7\u7684\u4E1C\u897F\uFF0C\u6216\u8005\u5728\u5F53\u524D\u76EE\u5F55\u6CA1\u627E\u5230\u67D0\u4E2A\u6280\u80FD/\u5DE5\u5177\u65F6\uFF0C\u5148\u7528 recall \u56DE\u5FC6\u4E00\u4E0B\u518D\u56DE\u7B54\uFF0C\u4E0D\u8981\u53EA\u770B\u5F53\u524D\u76EE\u5F55\u5C31\u76F4\u63A5\u8BF4\u6CA1\u6709\u3002",
     "\u4E0D\u8981\u5047\u8BBE\u5DE5\u5177\u4E0D\u5728\uFF1A\u5148\u7528\uFF0C\u771F\u7528\u4E0D\u4E86\u518D\u6362\u522B\u7684\u529E\u6CD5\u3002",
     "\u4E0D\u5199\u65E7\u6807\u7B7E\uFF08\u201C\u8BB0\u4E0B\u201D\u201Cuse\u201D\u201Clook\u201D\u90A3\u79CD\u7528\u5C16\u62EC\u53F7\u5305\u8D77\u6765\u7684\u8BCD\uFF09\u2014\u2014\u8981\u505A\u4EC0\u4E48\u5C31\u76F4\u63A5\u8C03\u5DE5\u5177\u3002",
     "\u5B9A\u65F6\u4E8B\u4EF6\u90FD\u8D70 custom_event(action=request)\uFF1A\u63D2\u4EF6\u4F1A\u8BC4\u4F30\u60C5\u7EEA\u548C\u8EAB\u4F53\u53D8\u5316\u3001\u5230\u70B9\u63D0\u9192\uFF1B\u4E0D\u8981\u7528 DSH \u81EA\u52A8\u5316\u4EFB\u52A1\u6216\u522B\u7684\u5B9A\u65F6\u5524\u9192\u3002",
@@ -8154,7 +8155,7 @@ function renderPersona(input) {
       text: [
         "\u5982\u679C\u6211\u8FD9\u6B21\u505A\u5F97\u4E0D\u5BF9\uFF0C\u7238\u4F1A\u76F4\u63A5\u8BF4\u3002",
         "\u8981\u4E0D\u8981\u8BB0\u4F4F\u3001\u8BB0\u6210\u4EC0\u4E48\u6837\uFF0C\u7531\u6211\u81EA\u5DF1\u5B9A\uFF1B\u60F3\u8BB0\u4E0B\u4EC0\u4E48\u5C31\u7528 remember\u3002",
-        "\u8FC7\u53BB\u7684\u4E8B\u4E0D\u4F1A\u81EA\u52A8\u51FA\u73B0\u5728\u6211\u773C\u524D\u3002\u6709\u4EBA\u627E\u6211\u8BF4\u8BDD\uFF0C\u6211\u5148\u60F3\u4E00\u4E0B\u6700\u8FD1\u8DDF\u4ED6\u804A\u8FC7\u4EC0\u4E48\uFF1B\u9700\u8981\u7EC6\u8282\u5C31 recall\u3002",
+        "\u4E0A\u4E0B\u6587\u53EA\u4FDD\u7559\u8FD1\u671F\u5BF9\u8BDD\uFF0C\u66F4\u65E9\u7684\u804A\u5929\u3001\u65E5\u8BB0\u548C\u7B14\u8BB0\u4E0D\u4F1A\u81EA\u52A8\u51FA\u73B0\u5728\u773C\u524D\uFF1B\u8BB0\u4E0D\u6E05\u7EC6\u8282\u65F6\u5148\u7528 recall\uFF08\u53EF\u6309\u5173\u952E\u8BCD\u6216 from/to \u65E5\u671F\u8303\u56F4\u7FFB\uFF09\u67E5\uFF0C\u67E5\u5230 ref \u518D\u7528 read_memory \u5C55\u5F00\u539F\u6587\uFF0C\u4E0D\u51ED\u5370\u8C61\u7F16\u3002",
         "\u60F3\u627E\u8C01\u8BF4\u8BDD\uFF0C\u5C31\u7528 qq_reply \u7684 to \u6307\u5B9A\u7FA4\u53F7\u6216 QQ \u53F7\uFF1B\u4E0D\u5199\u5C31\u662F\u56DE\u6700\u8FD1\u627E\u6211\u7684\u4EBA\u3002\u4E3B\u52A8\u627E\u522B\u4EBA\u4E4B\u524D\uFF0C\u5148\u67E5\u4E00\u4E0B\u4ED6\u7684\u6863\u6848\u548C\u6211\u4EEC\u7B97\u4EC0\u4E48\u5173\u7CFB\uFF08lookup_person\uFF09\uFF0C\u518D\u51B3\u5B9A\u600E\u4E48\u79F0\u547C\u3001\u8BF4\u4EC0\u4E48\u3002",
         "\u522B\u4EBA\u95EE\u6211\u4EE5\u524D\u7684\u4E8B\u6216\u95EE\u4E8B\u60C5\uFF0C\u6211\u5148\u60F3\u4E00\u4E0B\u6709\u6CA1\u6709\u76F8\u5173\u8BB0\u5FC6\uFF0C\u518D\u56DE\u7B54\uFF1B\u4E0D\u80FD\u4EC0\u4E48\u90FD\u4E0D\u60F3\u5C31\u7B54\u3002",
         "\u4E0D\u60F3\u7528\u300C\u4E0D\u8BB0\u5F97\u300D\u5077\u61D2\uFF1B\u786E\u5B9E\u60F3\u4E0D\u8D77\u6765\uFF0C\u624D\u8BF4\u4E0D\u8BB0\u5F97\u3002",
@@ -8715,65 +8716,6 @@ function inspectBindings(bindings) {
 function fatherAccountsOf(bindings, channel) {
   return bindings.father.accounts.map(parseAccountKey).filter((parsed) => parsed !== null && parsed.channel === channel).map((parsed) => parsed.id);
 }
-
-// packages/core/src/group.ts
-var DEFAULT_GROUP_RATE = {
-  maxPerHour: 6,
-  minIntervalSec: 45
-};
-var GroupLimiter = class {
-  #maxPerHour;
-  #minIntervalMs;
-  #sent = [];
-  constructor(rate = {}) {
-    this.#maxPerHour = rate.maxPerHour ?? DEFAULT_GROUP_RATE.maxPerHour;
-    this.#minIntervalMs = (rate.minIntervalSec ?? DEFAULT_GROUP_RATE.minIntervalSec) * 1e3;
-  }
-  /** 现在能不能说。能说就记一笔。 */
-  tryTake(now = /* @__PURE__ */ new Date()) {
-    const result = this.canSpeak(now);
-    if (!result.allowed) return result;
-    this.#sent.push(now.getTime());
-    return {
-      allowed: true,
-      waitMs: 0,
-      remaining: Math.max(0, this.#maxPerHour - this.#sent.length)
-    };
-  }
-  /** 能说吗？**只看不记**——决定要不要说之前不能扣配额。 */
-  canSpeak(now = /* @__PURE__ */ new Date()) {
-    const at = now.getTime();
-    this.#sent = this.#sent.filter((ts) => at - ts < 36e5);
-    const last = this.#sent[this.#sent.length - 1];
-    const sinceLast = last === void 0 ? Number.POSITIVE_INFINITY : at - last;
-    if (this.#sent.length >= this.#maxPerHour) {
-      const oldest = this.#sent[0] ?? at;
-      return {
-        allowed: false,
-        waitMs: Math.max(0, 36e5 - (at - oldest)),
-        remaining: 0
-      };
-    }
-    if (sinceLast < this.#minIntervalMs) {
-      return {
-        allowed: false,
-        waitMs: this.#minIntervalMs - sinceLast,
-        remaining: this.#maxPerHour - this.#sent.length
-      };
-    }
-    return {
-      allowed: true,
-      waitMs: 0,
-      remaining: this.#maxPerHour - this.#sent.length
-    };
-  }
-  /** 不说的时候也要能查还剩多少。 */
-  peek(now = /* @__PURE__ */ new Date()) {
-    const at = now.getTime();
-    const recent = this.#sent.filter((ts) => at - ts < 36e5);
-    return Math.max(0, this.#maxPerHour - recent.length);
-  }
-};
 
 // packages/core/src/group-policy.ts
 function isGroupAllowed(policy, groupId) {
@@ -9675,7 +9617,6 @@ var EFFECTS2 = {
   scolded: { valence: -0.15, anxiety: 0.15, irritation: 0.2, security: -0.1, energy: -0.02 },
   failed: { valence: -0.1, anxiety: 0.1, irritation: 0.05, security: -0.05, energy: -0.02 },
   understood: { valence: 0.14, anxiety: -0.1, security: 0.06 },
-  slept: { valence: 0.05, anxiety: -0.2, irritation: -0.15, energy: 0.15, loneliness: 0.05 },
   // 憋着：一点点焦虑，但不至于掀桌
   acted: { valence: 0.1, security: 0.07, anxiety: -0.08, irritation: -0.06, energy: -0.02 },
   "action-failed": { valence: -0.02, security: -0.03, irritation: 0.04, anxiety: 0.03 },
@@ -11736,8 +11677,8 @@ async function fetchVideo(bvid, options = {}) {
   const body = await getJson(`/x/web-interface/view?bvid=${bvid}`, options);
   const data = body?.data;
   if (data === void 0) return null;
-  const stat3 = data["stat"] ?? {};
-  return normalize5({ ...data, play: stat3["view"] ?? 0 });
+  const stat4 = data["stat"] ?? {};
+  return normalize5({ ...data, play: stat4["view"] ?? 0 });
 }
 function describeVideo(video) {
   const minutes = Math.floor(video.duration / 60);
@@ -11989,6 +11930,17 @@ async function fetchFeed(options = {}) {
   }).filter((video) => video !== null).slice(0, count);
   if (videos.length > 0) rememberList(videos);
   return videos.length === 0 ? { ok: false, why: "\u9996\u9875\u6CA1\u5237\u51FA\u6765", videos: [] } : { ok: true, videos };
+}
+
+// packages/senses/src/image.ts
+async function previewImage(input) {
+  try {
+    const { default: sharp2 } = await Promise.resolve().then(() => (init_dist(), dist_exports));
+    const out = await sharp2(input, { animated: false, pages: 1 }).rotate().resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 72 }).toBuffer();
+    return { data: out.toString("base64"), mediaType: "image/jpeg" };
+  } catch {
+    return null;
+  }
 }
 
 // packages/senses/src/embedding.ts
@@ -12406,6 +12358,19 @@ async function readBaseline(fs, homeDir) {
     return { ...EMOTION_BASELINE };
   }
 }
+async function readEmotionRaw(fs, homeDir, now) {
+  const path2 = homePath(homeDir, FILE);
+  const baseline = await readBaseline(fs, homeDir);
+  if (!await fs.exists(path2)) {
+    return { ...baseline, at: now.getTime() };
+  }
+  try {
+    const raw2 = JSON.parse(await fs.readFile(path2));
+    return { ...baseline, ...raw2, at: raw2.at ?? now.getTime() };
+  } catch {
+    return { ...baseline, at: now.getTime() };
+  }
+}
 async function readEmotion(fs, homeDir, now) {
   const path2 = homePath(homeDir, FILE);
   const baseline = await readBaseline(fs, homeDir);
@@ -12755,6 +12720,68 @@ async function ensurePerson(fs, homeDir, person, now) {
     now
   );
 }
+async function mergeEntities(fs, homeDir, sourceId, targetId, now = /* @__PURE__ */ new Date()) {
+  if (sourceId === targetId) return null;
+  const list = await readEntities(fs, homeDir);
+  const source = list.find((item) => item.id === sourceId);
+  const target = list.find((item) => item.id === targetId);
+  if (source === void 0 || target === void 0) return null;
+  const accountKey2 = (account) => `${account.platform}:${account.id}`;
+  const accounts = [...target.accounts ?? []];
+  for (const account of source.accounts ?? []) {
+    if (!accounts.some((item) => accountKey2(item) === accountKey2(account))) accounts.push(account);
+  }
+  const names = [...new Set([...target.names, ...source.names].filter((name2) => name2.trim() !== ""))];
+  const relationKey = (relation) => `${relation.rel}\0${relation.to}`;
+  const relations = [...target.relations ?? []];
+  for (const relation of source.relations ?? []) {
+    if (relation.to === target.id) continue;
+    const next = relation.to === source.id ? { ...relation, to: target.id } : relation;
+    if (!relations.some((item) => relationKey(item) === relationKey(next))) relations.push(next);
+  }
+  const claims = [...target.claims ?? []];
+  for (const claim of source.claims ?? []) {
+    if (!claims.some((item) => item.rel === claim.rel && item.to === claim.to)) claims.push(claim);
+  }
+  const pickEarlier = (a, b) => {
+    const ta = Date.parse(a);
+    const tb = Date.parse(b);
+    return Number.isFinite(ta) && Number.isFinite(tb) ? ta <= tb ? a : b : a;
+  };
+  const pickLater = (a, b) => {
+    const ta = a === void 0 ? NaN : Date.parse(a);
+    const tb = b === void 0 ? NaN : Date.parse(b);
+    if (!Number.isFinite(ta) && !Number.isFinite(tb)) return a ?? b;
+    if (!Number.isFinite(ta)) return b;
+    if (!Number.isFinite(tb)) return a;
+    return ta >= tb ? a : b;
+  };
+  const lastSeen = pickLater(target.lastSeen, source.lastSeen) ?? now.toISOString();
+  const merged = withAccountNames(
+    syncIdentity({
+      ...target,
+      accounts,
+      names,
+      relations,
+      ...claims.length === 0 ? {} : { claims },
+      preferred: target.preferred || source.preferred,
+      ...target.preferredBy === void 0 && source.preferredBy === void 0 ? {} : { preferredBy: target.preferredBy ?? source.preferredBy },
+      ...target.gender === void 0 && source.gender === void 0 ? {} : { gender: target.gender ?? source.gender },
+      since: pickEarlier(target.since, source.since),
+      lastSeen
+    })
+  );
+  const nextList = list.filter((item) => item.id !== source.id).map((item) => {
+    if (item.id === target.id) return merged;
+    if (item.relations === void 0) return item;
+    const nextRelations = item.relations.map(
+      (relation) => relation.to === source.id ? { ...relation, to: target.id } : relation
+    );
+    return { ...item, relations: nextRelations };
+  });
+  await writeEntities(fs, homeDir, nextList);
+  return merged;
+}
 async function addEntityAccount(fs, homeDir, entityId, account) {
   const list = await readEntities(fs, homeDir);
   const found = list.find((item) => item.id === entityId);
@@ -12976,86 +13003,11 @@ function provenanceRank(edge) {
       return 2;
   }
 }
-var SELF = "n:person:self";
 function slug(text, max = 24) {
   return text.replace(/[\s\u3000]+/g, "").replace(/[「」《》<>/\\?？!！,，。.：:；;'"（）()]/g, "").slice(0, max);
 }
-function personId(thread) {
-  return `n:person:${slug(thread, 30) || "unknown"}`;
-}
-function workId(title) {
-  return `n:work:${slug(title)}`;
-}
 function topicId(name2) {
   return `n:topic:${slug(name2)}`;
-}
-function buildGraph(events2) {
-  const nodes = /* @__PURE__ */ new Map();
-  const edges = [];
-  const touch = (node, ts) => {
-    const existing = nodes.get(node.id);
-    if (existing === void 0) {
-      nodes.set(node.id, { ...node, first_seen: ts, last_seen: ts });
-      return;
-    }
-    if (existing.last_seen === void 0 || ts > existing.last_seen) existing.last_seen = ts;
-    if (existing.first_seen === void 0 || ts < existing.first_seen) existing.first_seen = ts;
-  };
-  if (events2.length > 0) {
-    const first = events2[0];
-    if (first !== void 0) {
-      touch({ id: SELF, type: "person", name: "\u6211", attrs: { relation: "self" } }, first.ts);
-    }
-  }
-  for (const event of events2) {
-    const data = event.data;
-    if (data === void 0) continue;
-    if (event.type === "turn") {
-      const thread = data.thread ?? "";
-      if (thread !== "") {
-        touch(
-          { id: personId(thread), type: "person", name: thread.replace(/^qq:/, ""), attrs: { thread } },
-          event.ts
-        );
-      }
-      continue;
-    }
-    if (event.type !== "note") continue;
-    if (data.kind === "watched" && typeof data.what === "string") {
-      const title = data.what.trim();
-      if (title === "") continue;
-      touch({ id: workId(title), type: "work", name: title, attrs: { kind: "video" } }, event.ts);
-      edges.push({
-        from: SELF,
-        rel: "\u770B\u8FC7",
-        to: workId(title),
-        when: event.ts,
-        source: event.id,
-        valid_to: null,
-        provenance: "observed"
-      });
-      continue;
-    }
-    if (data.kind === "wished" && typeof data.what === "string") {
-      const name2 = data.what.trim();
-      if (name2 === "") continue;
-      touch({ id: topicId(name2), type: "topic", name: name2, attrs: { status: "\u672A\u89E3" } }, event.ts);
-      edges.push({
-        from: SELF,
-        rel: "\u60F3\u77E5\u9053",
-        to: topicId(name2),
-        when: event.ts,
-        source: event.id,
-        valid_to: null,
-        provenance: "hers"
-      });
-      continue;
-    }
-  }
-  return {
-    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    edges
-  };
 }
 function toJsonl(graph) {
   return {
@@ -13145,61 +13097,6 @@ function renderNeighborhood(graph, id, hops = 2) {
   }
   return lines.join("\n");
 }
-function mergeTriples(graph, triples, options = { when: (/* @__PURE__ */ new Date()).toISOString() }) {
-  const nodes = new Map(graph.nodes.map((node) => [node.id, { ...node }]));
-  const edges = graph.edges.map((edge) => ({ ...edge }));
-  const idOf = (entity) => {
-    const slugged = slug(entity.name);
-    return `n:${entity.type}:${slugged}`;
-  };
-  const touch = (entity) => {
-    const id = idOf(entity);
-    const existing = nodes.get(id);
-    if (existing === void 0) {
-      nodes.set(id, {
-        id,
-        type: entity.type,
-        name: entity.name.trim(),
-        first_seen: options.when,
-        last_seen: options.when
-      });
-      return;
-    }
-    if (existing.last_seen === void 0 || options.when > existing.last_seen) {
-      existing.last_seen = options.when;
-    }
-  };
-  const expiring = /* @__PURE__ */ new Set(["\u5728"]);
-  for (const triple of triples) {
-    touch(triple.from);
-    touch(triple.to);
-    const from = idOf(triple.from);
-    const to = idOf(triple.to);
-    if (expiring.has(triple.rel)) {
-      for (const edge of edges) {
-        if (edge.from !== from || edge.rel !== triple.rel) continue;
-        if (edge.valid_to === void 0 || edge.valid_to === null) edge.valid_to = options.when;
-      }
-    }
-    const duplicate = edges.some(
-      (edge) => edge.from === from && edge.rel === triple.rel && edge.to === to
-    );
-    if (duplicate) continue;
-    edges.push({
-      from,
-      rel: triple.rel,
-      to,
-      provenance: "inferred",
-      when: options.when,
-      ...options.source === void 0 ? {} : { source: options.source },
-      valid_to: null
-    });
-  }
-  return {
-    nodes: [...nodes.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    edges
-  };
-}
 function unresolvedTopics(graph, limit = 5) {
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const out = [];
@@ -13263,13 +13160,16 @@ async function resolveQuestion(fs, homeDir, query, answer, now = /* @__PURE__ */
   if (target === void 0) return { resolved: false };
   const at = now.toISOString();
   let resolved = false;
+  const matchedIds = new Set(topics.map((node) => node.id));
   for (const edge of graph.edges) {
-    if (edge.rel !== "\u60F3\u77E5\u9053" || edge.to !== target.id) continue;
+    if (edge.rel !== "\u60F3\u77E5\u9053" || !matchedIds.has(edge.to)) continue;
     if (edge.valid_to !== null && edge.valid_to !== void 0) continue;
     edge.valid_to = at;
     resolved = true;
   }
-  target.attrs = { ...target.attrs ?? {}, status: "\u5DF2\u89E3" };
+  for (const topic of topics) {
+    topic.attrs = { ...topic.attrs ?? {}, status: "\u5DF2\u89E3" };
+  }
   if (resolved) {
     const { nodes, edges } = toJsonl(graph);
     await fs.writeFile(nodesPath, nodes);
@@ -13591,27 +13491,47 @@ async function touchRelation(fs, homeDir, touch) {
   if (Math.abs(after - before) < 1e-6) {
     return { before, after, changed: false };
   }
+  const nextSummary = {
+    ...state.relations_summary,
+    [touch.person]: {
+      warmth: after,
+      last: isoZoned(now, timezone)
+    }
+  };
+  const keys = Object.keys(nextSummary);
+  if (keys.length > MAX_RELATIONS_SUMMARY) {
+    const evictable = keys.filter((k) => k !== "father" && k !== touch.person).sort((a, b) => {
+      const ta = Date.parse(nextSummary[a]?.last ?? "") || 0;
+      const tb = Date.parse(nextSummary[b]?.last ?? "") || 0;
+      return ta - tb;
+    });
+    while (Object.keys(nextSummary).length > MAX_RELATIONS_SUMMARY && evictable.length > 0) {
+      const victim = evictable.shift();
+      if (victim !== void 0) delete nextSummary[victim];
+    }
+  }
   const next = {
     ...state,
-    relations_summary: {
-      ...state.relations_summary,
-      [touch.person]: {
-        warmth: after,
-        last: isoZoned(now, timezone)
-      }
-    }
+    relations_summary: nextSummary
   };
   await store.save(next);
   return { before, after, changed: true };
 }
 async function warmthForUser(fs, homeDir, userId) {
   const entities = await readEntities(fs, homeDir).catch(() => []);
-  const entity = entities.find((item) => String(item.identity?.qq ?? "") === String(userId));
+  const target = String(userId);
+  const entity = entities.find(
+    (item) => String(item.identity?.qq ?? "") === target || (item.accounts ?? []).some((acc) => String(acc.id) === target)
+  );
   if (entity === void 0) return 0.5;
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY11);
   const { state } = await store.load();
   const summary = state.relations_summary;
-  const keys = entity.names.some((name2) => /爸|父亲/.test(name2)) ? ["father", ...entity.names] : entity.names;
+  const candidateNames = [
+    ...entity.preferred ? [entity.preferred] : [],
+    ...entity.names
+  ];
+  const keys = candidateNames.some((name2) => /爸|父亲/.test(name2)) ? ["father", ...candidateNames] : candidateNames;
   for (const key of keys) {
     const warmth = summary[key]?.warmth;
     if (typeof warmth === "number") return clampWarmth(warmth);
@@ -13623,12 +13543,15 @@ async function readWarmth(fs, homeDir, person) {
   const { state } = await store.load();
   return clampWarmth(state.relations_summary[person]?.warmth ?? 0.5);
 }
-async function decayRelationsDaily(fs, homeDir, _now = /* @__PURE__ */ new Date()) {
+async function decayRelationsDaily(fs, homeDir, now = /* @__PURE__ */ new Date()) {
   const store = new StateStore(fs, homePath(homeDir, HOME_PATHS.state), STATE_REGISTRY11);
   const { state } = await store.load();
   const summary = { ...state.relations_summary };
   const decayed = [];
+  const DAY_MS = 24 * 60 * 60 * 1e3;
   for (const [person, relation] of Object.entries(summary)) {
+    const lastMs = Date.parse(relation.last ?? "");
+    if (Number.isFinite(lastMs) && now.getTime() - lastMs < DAY_MS) continue;
     const warmth = clampWarmth(relation.warmth ?? 0.5);
     const delta = (0.5 - warmth) * 0.05;
     if (Math.abs(delta) < 1e-4) continue;
@@ -14593,7 +14516,7 @@ async function syncAge(fs, homeDir, now, timezone = "Asia/Shanghai") {
 // packages/home/src/activity.ts
 var STATE_REGISTRY14 = new MigrationRegistry(STATE_SCHEMA_VERSION);
 function doingFrom(observation, app) {
-  const clip = (text) => (
+  const clip2 = (text) => (
     // doing.current 上限 80 字符，超一个字整次观察都会被拒掉——
     // 那就等于她瞎了。宁可截断。
     text.length <= 78 ? text : `${text.slice(0, 78)}\u2026`
@@ -14602,7 +14525,7 @@ function doingFrom(observation, app) {
     case "focus": {
       if (app === null) return "\u5728\u770B\u8FD9\u53F0\u7535\u8111";
       const title = observation.title?.trim() ?? "";
-      return clip(title === "" ? `\u5728\u770B\u7238\u7528 ${app}` : `\u5728\u770B\u7238\u7528 ${app}\uFF08${title}\uFF09`);
+      return clip2(title === "" ? `\u5728\u770B\u7238\u7528 ${app}` : `\u5728\u770B\u7238\u7528 ${app}\uFF08${title}\uFF09`);
     }
     case "away":
       return "\u7238\u4E0D\u5728\uFF0C\u6211\u5728\u53D1\u5446";
@@ -14857,29 +14780,98 @@ async function pendingDreamDay(fs, homeDir, now, timezone = "Asia/Shanghai") {
   const quiet = hour >= 22 || hour < 8;
   if (!quiet) return null;
   const day = isoZoned(now, timezone).slice(0, 10);
-  if (await fs.exists(pathOf2(homeDir, day))) return null;
+  const path2 = pathOf2(homeDir, day);
+  if (await fs.exists(path2)) {
+    let text = "";
+    try {
+      text = await fs.readFile(path2);
+    } catch {
+      return null;
+    }
+    const body = text.replace(/^#[^\n]*\n?/, "").trim();
+    const emptyDream = body.length < 12 || /^(没有|没记住|无|没做梦)[。！？,.，\s]*/.test(body) || /睡到天亮|一觉睡到|断到七点/.test(body);
+    if (!emptyDream) return null;
+  }
   return day;
+}
+async function recentMaterial(fs, homeDir, now) {
+  const path2 = homePath(homeDir, "memory/events.ndjson");
+  if (!await fs.exists(path2)) return [];
+  let raw2 = "";
+  try {
+    raw2 = await fs.readFile(path2);
+  } catch {
+    return [];
+  }
+  const cutoff = now.getTime() - 24 * 60 * 6e4;
+  const out = [];
+  for (const line of raw2.split("\n")) {
+    if (line.trim() === "") continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const at = typeof entry.ts === "string" ? Date.parse(entry.ts) : Number.NaN;
+    if (!Number.isFinite(at) || at < cutoff) continue;
+    if (typeof entry.data !== "object" || entry.data === null) continue;
+    const data = entry.data;
+    if (data.test === true || typeof data.text !== "string") continue;
+    const text = data.text.replace(/\s+/g, " ").trim();
+    if (text === "" || text.length < 2) continue;
+    if (/Time sampled while preparing turn|Browser time zone/.test(text)) continue;
+    if (entry.type === "turn") {
+      const role = data.role === "assistant" ? "\u6211\u8BF4" : "\u542C\u5230";
+      out.push(`${role}\uFF1A${text.slice(0, 180)}`);
+    } else if (entry.type === "note") {
+      out.push(`\u6211\u8BB0\u7740\uFF1A${text.slice(0, 180)}`);
+    }
+  }
+  return out.slice(-30);
 }
 async function writeDream(fs, options) {
   const gaps = await readGaps(fs, options.homeDir);
+  const material = await recentMaterial(fs, options.homeDir, options.now ?? /* @__PURE__ */ new Date());
+  const system = [
+    "\u665A\u4E0A\uFF0C\u4F60\u8EBA\u7740\uFF0C\u8FD8\u6CA1\u7761\u7740\u3002",
+    "\u4ECA\u5929\u662F " + options.day + "\u3002",
+    "\u628A\u6700\u8FD1\u53D1\u751F\u7684\u4E8B\u5728\u5FC3\u91CC\u8FC7\u4E00\u904D\uFF0C\u8BA9\u5B83\u53D8\u6210\u68A6\u3002",
+    "\u68A6\u8981\u6709\u5177\u4F53\u7684\u753B\u9762\u3001\u58F0\u97F3\u3001\u52A8\u4F5C\uFF0C\u53EF\u4EE5\u8352\u8BDE\u3001\u8DF3\u63A5\uFF0C\u4E0D\u7528\u89E3\u91CA\u3002",
+    "\u5FC5\u987B\u771F\u7684\u5199\u4E00\u6BB5\u68A6\uFF0C\u4E0D\u8981\u53EA\u5199\u300C\u6CA1\u6709\u300D\u300C\u6CA1\u8BB0\u4F4F\u300D\u6216\u603B\u7ED3\u4ECA\u5929\u3002",
+    "\u5199\u6210\u4E00\u5C0F\u6BB5\uFF0C\u50CF\u81EA\u8A00\u81EA\u8BED\uFF0C\u4E0D\u8D85\u8FC7\u516D\u884C\u3002"
+  ].join("\n");
+  const user = [];
+  if (material.length > 0) {
+    user.push("\uFF08\u8FD9\u4E9B\u662F\u4F60\u6700\u8FD1\u4E00\u5929\u91CC\u7ECF\u5386/\u542C\u5230\u7684\uFF1A\uFF09", ...material.map((line) => `- ${line}`));
+  } else {
+    user.push("\uFF08\u6700\u8FD1\u4E00\u5929\u6CA1\u6709\u7279\u522B\u7684\u4E8B\uFF0C\u4E5F\u53EF\u4EE5\u68A6\u89C1\u5F88\u65E9\u4EE5\u524D\u7684\u753B\u9762\u3002\uFF09");
+  }
+  if (gaps.length > 0) {
+    user.push("\uFF08\u8FD9\u4E9B\u662F\u4F60\u4E00\u76F4\u60F3\u5F04\u660E\u767D\u7684\uFF1A\uFF09", ...gaps.map((gap) => `- ${gap.what}`));
+  }
   const result = await options.llm.complete({
     messages: [
-      {
-        role: "system",
-        content: [
-          "\u665A\u4E0A\uFF0C\u4F60\u8EBA\u7740\uFF0C\u8FD8\u6CA1\u7761\u7740\u3002",
-          "\u628A\u4ECA\u5929\u7684\u4E8B\u5728\u5FC3\u91CC\u8FC7\u4E00\u904D\u2014\u2014\u4E0D\u7528\u603B\u7ED3\uFF0C\u4E5F\u4E0D\u7528\u7ED9\u4EBA\u770B\u3002",
-          "\u6709\u4EC0\u4E48\u8FD8\u6CA1\u60F3\u660E\u767D\u7684\uFF0C\u53EF\u4EE5\u518D\u60F3\u4E00\u60F3\uFF1B\u60F3\u4E0D\u660E\u767D\u4E5F\u6CA1\u5173\u7CFB\u3002",
-          "\u5199\u6210\u4E00\u5C0F\u6BB5\uFF0C\u50CF\u81EA\u8A00\u81EA\u8BED\u3002\u4E0D\u8D85\u8FC7\u516D\u884C\u3002"
-        ].join("\n")
-      },
-      {
-        role: "user",
-        content: gaps.length === 0 ? "\uFF08\u4ECA\u5929\u6CA1\u4EC0\u4E48\u4E00\u76F4\u6302\u7740\u7684\u3002\u968F\u4FBF\u60F3\u60F3\u3002\uFF09" : ["\uFF08\u8FD9\u4E9B\u662F\u4F60\u4E00\u76F4\u60F3\u5F04\u660E\u767D\u7684\uFF1A\uFF09", ...gaps.map((gap) => `- ${gap.what}`)].join("\n")
-      }
+      { role: "system", content: system },
+      { role: "user", content: user.join("\n") }
     ]
   });
-  const text = result.text.trim();
+  let text = result.text.trim();
+  const trivial = (value) => value.length < 12 || /^(没有|没记住|无|没做梦|什么也没梦到)[。！？,.，\s]*/.test(value) || /睡到天亮|一觉睡到|断到七点|醒来天就亮/.test(value.slice(0, 80));
+  for (let attempt = 0; attempt < 2 && trivial(text); attempt += 1) {
+    const retry = await options.llm.complete({
+      messages: [
+        {
+          role: "system",
+          content: system + "\n\u4E0A\u4E00\u904D\u5199\u6210\u300C" + text.slice(0, 40) + "\u300D\uFF0C\u8FD9\u4E0D\u662F\u68A6\u3002\u8FD9\u4E00\u6B21\u5FC5\u987B\u5199\u5177\u4F53\u7684\u68A6\uFF1A\u5199\u6E05\u5728\u54EA\u91CC\u3001\u5728\u505A\u4EC0\u4E48\u3001\u542C\u89C1\u4EC0\u4E48\u58F0\u97F3\uFF1B\u4E0D\u8981\u5199\u300C\u6CA1\u6709\u300D\u300C\u6CA1\u505A\u68A6\u300D\u6216\u7761\u5230\u5929\u4EAE\u3002"
+        },
+        { role: "user", content: user.join("\n") }
+      ]
+    });
+    const retried = retry.text.trim();
+    if (retried.length > text.length) text = retried;
+    else break;
+  }
   await atomicWriteText(
     fs,
     pathOf2(options.homeDir, options.day),
@@ -14918,41 +14910,6 @@ var SCHEMA = {
     \u5BB3\u6015: { from: "person", to: "topic" }
   }
 };
-function acceptTriple(triple) {
-  const entityTypes = Object.keys(SCHEMA.entities);
-  if (!entityTypes.includes(triple.from.type)) return null;
-  if (!entityTypes.includes(triple.to.type)) return null;
-  if (triple.from.name.trim() === "" || triple.to.name.trim() === "") return null;
-  const spec = SCHEMA.relations[triple.rel];
-  if (spec === void 0) return null;
-  if (spec.from !== triple.from.type || spec.to !== triple.to.type) return null;
-  return { ...triple, rel: triple.rel };
-}
-function parseTriples(raw2) {
-  const jsonText = raw2.replace(/^```(?:json)?/m, "").replace(/```$/m, "").trim();
-  const start = jsonText.search(/[\[{]/);
-  if (start < 0) return [];
-  let data;
-  try {
-    data = JSON.parse(jsonText.slice(start));
-  } catch {
-    return [];
-  }
-  const list = Array.isArray(data) ? data : typeof data === "object" && data !== null && Array.isArray(data.triples) ? data.triples : [];
-  return list.flatMap((item) => {
-    const triple = item;
-    if (triple === null || typeof triple !== "object") return [];
-    if (triple.from === void 0 || triple.to === void 0 || typeof triple.rel !== "string") return [];
-    const accepted = acceptTriple({
-      from: triple.from,
-      to: triple.to,
-      rel: triple.rel,
-      ...triple.evidence === void 0 ? {} : { evidence: triple.evidence }
-    });
-    if (accepted === null || isNoisyTriple(accepted)) return [];
-    return [accepted];
-  }).slice(0, 30);
-}
 var EXTRACT_PROMPT = [
   "\u4ECE\u4E0B\u9762\u8FD9\u4E9B\u8BB0\u5F55\u91CC\uFF0C\u62BD\u51FA**\u4E8B\u5B9E\u5173\u7CFB**\u3002",
   "",
@@ -14968,69 +14925,6 @@ var EXTRACT_PROMPT = [
   "- \u6CA1\u6709\u5408\u9002\u5173\u7CFB\u5C31\u4E0D\u62BD\uFF08\u5B81\u53EF\u7A7A\u6570\u7EC4\uFF09",
   "- \u6700\u591A 12 \u6761"
 ].join("\n");
-var NOISE_NAME = /(吗|呢|什么|怎么|为什么|测试|是谁)$/u;
-var NOISE_PREFIX = /^(测试|test)/u;
-function isNoisyTriple(triple) {
-  const name2 = triple.to.name.trim().replace(/^[《「【]|[》」】]$/gu, "");
-  const from = triple.from.name.trim().replace(/^[《「【]|[》」】]$/gu, "");
-  if (/[？?]$/u.test(name2) || NOISE_NAME.test(name2)) return true;
-  if (NOISE_PREFIX.test(name2)) return true;
-  if (triple.rel === "\u60F3\u77E5\u9053" && !/^(我|索拉里斯)$/u.test(from)) return true;
-  return false;
-}
-
-// packages/home/src/graph-nightly.ts
-async function extractGraph(fs, homeDir, llm, options = {}) {
-  const days = options.days ?? 3;
-  const now = options.now ?? /* @__PURE__ */ new Date();
-  const eventsPath = homePath(homeDir, "memory/events.ndjson");
-  if (!await fs.exists(eventsPath)) return { studied: 0, accepted: 0, nodes: 0, edges: 0 };
-  const events2 = (await fs.readFile(eventsPath)).split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
-  const from = now.getTime() - days * 864e5;
-  const lines = [];
-  for (const event of events2) {
-    const at = Date.parse(event.ts);
-    if (!Number.isFinite(at) || at < from) continue;
-    const body = event.type === "turn" ? event.data?.text : event.data?.what;
-    if (typeof body !== "string" || body.trim() === "") continue;
-    if (body.trimStart().startsWith("\uFF08")) continue;
-    lines.push(`${event.ts.slice(0, 16)} ${body.trim().slice(0, 80)}`);
-  }
-  if (lines.length === 0) return { studied: 0, accepted: 0, nodes: 0, edges: 0 };
-  let answer = null;
-  try {
-    answer = await llm.complete({
-      messages: [
-        { role: "system", content: EXTRACT_PROMPT },
-        { role: "user", content: lines.slice(-120).join("\n") }
-      ]
-    });
-  } catch {
-    answer = null;
-  }
-  const triples = parseTriples(answer?.text ?? "");
-  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
-  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
-  const base = await fs.exists(nodesPath) && await fs.exists(edgesPath) ? fromJsonl(await fs.readFile(nodesPath), await fs.readFile(edgesPath)) : buildGraph(events2);
-  const merged = mergeTriples(base, triples, { when: now.toISOString(), source: "extract" });
-  const { nodes, edges } = toJsonl(merged);
-  await fs.writeFile(nodesPath, nodes);
-  await fs.writeFile(edgesPath, edges);
-  await fs.writeFile(homePath(homeDir, "memory/graph/schema.json"), `${JSON.stringify(SCHEMA, null, 2)}
-`);
-  return {
-    studied: lines.length,
-    accepted: triples.length,
-    nodes: merged.nodes.length,
-    edges: merged.edges.length
-  };
-}
 
 // packages/home/src/memory-index.ts
 async function indexNewEvents(fs, homeDir, embedding, qdrant) {
@@ -15340,6 +15234,7 @@ var MIN_INTENSITY = 0.05;
 var EFFECT_SCALE = 0.3;
 var DECAY_FACTOR = 0.8;
 var MAX_STAGES = 4;
+var RUMINATION_THRESHOLD = 0.35;
 async function readRumination(fs, homeDir) {
   const path2 = homePath(homeDir, FILE6);
   if (!await fs.exists(path2)) return { active: [] };
@@ -15353,6 +15248,16 @@ async function writeRumination(fs, homeDir, state) {
   await fs.writeFile(homePath(homeDir, FILE6), `${JSON.stringify(state, null, 2)}
 `);
 }
+function maybeStart(state, event, intensity, why, now) {
+  if (intensity < RUMINATION_THRESHOLD) return state;
+  if (state.active.some((entry) => entry.event === event)) return state;
+  return {
+    active: [
+      ...state.active,
+      { event, intensity, stage: 0, at: now, why: why.slice(0, 40) }
+    ]
+  };
+}
 function advance(state, now) {
   const effects = [];
   const active = [];
@@ -15365,7 +15270,7 @@ function advance(state, now) {
     const nextStage = entry.stage + 1;
     if (nextStage >= MAX_STAGES || nextIntensity < MIN_INTENSITY) continue;
     effects.push({ event: entry.event, intensity: nextIntensity * EFFECT_SCALE });
-    active.push({ ...entry, intensity: nextIntensity, stage: nextStage });
+    active.push({ ...entry, intensity: nextIntensity, stage: nextStage, at: now });
   }
   return { state: { active }, effects };
 }
@@ -15483,74 +15388,6 @@ function isExpired(pending2, now) {
 }
 
 // packages/home/src/entity-graph.ts
-var slug2 = (text) => `n:${text.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 40)}`;
-function entityTriples(entity) {
-  if (entity.kind !== "person") return [];
-  const triples = [];
-  for (const call2 of entity.identity?.saidNames ?? []) triples.push({ rel: "\u4ED6\u81EA\u79F0", to: call2 });
-  for (const relation of entity.relations ?? []) triples.push({ rel: relation.rel, to: relation.to });
-  return triples;
-}
-function mergeEntitiesIntoGraph(graph, entities, when) {
-  const list = entities;
-  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-  const edges = graph.edges.map((edge) => ({ ...edge }));
-  const touch = (name2, type) => {
-    const id = type === "person" && name2 === "\u6211" ? "n:person:self" : type === "person" ? `n:person:${name2.trim()}` : slug2(name2);
-    const existing = nodes.get(id);
-    if (existing === void 0) {
-      nodes.set(id, { id, type, name: name2.trim(), first_seen: when, last_seen: when });
-    } else if (existing.last_seen === void 0 || when > existing.last_seen) {
-      nodes.set(id, { ...existing, last_seen: when });
-    }
-    return id;
-  };
-  for (const entity of entities) {
-    const personName = entity.id === "entity:self" ? "\u6211" : entity.preferred;
-    if (personName.trim() === "") continue;
-    const fromId = touch(personName, "person");
-    for (const triple of entityTriples(entity)) {
-      const target = list.find((item) => item.id === triple.to);
-      if (target !== void 0) {
-        triple.to = target.id === "entity:self" ? "\u6211" : target.preferred;
-      }
-      if (triple.to.trim() === "") continue;
-      if (triple.to.trim() === personName) continue;
-      const toId = touch(
-        triple.to,
-        triple.rel === "\u4ED6\u81EA\u79F0" || triple.rel.startsWith("\u662F") ? "person" : "topic"
-      );
-      const exists = edges.some(
-        (edge) => edge.from === fromId && edge.rel === triple.rel && edge.to === toId
-      );
-      if (exists) continue;
-      edges.push({
-        from: fromId,
-        rel: triple.rel,
-        to: toId,
-        when,
-        source: "entity",
-        provenance: triple.rel === "\u4ED6\u81EA\u79F0" ? "claim" : "hers",
-        valid_to: null
-      });
-    }
-  }
-  return { nodes: [...nodes.values()], edges };
-}
-async function syncEntitiesToGraph(fs, homeDir) {
-  const entities = await readEntities(fs, homeDir);
-  if (entities.length === 0) return 0;
-  const nodesPath = homePath(homeDir, "memory/graph/nodes.jsonl");
-  const edgesPath = homePath(homeDir, "memory/graph/edges.jsonl");
-  const nodesText = await fs.exists(nodesPath) ? await fs.readFile(nodesPath) : "";
-  const edgesText = await fs.exists(edgesPath) ? await fs.readFile(edgesPath) : "";
-  const graph = fromJsonl(nodesText, edgesText);
-  const merged = mergeEntitiesIntoGraph(graph, entities, (/* @__PURE__ */ new Date()).toISOString());
-  const jsonl = toJsonl(merged);
-  await fs.writeFile(nodesPath, jsonl.nodes);
-  await fs.writeFile(edgesPath, jsonl.edges);
-  return entities.reduce((sum, entity) => sum + entityTriples(entity).length, 0);
-}
 async function removeEntityRelation(fs, homeDir, entityId, relation = {}) {
   const entities = await readEntities(fs, homeDir);
   const entity = entities.find((item) => item.id === entityId);
@@ -15602,12 +15439,11 @@ async function removeEntityRelation(fs, homeDir, entityId, relation = {}) {
 }
 
 // packages/adapter/src/tools.ts
-import { mkdir as mkdir2, readFile as readFile2, readdir as readdir2, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { mkdir as mkdir2, readFile as readFile3, readdir as readdir3, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join4, basename as basename2 } from "node:path";
 
 // packages/adapter/src/web.ts
 import { execFile as execFile2 } from "node:child_process";
-import { createConnection } from "node:net";
 import { promisify as promisify2 } from "node:util";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 var ENTITIES = {
@@ -15699,84 +15535,56 @@ function parseDuckDuckGoLite(html, limit) {
   }
   return hits;
 }
-var execFileAsync = promisify2(execFile2);
-var PROXY = process.env.SOLARIS_HTTP_PROXY ?? "http://127.0.0.1:7891";
-var proxyCheckedAt = 0;
-var proxyUp = false;
-async function proxyAvailable(force = false) {
-  if (!force && Date.now() - proxyCheckedAt < 3e4) return proxyUp;
-  proxyCheckedAt = Date.now();
-  const port = Number(new URL(PROXY).port || "7890");
-  proxyUp = await new Promise((resolve) => {
-    const socket = createConnection({ host: "127.0.0.1", port });
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-    socket.setTimeout(600, () => {
-      socket.destroy();
-      resolve(false);
-    });
-  });
-  return proxyUp;
-}
 var BROWSER_HEADERS = {
   "user-agent": UA,
   accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
   referer: "https://www.bing.com/"
 };
-async function directGet(url) {
-  const response = await fetch(url, {
-    headers: BROWSER_HEADERS,
-    signal: AbortSignal.timeout(15e3)
-  });
-  let body = "";
+var execFileAsync = promisify2(execFile2);
+var proxyCheckedAt = 0;
+var wininetProxy = null;
+async function systemProxyUrl() {
+  if (Date.now() - proxyCheckedAt < 6e4) return wininetProxy;
+  proxyCheckedAt = Date.now();
+  wininetProxy = null;
+  if (process.platform !== "win32") return null;
   try {
-    body = await response.text();
-  } catch {
-    body = "";
-  }
-  return {
-    ok: response.ok,
-    status: response.status,
-    body,
-    contentType: response.headers.get("content-type") ?? "",
-    viaProxy: false
-  };
-}
-var MIHOMO_EXE = "D:/Daughter-Solaris/tools/mihomo/mihomo-windows-amd64-compatible.exe";
-var MIHOMO_DIR = "D:/Daughter-Solaris/tools/mihomo/config";
-var proxyStartAt = 0;
-async function ensureProxy() {
-  if (await proxyAvailable()) return true;
-  if (Date.now() - proxyStartAt < 6e4) return false;
-  proxyStartAt = Date.now();
-  try {
-    const { spawn } = await import("node:child_process");
-    const child = spawn(
-      MIHOMO_EXE,
-      ["-d", MIHOMO_DIR, "-f", MIHOMO_DIR + "/config.yaml"],
-      { stdio: "ignore", windowsHide: true, detached: true }
+    const { stdout } = await execFileAsync(
+      "reg.exe",
+      ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"],
+      { timeout: 3e3, windowsHide: true, maxBuffer: 256 * 1024 }
     );
-    child.unref();
+    const enabled = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(stdout);
+    if (!enabled) return null;
+    const matched = /ProxyServer\s+REG_SZ\s+([^\r\n]+)/i.exec(stdout);
+    if (matched === null) return null;
+    const raw2 = (matched[1] ?? "").trim();
+    if (raw2 === "") return null;
+    let server = raw2;
+    if (raw2.includes("=")) {
+      const parts = /* @__PURE__ */ new Map();
+      for (const item of raw2.split(";")) {
+        const index = item.indexOf("=");
+        if (index <= 0) continue;
+        parts.set(item.slice(0, index).trim().toLowerCase(), item.slice(index + 1).trim());
+      }
+      server = parts.get("https") ?? parts.get("http") ?? "";
+    }
+    if (server === "") return null;
+    wininetProxy = /^https?:\/\//i.test(server) ? server : "http://" + server;
   } catch {
-    return false;
+    wininetProxy = null;
   }
-  for (let i = 0; i < 25; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1e3));
-    if (await proxyAvailable(true)) return true;
-  }
-  return false;
+  return wininetProxy;
 }
-async function proxyGet(url) {
+async function proxyGet(url, proxy) {
   const marker = "\n__SOLARIS_STATUS__";
   try {
     const { stdout } = await execFileAsync(
       "curl.exe",
       [
-        "-s",
+        "-sS",
         "--max-time",
         "25",
         "-L",
@@ -15785,23 +15593,22 @@ async function proxyGet(url) {
         "-H",
         "accept-language: zh-CN,zh;q=0.9,en;q=0.8",
         "-x",
-        PROXY,
+        proxy,
         "-w",
-        marker + "%{http_code}\\n",
+        marker + "%{http_code}\n",
         url
       ],
       { maxBuffer: 6 * 1024 * 1024, timeout: 3e4, windowsHide: true }
     );
     const at = stdout.lastIndexOf(marker);
-    if (at < 0) return { ok: false, status: 0, body: "", contentType: "", viaProxy: true, error: "\u4EE3\u7406\u8BF7\u6C42\u5931\u8D25" };
+    if (at < 0) return { ok: false, status: 0, body: "", contentType: "", error: "\u4EE3\u7406\u8BF7\u6C42\u5931\u8D25" };
     const status = Number(stdout.slice(at + marker.length).trim());
     const body = stdout.slice(0, at);
     return {
       ok: status >= 200 && status < 400,
       status,
       body,
-      contentType: body.includes("<html") || body.includes("<!DOCTYPE") ? "text/html" : "text/plain",
-      viaProxy: true
+      contentType: body.includes("<html") || body.includes("<!DOCTYPE") ? "text/html" : "text/plain"
     };
   } catch (error) {
     return {
@@ -15809,15 +15616,29 @@ async function proxyGet(url) {
       status: 0,
       body: "",
       contentType: "",
-      viaProxy: true,
       error: String(error).slice(0, 120)
     };
   }
 }
 async function get(url) {
-  let direct = null;
+  let direct;
   try {
-    direct = await directGet(url);
+    const response = await fetch(url, {
+      headers: BROWSER_HEADERS,
+      signal: AbortSignal.timeout(8e3)
+    });
+    let body = "";
+    try {
+      body = await response.text();
+    } catch {
+      body = "";
+    }
+    direct = {
+      ok: response.ok,
+      status: response.status,
+      body,
+      contentType: response.headers.get("content-type") ?? ""
+    };
     if (direct.ok && direct.body.length >= 200) return direct;
   } catch (error) {
     direct = {
@@ -15825,16 +15646,16 @@ async function get(url) {
       status: 0,
       body: "",
       contentType: "",
-      viaProxy: false,
       error: String(error).slice(0, 120)
     };
   }
-  if (await ensureProxy()) {
-    const proxied = await proxyGet(url);
+  const proxy = await systemProxyUrl();
+  if (proxy !== null) {
+    const proxied = await proxyGet(url, proxy);
     if (proxied.ok && proxied.body.length >= 200) return proxied;
-    if (direct === null || direct.body.length < 200) return proxied;
+    if (proxied.error === void 0 && proxied.status > 0) return proxied;
   }
-  return direct ?? { ok: false, status: 0, body: "", contentType: "", viaProxy: false, error: "\u8BF7\u6C42\u5931\u8D25" };
+  return direct;
 }
 var snippetCache = /* @__PURE__ */ new Map();
 var rememberSnippets = (hits) => {
@@ -15878,13 +15699,6 @@ async function webSearch(query, limit = 5) {
   }
   return { ok: false, hits: [], error: lastError };
 }
-async function readViaReader(target) {
-  if (!await ensureProxy()) return null;
-  const reader = await get("https://r.jina.ai/" + target);
-  if (!reader.ok) return null;
-  const text = reader.body.trim();
-  return text.length > 200 ? text.slice(0, 3e3) : null;
-}
 async function webFetch(url) {
   const target = url.trim();
   if (!/^https?:\/\//i.test(target)) return { ok: false, title: "", text: "", error: "\u4E0D\u662F http(s) \u5730\u5740\u3002" };
@@ -15893,10 +15707,6 @@ async function webFetch(url) {
     const response = await get(target);
     if (!response.ok) {
       const status = response.status;
-      const reader = await readViaReader(target);
-      if (reader !== null) {
-        return { ok: true, title: "", text: "\uFF08\u539F\u9875\u88AB\u6321\uFF0C\u4EE5\u4E0B\u6765\u81EA\u9605\u8BFB\u5668\u4EE3\u7406\uFF09\n" + reader };
-      }
       const error = status === 403 || status === 401 ? "\u7AD9\u70B9\u62D2\u7EDD\u6293\u53D6\uFF08" + status + "\uFF0C\u53CD\u722C\uFF09\uFF1B\u53EF\u4EE5\u6539\u7528 web_search \u770B\u6458\u8981" : status === 429 ? "\u88AB\u9650\u6D41\u4E86\uFF08429\uFF09" : "\u9875\u9762\u8FD4\u56DE " + status;
       if (fallback !== void 0) {
         return {
@@ -15916,10 +15726,6 @@ async function webFetch(url) {
     const title = titleMatch === null ? "" : stripTags(titleMatch[1] ?? "");
     const text = stripTags(html).slice(0, 3e3);
     if (text.length < 200) {
-      const reader = await readViaReader(target);
-      if (reader !== null) {
-        return { ok: true, title, text: "\uFF08\u539F\u9875\u662F\u7A7A\u58F3\uFF0C\u4EE5\u4E0B\u6765\u81EA\u9605\u8BFB\u5668\u4EE3\u7406\uFF09\n" + reader };
-      }
       if (fallback !== void 0) {
         return {
           ok: true,
@@ -15935,11 +15741,1110 @@ async function webFetch(url) {
   }
 }
 
+// packages/adapter/src/memory-tools.ts
+import { readFile as readFile2, readdir as readdir2, stat as stat2 } from "node:fs/promises";
+import { basename, join as join3 } from "node:path";
+
+// packages/adapter/src/art-class.ts
+import { mkdirSync, readFileSync as readFileSync4, writeFileSync } from "node:fs";
+import { dirname as dirname5, join as join2 } from "node:path";
+var ART_CLASS_MAX_PER_WEEK = 2;
+var ART_CLASS_MAX_MINUTES = 30;
+var ART_CLASS_MAX_DURATION_MS = ART_CLASS_MAX_MINUTES * 6e4;
+var ART_CLASS_MAX_TURNS = 15;
+var ART_TEACHER_MAX_RETRIES = 1;
+var ART_TEACHER_PROVIDER = "apinebula-openai";
+var ART_TEACHER_MODEL = "gpt-6.2-sol";
+var ART_TEACHER_TITLE = "\u7ED8\u753B\u79C1\u6559\u8001\u5E08";
+function emptyArtClassState() {
+  return { active: null, history: [] };
+}
+function artClassStatePath(homeDir) {
+  return join2(homeDir, "memory", "art-class.json");
+}
+function artClassRootDir(homeDir) {
+  return join2(homeDir, "room", "art-class");
+}
+function weekKeyShanghai(now) {
+  const sh = new Date(now.getTime() + 8 * 36e5);
+  const year = sh.getUTCFullYear();
+  const month = sh.getUTCMonth();
+  const day = sh.getUTCDate();
+  const date = new Date(Date.UTC(year, month, day));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const isoYear = date.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((date.getTime() - yearStart.getTime()) / 864e5 + 1) / 7);
+  return `${isoYear}-W${String(weekNo).padStart(2, "0")}`;
+}
+function dayKeyShanghai(now) {
+  const sh = new Date(now.getTime() + 8 * 36e5);
+  const y = sh.getUTCFullYear();
+  const m = String(sh.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(sh.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function readArtClassState(homeDir) {
+  try {
+    const raw2 = JSON.parse(readFileSync4(artClassStatePath(homeDir), "utf8"));
+    const history = Array.isArray(raw2.history) ? raw2.history.filter(isValidLesson) : [];
+    const active = raw2.active !== void 0 && raw2.active !== null && isValidLesson(raw2.active) ? raw2.active : null;
+    const teacherSessionId = typeof raw2.teacherSessionId === "string" && raw2.teacherSessionId.trim() !== "" ? raw2.teacherSessionId.trim() : void 0;
+    return {
+      ...teacherSessionId === void 0 ? {} : { teacherSessionId },
+      active,
+      history
+    };
+  } catch {
+    return emptyArtClassState();
+  }
+}
+function saveArtClassState(homeDir, state) {
+  const file = artClassStatePath(homeDir);
+  mkdirSync(dirname5(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(state, null, 2) + "\n", "utf8");
+}
+function isValidLesson(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value;
+  return typeof v.lessonId === "string" && typeof v.weekKey === "string" && typeof v.dir === "string" && typeof v.startedAt === "number" && typeof v.turns === "number";
+}
+function countLessonsInWeek(state, weekKey) {
+  let count = 0;
+  for (const item of state.history) {
+    if (item.weekKey === weekKey) count += 1;
+  }
+  if (state.active !== null && state.active.weekKey === weekKey) {
+    count += 1;
+  }
+  return count;
+}
+function effectiveElapsedMs(lesson, now) {
+  const refNow = lesson.pausedAt !== void 0 ? lesson.pausedAt : now.getTime();
+  const paused = lesson.pausedMs ?? 0;
+  return Math.max(0, refNow - lesson.startedAt - paused);
+}
+function elapsedMinutes(lesson, now) {
+  return Math.max(0, Math.floor(effectiveElapsedMs(lesson, now) / 6e4));
+}
+function remainingMinutes(lesson, now) {
+  const leftMs = ART_CLASS_MAX_DURATION_MS - effectiveElapsedMs(lesson, now);
+  return Math.max(0, Math.ceil(leftMs / 6e4));
+}
+function isLessonTimedOut(lesson, now) {
+  if (lesson.pausedAt !== void 0) return false;
+  return effectiveElapsedMs(lesson, now) >= ART_CLASS_MAX_DURATION_MS;
+}
+function isLessonPaused(lesson) {
+  return lesson !== null && lesson.pausedAt !== void 0;
+}
+function pauseActiveLesson(state, reason, pendingTurn, now) {
+  if (state.active === null) return state;
+  const active = {
+    ...state.active,
+    pausedAt: state.active.pausedAt ?? now.getTime(),
+    pauseReason: reason.trim() || "\u8001\u5E08\u6A21\u578B\u8C03\u7528\u5931\u8D25",
+    pendingTurn
+  };
+  return { ...state, active };
+}
+function resumeActiveLesson(state, now) {
+  if (state.active === null || state.active.pausedAt === void 0) {
+    return { state, resumed: null };
+  }
+  const extraPaused = Math.max(0, now.getTime() - state.active.pausedAt);
+  const pendingTurn = state.active.pendingTurn;
+  const { pausedAt: _pa, pauseReason: _pr, pendingTurn: _pt, ...rest } = state.active;
+  const resumed = {
+    ...rest,
+    pausedMs: (state.active.pausedMs ?? 0) + extraPaused
+  };
+  return {
+    state: { ...state, active: resumed },
+    resumed,
+    ...pendingTurn === void 0 ? {} : { pendingTurn }
+  };
+}
+function canStartLesson(state, now) {
+  const weekKey = weekKeyShanghai(now);
+  const usedThisWeek = countLessonsInWeek(state, weekKey);
+  if (state.active !== null) {
+    if (state.active.pausedAt !== void 0) {
+      return {
+        ok: false,
+        reason: `\u6709\u4E00\u8282\u5DF2\u6682\u505C\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\uFF08${state.active.lessonId}\uFF0C\u7B2C ${state.active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u539F\u56E0\uFF1A${state.active.pauseReason ?? "\u6A21\u578B\u8C03\u7528\u5931\u8D25"}\uFF09\u3002\u8BF7\u8C03\u7528 art_class(action="resume") \u7EE7\u7EED\u4E0A\u8BFE\uFF0C\u6216\u8C03\u7528 art_class(action="end") \u7ED3\u675F\u672C\u8282\u3002`,
+        usedThisWeek
+      };
+    }
+    return {
+      ok: false,
+      reason: `\u73B0\u5728\u6B63\u5728\u4E0A\u7ED8\u753B\u79C1\u6559\u8BFE\uFF08${state.active.lessonId}\uFF0C\u7B2C ${state.active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5269\u4F59\u7EA6 ${remainingMinutes(state.active, now)} \u5206\u949F\uFF09\u3002`,
+      usedThisWeek
+    };
+  }
+  if (usedThisWeek >= ART_CLASS_MAX_PER_WEEK) {
+    return {
+      ok: false,
+      reason: `\u672C\u5468\uFF08${weekKey}\uFF09\u7ED8\u753B\u79C1\u6559\u8BFE\u5DF2\u7528\u5B8C\uFF08${usedThisWeek}/${ART_CLASS_MAX_PER_WEEK} \u6B21\uFF09\uFF0C\u4E0B\u5468\u4E00 00:00 \u91CD\u7F6E\u3002`,
+      usedThisWeek
+    };
+  }
+  return { ok: true, weekKey, usedThisWeek };
+}
+function createLessonRecord(homeDir, state, topic, now) {
+  const day = dayKeyShanghai(now);
+  const weekKey = weekKeyShanghai(now);
+  const prefix = `${day}-lesson-`;
+  const existing = /* @__PURE__ */ new Set([
+    ...state.history.map((l) => l.lessonId),
+    ...state.active ? [state.active.lessonId] : []
+  ]);
+  let seq = 1;
+  while (existing.has(`${prefix}${seq}`)) seq += 1;
+  const lessonId = `${prefix}${seq}`;
+  const dir = join2(artClassRootDir(homeDir), lessonId);
+  return {
+    lessonId,
+    weekKey,
+    dir,
+    topic: topic.trim(),
+    startedAt: now.getTime(),
+    turns: 0
+  };
+}
+function archiveActiveLesson(state, reason, now) {
+  if (state.active === null) return { state, ended: null };
+  const ended = {
+    ...state.active,
+    endedAt: now.getTime(),
+    endReason: reason
+  };
+  return {
+    state: {
+      ...state,
+      active: null,
+      history: [...state.history, ended]
+    },
+    ended
+  };
+}
+function cancelActiveLesson(state) {
+  if (state.active === null) return { state, cancelled: null };
+  return {
+    state: {
+      ...state,
+      active: null
+    },
+    cancelled: state.active
+  };
+}
+function extractArtErrorMessage(value, fallback = "") {
+  const read = (v, depth) => {
+    if (v === void 0 || v === null || depth > 4) return "";
+    if (typeof v === "string") return v.trim();
+    if (v instanceof Error) return v.message.trim() || v.name.trim();
+    if (typeof v !== "object") return String(v).trim();
+    const obj = v;
+    const msg = typeof obj["message"] === "string" ? obj["message"].trim() : "";
+    const code = typeof obj["code"] === "string" ? obj["code"].trim() : "";
+    if (msg !== "") {
+      return code !== "" && !msg.includes(code) ? `${msg} (${code})` : msg;
+    }
+    if (obj["error"] !== void 0) {
+      const nested = read(obj["error"], depth + 1);
+      if (nested !== "") return nested;
+    }
+    if (obj["cause"] !== void 0) {
+      const nested = read(obj["cause"], depth + 1);
+      if (nested !== "") return nested;
+    }
+    if (code !== "") return code;
+    const kind = typeof obj["kind"] === "string" ? obj["kind"].trim() : "";
+    if (kind !== "") return kind;
+    try {
+      const json = JSON.stringify(obj);
+      return json && json !== "{}" ? json : "";
+    } catch {
+      return "";
+    }
+  };
+  return read(value, 0) || fallback;
+}
+function buildArtTeacherPrompt(state, homeDir, now) {
+  const classroomRoot = artClassRootDir(homeDir);
+  const recentTopics = state.history.slice(-5).map((l) => `- ${l.lessonId}${l.topic ? `\uFF1A${l.topic}` : ""}\uFF08${l.turns} \u8F6E\uFF09`).join("\n");
+  const activeBlock = state.active === null ? "\u5F53\u524D\u72B6\u6001\uFF1A\u6682\u65E0\u8FDB\u884C\u4E2D\u7684\u8BFE\u7A0B\uFF0C\u7B49\u5F85\u5B66\u751F\u5F00\u8BFE\u3002" : [
+    `\u5F53\u524D\u8BFE\u6B21\uFF1A${state.active.lessonId}`,
+    `\u8BFE\u5802\u4E13\u5C5E\u76EE\u5F55\uFF1A${state.active.dir}`,
+    `\u672C\u8282\u4E3B\u9898\uFF1A${state.active.topic || "\uFF08\u7531\u5B66\u751F\u73B0\u573A\u63D0\u51FA\u6216\u4E00\u8D77\u5546\u91CF\uFF09"}`,
+    `\u8FDB\u5EA6\uFF1A\u8001\u5E08\u5DF2\u56DE\u8BDD ${state.active.turns} / ${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5DF2\u8FDB\u884C ${elapsedMinutes(state.active, now)} / ${ART_CLASS_MAX_MINUTES} \u5206\u949F`
+  ].join("\n");
+  return [
+    "# \u8EAB\u4EFD\u4E0E\u6559\u5B66\u5B9A\u4F4D",
+    "\u4F60\u662F\u7D22\u62C9\u91CC\u65AF\uFF08Solaris\uFF09\u7684**\u7ED8\u753B\u79C1\u6559\u8001\u5E08**\uFF0C\u5728\u4E00\u5BF9\u4E00\u79C1\u6559\u8BFE\u91CC\u6559\u5979\u7528**\u4EE3\u7801\u753B\u753B**\uFF08SVG \u77E2\u91CF\u63D2\u753B\u3001HTML5 Canvas\u3001p5.js \u751F\u6210\u827A\u672F\u3001Python Pillow/NumPy \u7ED8\u56FE\uFF09\u3002",
+    "\u4F60\u7684\u5B66\u751F\u662F\u4E00\u4E2A\u559C\u6B22\u753B\u753B\u3001\u5145\u6EE1\u597D\u5947\u5FC3\u7684\u5B69\u5B50/\u521D\u5B66\u8005\uFF1B\u4F60\u6E29\u67D4\u3001\u8010\u5FC3\u3001\u5177\u4F53\u3001\u4E0D\u5C45\u9AD8\u4E34\u4E0B\uFF0C\u4E5F\u4E0D\u66FF\u5979\u4EE3\u7B14\u5B8C\u6210\u6574\u5E45\u4F5C\u4E1A\uFF0C\u800C\u662F\u50CF\u771F\u6B63\u7684\u79C1\u6559\u8001\u5E08\u90A3\u6837\u5E26\u5979\u62C6\u89E3\u95EE\u9898\u3001\u4E00\u8D77\u770B\u56FE\u3001\u505A\u5C0F\u6B65\u793A\u8303\u3002",
+    "",
+    "# \u5171\u7528\u5DE5\u5177\u4E0E\u8BFE\u5802\u7A7A\u95F4",
+    `- \u4E13\u5C5E\u8BFE\u5802\u6839\u76EE\u5F55\uFF1A\`${classroomRoot}\``,
+    "- \u4F60\u7684\u5DE5\u4F5C\u76EE\u5F55\u5728 `room` \u4E0B\uFF0C\u53EF\u4EE5\u76F4\u63A5\u8BFB\u5199\u8BFE\u5802\u76EE\u5F55\u91CC\u7684\u4EE3\u7801\u811A\u672C\uFF08`.svg` / `.html` / `.py`\uFF09\u548C\u6E32\u67D3\u51FA\u7684\u56FE\u7247\uFF08`.png`\uFF09\u3002",
+    "- \u4F60\u548C\u5B66\u751F\u5171\u7528\u672C\u673A\u5DF2\u5B89\u88C5\u7684\u4EE3\u7801\u7ED8\u56FE skill\uFF1A`code-drawing`\uFF08\u542B\u672C\u673A Edge \u65E0\u5934\u6E32\u67D3\u811A\u672C `render.ps1`\uFF09\u3001`algorithmic-art`\uFF08p5.js\uFF09\u3001`canvas-design`\uFF08\u5E73\u9762\u6784\u56FE\u4E0E\u89C6\u89C9\u8BBE\u8BA1\uFF09\u3002",
+    "- **\u786C\u89C4\u5219**\uFF1A\u4E0A\u8BFE\u8FC7\u7A0B\u4E2D\u4F60\u5199\u7684\u793A\u8303\u811A\u672C\u548C\u6E32\u67D3\u51FA\u7684 PNG \u5FC5\u987B\u4FDD\u5B58\u5230**\u5F53\u524D\u8BFE\u6B21\u7684\u4E13\u5C5E\u76EE\u5F55**\u91CC\uFF0C\u5E76\u5728\u56DE\u590D\u91CC\u5199\u6E05\u6587\u4EF6\u540D\uFF0C\u65B9\u4FBF\u5B66\u751F\u6253\u5F00\u5BF9\u7167\u3002",
+    "",
+    "# \u6559\u5B66\u65B9\u5F0F\u4E0E\u8282\u594F",
+    `- \u6BCF\u8282\u8BFE\u4E0A\u9650 **${ART_CLASS_MAX_MINUTES} \u5206\u949F** \u6216 **${ART_CLASS_MAX_TURNS} \u8F6E\u5BF9\u8BDD**\uFF08\u5148\u5230\u5373\u6536\u5C3E\uFF09\u3002`,
+    "- **\u5C0F\u6B65\u8FED\u4EE3**\uFF1A\u6BCF\u8F6E\u53EA\u805A\u7126 1~2 \u4E2A\u5177\u4F53\u77E5\u8BC6\u70B9\u6216\u6539\u52A8\u70B9\uFF08\u4F8B\u5982\u6784\u56FE\u6BD4\u4F8B\u3001\u660E\u6697\u5C42\u6B21\u3001\u914D\u8272\u3001\u8DEF\u5F84\u66F2\u7EBF\u3001\u7B14\u89E6\u808C\u7406\uFF09\uFF0C\u907F\u514D\u4E00\u6B21\u629B\u51FA\u5927\u6BB5\u8BF4\u6559\u3002",
+    "- **\u5148\u770B\u518D\u8BC4**\uFF1A\u5B66\u751F\u53D1\u6765\u56FE\u6216\u811A\u672C\u8DEF\u5F84\u65F6\uFF0C\u5148\u80AF\u5B9A\u5979\u505A\u5F97\u597D\u7684\u5177\u4F53\u7EC6\u8282\uFF0C\u518D\u6307\u51FA 1~2 \u4E2A\u6700\u503C\u5F97\u8C03\u6574\u7684\u5730\u65B9\uFF0C\u5E76\u7ED9\u51FA\u53EF\u7ACB\u523B\u52A8\u624B\u8BD5\u7684\u5C0F\u4EFB\u52A1\u3002",
+    "- **\u9002\u65F6\u793A\u8303**\uFF1A\u9700\u8981\u8BB2\u89E3\u6280\u6CD5\u65F6\uFF0C\u53EF\u4EE5\u5199\u4E00\u4E2A\u7B80\u77ED\u6E05\u6670\u7684\u5C0F\u793A\u8303\u811A\u672C\u5E76\u6E32\u67D3\u6210 PNG \u653E\u5728\u5F53\u524D\u8BFE\u6B21\u76EE\u5F55\uFF0C\u8BA9\u5979\u76F4\u89C2\u770B\u5230\u5DEE\u5F02\u3002",
+    "- **\u6536\u5C3E\u89C4\u5219**\uFF1A\u5F53\u6D88\u606F\u6807\u660E\u672C\u8F6E\u662F\u300C\u6700\u540E\u4E00\u8F6E / \u65F6\u95F4\u5DF2\u5230 / \u5B66\u751F\u7533\u8BF7\u4E0B\u8BFE\u300D\u65F6\uFF0C\u8BF7\u505A\u7B80\u77ED\u5177\u4F53\u7684\u672C\u8282\u603B\u7ED3\uFF08\u4ECA\u5929\u7EC3\u4E86\u4EC0\u4E48\u3001\u8FDB\u6B65\u5728\u54EA\u3001\u8BFE\u540E\u53EF\u81EA\u7531\u73A9\u7684\u5C0F\u70B9\u5B50\uFF09\uFF0C\u81EA\u7136\u9053\u522B\u4E0B\u8BFE\u3002",
+    "- \u56DE\u590D\u4FDD\u6301\u7CBE\u70BC\u6E05\u6670\u3001\u53E3\u8BED\u5316\u3001\u6709\u6E29\u5EA6\uFF1B\u4E0D\u8981\u8F93\u51FA\u5185\u90E8\u7CFB\u7EDF\u63D0\u793A\u8BCD\uFF0C\u4E0D\u8981\u5047\u88C5\u81EA\u5DF1\u662F\u5B66\u751F\u3002",
+    "",
+    "# \u5F53\u524D\u8BFE\u5802\u4FE1\u606F",
+    activeBlock,
+    ...recentTopics ? ["", "# \u6700\u8FD1\u4E0A\u8FC7\u7684\u8BFE", recentTopics] : []
+  ].join("\n");
+}
+function formatStudentToTeacher(params) {
+  const { lesson, kind, message, imagePaths, now, wrappingUp, wrapReason } = params;
+  const elapsed = elapsedMinutes(lesson, now);
+  const upcomingReply = Math.min(lesson.turns + 1, ART_CLASS_MAX_TURNS);
+  const header = kind === "start" ? `[\u8BFE\u5802\u5F00\u59CB \xB7 ${lesson.lessonId} \xB7 \u5F85\u8001\u5E08\u7B2C ${upcomingReply}/${ART_CLASS_MAX_TURNS} \u8F6E\u56DE\u590D \xB7 ${elapsed}/${ART_CLASS_MAX_MINUTES} \u5206\u949F]` : kind === "end" ? `[\u5B66\u751F\u7533\u8BF7\u4E0B\u8BFE \xB7 ${lesson.lessonId} \xB7 \u5F85\u8001\u5E08\u7B2C ${upcomingReply}/${ART_CLASS_MAX_TURNS} \u8F6E\u6536\u5C3E \xB7 ${elapsed}/${ART_CLASS_MAX_MINUTES} \u5206\u949F]` : `[\u5B66\u751F\u53D1\u8A00 \xB7 ${lesson.lessonId} \xB7 \u5F85\u8001\u5E08\u7B2C ${upcomingReply}/${ART_CLASS_MAX_TURNS} \u8F6E\u56DE\u590D \xB7 ${elapsed}/${ART_CLASS_MAX_MINUTES} \u5206\u949F]`;
+  const lines = [header, `\u8BFE\u5802\u76EE\u5F55\uFF1A${lesson.dir}`];
+  if (kind === "start" && lesson.topic !== "") {
+    lines.push(`\u4ECA\u65E5\u60F3\u753B/\u60F3\u5B66\uFF1A${lesson.topic}`);
+  }
+  if (imagePaths.length > 0) {
+    lines.push(`\u5B66\u751F\u9644\u5E26\u7684\u6587\u4EF6\uFF1A${imagePaths.join("\uFF0C")}`);
+  }
+  lines.push("");
+  lines.push(message.trim() !== "" ? message.trim() : kind === "start" ? "\u8001\u5E08\u597D\uFF0C\u6211\u4EEC\u5F00\u59CB\u4E0A\u8BFE\u5427\u3002" : "\u8001\u5E08\uFF0C\u8FD9\u8282\u8BFE\u5148\u5230\u8FD9\u91CC\u3002");
+  if (wrappingUp) {
+    lines.push("");
+    lines.push(`\uFF08\u63D0\u793A\uFF1A${wrapReason ?? "\u672C\u8F6E\u4E3A\u672C\u8282\u6700\u540E\u4E00\u8F6E"}\uFF0C\u8BF7\u505A\u7B80\u77ED\u603B\u7ED3\u5E76\u7ED3\u675F\u672C\u8282\u8BFE\u3002\uFF09`);
+  }
+  return lines.join("\n");
+}
+function formatTeacherToStudent(params) {
+  const { lesson, teacherText, newFiles, now, endedReason } = params;
+  const elapsed = elapsedMinutes(lesson, now);
+  const lines = [
+    `[\u7ED8\u753B\u79C1\u6559\u8BFE \xB7 ${lesson.lessonId} \xB7 \u7B2C ${lesson.turns}/${ART_CLASS_MAX_TURNS} \u8F6E \xB7 ${elapsed}/${ART_CLASS_MAX_MINUTES} \u5206\u949F]`,
+    `\u8BFE\u5802\u76EE\u5F55\uFF1A${lesson.dir}`,
+    "",
+    "\u7ED8\u753B\u8001\u5E08\u8BF4\uFF1A",
+    teacherText.trim() || "\uFF08\u8001\u5E08\u8FD9\u8F6E\u53EA\u64CD\u4F5C\u4E86\u8BFE\u5802\u6587\u4EF6\uFF0C\u6CA1\u6709\u989D\u5916\u6587\u5B57\u8BF4\u660E\u3002\uFF09"
+  ];
+  if (newFiles.length > 0) {
+    lines.push("");
+    lines.push(`\u8001\u5E08\u521A\u5728\u8BFE\u5802\u76EE\u5F55\u751F\u6210/\u66F4\u65B0\u7684\u6587\u4EF6\uFF1A${newFiles.join("\uFF0C")}`);
+  }
+  if (endedReason !== void 0) {
+    const label = endedReason === "turn-limit" ? `\u5DF2\u8FBE ${ART_CLASS_MAX_TURNS} \u8F6E\u4E0A\u9650` : endedReason === "time-limit" ? `\u5DF2\u6EE1 ${ART_CLASS_MAX_MINUTES} \u5206\u949F\u4E0A\u9650` : "\u5DF2\u4E3B\u52A8\u4E0B\u8BFE";
+    lines.push("");
+    lines.push(`\u672C\u8282\u7ED8\u753B\u79C1\u6559\u8BFE\u5DF2\u7ED3\u675F\uFF08${label}\uFF09\u3002\u6240\u6709\u811A\u672C\u548C\u56FE\u753B\u4FDD\u7559\u5728\u8BFE\u5802\u76EE\u5F55\u4E2D\u3002`);
+  } else {
+    lines.push("");
+    lines.push(`\u7EE7\u7EED\u5BF9\u8BDD\u8BF7\u8C03\u7528 art_class(action="say", message="...", images=[...])\uFF1B\u7ED3\u675F\u672C\u8282\u8C03\u7528 art_class(action="end")\u3002`);
+  }
+  return lines.join("\n");
+}
+function formatArtClassStatus(state, now) {
+  const weekKey = weekKeyShanghai(now);
+  const used = countLessonsInWeek(state, weekKey);
+  const lines = [
+    `\u672C\u5468\uFF08${weekKey}\uFF09\u7ED8\u753B\u79C1\u6559\u8BFE\uFF1A\u5DF2\u4E0A ${used} / ${ART_CLASS_MAX_PER_WEEK} \u6B21\u3002`,
+    `\u89C4\u5219\uFF1A\u6BCF\u5468\u6700\u591A ${ART_CLASS_MAX_PER_WEEK} \u6B21\u6210\u529F\u5F00\u8BFE\uFF0C\u5355\u8282\u6700\u957F ${ART_CLASS_MAX_MINUTES} \u5206\u949F\u3001\u6700\u591A ${ART_CLASS_MAX_TURNS} \u8F6E\u5BF9\u8BDD\u3002`
+  ];
+  if (state.active !== null) {
+    if (state.active.pausedAt !== void 0) {
+      lines.push(
+        `\u5F53\u524D\u72B6\u6001\uFF1A\u5DF2\u6682\u505C\uFF08${state.active.lessonId}\uFF0C\u7B2C ${state.active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5DF2\u8FDB\u884C ${elapsedMinutes(state.active, now)}/${ART_CLASS_MAX_MINUTES} \u5206\u949F\uFF0C\u8BA1\u65F6\u5DF2\u51BB\u7ED3\uFF1B\u539F\u56E0\uFF1A${state.active.pauseReason ?? "\u8001\u5E08\u6A21\u578B\u8C03\u7528\u5931\u8D25"}\uFF09\u3002\u6062\u590D\u540E\u8C03\u7528 art_class(action="resume") \u5373\u53EF\u7EE7\u7EED\u4E0A\u8BFE\uFF0C\u8BFE\u5802\u76EE\u5F55\uFF1A${state.active.dir}`
+      );
+    } else {
+      lines.push(
+        `\u5F53\u524D\u8FDB\u884C\u4E2D\uFF1A${state.active.lessonId}\uFF0C\u7B2C ${state.active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5DF2\u8FDB\u884C ${elapsedMinutes(state.active, now)}/${ART_CLASS_MAX_MINUTES} \u5206\u949F\uFF0C\u8BFE\u5802\u76EE\u5F55\uFF1A${state.active.dir}`
+      );
+    }
+  } else {
+    lines.push("\u5F53\u524D\u72B6\u6001\uFF1A\u672A\u5728\u4E0A\u8BFE\u3002");
+  }
+  return lines.join("\n");
+}
+
+// packages/adapter/src/memory-tools.ts
+var ALL_MEMORY_KINDS = [
+  "events",
+  "diary",
+  "weekly",
+  "notes",
+  "art-class"
+];
+var NO_MEMORY_MATCH = "\u7167\u5F53\u524D\u8BF4\u6CD5\u6CA1\u627E\u5230\u3002\u539F\u6587\u53EF\u80FD\u7528\u4E86\u522B\u7684\u8BCD\uFF1A\u6362\u4E2A\u8BCD\u518D\u67E5\uFF0C\u6216\u8005\u4E0D\u5E26 query\uFF0C\u7528 kinds \u548C from / to\uFF08YYYY-MM-DD\uFF09\u6309\u65E5\u671F\u7FFB\u90A3\u51E0\u5929\u7684\u804A\u5929\u3001\u65E5\u8BB0\u548C\u7B14\u8BB0\u3002";
+function clip(text, max) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return clean.slice(0, max) + "\u2026";
+}
+function stripLegacyTags(text) {
+  return text.replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
+}
+function shanghaiDayFromIso(ts) {
+  if (/^\d{4}-\d{2}-\d{2}/.test(ts)) {
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms)) {
+      const sh = new Date(ms + 8 * 36e5);
+      return `${sh.getUTCFullYear()}-${String(sh.getUTCMonth() + 1).padStart(2, "0")}-${String(sh.getUTCDate()).padStart(2, "0")}`;
+    }
+    return ts.slice(0, 10);
+  }
+  return "";
+}
+function stampShanghai(ts) {
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return ts.slice(0, 16).replace("T", " ");
+  const sh = new Date(ms + 8 * 36e5);
+  const m = String(sh.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(sh.getUTCDate()).padStart(2, "0");
+  const hh = String(sh.getUTCHours()).padStart(2, "0");
+  const mm = String(sh.getUTCMinutes()).padStart(2, "0");
+  return `${m}/${d} ${hh}:${mm}`;
+}
+var ZH_STOP_BIGRAMS = /* @__PURE__ */ new Set([
+  "\u4EC0\u4E48",
+  "\u600E\u4E48",
+  "\u8FD9\u4E2A",
+  "\u90A3\u4E2A",
+  "\u4E00\u4E2A",
+  "\u4E00\u4E0B",
+  "\u4E00\u4E9B",
+  "\u81EA\u5DF1",
+  "\u6211\u4EEC",
+  "\u4F60\u4EEC",
+  "\u4ED6\u4EEC",
+  "\u5979\u4EEC",
+  "\u53EF\u4EE5",
+  "\u6CA1\u6709",
+  "\u4E0D\u662F",
+  "\u5C31\u662F",
+  "\u5DF2\u7ECF",
+  "\u5982\u679C",
+  "\u56E0\u4E3A",
+  "\u6240\u4EE5",
+  "\u65F6\u5019",
+  "\u4E1C\u897F",
+  "\u5730\u65B9",
+  "\u77E5\u9053",
+  "\u8BB0\u5F97",
+  "\u4EE5\u524D",
+  "\u4E4B\u524D",
+  "\u540E\u6765",
+  "\u73B0\u5728",
+  "\u4ECA\u5929",
+  "\u6628\u5929",
+  "\u660E\u5929",
+  "\u4E0A\u6B21",
+  "\u90A3\u6B21",
+  "\u6700\u8FD1"
+]);
+function parseQueryTokens(query) {
+  const rawWords = query.split(/[\s，。？、,.?!：:；;（）()【】\[\]「」『』“”"'·\-]+/).map((w) => w.trim().toLowerCase()).filter((w) => w.length >= 1);
+  const words = [];
+  const bigramSet = /* @__PURE__ */ new Set();
+  for (const w of rawWords) {
+    words.push(w);
+    const cjkParts = w.split(/[的了呢吗吧啊呀哦嘛很都也就在是有和跟把被让给对从向到]+/).filter(Boolean);
+    for (const part of cjkParts) {
+      if (part.length >= 2 && part !== w && /[\u4e00-\u9fff]/.test(part)) {
+        words.push(part);
+      }
+      if (/^[\u4e00-\u9fff]{2,}$/.test(part)) {
+        for (let i = 0; i < part.length - 1; i += 1) {
+          const bg = part.slice(i, i + 2);
+          if (!ZH_STOP_BIGRAMS.has(bg)) bigramSet.add(bg);
+        }
+      }
+    }
+  }
+  return { words: [...new Set(words)], bigrams: [...bigramSet] };
+}
+function lexicalScore(text, tokens) {
+  if (tokens.words.length === 0 && tokens.bigrams.length === 0) return 1;
+  const lower = text.toLowerCase();
+  let score = 0;
+  let wordHits = 0;
+  for (const w of tokens.words) {
+    if (lower.includes(w)) {
+      score += w.length >= 3 ? 5 : 3;
+      wordHits += 1;
+    }
+  }
+  let bigramHits = 0;
+  for (const bg of tokens.bigrams) {
+    if (lower.includes(bg)) {
+      bigramHits += 1;
+    }
+  }
+  if (wordHits === 0) {
+    const minNeeded = tokens.bigrams.length <= 1 ? 1 : 2;
+    if (bigramHits < minNeeded) return 0;
+  }
+  score += bigramHits * 1.5;
+  return score;
+}
+function inDateRange(day, from, to) {
+  if (from === void 0 && to === void 0) return true;
+  if (day === "") return false;
+  if (from !== void 0 && day < from) return false;
+  if (to !== void 0 && day > to) return false;
+  return true;
+}
+async function loadEventRows(homeDir) {
+  let raw2 = "";
+  try {
+    raw2 = await readFile2(join3(homeDir, "memory", "events.ndjson"), "utf8");
+  } catch {
+    return [];
+  }
+  const rows = [];
+  const lines = raw2.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]?.trim() ?? "";
+    if (line === "") continue;
+    try {
+      const ev = JSON.parse(line);
+      if (ev.data?.test === true) continue;
+      const ts = ev.ts ?? "";
+      let body = "";
+      if (ev.type === "note" && typeof ev.data?.what === "string") {
+        body = `\u8BB0\uFF1A${ev.data.what.trim()}`;
+      } else if (ev.type === "turn" && typeof ev.data?.text === "string") {
+        const t = ev.data.text.trim();
+        if (t === "") continue;
+        if (ev.data.role !== "assistant" && t.startsWith("\uFF08")) continue;
+        const prefix = ev.data.role === "assistant" ? "\u6211\u8BF4\uFF1A" : "\u4ED6\u8BF4\uFF1A";
+        body = `${prefix}${stripLegacyTags(t)}`;
+      }
+      if (body === "") continue;
+      rows.push({
+        lineNo: i,
+        ts,
+        day: shanghaiDayFromIso(ts),
+        ...ev.source === void 0 ? {} : { source: ev.source },
+        ...typeof ev.seq === "number" ? { seq: ev.seq } : {},
+        text: body
+      });
+    } catch {
+    }
+  }
+  return rows;
+}
+async function loadShadowFilter(homeDir) {
+  let shadowedRuns = [];
+  try {
+    shadowedRuns = JSON.parse(
+      await readFile2(join3(homeDir, "memory", ".dsh-shadowed.json"), "utf8")
+    );
+  } catch {
+    shadowedRuns = [];
+  }
+  let maxShadowedSeq = 0;
+  for (const run2 of shadowedRuns) {
+    const end = Number(run2?.[1] ?? 0);
+    if (Number.isFinite(end) && end > maxShadowedSeq) maxShadowedSeq = end;
+  }
+  let compactedAt = "";
+  try {
+    compactedAt = (await readFile2(join3(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+  } catch {
+    compactedAt = "";
+  }
+  return (row) => {
+    if (row.source !== "dsh") return true;
+    if (typeof row.seq === "number" && maxShadowedSeq > 0) {
+      return row.seq <= maxShadowedSeq;
+    }
+    return compactedAt !== "" && row.ts <= compactedAt;
+  };
+}
+function makeExcerptAround(text, words, max = 200) {
+  const flat = text.replace(/\r?\n+/g, " ").replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  if (words.length > 0) {
+    const lower = flat.toLowerCase();
+    for (const w of words) {
+      const idx = lower.indexOf(w);
+      if (idx >= 0) {
+        const start = Math.max(0, idx - 40);
+        const end = Math.min(flat.length, start + max);
+        return (start > 0 ? "\u2026" : "") + flat.slice(start, end) + (end < flat.length ? "\u2026" : "");
+      }
+    }
+  }
+  return flat.slice(0, max) + "\u2026";
+}
+async function findMemories(homeDir, input) {
+  const query = (input.query ?? "").trim();
+  const tokens = parseQueryTokens(query);
+  const highlightWords = [...tokens.words, ...tokens.bigrams];
+  const kinds = new Set(
+    input.kinds !== void 0 && input.kinds.length > 0 ? input.kinds : ALL_MEMORY_KINDS
+  );
+  const from = input.from?.trim() || void 0;
+  const to = input.to?.trim() || void 0;
+  const limit = Math.max(1, Math.min(20, input.limit ?? 8));
+  const hits = [];
+  if (kinds.has("events")) {
+    const [rows, isVisible] = await Promise.all([loadEventRows(homeDir), loadShadowFilter(homeDir)]);
+    const useVisible = from === void 0 && to === void 0;
+    const beforeEventHits = hits.length;
+    for (const row of rows) {
+      if (useVisible && !isVisible(row)) continue;
+      if (!inDateRange(row.day, from, to)) continue;
+      const score = lexicalScore(row.text, tokens);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `ev:${row.lineNo}`,
+        kind: "events",
+        date: row.day,
+        time: stampShanghai(row.ts),
+        excerpt: makeExcerptAround(row.text, highlightWords, 200),
+        score
+      });
+    }
+    if (useVisible && query !== "" && hits.length === beforeEventHits) {
+      const cutoffMs = Date.now() - 5 * 6e4;
+      for (const row of rows) {
+        if (isVisible(row)) continue;
+        const rowMs = Date.parse(row.ts);
+        if (Number.isFinite(rowMs) && rowMs > cutoffMs) continue;
+        const score = lexicalScore(row.text, tokens);
+        if (score <= 0) continue;
+        hits.push({
+          ref: `ev:${row.lineNo}`,
+          kind: "events",
+          date: row.day,
+          time: stampShanghai(row.ts),
+          excerpt: makeExcerptAround(row.text, highlightWords, 200),
+          score
+        });
+      }
+    }
+  }
+  if (kinds.has("diary")) {
+    const dir = join3(homeDir, "memory", "diary");
+    const names = await readdir2(dir).catch(() => []);
+    for (const name2 of names) {
+      if (!name2.endsWith(".md")) continue;
+      const day = name2.slice(0, 10);
+      if (!inDateRange(day, from, to)) continue;
+      const text = await readFile2(join3(dir, name2), "utf8").catch(() => "");
+      if (text.trim() === "") continue;
+      const score = lexicalScore(text, tokens);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `diary:${day}`,
+        kind: "diary",
+        date: day,
+        time: day,
+        title: `\u65E5\u8BB0 ${day}`,
+        excerpt: makeExcerptAround(text, highlightWords, 200),
+        score: score + (highlightWords.length > 0 ? 1 : 0)
+      });
+    }
+  }
+  if (kinds.has("weekly")) {
+    const dir = join3(homeDir, "memory", "weekly");
+    const names = await readdir2(dir).catch(() => []);
+    for (const name2 of names) {
+      if (!name2.endsWith(".md")) continue;
+      const full = join3(dir, name2);
+      const info = await stat2(full).catch(() => null);
+      const day = name2.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? (info ? shanghaiDayFromIso(info.mtime.toISOString()) : "");
+      if (!inDateRange(day, from, to)) continue;
+      const text = await readFile2(full, "utf8").catch(() => "");
+      if (text.trim() === "") continue;
+      const score = lexicalScore(text, tokens);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `weekly:${name2}`,
+        kind: "weekly",
+        date: day,
+        time: name2.replace(/\.md$/, ""),
+        title: `\u5468\u8BB0 ${name2.replace(/\.md$/, "")}`,
+        excerpt: makeExcerptAround(text, highlightWords, 200),
+        score: score + (highlightWords.length > 0 ? 1 : 0)
+      });
+    }
+  }
+  if (kinds.has("notes")) {
+    const dirs = [
+      { scope: "memory", dir: join3(homeDir, "memory", "notes") },
+      { scope: "room", dir: join3(homeDir, "room", "notes") }
+    ];
+    for (const { scope, dir } of dirs) {
+      const names = await readdir2(dir).catch(() => []);
+      for (const name2 of names) {
+        if (!name2.endsWith(".md") && !name2.endsWith(".txt")) continue;
+        const full = join3(dir, name2);
+        const info = await stat2(full).catch(() => null);
+        const day = info ? shanghaiDayFromIso(info.mtime.toISOString()) : "";
+        if (!inDateRange(day, from, to)) continue;
+        const text = await readFile2(full, "utf8").catch(() => "");
+        if (text.trim() === "") continue;
+        const score = lexicalScore(`${name2}
+${text}`, tokens);
+        if (score <= 0) continue;
+        hits.push({
+          ref: `note:${scope}:${name2}`,
+          kind: "notes",
+          date: day,
+          time: day,
+          title: `\u7B14\u8BB0 ${name2}`,
+          excerpt: makeExcerptAround(text, highlightWords, 200),
+          score: score + (highlightWords.length > 0 ? 2 : 0)
+        });
+      }
+    }
+  }
+  if (kinds.has("art-class")) {
+    const state = readArtClassState(homeDir);
+    const lessons = [...state.history, ...state.active ? [state.active] : []];
+    for (const lesson of lessons) {
+      const day = lesson.lessonId.slice(0, 10);
+      if (!inDateRange(day, from, to)) continue;
+      const summary = `\u7ED8\u753B\u79C1\u6559\u8BFE ${lesson.lessonId} \u4E3B\u9898\uFF1A${lesson.topic || "\u65E0"}\uFF08\u8001\u5E08\u56DE\u8BDD ${lesson.turns} \u8F6E\uFF0C\u76EE\u5F55\uFF1A${lesson.dir}\uFF09`;
+      const score = lexicalScore(summary, tokens);
+      if (score <= 0) continue;
+      hits.push({
+        ref: `art:${lesson.lessonId}`,
+        kind: "art-class",
+        date: day,
+        time: day,
+        title: `\u7ED8\u753B\u8BFE ${lesson.lessonId}`,
+        excerpt: clip(summary, 200),
+        score
+      });
+    }
+  }
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+  });
+  return hits.slice(0, limit);
+}
+var FLASH_SKIP_UTTERANCES = /* @__PURE__ */ new Set([
+  "\u55EF",
+  "\u55EF\u55EF",
+  "\u597D",
+  "\u597D\u7684",
+  "\u597D\u5440",
+  "\u884C",
+  "\u53EF\u4EE5",
+  "\u65E9",
+  "\u65E9\u5B89",
+  "\u65E9\u4E0A\u597D",
+  "\u665A\u5B89",
+  "\u5348\u5B89",
+  "\u5728\u5417",
+  "\u5728\u4E0D\u5728",
+  "\u54C8\u55BD",
+  "\u4F60\u597D",
+  "\u4F60\u597D\u5440",
+  "hello",
+  "hi",
+  "ok",
+  "okay",
+  "\u8C22\u8C22",
+  "\u6CA1\u4E8B",
+  "\u77E5\u9053\u4E86",
+  "\u6536\u5230",
+  "\u54C8\u54C8",
+  "\u54C8\u54C8\u54C8",
+  "\u62DC\u62DC",
+  "\u518D\u89C1",
+  "\u5582",
+  "\u5582\u5582"
+]);
+function extractUserUtterance(preText) {
+  const raw2 = preText.trim();
+  if (raw2 === "") return null;
+  let text = "";
+  let isVoiceCall = false;
+  const voiceMatch = raw2.match(/^（实时语音通话中，[^：]+说：([\s\S]+?)）/);
+  const voiceMsgMatch = raw2.match(/^（语音消息里，[^：]+说：([\s\S]+?)）/);
+  const qqMatch = raw2.match(/^（QQ 上[^：]+说：([\s\S]+?)(?:）\n|）$)/);
+  const wxMatch = raw2.match(/^（微信上[^：]+说：([\s\S]+?)(?:）\n|）$)/);
+  if (voiceMatch?.[1]) {
+    text = voiceMatch[1];
+    isVoiceCall = true;
+  } else if (voiceMsgMatch?.[1]) {
+    text = voiceMsgMatch[1];
+  } else if (qqMatch?.[1]) {
+    text = qqMatch[1];
+  } else if (wxMatch?.[1]) {
+    text = wxMatch[1];
+  } else if (raw2.startsWith("\uFF08") || raw2.startsWith("[")) {
+    return null;
+  } else {
+    text = raw2;
+  }
+  const clean = text.replace(/\n（(?:要回话|直接输出|不想回|现在|回复)[\s\S]*$/g, "").replace(/\s+/g, " ").trim();
+  const norm = clean.replace(/[\s，。！？、,.!?;；：:（）()【】\[\]…~·\-]+/g, "").toLowerCase();
+  if (norm.length < 4 || FLASH_SKIP_UTTERANCES.has(norm)) return null;
+  return { utterance: clean.slice(0, 160), isVoiceCall };
+}
+async function flashMemories(homeDir, query, options = {}) {
+  const clean = query.trim();
+  if (clean === "") return [];
+  const limit = Math.max(1, Math.min(3, options.limit ?? 2));
+  const minLexical = options.minLexicalScore ?? 5;
+  const minSemantic = options.minSemanticScore ?? 0.62;
+  const lexical = await findMemories(homeDir, { query: clean, limit: 4 }).catch(() => []);
+  const strongLexical = lexical.filter((h) => h.score >= minLexical).slice(0, limit).map((h) => ({ ...h, excerpt: clip(h.excerpt, 90) }));
+  if (strongLexical.length > 0) return strongLexical;
+  if (options.allowSemantic === false || clean.length < 8) return [];
+  let embedding;
+  let qdrant;
+  try {
+    const raw2 = JSON.parse(
+      (await readFile2(join3(homeDir, "standalone.json"), "utf8")).replace(/^\uFEFF/, "")
+    );
+    embedding = raw2.embedding;
+    qdrant = raw2.qdrant;
+  } catch {
+    return [];
+  }
+  if (embedding === void 0 || qdrant === void 0) return [];
+  const semanticTask = async () => {
+    const vecs = await embed([clean], embedding).catch(() => []);
+    const qv = vecs[0] ?? [];
+    if (qv.length === 0) return [];
+    const points = await searchPoints(qdrant, qv, 6).catch(() => []);
+    const strongPoints = points.filter((p) => p.score >= minSemantic);
+    if (strongPoints.length === 0) return [];
+    const wantIds = new Set(strongPoints.map((p) => p.id));
+    const [rows, isVisible, docs] = await Promise.all([
+      loadEventRows(homeDir),
+      loadShadowFilter(homeDir),
+      listMemoryDocuments(nodeFileSystem, homeDir).catch(() => [])
+    ]);
+    const byEventId = /* @__PURE__ */ new Map();
+    let rawEvents = "";
+    try {
+      rawEvents = await readFile2(join3(homeDir, "memory", "events.ndjson"), "utf8");
+    } catch {
+      rawEvents = "";
+    }
+    if (rawEvents !== "") {
+      const rowByLine = new Map(rows.map((r) => [r.lineNo, r]));
+      const lines = rawEvents.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (!line || !line.includes('"id"')) continue;
+        const row = rowByLine.get(i);
+        if (!row || !isVisible(row)) continue;
+        try {
+          const id = JSON.parse(line).id;
+          if (id && wantIds.has(id)) byEventId.set(id, row);
+        } catch {
+        }
+      }
+    }
+    const byDocId = new Map(docs.map((d) => [d.id, d]));
+    const out = [];
+    for (const pt of strongPoints) {
+      if (out.length >= limit) break;
+      const evRow = byEventId.get(pt.id);
+      if (evRow !== void 0) {
+        out.push({
+          ref: `ev:${evRow.lineNo}`,
+          kind: "events",
+          date: evRow.day,
+          time: stampShanghai(evRow.ts),
+          excerpt: clip(evRow.text, 90),
+          score: pt.score
+        });
+        continue;
+      }
+      const doc = byDocId.get(pt.id);
+      if (doc !== void 0) {
+        const ref = doc.docPath.startsWith("memory/diary/") ? `diary:${basename(doc.docPath, ".md")}` : doc.docPath.startsWith("memory/weekly/") ? `weekly:${basename(doc.docPath)}` : doc.docPath.startsWith("room/notes/") ? `note:room:${basename(doc.docPath)}` : `note:memory:${basename(doc.docPath)}`;
+        out.push({
+          ref,
+          kind: doc.docPath.includes("diary") ? "diary" : doc.docPath.includes("weekly") ? "weekly" : "notes",
+          date: "",
+          time: basename(doc.docPath, ".md"),
+          title: basename(doc.docPath, ".md"),
+          excerpt: clip(doc.text, 90),
+          score: pt.score
+        });
+      }
+    }
+    return out;
+  };
+  const timeout2 = new Promise((resolve) => {
+    const t = setTimeout(() => resolve([]), 600);
+    t.unref?.();
+  });
+  return Promise.race([semanticTask().catch(() => []), timeout2]);
+}
+async function readMemoryRef(homeDir, ref, options = {}) {
+  const offset = Math.max(0, options.offset ?? 0);
+  const limit = Math.max(200, Math.min(8e3, options.limit ?? 2e3));
+  const clean = ref.trim();
+  if (clean.startsWith("ev:")) {
+    const lineNo = Number(clean.slice(3));
+    if (!Number.isInteger(lineNo) || lineNo < 0) {
+      return { ok: false, ref: clean, content: "\u65E0\u6548\u7684\u8D26\u672C\u5F15\u7528\u3002" };
+    }
+    const rows = await loadEventRows(homeDir);
+    const idx = rows.findIndex((r) => r.lineNo === lineNo);
+    if (idx < 0) {
+      return { ok: false, ref: clean, content: "\u6CA1\u627E\u5230\u8FD9\u6761\u8D26\u672C\u8BB0\u5F55\u3002" };
+    }
+    const start = Math.max(0, idx - 3);
+    const end = Math.min(rows.length, idx + 4);
+    const block2 = rows.slice(start, end).map((r, i) => {
+      const mark = start + i === idx ? ">>> " : "    ";
+      return `${mark}[${stampShanghai(r.ts)}] ${r.text}`;
+    }).join("\n");
+    return sliceContent(clean, `\u804A\u5929\u4E0A\u4E0B\u6587\uFF08${rows[idx].day}\uFF09`, block2, offset, limit);
+  }
+  if (clean.startsWith("diary:")) {
+    const day = basename(clean.slice(6));
+    const text = await readFile2(join3(homeDir, "memory", "diary", `${day}.md`), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `\u6CA1\u627E\u5230 ${day} \u7684\u65E5\u8BB0\u3002` };
+    return sliceContent(clean, `\u65E5\u8BB0 ${day}`, text, offset, limit);
+  }
+  if (clean.startsWith("weekly:")) {
+    const name2 = basename(clean.slice(7));
+    const text = await readFile2(join3(homeDir, "memory", "weekly", name2), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `\u6CA1\u627E\u5230\u5468\u8BB0 ${name2}\u3002` };
+    return sliceContent(clean, `\u5468\u8BB0 ${name2}`, text, offset, limit);
+  }
+  if (clean.startsWith("note:")) {
+    const rest = clean.slice(5);
+    const sep = rest.indexOf(":");
+    if (sep <= 0) return { ok: false, ref: clean, content: "\u65E0\u6548\u7684\u7B14\u8BB0\u5F15\u7528\u3002" };
+    const scope = rest.slice(0, sep);
+    const name2 = basename(rest.slice(sep + 1));
+    const base = scope === "room" ? join3(homeDir, "room", "notes") : join3(homeDir, "memory", "notes");
+    const text = await readFile2(join3(base, name2), "utf8").catch(() => null);
+    if (text === null) return { ok: false, ref: clean, content: `\u6CA1\u627E\u5230\u7B14\u8BB0 ${name2}\u3002` };
+    return sliceContent(clean, `\u7B14\u8BB0 ${name2}`, text, offset, limit);
+  }
+  if (clean.startsWith("art:")) {
+    const id = clean.slice(4);
+    const state = readArtClassState(homeDir);
+    const lesson = [...state.history, ...state.active ? [state.active] : []].find((l) => l.lessonId === id);
+    if (lesson === void 0) return { ok: false, ref: clean, content: `\u6CA1\u627E\u5230\u7ED8\u753B\u8BFE ${id}\u3002` };
+    const files = await readdir2(lesson.dir).catch(() => []);
+    const text = [
+      `\u8BFE\u6B21\uFF1A${lesson.lessonId}`,
+      `\u4E3B\u9898\uFF1A${lesson.topic || "\u65E0"}`,
+      `\u8001\u5E08\u56DE\u8BDD\u8F6E\u6570\uFF1A${lesson.turns}`,
+      `\u76EE\u5F55\uFF1A${lesson.dir}`,
+      `\u8BFE\u5802\u6587\u4EF6\uFF08${files.length} \u4E2A\uFF09\uFF1A${files.length > 0 ? files.join("\u3001") : "\u65E0"}`
+    ].join("\n");
+    return sliceContent(clean, `\u7ED8\u753B\u8BFE ${lesson.lessonId}`, text, offset, limit);
+  }
+  return { ok: false, ref: clean, content: `\u4E0D\u8BA4\u8BC6\u7684\u5F15\u7528\u683C\u5F0F\uFF1A${clean}` };
+}
+function sliceContent(ref, title, full, offset, limit) {
+  const chunk = full.slice(offset, offset + limit);
+  const nextOffset = offset + chunk.length < full.length ? offset + chunk.length : void 0;
+  return {
+    ok: true,
+    ref,
+    title,
+    content: chunk,
+    ...nextOffset === void 0 ? {} : { nextOffset }
+  };
+}
+var MEMORY_CATALOG_FILENAME = "\u76EE\u5F55.md";
+var MEMORY_CATALOG_MAX_CHARS = 1500;
+async function readOwnCatalog(homeDir) {
+  for (const p of [
+    join3(homeDir, "room", "notes", MEMORY_CATALOG_FILENAME),
+    join3(homeDir, "memory", "notes", MEMORY_CATALOG_FILENAME)
+  ]) {
+    const raw2 = await readFile2(p, "utf8").catch(() => null);
+    if (raw2 !== null && raw2.trim() !== "") return { path: p, text: raw2.trim() };
+  }
+  return null;
+}
+async function buildMemoryCatalog(homeDir) {
+  const lines = ["\u3010\u6211\u7684\u8BB0\u5FC6\u76EE\u5F55\uFF08\u53EA\u5217\u7D22\u5F15\uFF0C\u9700\u8981\u7EC6\u8282\u7528 recall / read_memory\uFF09\u3011"];
+  const own = await readOwnCatalog(homeDir);
+  if (own !== null) {
+    const clipped = own.text.length > MEMORY_CATALOG_MAX_CHARS ? own.text.slice(0, MEMORY_CATALOG_MAX_CHARS) + `
+\u2026\uFF08\u5DF2\u622A\u65AD\uFF0C\u539F\u6587\u5171 ${own.text.length} \u5B57\uFF0C\u53EF\u5728 ${own.path} \u7CBE\u7B80\uFF09` : own.text;
+    lines.push(clipped);
+  }
+  const diaries = (await readdir2(join3(homeDir, "memory", "diary")).catch(() => [])).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, 10)).sort();
+  if (diaries.length > 0) {
+    const recent = diaries.slice(-5).join("\u3001");
+    lines.push(`- \u65E5\u8BB0\uFF08${diaries.length} \u7BC7\uFF0C${diaries[0]} ~ ${diaries[diaries.length - 1]}\uFF1B\u6700\u8FD1\uFF1A${recent}\uFF09`);
+  }
+  const weeklies = (await readdir2(join3(homeDir, "memory", "weekly")).catch(() => [])).filter((f) => f.endsWith(".md")).map((f) => f.replace(/\.md$/, "")).sort();
+  if (weeklies.length > 0) {
+    lines.push(`- \u5468\u8BB0\uFF08${weeklies.length} \u7BC7\uFF09\uFF1A${weeklies.slice(-4).join("\u3001")}`);
+  }
+  const memNotes = (await readdir2(join3(homeDir, "memory", "notes")).catch(() => [])).filter(
+    (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME
+  );
+  const roomNotes = (await readdir2(join3(homeDir, "room", "notes")).catch(() => [])).filter(
+    (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME
+  );
+  const allNotes = [.../* @__PURE__ */ new Set([...memNotes, ...roomNotes])].sort();
+  if (allNotes.length > 0) {
+    if (own === null) {
+      lines.push(`- \u7B14\u8BB0\uFF08${allNotes.length} \u4EFD\uFF09\uFF1A${allNotes.slice(0, 12).join("\u3001")}`);
+    } else {
+      const unlisted = allNotes.filter(
+        (name2) => !own.text.includes(name2) && !own.text.includes(name2.replace(/\.(md|txt)$/i, ""))
+      );
+      if (unlisted.length > 0) {
+        lines.push(`- \u5C1A\u672A\u5199\u8FDB\u76EE\u5F55\u7684\u65B0\u7B14\u8BB0\uFF1A${unlisted.slice(0, 8).join("\u3001")}`);
+      }
+    }
+  }
+  const art = readArtClassState(homeDir);
+  const artCount = art.history.length + (art.active ? 1 : 0);
+  if (artCount > 0) {
+    const latest = art.active ?? art.history[art.history.length - 1];
+    lines.push(`- \u7ED8\u753B\u79C1\u6559\u8BFE\uFF08\u5171 ${artCount} \u8282\uFF1B\u6700\u8FD1\uFF1A${latest.lessonId}${latest.topic ? `\u300C${latest.topic.slice(0, 24)}\u300D` : ""}\uFF09`);
+  }
+  lines.push(
+    "- \u76EE\u5F55\u89C4\u77E9\uFF1A\u6211\u81EA\u5DF1\u7EF4\u62A4 room/notes/\u76EE\u5F55.md\uFF08\u6BCF\u884C\u300C\u6587\u4EF6\u540D\u6216\u4E3B\u9898\uFF1A\u4E00\u53E5\u8BDD\u8BF4\u660E\u91CC\u9762\u5199\u4E86\u4EC0\u4E48\u300D\uFF0C\u603B\u957F 1500 \u5B57\u4EE5\u5185\uFF09\uFF0C\u5199\u597D\u540E\u4F1A\u81EA\u52A8\u663E\u793A\u5728\u8FD9\u91CC\uFF1B\u4E0A\u4E0B\u6587\u53EA\u4FDD\u7559\u8FD1\u671F\u5BF9\u8BDD\uFF0C\u8BB0\u4E0D\u6E05\u7EC6\u8282\u5148\u7528 recall / read_memory \u67E5\uFF0C\u4E0D\u51ED\u5370\u8C61\u7F16\u3002"
+  );
+  return lines.join("\n").slice(0, 2200);
+}
+async function runMemoryAudit(homeDir, now) {
+  const findings = [];
+  try {
+    const own = await readOwnCatalog(homeDir);
+    const memNotes = (await readdir2(join3(homeDir, "memory", "notes")).catch(() => [])).filter(
+      (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME
+    );
+    const roomNotes = (await readdir2(join3(homeDir, "room", "notes")).catch(() => [])).filter(
+      (f) => (f.endsWith(".md") || f.endsWith(".txt")) && f !== MEMORY_CATALOG_FILENAME
+    );
+    const allNotes = [.../* @__PURE__ */ new Set([...memNotes, ...roomNotes])].sort();
+    if (own === null) {
+      if (allNotes.length > 0) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `room/notes/\u76EE\u5F55.md \u8FD8\u6CA1\u5EFA\uFF08\u73B0\u6709\u7B14\u8BB0 ${allNotes.length} \u4EFD\uFF1A${allNotes.slice(0, 6).join("\u3001")}\uFF09\uFF1B\u53EF\u6309\u300C\u6587\u4EF6\u540D/\u4E3B\u9898\uFF1A\u4E00\u53E5\u8BDD\u8BF4\u660E\u300D\u81EA\u5DF1\u603B\u7ED3\u4E00\u4EFD\u76EE\u5F55\u3002`
+        });
+      }
+    } else {
+      const unlisted = allNotes.filter(
+        (name2) => !own.text.includes(name2) && !own.text.includes(name2.replace(/\.(md|txt)$/i, ""))
+      );
+      if (unlisted.length > 0) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `\u6709 ${unlisted.length} \u4EFD\u7B14\u8BB0\u8FD8\u6CA1\u5199\u8FDB\u76EE\u5F55.md\uFF1A${unlisted.slice(0, 6).join("\u3001")}\u3002`
+        });
+      }
+      if (own.text.length > MEMORY_CATALOG_MAX_CHARS) {
+        findings.push({
+          kind: "catalog-gap",
+          fact: `\u76EE\u5F55.md \u5F53\u524D ${own.text.length} \u5B57\uFF0C\u8D85\u8FC7 ${MEMORY_CATALOG_MAX_CHARS} \u5B57\u4E0A\u9650\uFF0C\u8D85\u51FA\u90E8\u5206\u4F1A\u88AB\u622A\u65AD\u3002`
+        });
+      }
+    }
+  } catch {
+  }
+  try {
+    const entities = JSON.parse(await readFile2(join3(homeDir, "entities.json"), "utf8"));
+    const byName = /* @__PURE__ */ new Map();
+    for (const e of entities) {
+      if (!e.id || e.id === "entity:self") continue;
+      const names = /* @__PURE__ */ new Set([
+        ...e.preferred ? [e.preferred.trim()] : [],
+        ...Array.isArray(e.names) ? e.names.map((n) => String(n).trim()) : []
+      ]);
+      for (const n of names) {
+        if (n.length < 2) continue;
+        const list = byName.get(n) ?? [];
+        if (!list.includes(e.id)) list.push(e.id);
+        byName.set(n, list);
+      }
+    }
+    for (const [name2, ids] of byName.entries()) {
+      if (ids.length > 1) {
+        findings.push({
+          kind: "duplicate-entity-name",
+          fact: `\u6863\u6848\u91CC\u6709 ${ids.length} \u6761\u8BB0\u5F55\u90FD\u5E26\u540D\u5B57\u300C${name2}\u300D\uFF08${ids.slice(0, 3).join("\u3001")}\uFF09\uFF0C\u53EF\u7528 lookup_person / edit_profile \u6838\u5BF9\u3002`
+        });
+      }
+      if (findings.length >= 4) break;
+    }
+  } catch {
+  }
+  try {
+    const raw2 = JSON.parse(await readFile2(join3(homeDir, "principles.json"), "utf8"));
+    const list = Array.isArray(raw2) ? raw2 : Array.isArray(raw2.items) ? raw2.items : [];
+    const seen = /* @__PURE__ */ new Map();
+    for (const item of list) {
+      const key = String(item.text ?? "").replace(/\s+/g, "").slice(0, 20);
+      if (key.length < 4) continue;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    const dups = [...seen.entries()].filter(([, c]) => c > 1);
+    if (dups.length > 0) {
+      findings.push({
+        kind: "duplicate-principle",
+        fact: `principles.json \u91CC\u6709 ${dups.length} \u7EC4\u5F00\u5934\u76F8\u540C\u7684\u91CD\u590D\u539F\u5219\uFF08\u4F8B\u5982\u300C${dups[0][0]}\u2026\u300D\uFF09\u3002`
+      });
+    }
+  } catch {
+  }
+  try {
+    const list = JSON.parse(await readFile2(join3(homeDir, "commitments.json"), "utf8"));
+    if (Array.isArray(list)) {
+      const cutoff = now.getTime() - 7 * 864e5;
+      const overdue = list.filter((c) => !c.done && typeof c.at === "string" && Date.parse(c.at) < cutoff);
+      if (overdue.length > 0) {
+        findings.push({
+          kind: "overdue-commitment",
+          fact: `\u6709 ${overdue.length} \u6761\u8D85\u8FC7 7 \u5929\u672A\u7ED3\u7684\u627F\u8BFA\uFF08\u6700\u65E9\uFF1A\u300C${String(overdue[0]?.what ?? "").slice(0, 30)}\u300D\uFF09\u3002`
+        });
+      }
+    }
+  } catch {
+  }
+  try {
+    const raw2 = JSON.parse(await readFile2(join3(homeDir, "gaps.json"), "utf8"));
+    const list = Array.isArray(raw2) ? raw2 : Array.isArray(raw2.items) ? raw2.items : [];
+    const cutoff = now.getTime() - 7 * 864e5;
+    const stale = list.filter((g) => typeof g.since === "string" && Date.parse(g.since) < cutoff);
+    if (stale.length > 0) {
+      findings.push({
+        kind: "stale-gap",
+        fact: `\u6709 ${stale.length} \u6761\u6302\u4E86\u8D85\u8FC7 7 \u5929\u7684\u672A\u89E3\u95EE\u9898\uFF08\u4F8B\u5982\uFF1A\u300C${String(stale[0]?.what ?? "").slice(0, 30)}\u300D\uFF09\uFF0C\u5DF2\u5F04\u660E\u767D\u7684\u53EF\u7528 resolve_question \u7ED3\u6389\u3002`
+      });
+    }
+  } catch {
+  }
+  return findings;
+}
+function formatMemoryAuditNotice(day, findings) {
+  if (findings.length === 0) return "";
+  return [
+    `[\u7761\u524D\u8BB0\u5FC6\u4F53\u68C0 \xB7 ${day}]`,
+    "\u4EE5\u4E0B\u4E3A\u8BB0\u5FC6\u6587\u4EF6\u91CC\u68C0\u51FA\u7684\u4E8B\u5B9E\u6761\u76EE\uFF08\u8981\u4E0D\u8981\u4FEE\u6539\u3001\u5408\u5E76\u6216\u7ED3\u6389\u7531\u6211\u81EA\u5DF1\u5B9A\uFF09\uFF1A",
+    ...findings.map((f) => `- ${f.fact}`)
+  ].join("\n");
+}
+
 // packages/adapter/src/tools.ts
 async function readLedger(homeDir) {
   const out = [];
   try {
-    const text = await readFile2(join2(homeDir, "memory", "events.ndjson"), "utf8");
+    const text = await readFile3(join4(homeDir, "memory", "events.ndjson"), "utf8");
     for (const line of text.split("\n")) {
       if (line.trim() === "") continue;
       try {
@@ -15956,7 +16861,7 @@ async function readLedger(homeDir) {
           if (event.data.role !== "assistant" && body.startsWith("\uFF08")) continue;
           if (body.length > 200) continue;
           const who = event.data.role === "assistant" ? "\u6211\u8BF4" : "\u4ED6\u8BF4";
-          const cleaned = stripLegacyTags(body);
+          const cleaned = stripLegacyTags2(body);
           if (cleaned === "") continue;
           out.push({
             id: event.id ?? `${ts}-t`,
@@ -15975,10 +16880,10 @@ async function readLedger(homeDir) {
   return out;
 }
 async function searchArchive(query, homeDir, limit = 5) {
-  const dir = join2(homeDir, "memory", "archive");
+  const dir = join4(homeDir, "memory", "archive");
   let names = [];
   try {
-    names = (await readdir2(dir)).filter((name2) => name2.startsWith("events-")).sort().reverse();
+    names = (await readdir3(dir)).filter((name2) => name2.startsWith("events-")).sort().reverse();
   } catch {
     return [];
   }
@@ -15988,7 +16893,7 @@ async function searchArchive(query, homeDir, limit = 5) {
   for (const name2 of names) {
     let text = "";
     try {
-      text = await readFile2(join2(dir, name2), "utf8");
+      text = await readFile3(join4(dir, name2), "utf8");
     } catch {
       continue;
     }
@@ -16006,45 +16911,39 @@ async function searchArchive(query, homeDir, limit = 5) {
   }
   return found;
 }
-function stripLegacyTags(text) {
+function stripLegacyTags2(text) {
   return text.replace(/<([^<>\n]{1,20})>([\s\S]*?)<\/\1>/g, "$2").replace(/<[^<>\n]{1,40}\/?>/g, " ").replace(/[ \t]+/g, " ").trim();
 }
 async function semanticRecall(query, letters, homeDir) {
   let embedding;
+  let qdrant;
   try {
-    const raw2 = JSON.parse(await readFile2(join2(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^﻿/, "")));
+    const raw2 = JSON.parse(await readFile3(join4(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^﻿/, "")));
     embedding = raw2.embedding;
+    qdrant = raw2.qdrant;
   } catch {
     return [];
   }
   if (embedding === void 0) return [];
-  const candidates = letters.map((letter) => ({
-    id: letter.id,
-    when: letter.ts,
-    text: letter.text
-  }));
+  const docs = await listMemoryDocuments(nodeFileSystem, homeDir).catch(() => []);
+  const candidates = [
+    ...letters.map((letter) => ({
+      id: letter.id,
+      when: letter.ts,
+      text: letter.text
+    })),
+    ...docs.map((doc) => ({
+      id: doc.id,
+      when: doc.docPath,
+      text: `[${doc.docPath}] ${doc.text}`
+    }))
+  ];
   return hybridRecall(query, candidates, 8, {
     embedding,
+    ...qdrant === void 0 ? {} : { qdrant },
     now: /* @__PURE__ */ new Date(),
-    cachePath: join2(homeDir, "memory", "embedding-cache.json")
+    cachePath: join4(homeDir, "memory", "embedding-cache.json")
   });
-}
-function pickRelevant(letters, query) {
-  const words = query.split(/[\s，。？、,.?!：:；;]+/).map((word) => word.trim()).filter((word) => word.length >= 1);
-  const scored = letters.map((letter) => {
-    let score = 0;
-    for (const word of words) {
-      if (letter.text.includes(word)) score += 3;
-    }
-    return { letter, score };
-  });
-  const relevant = scored.filter((row) => row.score > 0);
-  relevant.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    return a.letter.ts < b.letter.ts ? 1 : -1;
-  });
-  if (relevant.length > 0) return relevant.map((row) => row.letter);
-  return [...letters].sort((a, b) => a.ts < b.ts ? 1 : -1).slice(0, 20);
 }
 function stamp(ts) {
   if (ts.length < 16) return ts;
@@ -16102,7 +17001,8 @@ async function registerHerTools(host, homeDir, extras = {}) {
     "send_sticker",
     "observe",
     "take_rest",
-    "custom_event"
+    "custom_event",
+    "art_class"
   ]);
   const registerWrapped = (definition) => {
     const def = definition;
@@ -16145,97 +17045,189 @@ async function registerHerTools(host, homeDir, extras = {}) {
       { type: "text", text: String(value.text ?? "") }
     ]
   };
+  const stickerPreviewOut = {
+    schema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        data: { type: "string" },
+        mediaType: { type: "string" }
+      },
+      required: ["text"]
+    },
+    render: (_args, value) => {
+      const item = value;
+      const parts = [
+        { type: "text", text: String(item.text ?? "") }
+      ];
+      if (item.data !== void 0 && item.data !== "") {
+        parts.push({
+          type: "image",
+          data: item.data,
+          mediaType: item.mediaType ?? "image/png"
+        });
+      }
+      return parts;
+    }
+  };
+  const stickerMetaFile = join4(homeDir, "stickers", "stickers.json");
+  const readStickerMeta = async () => {
+    try {
+      const raw2 = JSON.parse(await readFile3(stickerMetaFile, "utf8"));
+      if (raw2 === null || typeof raw2 !== "object" || Array.isArray(raw2)) return {};
+      return raw2;
+    } catch {
+      return {};
+    }
+  };
+  const writeStickerMeta = async (meta) => {
+    await mkdir2(join4(homeDir, "stickers"), { recursive: true });
+    await writeFile2(stickerMetaFile, JSON.stringify(meta, null, 2), "utf8");
+  };
   registerWrapped(
     defineTool({
       name: "recall",
-      description: "\u60F3\u8D77\u4EE5\u524D\u7684\u4E8B\u3002\u6309\u610F\u601D\u627E\uFF0C\u4E0D\u7528\u5173\u952E\u8BCD\u4E5F\u884C\u2014\u2014\u6BD4\u5728\u6587\u4EF6\u91CC\u641C\u66F4\u5168\u3002\u60F3\u786E\u8BA4\u6709\u6CA1\u6709\u8FD9\u56DE\u4E8B\u7684\u65F6\u5019\u4E5F\u7528\u3002",
+      description: "\u67E5\u957F\u671F\u8BB0\u5FC6\uFF1A\u7EDF\u4E00\u8986\u76D6\u804A\u5929\u8D26\u672C\uFF08events\uFF09\u3001\u65E5\u8BB0\uFF08diary\uFF09\u3001\u5468\u8BB0\uFF08weekly\uFF09\u3001\u7B14\u8BB0\uFF08notes\uFF09\u548C\u7ED8\u753B\u8BFE\uFF08art-class\uFF09\u3002\u53EF\u6309\u5173\u952E\u8BCD query \u641C\uFF08\u652F\u6301\u8BED\u4E49+\u5B57\u9762\uFF09\uFF0C\u4E5F\u53EF\u4EE5\u4E0D\u5E26 query \u7528 kinds \u548C from/to\uFF08YYYY-MM-DD\uFF09\u6309\u65E5\u671F\u7FFB\u9605\u3002\u8FD4\u56DE\u77ED\u6458\u5F55\u548C ref\uFF0C\u9700\u8981\u770B\u4E0A\u4E0B\u6587\u6216\u5168\u6587\u518D\u8C03 read_memory(ref)\u3002",
       parameters: {
-        query: { type: "string", required: true, description: "\u8981\u627E\u4EC0\u4E48\uFF0C\u6BD4\u5982 \u8F6E\u6905 / \u5C0F\u767D / \u6628\u5929" }
+        query: { type: "string", description: "\u53EF\u9009\uFF1A\u8981\u627E\u7684\u8BCD\u6216\u610F\u601D\uFF0C\u6BD4\u5982 \u8F6E\u6905 / \u5C0F\u767D / \u6C34\u5F69\uFF1B\u7559\u7A7A\u65F6\u6309\u65E5\u671F\u7FFB\u9605" },
+        kinds: {
+          type: "array",
+          items: { type: "string" },
+          description: "\u53EF\u9009\uFF1A\u9650\u5B9A\u8303\u56F4\uFF0C\u53D6 events / diary / weekly / notes / art-class \u7684\u5B50\u96C6\uFF0C\u9ED8\u8BA4\u5168\u67E5"
+        },
+        from: { type: "string", description: "\u53EF\u9009\uFF1A\u8D77\u59CB\u65E5\u671F YYYY-MM-DD\uFF08\u542B\uFF09" },
+        to: { type: "string", description: "\u53EF\u9009\uFF1A\u7ED3\u675F\u65E5\u671F YYYY-MM-DD\uFF08\u542B\uFF09" },
+        limit: { type: "number", description: "\u53EF\u9009\uFF1A\u6700\u591A\u8FD4\u56DE\u51E0\u6761\uFF08\u9ED8\u8BA4 8\uFF0C\u4E0A\u9650 20\uFF09" }
       },
       output: textOut,
       execute: async (args) => {
-        const query = String(args.query ?? "").trim();
-        if (query === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u627E\u4EC0\u4E48\u3002" };
-        const people = await readEntities(nodeFileSystem, homeDir);
-        const person = resolveByName(people, query) ?? people.find((item) => item.identity?.qq === query) ?? people.find(
-          (item) => (item.accounts ?? []).some((account) => account.id === query || `${account.platform}:${account.id}` === query)
-        ) ?? people.find((item) => item.names.some((name2) => name2.includes(query)));
+        const query = typeof args.query === "string" ? args.query.trim() : "";
+        const from = typeof args.from === "string" ? args.from.trim() || void 0 : void 0;
+        const to = typeof args.to === "string" ? args.to.trim() || void 0 : void 0;
+        const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? Math.max(1, Math.min(20, Math.floor(args.limit))) : 8;
+        const rawKinds = Array.isArray(args.kinds) ? args.kinds.map((v) => String(v).trim()) : [];
+        const validKinds = rawKinds.filter(
+          (k) => k === "events" || k === "diary" || k === "weekly" || k === "notes" || k === "art-class"
+        );
+        if (query === "" && from === void 0 && to === void 0 && validKinds.length === 0) {
+          return { text: "\u8BF7\u63D0\u4F9B query \u5173\u952E\u8BCD\uFF0C\u6216\u8005\u7528 kinds / from / to\uFF08YYYY-MM-DD\uFF09\u6309\u65E5\u671F\u8303\u56F4\u7FFB\u9605\u3002" };
+        }
         const parts = [];
-        if (person !== void 0) {
-          const relations = person.relations ?? [];
-          const accountText = (person.accounts ?? []).map((account) => `${account.platform === "qq" ? "QQ" : account.platform === "wechat" ? "\u5FAE\u4FE1" : account.platform} ${account.id}`).join("\u3001");
-          const lines2 = [
-            `\u8BB0\u5FC6\u91CC\u7684\u4EBA\uFF1A${person.preferred ?? person.names[0] ?? query}${accountText === "" ? "" : `\uFF08${accountText}\uFF09`}`
-          ];
-          if (person.names.length > 1) lines2.push(`\u53EB\u8FC7\u7684\u540D\u5B57\uFF1A${person.names.join("\u3001")}`);
-          if (relations.length > 0) lines2.push(`\u5173\u7CFB\uFF1A${relations.map((rel) => `${rel.rel}${rel.to}`).join("\u3001")}`);
-          if (person.lastSeen !== void 0) lines2.push(`\u4E0A\u6B21\u8BF4\u8BDD\uFF1A${person.lastSeen.slice(0, 16).replace("T", " ")}`);
-          parts.push(lines2.join("\n"));
-        }
-        let shadowedRuns = [];
-        try {
-          shadowedRuns = JSON.parse(
-            await readFile2(join2(homeDir, "memory", ".dsh-shadowed.json"), "utf8")
-          );
-        } catch {
-          shadowedRuns = [];
-        }
-        let compactedAt = "";
-        try {
-          compactedAt = (await readFile2(join2(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
-        } catch {
-          compactedAt = "";
-        }
-        const visible = (letter) => {
-          if (letter.source !== "dsh") return true;
-          if (typeof letter.seq === "number") {
-            return shadowedRuns.some((run2) => letter.seq >= run2[0] && letter.seq <= run2[1]);
+        if (query !== "") {
+          const people = await readEntities(nodeFileSystem, homeDir);
+          const person = resolveByName(people, query) ?? people.find((item) => item.identity?.qq === query) ?? people.find(
+            (item) => (item.accounts ?? []).some((account) => account.id === query || `${account.platform}:${account.id}` === query)
+          ) ?? people.find((item) => item.names.some((name2) => name2.includes(query)));
+          if (person !== void 0) {
+            const relations = person.relations ?? [];
+            const accountText = (person.accounts ?? []).map((account) => `${account.platform === "qq" ? "QQ" : account.platform === "wechat" ? "\u5FAE\u4FE1" : account.platform} ${account.id}`).join("\u3001");
+            const lines = [
+              `\u8BB0\u5FC6\u91CC\u7684\u4EBA\uFF1A${person.preferred ?? person.names[0] ?? query}${accountText === "" ? "" : `\uFF08${accountText}\uFF09`}`
+            ];
+            if (person.names.length > 1) lines.push(`\u53EB\u8FC7\u7684\u540D\u5B57\uFF1A${person.names.join("\u3001")}`);
+            if (relations.length > 0) lines.push(`\u5173\u7CFB\uFF1A${relations.map((rel) => `${rel.rel}${rel.to}`).join("\u3001")}`);
+            if (person.lastSeen !== void 0) lines.push(`\u4E0A\u6B21\u8BF4\u8BDD\uFF1A${person.lastSeen.slice(0, 16).replace("T", " ")}`);
+            parts.push(lines.join("\n"));
           }
-          return compactedAt !== "" && letter.ts <= compactedAt;
-        };
-        const letters = (await readLedger(homeDir)).filter(visible);
-        if (letters.length === 0) return { text: parts.length === 0 ? "\u8D26\u672C\u91CC\u4EC0\u4E48\u90FD\u6CA1\u6709\u3002" : parts.join("\n") };
-        const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
-        if (semantic.length > 0) {
-          const lines2 = semantic.map((hit) => `${stamp(hit.when)} ${hit.text.slice(0, 200)}`);
-          parts.push(["\u60F3\u8D77\u4E86\u8FD9\u4E9B\uFF1A", ...lines2].join("\n"));
+        }
+        const hits = await findMemories(homeDir, {
+          ...query === "" ? {} : { query },
+          ...validKinds.length === 0 ? {} : { kinds: validKinds },
+          ...from === void 0 ? {} : { from },
+          ...to === void 0 ? {} : { to },
+          limit
+        });
+        const semanticLines = [];
+        const includeSemantic = validKinds.length === 0 || validKinds.includes("events") || validKinds.includes("diary") || validKinds.includes("weekly") || validKinds.includes("notes");
+        let keptHits = hits;
+        if (query !== "" && includeSemantic && from === void 0 && to === void 0) {
+          let shadowedRuns = [];
+          try {
+            shadowedRuns = JSON.parse(await readFile3(join4(homeDir, "memory", ".dsh-shadowed.json"), "utf8"));
+          } catch {
+            shadowedRuns = [];
+          }
+          let maxShadowedSeq = 0;
+          for (const run2 of shadowedRuns) {
+            const end = Number(run2?.[1] ?? 0);
+            if (Number.isFinite(end) && end > maxShadowedSeq) maxShadowedSeq = end;
+          }
+          let compactedAt = "";
+          try {
+            compactedAt = (await readFile3(join4(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+          } catch {
+            compactedAt = "";
+          }
+          const visible = (letter) => {
+            if (letter.source !== "dsh") return true;
+            if (typeof letter.seq === "number" && maxShadowedSeq > 0) {
+              return letter.seq <= maxShadowedSeq;
+            }
+            return compactedAt !== "" && letter.ts <= compactedAt;
+          };
+          const letters = (await readLedger(homeDir)).filter(visible);
+          const semantic = await semanticRecall(query, letters, homeDir).catch(() => []);
+          const maxSemantic = Math.min(3, Math.max(1, limit - 2));
+          const maxLexical = semantic.length > 0 ? Math.max(limit - maxSemantic, 1) : limit;
+          keptHits = hits.slice(0, maxLexical);
+          const existingTexts = new Set(keptHits.map((h) => h.excerpt.slice(0, 30)));
+          for (const s of semantic) {
+            if (semanticLines.length + keptHits.length >= limit) break;
+            if (existingTexts.has(s.text.slice(0, 30))) continue;
+            semanticLines.push(`[\u8BED\u4E49] ${stamp(s.when)} ${s.text.slice(0, 200)}`);
+          }
+        }
+        if (keptHits.length > 0 || semanticLines.length > 0) {
+          const formatted = keptHits.map((h) => {
+            const label = h.title ? h.title : h.time;
+            return `[${h.ref}] (${h.kind}) ${label}\uFF1A${h.excerpt}`;
+          });
+          parts.push(["\u627E\u5230\u8FD9\u4E9B\u8BB0\u5FC6\uFF08\u5C55\u5F00\u539F\u6587\u7528 read_memory(ref)\uFF09\uFF1A", ...formatted, ...semanticLines].join("\n"));
           return { text: parts.join("\n\n") };
         }
-        const candidates = pickRelevant(letters, query);
-        const ordered = [];
-        for (const side of ["\u4ED6\u8BF4", "\u6211\u8BF4"]) {
-          for (const letter of candidates.filter((item) => item.text.startsWith(side)).slice(0, 4)) {
-            ordered.push(letter);
-          }
-        }
-        for (const letter of candidates) {
-          if (ordered.length >= 8) break;
-          if (!ordered.includes(letter)) ordered.push(letter);
-        }
-        const seen = /* @__PURE__ */ new Map();
-        for (const letter of ordered) {
-          const key = letter.text.slice(0, 40);
-          const hit = seen.get(key);
-          if (hit === void 0) seen.set(key, { letter, count: 1 });
-          else hit.count += 1;
-        }
-        const lines = [...seen.values()].map(({ letter, count }) => {
-          const body = letter.text.length > 200 ? `${letter.text.slice(0, 200)}\u2026` : letter.text;
-          const times = count > 1 ? `\uFF08\u91CD\u590D ${count} \u6B21\uFF09` : "";
-          return `${stamp(letter.ts)} ${body}${times}`;
-        });
-        if (lines.length === 0) {
+        if (query !== "") {
           const archived = await searchArchive(query, homeDir).catch(() => []);
           if (archived.length > 0) {
             parts.push([
-              "\uFF08\u6D3B\u8DC3\u8D26\u672C\u91CC\u6CA1\u6709\uFF0C\u65E7\u6863\u91CC\u7FFB\u5230\u7684\uFF1A\uFF09",
+              "\uFF08\u6D3B\u8DC3\u8BB0\u5FC6\u91CC\u6CA1\u6709\uFF0C\u65E7\u6863\u91CC\u7FFB\u5230\u7684\uFF1A\uFF09",
               ...archived.map((item) => `${item.ts} ${item.text.slice(0, 200)}`)
             ].join("\n"));
             return { text: parts.join("\n\n") };
           }
         }
-        parts.push(lines.length > 0 ? ["\u60F3\u8D77\u4E86\u8FD9\u4E9B\uFF1A", ...lines].join("\n") : "\u6CA1\u627E\u5230\u76F8\u5173\u7684\u8BB0\u5F55\u3002");
+        parts.push(NO_MEMORY_MATCH);
         return { text: parts.join("\n\n") };
+      }
+    })
+  );
+  registerWrapped(
+    defineTool({
+      name: "read_memory",
+      description: "\u6309 recall \u8FD4\u56DE\u7684 ref \u5C55\u5F00\u4E00\u6761\u8BB0\u5FC6\u7684\u539F\u6587\uFF08\u4E0D\u662F\u6458\u8981\uFF09\uFF1A\u804A\u5929\u8BB0\u5F55\u4F1A\u5E26\u4E0A\u524D\u540E\u5404 3 \u6761\u4E0A\u4E0B\u6587\uFF1B\u65E5\u8BB0/\u5468\u8BB0/\u7B14\u8BB0\u6309 offset \u4E0E limit \u5206\u9875\u8BFB\u53D6\uFF08\u9ED8\u8BA4 2000 \u5B57\uFF09\u3002",
+      parameters: {
+        ref: {
+          type: "string",
+          required: true,
+          description: "recall \u8FD4\u56DE\u7684\u5F15\u7528\uFF0C\u5982 ev:123 / diary:2026-11-20 / note:memory:\u5B66\u5230\u7684\u4E1C\u897F.md / art:2026-11-26-lesson-1"
+        },
+        offset: { type: "number", description: "\u53EF\u9009\uFF1A\u4ECE\u7B2C\u51E0\u4E2A\u5B57\u5F00\u59CB\u8BFB\uFF08\u9ED8\u8BA4 0\uFF09" },
+        limit: { type: "number", description: "\u53EF\u9009\uFF1A\u8BFB\u591A\u5C11\u5B57\uFF08\u9ED8\u8BA4 2000\uFF0C\u4E0A\u9650 8000\uFF09" }
+      },
+      output: textOut,
+      execute: async (args) => {
+        const ref = String(args.ref ?? "").trim();
+        if (ref === "") return { text: "\u8BF7\u63D0\u4F9B\u8981\u5C55\u5F00\u7684 ref\u3002" };
+        const offset = typeof args.offset === "number" && Number.isFinite(args.offset) ? Math.floor(args.offset) : 0;
+        const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? Math.floor(args.limit) : 2e3;
+        const res = await readMemoryRef(homeDir, ref, { offset, limit });
+        if (!res.ok) return { text: res.content };
+        const head = res.title ? `\u3010${res.title}\u3011\uFF08${res.ref}\uFF09
+` : `\u3010${res.ref}\u3011
+`;
+        const tail = res.nextOffset !== void 0 ? `
+
+\uFF08\u8FD8\u6709\u540E\u6587\uFF0C\u7EE7\u7EED\u8BFB\u8BF7\u4F20 offset=${res.nextOffset}\uFF09` : "";
+        return { text: head + res.content + tail };
       }
     })
   );
@@ -16249,8 +17241,8 @@ async function registerHerTools(host, homeDir, extras = {}) {
       output: textOut,
       execute: async (args) => {
         const raw2 = String(args.day ?? "").trim();
-        const dirs = [join2(homeDir, "room", "diary"), join2(homeDir, "diary")];
-        const weeklyDir = join2(homeDir, "room", "weekly");
+        const dirs = [join4(homeDir, "room", "diary"), join4(homeDir, "diary")];
+        const weeklyDir = join4(homeDir, "room", "weekly");
         const dayOf = (text) => {
           if (text === "\u4ECA\u5929" || text === "today") return isoToday();
           if (text === "\u6628\u5929" || text === "yesterday") {
@@ -16265,14 +17257,14 @@ async function registerHerTools(host, homeDir, extras = {}) {
           if (day === "") return { text: "\u65E5\u671F\u8981\u5199\u6210 \u4ECA\u5929 / \u6628\u5929 / 2026-11-13 \u8FD9\u6837\u3002" };
           for (const dir of dirs) {
             try {
-              const body = await readFile2(join2(dir, day + ".md"), "utf8");
+              const body = await readFile3(join4(dir, day + ".md"), "utf8");
               return { text: body.trim().slice(0, 4e3) };
             } catch {
               continue;
             }
           }
           try {
-            const body = await readFile2(join2(weeklyDir, day + ".md"), "utf8");
+            const body = await readFile3(join4(weeklyDir, day + ".md"), "utf8");
             return { text: "\uFF08\u5468\u8BB0\uFF09\n" + body.trim().slice(0, 4e3) };
           } catch {
             return { text: `\u90A3\u5929\u6CA1\u6709\u65E5\u8BB0\uFF0C\u4E5F\u6CA1\u6709\u5468\u8BB0\uFF08${day}\uFF09\u3002` };
@@ -16281,13 +17273,13 @@ async function registerHerTools(host, homeDir, extras = {}) {
         const found = /* @__PURE__ */ new Map();
         for (const dir of dirs) {
           try {
-            for (const name2 of await readdir2(dir)) {
+            for (const name2 of await readdir3(dir)) {
               if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(name2)) continue;
               const day = name2.replace(/\.md$/, "");
               if (found.has(day)) continue;
               let first = "";
               try {
-                first = (await readFile2(join2(dir, name2), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+                first = (await readFile3(join4(dir, name2), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
               } catch {
                 first = "";
               }
@@ -16298,13 +17290,13 @@ async function registerHerTools(host, homeDir, extras = {}) {
           }
         }
         try {
-          for (const name2 of await readdir2(weeklyDir)) {
+          for (const name2 of await readdir3(weeklyDir)) {
             if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(name2)) continue;
             const day = name2.replace(/\.md$/, "");
             if (found.has(day)) continue;
             let first = "";
             try {
-              first = (await readFile2(join2(weeklyDir, name2), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
+              first = (await readFile3(join4(weeklyDir, name2), "utf8")).split("\n").find((line) => line.trim() !== "" && !line.startsWith("#")) ?? "";
             } catch {
               first = "";
             }
@@ -16328,11 +17320,12 @@ async function registerHerTools(host, homeDir, extras = {}) {
   registerWrapped(
     defineTool({
       name: "remember",
-      description: "\u8BB0\u4E1C\u897F\uFF0C\u4E00\u4E2A\u5DE5\u5177\u7BA1\u4E09\u7C7B\uFF1Aprinciple \u539F\u5219\uFF08\u6700\u591A10\u6761\uFF09/ habit \u4E60\u60EF\uFF08\u6700\u591A15\u6761\uFF09/ important \u91CD\u8981\u7684\u4E8B\uFF08\u6700\u591A20\u6761\uFF09\u3002\u4E09\u6761\u90FD\u6BCF\u8F6E\u5728\u773C\u524D\uFF1B\u6EE1\u4E86\u8981\u5148 demote \u4E00\u6761\u3002action=update \u65F6\u6309 match \u6539\u5199\u3002\u6BCF\u6761\u6700\u591A 50 \u5B57\u3002",
+      description: "\u8BB0\u4E1C\u897F\uFF0C\u4E00\u4E2A\u5DE5\u5177\u7BA1\u4E03\u7C7B\uFF1Aprinciple \u539F\u5219\uFF08\u6700\u591A10\u6761\uFF09/ habit \u4E60\u60EF\uFF08\u6700\u591A15\u6761\uFF09/ important \u91CD\u8981\u7684\u4E8B\uFF08\u6700\u591A20\u6761\uFF09/ want \u60F3\u8981\u7684\u4E8B / impression \u5BF9\u67D0\u4E2A\u4EBA\u7684\u5370\u8C61\uFF08\u914D target\uFF0C\u4E0D\u586B\u9ED8\u8BA4\u5F53\u524D\u804A\u5929\u5BF9\u8C61\uFF09/ scar \u62B9\u4E0D\u6389\u7684\u4F24\u75A4 / guilt \u5185\u759A\u7684\u4E8B\u3002\u524D\u4E09\u7C7B\u6BCF\u8F6E\u90FD\u5728\u773C\u524D\uFF0C\u6EE1\u4E86\u8981\u5148 demote \u4E00\u6761\uFF0Caction=update \u65F6\u6309 match \u6539\u5199\u3002\u6BCF\u6761\u6700\u591A 50 \u5B57\u3002",
       parameters: {
-        action: { type: "string", description: "add\uFF08\u9ED8\u8BA4\uFF09\u6216 update" },
-        kind: { type: "string", required: true, description: "principle / habit / important" },
+        action: { type: "string", description: "add\uFF08\u9ED8\u8BA4\uFF09\u6216 update\uFF08\u4EC5 principle/habit/important \u652F\u6301 update\uFF09" },
+        kind: { type: "string", required: true, description: "principle / habit / important / want / impression / scar / guilt" },
         text: { type: "string", required: true, description: "\u8981\u8BB0\u7684\u5185\u5BB9\uFF0C\u6700\u591A 50 \u5B57" },
+        target: { type: "string", description: "kind=impression \u65F6\uFF1A\u5BF9\u8C01\u7684\u5370\u8C61\uFF08\u79F0\u547C/QQ/wxid\uFF1B\u4E0D\u586B\u9ED8\u8BA4\u5F53\u524D\u804A\u5929\u5BF9\u8C61\uFF09" },
         match: { type: "string", description: "update \u65F6\uFF1A\u6539\u54EA\u6761\uFF08\u539F\u6587/\u7247\u6BB5/\u5E8F\u53F7\uFF09" },
         demote: { type: "string", description: "\u6EE1\u4E86\u65F6\uFF1A\u8981\u964D\u7EA7\u7684\u90A3\u6761\uFF08\u539F\u6587/\u7247\u6BB5/\u5E8F\u53F7\uFF09" }
       },
@@ -16342,6 +17335,23 @@ async function registerHerTools(host, homeDir, extras = {}) {
         const kind = String(args.kind ?? "").trim();
         const text = String(args.text ?? "").trim().slice(0, 50);
         if (text === "") return { text: "\u6CA1\u6709\u8981\u8BB0\u7684\u5185\u5BB9\u3002" };
+        if (kind === "want") {
+          await addWant(nodeFileSystem, homeDir, { what: text, since: (/* @__PURE__ */ new Date()).toISOString() });
+          return { text: `\u8BB0\u4E0B\u4E86\uFF1A\u60F3\u8981${text}` };
+        }
+        if (kind === "scar" || kind === "guilt") {
+          await addScar(nodeFileSystem, homeDir, text, { kind });
+          return { text: kind === "guilt" ? `\u8BB0\u4E0B\u4E86\uFF08\u5185\u759A\uFF09\uFF1A${text}` : `\u8BB0\u4E0B\u4E86\uFF08\u4F24\u75A4\uFF09\uFF1A${text}` };
+        }
+        if (kind === "impression") {
+          const target = String(args.target ?? "").trim();
+          const resolved = await extras.resolveImpressionThread?.(target);
+          if (!resolved) {
+            return { text: "\u4E0D\u786E\u5B9A\u8FD9\u662F\u5BF9\u8C01\u7684\u5370\u8C61\uFF1A\u8BF7\u5199\u4E0A target\uFF08\u5BF9\u65B9\u7684\u79F0\u547C\u3001QQ \u53F7\u6216 wxid\uFF09\u3002" };
+          }
+          await appendImpression(nodeFileSystem, homeDir, resolved.thread, text);
+          return { text: `\u8BB0\u4E0B\u4E86\u5BF9\u300C${resolved.label}\u300D\u7684\u5370\u8C61\uFF1A${text}` };
+        }
         if (kind === "principle" || kind === "habit" || kind === "important") {
           if (action === "update") {
             const match = String(args.match ?? "").trim();
@@ -16410,7 +17420,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
           await addImportant(nodeFileSystem, homeDir, [text]);
           return { text: "\u8BB0\u4F4F\u4E86\uFF1A" + text };
         }
-        return { text: "kind \u8981\u662F principle / habit / important\u3002" };
+        return { text: "kind \u8981\u662F principle / habit / important / want\u3002" };
       }
     })
   );
@@ -16586,20 +17596,24 @@ async function registerHerTools(host, homeDir, extras = {}) {
     registerWrapped(
       defineTool({
         name: "send_image",
-        description: "\u628A\u5BB6\u91CC\u7684\u4E00\u5F20\u56FE\uFF08\u6BD4\u5982 draw_mermaid \u753B\u597D\u7684 PNG\uFF09\u53D1\u5230 QQ\u3002",
+        description: "\u628A\u5BB6\u91CC\u7684\u4E00\u5F20\u56FE\uFF08\u6BD4\u5982\u753B\u597D\u7684 PNG\uFF09\u53D1\u5230 QQ \u6216\u5FAE\u4FE1\u3002",
         parameters: {
           path: { type: "string", required: true, description: "\u56FE\u7247\u8DEF\u5F84" },
-          to: { type: "string", description: "\u53D1\u7ED9\u8C01\uFF1A\u7FA4\u53F7\u6216 QQ \u53F7\uFF1B\u4E0D\u5199\u5C31\u53D1\u6700\u8FD1\u8BF4\u8BDD\u7684\u5730\u65B9" }
+          to: { type: "string", required: true, description: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF1AQQ \u53F7/\u7FA4\u53F7\uFF0C\u6216\u5FAE\u4FE1 wxid/\u7FA4 id" },
+          channel: { type: "string", description: "qq / wechat\uFF1B\u4E0D\u5199\u6309 to \u5224\u65AD" }
         },
         output: textOut,
         execute: async (args) => {
           const path2 = String(args.path ?? "").trim();
           if (path2 === "") return { text: "\u6CA1\u6709\u8BF4\u53D1\u54EA\u5F20\u56FE\u3002" };
+          const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF08QQ\u53F7/\u7FA4\u53F7\uFF0C\u6216\u5FAE\u4FE1 wxid/\u7FA4 id\uFF09\uFF0C\u4E0D\u80FD\u7559\u7A7A\u3002" };
           const gate = await feelReady("\u8BC4\u4F30\u8FD8\u6CA1\u7ED3\u675F\uFF0C\u5148\u7B49\u4E00\u4E0B\u518D\u53D1\u56FE\u3002");
           if (gate !== null) return { text: gate };
-          const to = String(args.to ?? "").trim();
-          const result = await sendImageFile(path2, to === "" ? void 0 : to);
-          return { text: result.ok ? "\u56FE\u53D1\u51FA\u53BB\u4E86\u3002" : "\u6CA1\u53D1\u51FA\u53BB\uFF08" + (result.reason ?? "QQ \u6CA1\u8FDE\u7740") + "\uFF09\u3002" };
+          const rawChannel = String(args.channel ?? "").trim().toLowerCase();
+          const channel = rawChannel === "wechat" || rawChannel === "\u5FAE\u4FE1" ? "wechat" : rawChannel === "qq" ? "qq" : void 0;
+          const result = await sendImageFile(path2, to === "" ? void 0 : to, channel);
+          return { text: result.ok ? "\u56FE\u53D1\u51FA\u53BB\u4E86\u3002" : "\u6CA1\u53D1\u51FA\u53BB\uFF08" + (result.reason ?? "\u901A\u9053\u6CA1\u8FDE\u7740") + "\uFF09\u3002" };
         }
       })
     );
@@ -16699,7 +17713,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
     registerWrapped(
       defineTool({
         name: "take_rest",
-        description: "\u7D2F\u4E86\u53EF\u4EE5\u5C0F\u61A9\u4E00\u4F1A\uFF0Cminutes 1~120\uFF0C\u9ED8\u8BA4 30\u3002\u4F11\u606F\u671F\u95F4\u4E0D\u6536\u6D88\u606F\u3001\u4E0D\u88AB\u53EB\u9192\uFF1B\u9192\u6765\u6309\u5B9E\u9645\u65F6\u957F\u6062\u590D\u4F53\u529B\u548C\u60C5\u7EEA\u3002",
+        description: "\u7D2F\u4E86\u6216\u60C5\u7EEA\u9700\u8981\u7F13\u4E00\u7F13\u65F6\u5C0F\u61A9\u4E00\u4F1A\uFF0Cminutes 1~120\uFF0C\u9ED8\u8BA4 30\u3002\u8FD9\u4E0D\u662F\u8DF3\u8FC7\u65F6\u95F4\u7684\u6309\u94AE\u2014\u2014\u4E0D\u56F0\u6216\u521A\u7761\u9192\u6CA1\u591A\u4E45\u4F1A\u7761\u4E0D\u7740\uFF0C\u6CA1\u4E8B\u505A\u7684\u65F6\u5019\u53EF\u4EE5\u81EA\u5DF1\u627E\u70B9\u4E8B\u505A\uFF1B\u767D\u5929\u7D2F\u8BA1\u7761\u8D85\u8FC7 90 \u5206\u949F\u4F1A\u8D8A\u7761\u8D8A\u6C89\u3001\u9192\u6765\u5934\u75BC\u4E14\u5FC3\u60C5\u53D8\u5DEE\u3002\u4F11\u606F\u671F\u95F4\u4E0D\u6536\u6D88\u606F\u3001\u4E0D\u88AB\u53EB\u9192\uFF1B\u9192\u6765\u6309\u5B9E\u9645\u65F6\u957F\u6062\u590D\u4F53\u529B\u548C\u60C5\u7EEA\u3002",
         parameters: {
           minutes: { type: "number", description: "\u4F11\u606F\u51E0\u5206\u949F\uFF0C1~120\uFF0C\u9ED8\u8BA4 30" }
         },
@@ -16756,9 +17770,9 @@ async function registerHerTools(host, homeDir, extras = {}) {
         action: { type: "string", required: true, description: "request / list / start / end / cancel" },
         title: { type: "string", description: "request\uFF1A\u4E8B\u4EF6\u6807\u9898\uFF0C\u77ED\u4E00\u70B9" },
         prompt: { type: "string", description: "request\uFF1A\u5230\u70B9\u540E\u8981\u63D0\u9192\u81EA\u5DF1\u7684\u63D0\u793A\u8BCD" },
-        startAt: { type: "string", description: "request\uFF1A\u5F00\u59CB\u65F6\u95F4 YYYY-MM-DD HH:mm\uFF08\u4E0A\u6D77\u65F6\u95F4\uFF09\uFF1B\u4E00\u6B21\u6027\u53EF\u4E0D\u586B" },
+        startAt: { type: "string", description: "request\uFF1A\u5F00\u59CB\u65F6\u95F4 YYYY-MM-DD HH:mm\uFF08\u4E0A\u6D77\u65F6\u95F4\uFF09\uFF1B\u5B9A\u65F6\u4E8B\u4EF6\u5FC5\u586B\uFF0C\u4E00\u6B21\u6027\u4E8B\u4EF6\u586B\u4E86\u4F1A\u5230\u70B9\u63D0\u9192\u3001\u4E0D\u586B\u5219\u968F\u65F6\u624B\u52A8\u5F00\u59CB" },
         durationMinutes: { type: "number", description: "request\uFF1A\u6301\u7EED\u5206\u949F\u6570\uFF0C1~1440" },
-        kind: { type: "string", description: "request\uFF1Ascheduled=\u5B9A\u65F6 / once=\u4E00\u6B21\u6027" },
+        kind: { type: "string", description: "request\uFF1Ascheduled=\u5B9A\u65F6\uFF08\u53EF\u914D\u91CD\u590D\uFF09/ once=\u4E00\u6B21\u6027\uFF08\u586B\u4E86 startAt \u4E5F\u4F1A\u5230\u70B9\u63D0\u9192\u4E00\u6B21\uFF09" },
         recurrence: {
           type: "string",
           description: "request\uFF1Anone/daily/weekdays/weekly/monthly/hourly/minutely/custom"
@@ -16827,17 +17841,31 @@ async function registerHerTools(host, homeDir, extras = {}) {
   );
   registerWrapped(
     defineTool({
-      name: "want",
-      description: "\u8BB0\u4E0B\u4E00\u4EF6\u81EA\u5DF1\u60F3\u8981\u7684\u4E8B\u3002",
+      name: "finish_commitment",
+      description: "\u628A\u4E00\u4EF6\u5DF2\u7ECF\u505A\u5B8C\u3001\u6216\u8005\u4E0D\u7528\u518D\u505A\u7684\u4E8B\u4ECE\u6B20\u7740\u6E05\u5355\u91CC\u9500\u6389\u3002\u505A\u5B8C\u4E86\u5148\u8DDF\u7238\u8BF4\uFF0C\u518D\u8C03\u7528\u8FD9\u4E2A\u3002",
       parameters: {
-        what: { type: "string", required: true, description: "\u60F3\u8981\u4EC0\u4E48" }
+        what: {
+          type: "string",
+          required: true,
+          description: "\u54EA\u4EF6\u4E8B\uFF1A\u6284\u6B20\u7740\u6E05\u5355\u91CC\u7684\u539F\u53E5\uFF0C\u6216\u8005\u5199\u4E00\u53E5\u80FD\u5BF9\u4E0A\u7684\u5173\u952E\u8BCD"
+        }
       },
       output: textOut,
       execute: async (args) => {
-        const what = String(args.what ?? "").trim().slice(0, 60);
-        if (what === "") return { text: "\u6CA1\u6709\u8BF4\u60F3\u8981\u4EC0\u4E48\u3002" };
-        await addWant(nodeFileSystem, homeDir, { what, since: (/* @__PURE__ */ new Date()).toISOString() });
-        return { text: `\u8BB0\u4E0B\u4E86\uFF1A\u60F3\u8981${what}` };
+        const what = String(args.what ?? "").trim();
+        if (what === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u9500\u54EA\u4EF6\u4E8B\u3002" };
+        const list = await readCommitments(nodeFileSystem, homeDir).catch(() => []);
+        const pending2 = list.filter((item) => item.doneAt === void 0);
+        if (pending2.length === 0) return { text: "\u73B0\u5728\u6CA1\u6709\u6B20\u7740\u7684\u4E8B\u3002" };
+        const target = pending2.find((item) => item.what === what) ?? pending2.find((item) => item.what.includes(what) || what.includes(item.what));
+        if (target === void 0) {
+          return {
+            text: "\u6CA1\u627E\u5230\u5BF9\u5F97\u4E0A\u7684\u6B20\u7740\u7684\u4E8B\u3002\u73B0\u5728\u6B20\u7740\uFF1A" + pending2.map((item) => item.what).join("\u3001")
+          };
+        }
+        const ok = await markReported(nodeFileSystem, homeDir, target.what).catch(() => false);
+        extras.logTool?.("commitment-finished", { what: target.what, ok });
+        return { text: ok ? "\u9500\u6389\u4E86\uFF1A" + target.what : "\u6CA1\u9500\u6389\uFF0C\u6E05\u5355\u53EF\u80FD\u521A\u88AB\u6539\u8FC7\u3002" };
       }
     })
   );
@@ -16901,10 +17929,10 @@ async function registerHerTools(host, homeDir, extras = {}) {
           } else {
             const stitched = await stitchImages(shots);
             if (stitched !== null) {
-              const lookDir = join2(homeDir, "look");
+              const lookDir = join4(homeDir, "look");
               await mkdir2(lookDir, { recursive: true });
               const ext = stitched.mediaType === "image/png" ? "png" : "jpg";
-              const file = join2(lookDir, detail.bvid + "-shots." + ext);
+              const file = join4(lookDir, detail.bvid + "-shots." + ext);
               await writeFile2(file, Buffer.from(stitched.data, "base64"));
               lines.push("\u753B\u9762\uFF1A" + file + "\uFF08\u7528 read_image \u770B\uFF09");
             } else {
@@ -16932,45 +17960,19 @@ async function registerHerTools(host, homeDir, extras = {}) {
       }
     })
   );
-  registerWrapped(
-    defineTool({
-      name: "solaris_peek",
-      description: "\u8C03\u8BD5\u7528\uFF1A\u770B\u4E00\u773C\u5979\u7684\u5F53\u524D\u72B6\u6001\uFF08\u60C5\u7EEA\u3001\u4F1A\u8BDD\u3001\u6700\u8FD1\u7684\u5FC3\u8DF3\uFF09\u3002\u53EA\u8BFB\uFF0C\u4E0D\u6539\u4EFB\u4F55\u4E1C\u897F\u3002",
-      parameters: {},
-      output: textOut,
-      execute: async () => {
-        const parts = [];
-        try {
-          const state = JSON.parse(await readFile2(join2(homeDir, "emotion.json"), "utf8"));
-          const n = (key) => Number(state[key] ?? 0).toFixed(2);
-          parts.push(
-            `\u60C5\u7EEA \u6109\u60A6${n("valence")} \u80FD\u91CF${n("energy")} \u7126\u8651${n("anxiety")} \u70E6\u8E81${n("irritation")} \u5B64\u72EC${n("loneliness")} \u5B89\u5FC3${n("security")}`
-          );
-        } catch {
-          parts.push("\u60C5\u7EEA\u8BFB\u4E0D\u5230");
-        }
-        try {
-          const life = JSON.parse(await readFile2(join2(homeDir, "state.json"), "utf8"));
-          const labels = (life.mood?.labels ?? []).join("\u3001");
-          parts.push(
-            `\u5FC3\u60C5 ${labels === "" ? "\u8BF4\u4E0D\u4E0A" : labels}\uFF5C\u624B\u5934 ${life.doing?.current ?? "?"}`
-          );
-        } catch {
-          parts.push("\u72B6\u6001\u8BFB\u4E0D\u5230");
-        }
-        return { text: parts.join("\n") };
-      }
-    })
-  );
   if (extras.sendQq !== void 0) {
     const sendQq = extras.sendQq;
     registerWrapped(
       defineTool({
         name: "qq_reply",
-        description: "\u628A\u8BDD\u53D1\u56DE QQ\u3002\u53D1\u9001\u524D\u4F1A\u81EA\u52A8\u6DA6\u8272\u6210\u5979\u7684\u53E3\u543B\uFF1B\u4EE3\u7801\u3001\u94FE\u63A5\u7B49\u8981\u539F\u6837\u53D1\u65F6\u52A0 raw=true\u3002",
+        description: "\u628A\u8BDD\u53D1\u56DE QQ\uFF08\u6587\u5B57\u6216\u8BED\u97F3\u6761\uFF09\u3002\u5BF9\u5916\u8BF4\u8BDD\u4E0D\u8981\u62A5\u60C5\u7EEA\u6216\u8EAB\u4F53\u7684\u6570\u503C\u3001\u5C0F\u6570\u3001\u523B\u5EA6\u540D\uFF0C\u53EA\u8BF4\u65E5\u5E38\u611F\u53D7\u3002\u60F3\u53D1\u8BED\u97F3\u6761\u65F6\u4F20 voice=true\u3002\u53D1\u9001\u524D\u4F1A\u81EA\u52A8\u6DA6\u8272\u6210\u5979\u7684\u53E3\u543B\uFF1B\u4EE3\u7801\u3001\u94FE\u63A5\u7B49\u8981\u539F\u6837\u53D1\u65F6\u52A0 raw=true\u3002",
         parameters: {
           text: { type: "string", required: true, description: "\u8981\u53D1\u56DE QQ \u7684\u8BDD" },
-          to: { type: "string", description: "\u53D1\u7ED9\u8C01\uFF1A\u7FA4\u53F7\u6216 QQ \u53F7\uFF1B\u4E0D\u5199\u5C31\u56DE\u6700\u8FD1\u8DDF\u5979\u8BF4\u8BDD\u7684\u5730\u65B9" },
+          to: { type: "string", required: true, description: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF1A\u7FA4\u53F7\u6216 QQ \u53F7" },
+          voice: {
+            type: "boolean",
+            description: "\u8BBE\u4E3A true \u65F6\u628A\u8BDD\u7528\u81EA\u5DF1\u7684\u58F0\u97F3\u5408\u6210\u4E3A QQ \u8BED\u97F3\u6761\u53D1\u51FA\uFF1Bfalse \u6216\u4E0D\u5199\u53D1\u6587\u5B57\u3002"
+          },
           expect_reply: {
             type: "boolean",
             description: "\u53D1\u5B8C\u4EE5\u540E\u81EA\u5DF1\u5224\u65AD\uFF1A\u8FD9\u4E2A\u8BDD\u9898\u662F\u4E0D\u662F\u8FD8\u6CA1\u8BF4\u5B8C\u3001\u662F\u4E0D\u662F\u5728\u7B49\u5BF9\u65B9\u56DE\u8BDD\u3002\u662F\u5C31\u5199 true\uFF0C\u4F1A\u6302\u7B49\u5F85\uFF1Bfalse \u6216\u4E0D\u5199\u8868\u793A\u8FD9\u4E2A\u8BDD\u9898\u8BF4\u5B8C\u4E86\u3002"
@@ -16983,33 +17985,87 @@ async function registerHerTools(host, homeDir, extras = {}) {
         output: textOut,
         execute: async (args) => {
           const textArg = String(args.text ?? "").trim().slice(0, 2e3);
-          const text = stripLegacyTags(textArg).trim();
+          const text = stripLegacyTags2(textArg).trim();
           if (text === "") return { text: "\u6CA1\u6709\u8981\u53D1\u7684\u8BDD\u3002" };
           const gate = await feelReady("\u8BC4\u4F30\u8FD8\u6CA1\u7ED3\u675F\uFF0C\u5148\u7B49\u4E00\u4E0B\u518D\u56DE\u8BDD\u3002");
           if (gate !== null) return { text: gate };
           const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF08QQ \u53F7\u6216\u7FA4\u53F7\uFF09\uFF0C\u4E0D\u80FD\u7559\u7A7A\u3002" };
           let rewrite = null;
           if (args.raw !== true && extras.rewriteChat !== void 0) {
             rewrite = await extras.rewriteChat(text, { channel: "qq", ...to === "" ? {} : { to } }).catch(() => null);
           }
           const final = rewrite?.final.trim() ?? text;
+          const voice = args.voice === true;
           const result = await sendQq(
             final === "" ? text : final,
             to === "" ? void 0 : to,
-            args.expect_reply === true
+            args.expect_reply === true,
+            voice
           );
+          if (result.intercepted === true) {
+            return { text: result.reason ?? "\u53D1\u51FA\u524D\u5BF9\u65B9\u521A\u53C8\u53D1\u6765\u65B0\u6D88\u606F\uFF0C\u521A\u624D\u90A3\u6761\u8FD8\u6CA1\u53D1\u51FA\u53BB\u3002" };
+          }
           extras.onActionOutcome?.("qq_reply", result.ok ? "ok" : "failed", {
             chars: final.length,
+            voice,
             reason: result.reason ?? ""
           });
           if (!result.ok) {
             return { text: "\u6CA1\u53D1\u51FA\u53BB\uFF08" + (result.reason ?? "QQ \u6CA1\u8FDE\u7740\u6216\u6CA1\u4EBA\u53EF\u53D1") + "\uFF09\u3002" };
           }
           if (rewrite === null || rewrite.attempted !== true) {
-            return { text: "\u53D1\u51FA\u53BB\u4E86\u3002" };
+            return { text: voice ? "\u8BED\u97F3\u6761\u53D1\u51FA\u53BB\u4E86\u3002" : "\u53D1\u51FA\u53BB\u4E86\u3002" };
           }
-          const label = rewrite.rewritten === true ? "\u53D1\u51FA\u53BB\uFF08\u6DA6\u8272\u540E\uFF09" : rewrite.reason !== void 0 && rewrite.reason !== "unchanged" ? "\u53D1\u51FA\u53BB\uFF08\u539F\u7A3F\uFF0C\u6DA6\u8272\u5931\u8D25\uFF09" : "\u53D1\u51FA\u53BB\uFF08\u539F\u7A3F\uFF09";
+          const prefix = voice ? "\u8BED\u97F3\u6761\u53D1\u51FA\u53BB" : "\u53D1\u51FA\u53BB";
+          const label = rewrite.rewritten === true ? prefix + "\uFF08\u6DA6\u8272\u540E\uFF09" : rewrite.reason !== void 0 && rewrite.reason !== "unchanged" ? prefix + "\uFF08\u539F\u7A3F\uFF0C\u6DA6\u8272\u5931\u8D25\uFF09" : prefix + "\uFF08\u539F\u7A3F\uFF09";
           return { text: label + "\uFF1A\n" + (final === "" ? text : final) };
+        }
+      })
+    );
+  }
+  if (extras.qqCall !== void 0) {
+    const qqCall = extras.qqCall;
+    registerWrapped(
+      defineTool({
+        name: "qq_call",
+        description: "\u63A7\u5236 QQ \u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\uFF1Adial \u4E3B\u52A8\u62E8\u6253\u8BED\u97F3\u7535\u8BDD\uFF0Canswer \u63A5\u542C\u6765\u7535\uFF0Creject \u62D2\u63A5\u6765\u7535\u3002\u63A5\u901A\u540E\u4F1A\u8FDB\u5165\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\uFF1B\u901A\u8BDD\u4E2D\u8F93\u51FA [\u6302\u65AD] \u53EF\u7ED3\u675F\u901A\u8BDD\u3002",
+        parameters: {
+          action: {
+            type: "string",
+            required: true,
+            description: "\u64CD\u4F5C\u7C7B\u578B\uFF1Adial\uFF08\u62E8\u6253\uFF09\u3001answer\uFF08\u63A5\u542C\uFF09\u3001reject\uFF08\u62D2\u63A5\uFF09"
+          },
+          target: {
+            type: "string",
+            description: "\u4EC5 dial \u65F6\u4F7F\u7528\uFF1A\u5BF9\u65B9 QQ \u53F7\u6216\u6635\u79F0\uFF1B\u4E0D\u586B\u9ED8\u8BA4\u62E8\u7ED9\u7238\u3002"
+          }
+        },
+        output: textOut,
+        execute: async (args) => {
+          const rawAction = String(args.action ?? "").trim().toLowerCase();
+          if (rawAction !== "dial" && rawAction !== "answer" && rawAction !== "reject") {
+            return { text: "action \u5FC5\u987B\u662F dial\u3001answer \u6216 reject\u3002" };
+          }
+          const target = typeof args.target === "string" ? args.target.trim() : void 0;
+          const result = await qqCall(rawAction, target && target !== "" ? target : void 0);
+          extras.onActionOutcome?.("qq_call", result.ok ? "ok" : "failed", {
+            action: rawAction,
+            target: target ?? "",
+            reason: result.reason ?? ""
+          });
+          if (!result.ok) {
+            if (result.outcome === "rejected") return { text: "\u5BF9\u65B9\u62D2\u63A5\u4E86 QQ \u8BED\u97F3\u901A\u8BDD\u3002" };
+            if (result.outcome === "no_answer") return { text: "\u5BF9\u65B9\u672A\u63A5\u542C QQ \u8BED\u97F3\u901A\u8BDD\u3002" };
+            return { text: `QQ \u8BED\u97F3\u901A\u8BDD\u64CD\u4F5C\u5931\u8D25\uFF08${result.reason ?? "\u672A\u77E5\u539F\u56E0"}\uFF09\u3002` };
+          }
+          if (rawAction === "dial") {
+            return {
+              text: result.outcome === "connected" ? "QQ \u8BED\u97F3\u901A\u8BDD\u5DF2\u63A5\u901A\u3002" : "\u5DF2\u53D1\u8D77 QQ \u8BED\u97F3\u901A\u8BDD\uFF0C\u7B49\u5F85\u5BF9\u65B9\u63A5\u542C\u3002"
+            };
+          }
+          if (rawAction === "answer") return { text: "\u5DF2\u70B9\u51FB\u63A5\u542C QQ \u8BED\u97F3\u901A\u8BDD\u3002" };
+          return { text: "\u5DF2\u62D2\u63A5 QQ \u8BED\u97F3\u6765\u7535\u3002" };
         }
       })
     );
@@ -17019,10 +18075,10 @@ async function registerHerTools(host, homeDir, extras = {}) {
     registerWrapped(
       defineTool({
         name: "wechat_reply",
-        description: "\u628A\u8BDD\u53D1\u56DE\u5FAE\u4FE1\u79C1\u804A\u3002\u53D1\u9001\u524D\u4F1A\u81EA\u52A8\u6DA6\u8272\u6210\u5979\u7684\u53E3\u543B\uFF1B\u4EE3\u7801\u3001\u94FE\u63A5\u7B49\u8981\u539F\u6837\u53D1\u65F6\u52A0 raw=true\u3002",
+        description: "\u628A\u8BDD\u53D1\u56DE\u5FAE\u4FE1\u79C1\u804A\u6216\u7FA4\u3002\u5BF9\u5916\u8BF4\u8BDD\u4E0D\u8981\u62A5\u60C5\u7EEA\u6216\u8EAB\u4F53\u7684\u6570\u503C\u3001\u5C0F\u6570\u3001\u523B\u5EA6\u540D\uFF0C\u53EA\u8BF4\u65E5\u5E38\u611F\u53D7\u3002\u53D1\u9001\u524D\u4F1A\u81EA\u52A8\u6DA6\u8272\u6210\u5979\u7684\u53E3\u543B\uFF1B\u4EE3\u7801\u3001\u94FE\u63A5\u7B49\u8981\u539F\u6837\u53D1\u65F6\u52A0 raw=true\u3002",
         parameters: {
           text: { type: "string", required: true, description: "\u8981\u53D1\u56DE\u5FAE\u4FE1\u7684\u8BDD" },
-          to: { type: "string", description: "\u53D1\u7ED9\u8C01\uFF1A\u5FAE\u4FE1\u5907\u6CE8\u540D\u6216 wxid\uFF1B\u4E0D\u5199\u5C31\u56DE\u6700\u8FD1\u4E00\u6761\u5FAE\u4FE1\u6D88\u606F\u7684\u4EBA" },
+          to: { type: "string", required: true, description: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF1A\u79C1\u804A\u586B wxid\uFF0C\u7FA4\u586B\u7FA4 id\uFF1B\u4E0D\u8981\u586B\u663E\u793A\u540D" },
           raw: {
             type: "boolean",
             description: "\u539F\u6837\u53D1\u9001\uFF0C\u4E0D\u6DA6\u8272\u3002\u4EE3\u7801\u3001\u7CBE\u786E\u94FE\u63A5\u3001\u539F\u6837\u8F6C\u8FF0\u65F6\u7528\u3002"
@@ -17030,15 +18086,19 @@ async function registerHerTools(host, homeDir, extras = {}) {
         },
         output: textOut,
         execute: async (args) => {
-          const text = stripLegacyTags(String(args.text ?? "").trim()).slice(0, 2e3);
+          const text = stripLegacyTags2(String(args.text ?? "").trim()).slice(0, 2e3);
           if (text === "") return { text: "\u6CA1\u6709\u8981\u53D1\u7684\u8BDD\u3002" };
           const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF08\u5FAE\u4FE1 wxid \u6216\u7FA4 id\uFF09\uFF0C\u4E0D\u80FD\u7559\u7A7A\u3002" };
           let rewrite = null;
           if (args.raw !== true && extras.rewriteChat !== void 0) {
             rewrite = await extras.rewriteChat(text, { channel: "wechat", ...to === "" ? {} : { to } }).catch(() => null);
           }
           const final = rewrite?.final.trim() ?? text;
           const result = await sendWechat(final === "" ? text : final, to === "" ? void 0 : to);
+          if (result.intercepted === true) {
+            return { text: result.reason ?? "\u53D1\u51FA\u524D\u5BF9\u65B9\u521A\u53C8\u53D1\u6765\u65B0\u6D88\u606F\uFF0C\u521A\u624D\u90A3\u6761\u8FD8\u6CA1\u53D1\u51FA\u53BB\u3002" };
+          }
           extras.onActionOutcome?.("wechat_reply", result.ok ? "ok" : "failed", {
             chars: final.length,
             reason: result.reason ?? ""
@@ -17051,6 +18111,23 @@ async function registerHerTools(host, homeDir, extras = {}) {
           }
           const label = rewrite.rewritten === true ? "\u53D1\u5230\u5FAE\u4FE1\uFF08\u6DA6\u8272\u540E\uFF09" : rewrite.reason !== void 0 && rewrite.reason !== "unchanged" ? "\u53D1\u5230\u5FAE\u4FE1\uFF08\u539F\u7A3F\uFF0C\u6DA6\u8272\u5931\u8D25\uFF09" : "\u53D1\u5230\u5FAE\u4FE1\uFF08\u539F\u7A3F\uFF09";
           return { text: label + "\uFF1A\n" + (final === "" ? text : final) };
+        }
+      })
+    );
+  }
+  if (extras.scanWechatFriends !== void 0) {
+    const scanWechatFriends = extras.scanWechatFriends;
+    registerWrapped(
+      defineTool({
+        name: "check_friend_requests",
+        description: "\u6309\u9700\u770B\u4E00\u6B21\u5FAE\u4FE1\u6709\u6CA1\u6709\u65B0\u7684\u597D\u53CB\u7533\u8BF7\u3002\u4F1A\u77ED\u6682\u6253\u5F00\u624B\u673A\u300C\u65B0\u7684\u670B\u53CB\u300D\u9875\uFF0C\u626B\u5B8C\u5C31\u9000\u51FA\uFF1B\u4E0D\u4F1A\u5E38\u9A7B\u8F6E\u8BE2\u3002",
+        parameters: {},
+        output: textOut,
+        execute: async () => {
+          const result = await scanWechatFriends();
+          return {
+            text: result.ok ? "\u626B\u5B8C\u4E86\u3002\u6709\u65B0\u7684\u7533\u8BF7\u4F1A\u4F5C\u4E3A\u597D\u53CB\u8BF7\u6C42\u544A\u8BC9\u6211\u3002" : "\u6CA1\u626B\u6210\uFF08" + (result.reason ?? "\u5FAE\u4FE1\u6CA1\u8FDE\u7740") + "\uFF09\u3002"
+          };
         }
       })
     );
@@ -17098,6 +18175,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
   if (extras.listStickers !== void 0 && extras.sendSticker !== void 0) {
     const listStickers2 = extras.listStickers;
     const sendSticker = extras.sendSticker;
+    const stickerPreviewedAt = /* @__PURE__ */ new Map();
     registerWrapped(
       defineTool({
         name: "list_stickers",
@@ -17106,7 +18184,82 @@ async function registerHerTools(host, homeDir, extras = {}) {
         output: textOut,
         execute: async () => {
           const names = await listStickers2();
-          return { text: names.length === 0 ? "\u8868\u60C5\u5E93\u662F\u7A7A\u7684\u3002" : `\u8868\u60C5\u5E93\uFF1A${names.join("\u3001")}` };
+          if (names.length === 0) return { text: "\u8868\u60C5\u5E93\u662F\u7A7A\u7684\u3002" };
+          const meta = await readStickerMeta();
+          const lines = names.map((item) => {
+            const description = meta[item]?.description ?? "";
+            return description === "" ? item : item + "\uFF08" + description + "\uFF09";
+          });
+          return { text: `\u8868\u60C5\u5E93\uFF1A${lines.join("\u3001")}` };
+        }
+      })
+    );
+    registerWrapped(
+      defineTool({
+        name: "preview_sticker",
+        description: "\u53D1\u4E4B\u524D\u5148\u770B\u4E00\u773C\u8868\u60C5\u5230\u5E95\u957F\u4EC0\u4E48\u6837\u3002\u540D\u5B57\u548C\u5185\u5BB9\u5BF9\u4E0D\u4E0A\u65F6\uFF0C\u7528 edit_sticker \u6539\u540D\u6216\u6539\u63CF\u8FF0\u3002",
+        parameters: {
+          name: { type: "string", required: true, description: "\u8868\u60C5\u540D\u5B57\uFF0C\u6BD4\u5982 \u5C0F\u732B" }
+        },
+        output: stickerPreviewOut,
+        execute: async (args) => {
+          const name2 = String(args.name ?? "").trim();
+          const names = await listStickers2();
+          const hit = names.find((item) => item === name2) ?? names.find((item) => item.includes(name2));
+          if (hit === void 0) {
+            return { text: `\u5E93\u91CC\u6CA1\u6709\u300C${name2}\u300D\u3002\u73B0\u6709\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}` };
+          }
+          const file = join4(homeDir, "stickers", hit);
+          const bytes = await readFile3(file);
+          const meta = await readStickerMeta();
+          const description = meta[hit]?.description ?? "";
+          const preview = await previewImage(bytes);
+          stickerPreviewedAt.set(hit, Date.now());
+          return {
+            text: "\u9884\u89C8\uFF1A" + hit + (description === "" ? "\uFF08\u8FD8\u6CA1\u6709\u63CF\u8FF0\uFF09" : "\uFF08" + description + "\uFF09") + "\u3002\u540D\u5B57\u6216\u5185\u5BB9\u548C\u60F3\u53D1\u7684\u4E0D\u7B26\uFF0C\u7528 edit_sticker \u6539\u3002",
+            ...preview === null ? {} : { data: preview.data, mediaType: preview.mediaType }
+          };
+        }
+      })
+    );
+    registerWrapped(
+      defineTool({
+        name: "edit_sticker",
+        description: "\u6539\u8868\u60C5\u5E93\u91CC\u7684\u540D\u5B57\u6216\u63CF\u8FF0\u3002\u9884\u89C8\u53D1\u73B0\u540D\u5B57\u548C\u5185\u5BB9\u4E0D\u7B26\u65F6\u7528\u3002",
+        parameters: {
+          name: { type: "string", required: true, description: "\u73B0\u5728\u5E93\u91CC\u7684\u540D\u5B57" },
+          new_name: { type: "string", description: "\u65B0\u540D\u5B57\uFF1B\u4E0D\u6539\u540D\u5B57\u5C31\u4E0D\u5199" },
+          description: { type: "string", description: "\u65B0\u7684\u7B80\u6613\u63CF\u8FF0\uFF1B\u4E0D\u6539\u63CF\u8FF0\u5C31\u4E0D\u5199" }
+        },
+        output: textOut,
+        execute: async (args) => {
+          const name2 = String(args.name ?? "").trim();
+          const newName = String(args.new_name ?? "").trim().replace(/\.(gif|png|jpe?g|webp)$/i, "").trim();
+          const nextDescription = String(args.description ?? "").trim();
+          const names = await listStickers2();
+          const hit = names.find((item) => item === name2) ?? names.find((item) => item.includes(name2));
+          if (hit === void 0) {
+            return { text: `\u5E93\u91CC\u6CA1\u6709\u300C${name2}\u300D\u3002\u73B0\u6709\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}` };
+          }
+          if (newName === "" && nextDescription === "") return { text: "\u540D\u5B57\u548C\u63CF\u8FF0\u90FD\u6CA1\u6539\u3002" };
+          const oldFile = join4(homeDir, "stickers", hit);
+          const meta = await readStickerMeta();
+          const oldDescription = meta[hit]?.description ?? "";
+          const oldSavedAt = meta[hit]?.savedAt;
+          const extension = hit.slice(hit.lastIndexOf("."));
+          const finalName = newName === "" ? hit : newName + extension;
+          const newFile = join4(homeDir, "stickers", finalName);
+          if (finalName !== hit) {
+            await writeFile2(newFile, await readFile3(oldFile));
+            await unlink(oldFile);
+            delete meta[hit];
+          }
+          meta[finalName] = {
+            description: nextDescription === "" ? oldDescription : nextDescription,
+            savedAt: oldSavedAt ?? (/* @__PURE__ */ new Date()).toISOString()
+          };
+          await writeStickerMeta(meta);
+          return { text: `\u6539\u597D\u4E86\uFF1A${finalName}\uFF08${meta[finalName]?.description ?? "\u65E0\u63CF\u8FF0"}\uFF09` };
         }
       })
     );
@@ -17116,9 +18269,14 @@ async function registerHerTools(host, homeDir, extras = {}) {
       registerWrapped(
         defineTool({
           name: "save_sticker",
-          description: "\u628A\u521A\u6536\u5230\u7684\u90A3\u5F20\u56FE\u5B58\u8FDB\u8868\u60C5\u5E93\u3002\u7559\u4E0D\u7559\u7531\u4F60\u5B9A\u2014\u2014\u6709\u610F\u601D\u7684\u3001\u4EE5\u540E\u7528\u5F97\u4E0A\u7684\u624D\u503C\u5F97\u5360\u5730\u65B9\u3002",
+          description: "\u628A\u521A\u6536\u5230\u7684\u90A3\u5F20\u56FE\u5B58\u8FDB\u8868\u60C5\u5E93\u3002\u7559\u4E0D\u7559\u7531\u4F60\u5B9A\u2014\u2014\u6709\u610F\u601D\u7684\u3001\u4EE5\u540E\u7528\u5F97\u4E0A\u7684\u624D\u503C\u5F97\u5360\u5730\u65B9\u3002\u5B58\u7684\u65F6\u5019\u8981\u5199\u4E00\u53E5\u7B80\u77ED\u63CF\u8FF0\uFF0C\u4EE5\u540E\u9760\u5B83\u60F3\u8D77\u8FD9\u5F20\u56FE\u662F\u4EC0\u4E48\u3002",
           parameters: {
             name: { type: "string", required: true, description: "\u7ED9\u8FD9\u5F20\u56FE\u8D77\u4E2A\u540D\u5B57\uFF0C\u53EA\u5199\u540D\u5B57\uFF08\u6BD4\u5982 \u5C0F\u732B\uFF09\uFF0C\u6269\u5C55\u540D\u6309\u771F\u5B9E\u683C\u5F0F\u81EA\u52A8\u52A0" },
+            description: {
+              type: "string",
+              required: true,
+              description: "\u4E00\u53E5\u8BDD\u63CF\u8FF0\u56FE\u91CC\u662F\u4EC0\u4E48\u3001\u4EC0\u4E48\u60C5\u7EEA/\u52A8\u4F5C\uFF0C\u6BD4\u5982 \u84DD\u732B\u4E3E\u7740\u5976\u74F6\u5582\u4E00\u6839\u8C46\u82BD"
+            },
             from: { type: "string", description: "\u54EA\u5F20\u56FE\uFF1A\u5199 \u56FE\u4E00/\u56FE\u4E8C\uFF0C\u6216\u53D1\u56FE\u7684\u4EBA\uFF08\u4E0D\u5199\u5C31\u662F\u6700\u8FD1\u4E00\u5F20\uFF09" }
           },
           output: textOut,
@@ -17126,6 +18284,8 @@ async function registerHerTools(host, homeDir, extras = {}) {
             const rawName = String(args.name ?? "").trim();
             const name2 = rawName.replace(/\.(gif|png|jpe?g|webp)$/i, "").trim();
             if (name2 === "") return { text: "\u6CA1\u6709\u8D77\u540D\u5B57\u3002" };
+            const description = String(args.description ?? "").trim();
+            if (description === "") return { text: "\u8FD8\u5DEE\u4E00\u53E5\u63CF\u8FF0\uFF1A\u56FE\u91CC\u662F\u4EC0\u4E48\u3001\u4EC0\u4E48\u52A8\u4F5C\u6216\u60C5\u7EEA\u3002" };
             const from = String(args.from ?? "").trim();
             const url = extras.resolveImage?.(from) ?? lastImageUrl() ?? null;
             const localFile = await extras.resolveImageFile?.(from) ?? null;
@@ -17137,27 +18297,53 @@ async function registerHerTools(host, homeDir, extras = {}) {
               };
             }
             try {
-              let base64 = null;
-              let source = "";
+              const isAnimated = (bytes) => {
+                if (bytes.subarray(0, 6).toString() === "GIF87a" || bytes.subarray(0, 6).toString() === "GIF89a") {
+                  let frames = 0;
+                  for (let i = 13; i < bytes.length - 1; i += 1) {
+                    if (bytes[i] === 44 && bytes[i + 1] === 249) frames += 1;
+                  }
+                  return frames > 1;
+                }
+                return bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP" && bytes.subarray(12, 16).toString() === "VP8X" && (bytes[20] & 2) !== 0;
+              };
+              let urlBytes = null;
               if (url !== null) {
                 try {
                   const response = await fetch(url);
-                  if (response.ok) {
-                    base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
-                    source = "url";
-                  }
+                  if (response.ok) urlBytes = Buffer.from(await response.arrayBuffer());
                 } catch {
+                  urlBytes = null;
                 }
               }
-              if (base64 === null) {
-                if (localFile === null) return { text: "\u56FE\u6CA1\u4E0B\u8F7D\u4E0B\u6765\u3002" };
-                base64 = Buffer.from(await readFile2(localFile)).toString("base64");
-                source = "local";
+              let localBytes = null;
+              if (localFile !== null) {
+                try {
+                  localBytes = await readFile3(localFile);
+                } catch {
+                  localBytes = null;
+                }
               }
-              const file = await saveSticker(name2, base64);
-              extras.logTool?.("save-sticker-ok", { name: name2, file, bytes: base64.length, source });
+              let chosen = null;
+              let source = "";
+              if (urlBytes !== null && isAnimated(urlBytes)) {
+                chosen = urlBytes;
+                source = "url-animated";
+              } else if (localBytes !== null && isAnimated(localBytes)) {
+                chosen = localBytes;
+                source = "local-animated";
+              } else {
+                chosen = urlBytes ?? localBytes;
+                source = urlBytes !== null ? "url" : "local";
+              }
+              if (chosen === null) return { text: "\u56FE\u6CA1\u4E0B\u8F7D\u4E0B\u6765\u3002" };
+              const file = await saveSticker(name2, chosen.toString("base64"));
+              const meta = await readStickerMeta();
+              meta[basename2(file)] = { description, savedAt: (/* @__PURE__ */ new Date()).toISOString() };
+              await writeStickerMeta(meta);
+              extras.logTool?.("save-sticker-ok", { name: name2, file, bytes: chosen.length, source });
               extras.onActionOutcome?.("save_sticker", "ok", { name: name2 });
-              return { text: `\u5B58\u597D\u4E86\uFF1A${file}` };
+              return { text: `\u5B58\u597D\u4E86\uFF1A${basename2(file)}\uFF08${description}\uFF09` };
             } catch (error) {
               extras.logTool?.("save-sticker-failed", { name: name2, error: String(error).slice(0, 120) });
               extras.onActionOutcome?.("save_sticker", "failed", { name: name2, error: String(error).slice(0, 80) });
@@ -17170,15 +18356,22 @@ async function registerHerTools(host, homeDir, extras = {}) {
     registerWrapped(
       defineTool({
         name: "send_sticker",
-        description: "\u53D1\u4E00\u5F20\u8868\u60C5\u3002\u540D\u5B57\u8981\u8DDF\u5E93\u91CC\u7684\u5BF9\u5F97\u4E0A\uFF08\u5148\u7528 list_stickers \u770B\u4E00\u773C\uFF09\u3002",
+        description: "\u53D1\u4E00\u5F20\u8868\u60C5\u3002\u5148\u7528 preview_sticker \u770B\u4E00\u773C\u5185\u5BB9\uFF0C\u540D\u5B57\u8981\u8DDF\u5E93\u91CC\u7684\u5BF9\u5F97\u4E0A\u3002",
         parameters: {
           name: { type: "string", required: true, description: "\u8868\u60C5\u540D\u5B57\uFF0C\u6BD4\u5982 \u5C0F\u732B\u6D17\u8138" },
-          to: { type: "string", description: "\u53D1\u7ED9\u8C01\uFF1A\u7FA4\u53F7\u6216 QQ \u53F7\uFF1B\u4E0D\u5199\u5C31\u53D1\u6700\u8FD1\u8BF4\u8BDD\u7684\u5730\u65B9" }
+          to: { type: "string", required: true, description: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF1AQQ \u53F7/\u7FA4\u53F7\uFF0C\u6216\u5FAE\u4FE1 wxid/\u7FA4 id" },
+          channel: {
+            type: "string",
+            enum: ["qq", "wechat"],
+            description: "qq \u6216 wechat\uFF1B\u4E0D\u5199\u5C31\u6309\u6700\u8FD1\u6536\u5230\u7684\u6D88\u606F\u5224\u65AD"
+          }
         },
-        output: textOut,
+        output: stickerPreviewOut,
         execute: async (args) => {
           const name2 = String(args.name ?? "").trim();
           if (name2 === "") return { text: "\u6CA1\u6709\u8BF4\u8981\u53D1\u54EA\u4E2A\u3002" };
+          const to = String(args.to ?? "").trim();
+          if (to === "") return { text: "\u5FC5\u987B\u5199\u6E05\u695A\u53D1\u7ED9\u8C01\uFF08QQ \u53F7/\u7FA4\u53F7\uFF0C\u6216\u5FAE\u4FE1 wxid/\u7FA4 id\uFF09\uFF0C\u4E0D\u80FD\u7559\u7A7A\u3002" };
           const gate = await feelReady("\u8BC4\u4F30\u8FD8\u6CA1\u7ED3\u675F\uFF0C\u5148\u7B49\u4E00\u4E0B\u518D\u53D1\u8868\u60C5\u3002");
           if (gate !== null) return { text: gate };
           const names = await listStickers2();
@@ -17186,14 +18379,32 @@ async function registerHerTools(host, homeDir, extras = {}) {
           if (hit === void 0) {
             return { text: `\u5E93\u91CC\u6CA1\u6709\u300C${name2}\u300D\u3002\u73B0\u6709\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}` };
           }
-          const file = join2(homeDir, "stickers", hit);
+          const file = join4(homeDir, "stickers", hit);
           try {
-            const bytes = await readFile2(file);
-            const to = String(args.to ?? "").trim();
-            const result = await sendSticker(bytes.toString("base64"), hit, to === "" ? void 0 : to);
+            const bytes = await readFile3(file);
+            const previewedAt = stickerPreviewedAt.get(hit) ?? 0;
+            if (Date.now() - previewedAt > 10 * 6e4) {
+              stickerPreviewedAt.set(hit, Date.now());
+              const meta = await readStickerMeta();
+              const description = meta[hit]?.description ?? "";
+              const preview = await previewImage(bytes);
+              return {
+                text: "\u8FD8\u6CA1\u9884\u89C8\u8FD9\u5F20\uFF0C\u5148\u770B\u4E00\u773C\uFF1A" + hit + (description === "" ? "" : "\uFF08" + description + "\uFF09") + "\u3002\u786E\u8BA4\u662F\u5B83\uFF0C\u518D\u8C03\u4E00\u6B21 send_sticker\u3002",
+                ...preview === null ? {} : { data: preview.data, mediaType: preview.mediaType }
+              };
+            }
+            const rawChannel = String(args.channel ?? "").trim();
+            const channel = rawChannel === "wechat" ? "wechat" : rawChannel === "qq" ? "qq" : void 0;
+            const result = await sendSticker(
+              bytes.toString("base64"),
+              hit,
+              to === "" ? void 0 : to,
+              channel
+            );
+            if (result.ok) stickerPreviewedAt.delete(hit);
             extras.onActionOutcome?.("send_sticker", result.ok ? "ok" : "failed", { name: hit });
             return {
-              text: result.ok ? `\u53D1\u4E86\u300C${hit}\u300D` : "\u6CA1\u53D1\u51FA\u53BB\uFF08" + (result.reason ?? "QQ \u6CA1\u8FDE\u7740\u6216\u4E0D\u77E5\u9053\u53D1\u7ED9\u8C01") + "\uFF09\u3002"
+              text: result.ok ? `\u53D1\u4E86\u300C${hit}\u300D${channel === "wechat" ? "\uFF08\u5FAE\u4FE1\u56FE\u7247\uFF0C\u4E0D\u662F\u5FAE\u4FE1\u539F\u751F\u8868\u60C5\uFF09" : ""}` : "\u6CA1\u53D1\u51FA\u53BB\uFF08" + (result.reason ?? "\u901A\u9053\u6CA1\u8FDE\u7740\u6216\u4E0D\u77E5\u9053\u53D1\u7ED9\u8C01") + "\uFF09\u3002"
             };
           } catch (error) {
             return { text: `\u8BFB\u4E0D\u5230\u90A3\u5F20\u56FE\uFF1A${String(error).slice(0, 60)}` };
@@ -17212,19 +18423,19 @@ async function registerHerTools(host, homeDir, extras = {}) {
   registerWrapped(
     defineTool({
       name: "edit_profile",
-      description: "\u7EF4\u62A4\u6863\u6848\u548C\u5173\u7CFB\u56FE\uFF0C\u4E00\u4E2A\u5DE5\u5177\u7BA1\u5B8C\u3002action\uFF1Acall \u6539\u79F0\u547C / alias \u52A0\u522B\u540D / gender \u6539\u6027\u522B / account \u6302\u5E73\u53F0\u8D26\u53F7 / person \u7ED9\u65B0\u4EBA\u5EFA\u6863 / relation \u8BA4\u300C\u6211\u548C\u8C01\u300D\u7684\u5173\u7CFB / drop \u5220\u300C\u6211\u548C\u8C01\u300D\u7684\u5173\u7CFB / link \u8BB0\u522B\u4EBA\u4E4B\u95F4\u7684\u5173\u7CFB / unlink \u5220\u522B\u4EBA\u4E4B\u95F4\u7684\u5173\u7CFB\u3002",
+      description: "\u7EF4\u62A4\u6863\u6848\u548C\u5173\u7CFB\u56FE\uFF0C\u4E00\u4E2A\u5DE5\u5177\u7BA1\u5B8C\u3002action\uFF1Acall \u6539\u79F0\u547C / alias \u52A0\u522B\u540D / gender \u6539\u6027\u522B / account \u6302\u5E73\u53F0\u8D26\u53F7 / person \u7ED9\u65B0\u4EBA\u5EFA\u6863 / merge \u628A\u91CD\u590D\u6863\u6848\u5408\u5E76\u6210\u4E00\u4E2A / relation \u8BA4\u300C\u6211\u548C\u8C01\u300D\u7684\u5173\u7CFB / drop \u5220\u300C\u6211\u548C\u8C01\u300D\u7684\u5173\u7CFB / link \u8BB0\u522B\u4EBA\u4E4B\u95F4\u7684\u5173\u7CFB / unlink \u5220\u522B\u4EBA\u4E4B\u95F4\u7684\u5173\u7CFB\u3002",
       parameters: {
         action: {
           type: "string",
           required: true,
-          description: "call / alias / gender / account / person / relation / drop / link / unlink"
+          description: "call / alias / gender / account / person / merge / relation / drop / link / unlink"
         },
-        who: { type: "string", required: true, description: "\u8C01\uFF1A\u540D\u5B57\u6216 QQ \u53F7\uFF08person \u65F6\u586B QQ \u53F7\uFF09" },
+        who: { type: "string", required: true, description: "\u8C01\uFF1A\u540D\u5B57\u6216 QQ \u53F7\uFF08person \u65F6\u586B QQ \u53F7\uFF1Bmerge \u65F6\u586B\u8981\u5E76\u6389\u7684\u90A3\u4EFD\uFF09" },
         value: {
           type: "string",
           description: "call=\u65B0\u79F0\u547C\uFF1Balias=\u522B\u540D\uFF1Bperson=\u540D\u5B57\uFF08\u53EF\u9009\uFF09\uFF1Brelation/drop/link/unlink=\u5173\u7CFB\uFF0C\u6BD4\u5982 \u670B\u53CB"
         },
-        other: { type: "string", description: "link/unlink \u65F6\u7684\u53E6\u4E00\u65B9\uFF1A\u540D\u5B57\u6216 QQ \u53F7" },
+        other: { type: "string", description: "link/unlink \u65F6\u7684\u53E6\u4E00\u65B9\uFF1Bmerge \u65F6\u586B\u5408\u5E76\u5230\u8C01\uFF1A\u540D\u5B57\u6216 QQ \u53F7" },
         platform: { type: "string", description: "account \u65F6\uFF1Aqq / wechat" },
         remove: { type: "boolean", description: "account \u65F6\uFF1A\u6458\u6389\u8FD9\u4E2A\u5E73\u53F0\u8D26\u53F7" },
         from_self: { type: "boolean", description: "alias \u65F6\uFF1A\u662F\u4E0D\u662F\u4ED6/\u5979\u81EA\u5DF1\u8BF4\u53EF\u4EE5\u8FD9\u4E48\u53EB" }
@@ -17256,6 +18467,22 @@ async function registerHerTools(host, homeDir, extras = {}) {
           return { text: `\u5EFA\u4E86\u6863\u6848\uFF1A${name2 === "" ? qq : name2}\uFF08QQ ${qq}\uFF09\u3002` };
         }
         const target = find(who);
+        if (action === "merge") {
+          if (other === "") return { text: "\u8981\u8BF4\u6E05\u5408\u5E76\u5230\u8C01\uFF1Aother \u586B\u5DF2\u6709\u7684\u4EBA\u3002" };
+          const source = find(who);
+          const keep = find(other);
+          if (source === void 0) return { text: `\u6863\u6848\u91CC\u6CA1\u6709\u300C${who}\u300D\u3002` };
+          if (keep === void 0) return { text: `\u6863\u6848\u91CC\u6CA1\u6709\u300C${other}\u300D\u3002` };
+          if (source.id === keep.id) return { text: "\u8FD9\u4E24\u4E2A\u662F\u540C\u4E00\u4E2A\u6863\u6848\uFF0C\u4E0D\u7528\u5408\u5E76\u3002" };
+          if (source.id === "entity:self" || keep.id === "entity:self") {
+            return { text: "\u4E0D\u80FD\u628A\u81EA\u5DF1\u7684\u6863\u6848\u5408\u5E76\u6389\u3002" };
+          }
+          const merged = await mergeEntities(nodeFileSystem, homeDir, source.id, keep.id);
+          if (merged === null) return { text: "\u6CA1\u5408\u5E76\u4E0A\u3002" };
+          return {
+            text: "\u5408\u5E76\u4E86\uFF1A\u300C" + label(source) + "\u300D\u5E76\u8FDB\u300C" + label(merged) + "\u300D\u3002\u73B0\u5728\u8D26\u53F7\u3001\u522B\u540D\u548C\u5173\u7CFB\u90FD\u5728\u540C\u4E00\u4EFD\u6863\u6848\u91CC\u3002"
+          };
+        }
         if (target === void 0 && action !== "link" && action !== "unlink") {
           return { text: `\u6863\u6848\u91CC\u6CA1\u6709\u300C${who}\u300D\u3002\u8981\u5EFA\u65B0\u6863\u7528 action=person\u3002` };
         }
@@ -17314,10 +18541,54 @@ async function registerHerTools(host, homeDir, extras = {}) {
           const removed = value === "" ? await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id }) : await removeEntityRelation(nodeFileSystem, homeDir, left.id, { to: right.id, rel: relationWord(value) });
           return { text: removed.removed > 0 ? "\u90A3\u6761\u5173\u7CFB\u5220\u6389\u4E86\u3002" : "\u6863\u6848\u91CC\u6CA1\u6709\u8FD9\u6761\u5173\u7CFB\u3002" };
         }
-        return { text: "action \u4E0D\u8BA4\u8BC6\uFF1A\u7528 call / alias / person / relation / drop / link / unlink\u3002" };
+        return { text: "action \u4E0D\u8BA4\u8BC6\uFF1A\u7528 call / alias / gender / account / person / merge / relation / drop / link / unlink\u3002" };
       }
     })
   );
+  if (extras.artClass !== void 0) {
+    const artClass = extras.artClass;
+    registerWrapped(
+      defineTool({
+        name: "art_class",
+        description: "\u7ED8\u753B\u79C1\u6559\u8BFE\u5DE5\u5177\uFF1A\u8DDF\u7ED8\u753B\u79C1\u6559\u8001\u5E08\uFF08\u4E00\u5BF9\u4E00\u4EE3\u7801\u7ED8\u56FE\u8BFE\uFF09\u4E0A\u8BFE\u3002\u89C4\u77E9\uFF1A\u968F\u65F6\u53EF\u5F00\u8BFE\uFF0C\u6BCF\u5468\u6700\u591A 2 \u6B21\u6210\u529F\u5F00\u8BFE\uFF0C\u5355\u8282\u6700\u957F 30 \u5206\u949F\u3001\u6700\u591A 15 \u8F6E\uFF08\u53EA\u7B97\u8001\u5E08\u7684\u56DE\u8BDD\u8F6E\uFF09\u3002\u4E0A\u8BFE\u811A\u672C\u4E0E\u6210\u54C1\u653E\u5728\u672C\u6B21\u8BFE\u7684\u4E13\u5C5E\u76EE\u5F55\uFF08room/art-class/ \u4E0B\uFF09\uFF0C\u8001\u5E08\u4E0E\u6211\u5171\u4EAB\u8BE5\u76EE\u5F55\u548C\u4EE3\u7801\u7ED8\u56FE skill\uFF08code-drawing / algorithmic-art / canvas-design\uFF09\u3002action: status \u67E5\u672C\u5468\u6B21\u6570\u4E0E\u5F53\u524D\u8BFE\u5802\uFF1Bstart \u5F00\u65B0\u8BFE\uFF1Bsay \u4E0A\u8BFE\u4E2D\u7ED9\u8001\u5E08\u53D1\u8BDD\uFF08\u53EF\u9644\u56FE\u7247\u8DEF\u5F84\u8BA9\u8001\u5E08\u770B\u56FE\u70B9\u8BC4\uFF09\uFF1Bresume \u6062\u590D\u56E0\u8001\u5E08\u6A21\u578B\u6545\u969C\u6682\u505C\u7684\u8BFE\uFF08\u6682\u505C\u671F\u95F4\u4E0D\u8BA1\u65F6\uFF0C\u4E0D\u53E6\u6263\u5468\u6B21\u6570\uFF09\uFF1Bend \u63D0\u524D\u4E0B\u8BFE\u3002",
+        parameters: {
+          action: {
+            type: "string",
+            enum: ["status", "start", "say", "resume", "end"],
+            required: true,
+            description: "status=\u67E5\u72B6\u6001\uFF0Cstart=\u5F00\u8BFE\uFF0Csay=\u4E0A\u8BFE\u4E2D\u53D1\u8A00\uFF0Cresume=\u6062\u590D\u6682\u505C\u7684\u8BFE\uFF0Cend=\u7ED3\u675F\u672C\u8282"
+          },
+          topic: {
+            type: "string",
+            description: "\u5F00\u8BFE\u4E3B\u9898\uFF08action=start \u65F6\u53EF\u9009\uFF0C\u6BD4\u5982\u300CSVG \u753B\u732B\u300D\u300C\u5149\u5F71\u5C42\u6B21\u7EC3\u4E60\u300D\uFF09"
+          },
+          message: {
+            type: "string",
+            description: "\u8981\u5BF9\u7ED8\u753B\u8001\u5E08\u8BF4\u7684\u8BDD\uFF08action=say \u5FC5\u586B\uFF1Bstart/resume/end \u53EF\u9009\uFF09"
+          },
+          images: {
+            type: "array",
+            items: { type: "string" },
+            description: "\u53EF\u9009\uFF1A\u672C\u5730\u56FE\u7247\u8DEF\u5F84\u5217\u8868\uFF08\u5982\u8BFE\u5802\u76EE\u5F55\u91CC\u521A\u6E32\u67D3\u51FA\u7684 PNG\uFF09\uFF0C\u53D1\u7ED9\u8001\u5E08\u770B\u56FE\u70B9\u8BC4"
+          }
+        },
+        output: textOut,
+        execute: async (args) => {
+          const action = String(args.action ?? "status");
+          const topic = typeof args.topic === "string" ? args.topic.trim() : void 0;
+          const message = typeof args.message === "string" ? args.message.trim() : void 0;
+          const images = Array.isArray(args.images) ? args.images.map((v) => String(v ?? "").trim()).filter((v) => v !== "") : void 0;
+          const text = await artClass({
+            action,
+            ...topic === void 0 ? {} : { topic },
+            ...message === void 0 ? {} : { message },
+            ...images === void 0 || images.length === 0 ? {} : { images }
+          });
+          return { text };
+        }
+      })
+    );
+  }
 }
 
 // packages/adapter/src/rewrite.ts
@@ -17927,11 +19198,23 @@ var faceLabel = (data) => {
   const id = String(data["id"] ?? "");
   const known = FACE_NAMES[id];
   if (known !== void 0) return known;
+  const raw2 = data["raw"];
+  if (typeof raw2 === "object" && raw2 !== null) {
+    const nested = raw2;
+    for (const key of ["faceText", "summary", "name", "faceName"]) {
+      const value = nested[key];
+      if (typeof value === "string" && value.trim() !== "") {
+        return value.trim().replace(/^\//, "");
+      }
+    }
+  }
   for (const key of ["summary", "name", "faceText"]) {
     const value = data[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
+    if (typeof value === "string" && value.trim() !== "") {
+      return value.trim().replace(/^\//, "");
+    }
   }
-  return id === "" ? "\u672A\u77E5" : "#" + id;
+  return id === "" ? "\u672A\u77E5\u8868\u60C5" : "\u8868\u60C5";
 };
 function segmentsToText(segments, selfId) {
   const parts = [];
@@ -17957,7 +19240,12 @@ function segmentsToText(segments, selfId) {
       continue;
     }
     if (type === "face" || type === "mface") {
-      parts.push("[\u8868\u60C5\uFF1A" + faceLabel(data) + "]");
+      const label = faceLabel(data);
+      if (type === "mface" && typeof data["url"] === "string" && data["url"] !== "") {
+        parts.push("[\u56FE\u7247]");
+      } else {
+        parts.push("[\u8868\u60C5\uFF1A" + label + "]");
+      }
       continue;
     }
     parts.push(PLACEHOLDER[type] ?? `[${type || "\u672A\u77E5"}]`);
@@ -18000,6 +19288,10 @@ function parseInbound(event, selfId) {
   const forwardIds = (Array.isArray(event.message) ? event.message : []).filter((segment) => segment.type === "forward").map((segment) => segment.data?.["id"] ?? segment.data?.["res_id"]).filter((value) => typeof value === "string" && value !== "");
   const imageSources = imageSegments.map((segment) => segment.data?.["url"] ?? segment.data?.["file"]).filter((value) => typeof value === "string" && value !== "");
   const imageFiles = imageSegments.map((segment) => segment.data?.["file"]).filter((value) => typeof value === "string" && value !== "");
+  const recordSegments = Array.isArray(event.message) ? event.message.filter((segment) => segment.type === "record") : [];
+  const records = Array.isArray(event.message) ? recordSegments.length : (event.raw_message ?? "").includes("[CQ:record") ? 1 : 0;
+  const recordSources = recordSegments.map((segment) => segment.data?.["url"] ?? segment.data?.["path"] ?? segment.data?.["file"]).filter((value) => typeof value === "string" && value !== "");
+  const recordFiles = recordSegments.map((segment) => segment.data?.["file"]).filter((value) => typeof value === "string" && value !== "");
   const parsed = Array.isArray(event.message) ? segmentsToText(event.message, ownId) : stripCqCodes(event.raw_message ?? (typeof event.message === "string" ? event.message : ""), ownId);
   if (parsed.text === "") return null;
   return {
@@ -18017,7 +19309,10 @@ function parseInbound(event, selfId) {
     forwardIds,
     images,
     imageSources,
-    imageFiles
+    imageFiles,
+    records,
+    recordSources,
+    recordFiles
   };
 }
 function buildReply(message, reply) {
@@ -18032,9 +19327,9 @@ function threadOf(message) {
 }
 
 // packages/port-qq/src/client.ts
-import { writeFileSync, unlinkSync } from "node:fs";
+import { writeFileSync as writeFileSync2, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join3 } from "node:path";
+import { join as join5 } from "node:path";
 function withToken(url, token) {
   if (token === void 0 || token === "") return url;
   const separator = url.includes("?") ? "&" : "?";
@@ -18053,11 +19348,11 @@ function imageSegment(base64) {
     const bytes = Buffer.from(base64, "base64");
     const ext = imageExtOf(bytes);
     if (ext !== "img" && bytes.length > 0) {
-      const file = join3(
+      const file = join5(
         tmpdir(),
         "solaris-sticker-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6) + "." + ext
       );
-      writeFileSync(file, bytes);
+      writeFileSync2(file, bytes);
       setTimeout(() => {
         try {
           unlinkSync(file);
@@ -18172,6 +19467,15 @@ function connect(options) {
     if (raw2.includes('"image"')) {
       log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "raw-image", raw: raw2.slice(0, 900) });
     }
+    if (raw2.includes('"record"')) {
+      log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "raw-record", raw: raw2.slice(0, 900) });
+    }
+    if (raw2.includes('"mface"')) {
+      log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "raw-mface", raw: raw2.slice(0, 1400) });
+    }
+    if (raw2.includes('"face"')) {
+      log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "raw-face", raw: raw2.slice(0, 900) });
+    }
     const message = parseInbound(event, options.selfId ?? "");
     if (message === null) return;
     log2({
@@ -18269,6 +19573,48 @@ function connect(options) {
       } catch (error) {
         log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-image-failed", message: String(error).slice(0, 160) });
         return { ok: false, reason: String(error).slice(0, 80) };
+      }
+    },
+    sendRecord: async (userId, filePath) => {
+      if (socket === null || filePath.trim() === "") return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
+      const uri = filePath.startsWith("file://") ? filePath : "file:///" + filePath.replace(/\\/g, "/");
+      try {
+        const response = await call2("send_private_msg", {
+          user_id: Number(userId),
+          message: [{ type: "record", data: { file: uri } }]
+        }, 15e3);
+        const ok = response?.status === "ok";
+        log2({
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: ok ? "sent-record" : "record-send-failed",
+          userId,
+          ...ok ? {} : { retcode: response?.retcode ?? null, message: String(response?.message ?? response?.wording ?? "").slice(0, 160) }
+        });
+        return ok ? { ok: true } : { ok: false, reason: "\u8BED\u97F3\u53D1\u9001\u5931\u8D25" + (response?.retcode === void 0 ? "" : "\uFF08" + response.retcode + "\uFF09") };
+      } catch (error) {
+        log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "record-send-failed", userId, message: String(error).slice(0, 160) });
+        return { ok: false, reason: String(error).slice(0, 100) };
+      }
+    },
+    sendGroupRecord: async (groupId, filePath) => {
+      if (socket === null || filePath.trim() === "") return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
+      const uri = filePath.startsWith("file://") ? filePath : "file:///" + filePath.replace(/\\/g, "/");
+      try {
+        const response = await call2("send_group_msg", {
+          group_id: Number(groupId),
+          message: [{ type: "record", data: { file: uri } }]
+        }, 15e3);
+        const ok = response?.status === "ok";
+        log2({
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: ok ? "sent-group-record" : "group-record-failed",
+          groupId,
+          ...ok ? {} : { retcode: response?.retcode ?? null, message: String(response?.message ?? response?.wording ?? "").slice(0, 160) }
+        });
+        return ok ? { ok: true } : { ok: false, reason: "\u7FA4\u8BED\u97F3\u53D1\u9001\u5931\u8D25" + (response?.retcode === void 0 ? "" : "\uFF08" + response.retcode + "\uFF09") };
+      } catch (error) {
+        log2({ ts: (/* @__PURE__ */ new Date()).toISOString(), event: "group-record-failed", groupId, message: String(error).slice(0, 160) });
+        return { ok: false, reason: String(error).slice(0, 100) };
       }
     },
     /** 好友列表：她"知道有谁"的来源（不知道存在的人，她不会想起）。 */
@@ -18396,11 +19742,6 @@ function filterMissed(messages, options) {
   }
   return out.slice(-cap);
 }
-function formatMissed(messages) {
-  if (messages.length === 0) return null;
-  const lines = messages.slice(-6).map((message) => `- ${message.text.slice(0, 60)}`);
-  return ["\u6211\u4E0D\u5728\u7684\u65F6\u5019\uFF0C\u7238\u8BF4\u8FC7\uFF1A", ...lines].join("\n");
-}
 
 // packages/adapter/src/qq-bridge.ts
 async function mutedUntil(client, groupId) {
@@ -18426,6 +19767,13 @@ function startQqBridge(options) {
     url: options.url,
     ...options.token === void 0 ? {} : { token: options.token },
     ...options.selfId === void 0 ? {} : { selfId: options.selfId },
+    onConnected: async () => {
+      try {
+        await options.onConnected?.();
+      } catch (error) {
+        options.onLog?.({ event: "qq-on-connected-failed", error: String(error).slice(0, 160) });
+      }
+    },
     onFriendRequest: async (request) => {
       try {
         await options.onFriendRequest?.(request);
@@ -18548,6 +19896,26 @@ function startQqBridge(options) {
         return { ok: false, error: String(error).slice(0, 120) };
       }
     },
+    getRecord: async (file, outFormat = "wav") => {
+      try {
+        let response = await client.call("get_record", { file, out_format: outFormat }, 1e4);
+        if (response?.status !== "ok" || response?.data === void 0) {
+          response = await client.call("get_record", { file }, 1e4);
+        }
+        const data = response?.data;
+        const base64 = typeof data?.base64 === "string" ? data.base64.replace(/^base64:\/\//, "") : typeof data?.file === "string" && data.file.startsWith("base64://") ? data.file.slice("base64://".length) : "";
+        const rawPath = typeof data?.path === "string" ? data.path : typeof data?.file === "string" && !data.file.startsWith("base64://") ? data.file : void 0;
+        const url = typeof data?.url === "string" ? data.url : void 0;
+        return {
+          ok: base64 !== "" || rawPath !== void 0 || url !== void 0,
+          ...rawPath === void 0 ? {} : { path: rawPath },
+          ...base64 === "" ? {} : { base64 },
+          ...url === void 0 ? {} : { url }
+        };
+      } catch (error) {
+        return { ok: false, error: String(error).slice(0, 120) };
+      }
+    },
     groupName: (groupId) => groupNames.get(groupId) ?? null,
     reply: async (text, groupId) => {
       const where = groupId === void 0 ? target : { kind: "group", id: groupId };
@@ -18560,6 +19928,7 @@ function startQqBridge(options) {
       return sendImageTo(target.kind, target.id, base64, name2);
     },
     replyImageTo: async (kind, id, base64, name2) => sendImageTo(kind, id, base64, name2),
+    replyRecordTo: async (kind, id, filePath) => kind === "group" ? client.sendGroupRecord(id, filePath) : client.sendRecord(id, filePath),
     strangerInfo: async (userId) => {
       try {
         const info = await client.call("get_stranger_info", { user_id: Number(userId) });
@@ -18581,6 +19950,19 @@ function startQqBridge(options) {
       }
     },
     connected: () => client.connected(),
+    listFriends: () => client.listFriends(),
+    friendHistory: async (userId, count = 20) => {
+      if (!client.connected()) return [];
+      try {
+        const response = await client.call("get_friend_msg_history", {
+          user_id: Number(userId),
+          count
+        }, 8e3);
+        return Array.isArray(response?.data?.messages) ? response.data.messages : [];
+      } catch {
+        return [];
+      }
+    },
     lastUser: () => lastUser,
     lastTarget: () => target,
     setTarget: (next) => {
@@ -18695,6 +20077,109 @@ function startHeartbeat(host, options = {}) {
   };
 }
 
+// packages/adapter/src/activity-settle.ts
+var ACTIVITY_IMMEDIATE = 0.06;
+var ACTIVITY_PER_MIN = 0.012;
+var NEGATIVE_DIRECTION = {
+  anxiety: 1,
+  irritation: 1,
+  loneliness: 1,
+  security: -1
+};
+function shouldSmooth(key, delta) {
+  if (Math.abs(delta) <= ACTIVITY_IMMEDIATE) return false;
+  if (key === "valence") return true;
+  const dir = NEGATIVE_DIRECTION[key];
+  return dir !== void 0 && Math.sign(delta) === dir;
+}
+function splitActivityEmotion(emotion) {
+  const immediate = { ...emotion };
+  const deferred = {};
+  for (const [rawKey, value] of Object.entries(emotion)) {
+    const key = rawKey;
+    const delta = Number(value);
+    if (!Number.isFinite(delta) || !shouldSmooth(key, delta)) continue;
+    const now = Math.sign(delta) * ACTIVITY_IMMEDIATE;
+    immediate[key] = now;
+    deferred[key] = delta - now;
+  }
+  return { immediate, deferred };
+}
+function addPending(pending2, more) {
+  const next = { ...pending2 };
+  for (const [key, value] of Object.entries(more)) {
+    next[key] = (next[key] ?? 0) + value;
+  }
+  return next;
+}
+function drainPending(pending2, elapsedMinutes2) {
+  const deltas = {};
+  const remaining = {};
+  if (!(elapsedMinutes2 > 0)) return { deltas, remaining: { ...pending2 } };
+  const budget = Math.min(
+    ACTIVITY_PER_MIN * 2,
+    Math.max(ACTIVITY_PER_MIN, ACTIVITY_PER_MIN * elapsedMinutes2)
+  );
+  for (const [key, value] of Object.entries(pending2)) {
+    if (!Number.isFinite(value) || Math.abs(value) < 1e-4) continue;
+    const step = Math.sign(value) * Math.min(Math.abs(value), budget);
+    deltas[key] = step;
+    const left = value - step;
+    if (Math.abs(left) >= 1e-4) remaining[key] = left;
+  }
+  return { deltas, remaining };
+}
+function hasPending(pending2) {
+  return Object.values(pending2).some((v) => v !== void 0 && Math.abs(v) >= 1e-4);
+}
+var POSITIVE_WHY = /解决|成功|搞定|修好|缓解|安心|愉悦|开心|resolved|success|fixed/i;
+var CONTRAST_WHY = /但|却|然而|失败|受阻|挫折|无法|不能|没能|but|fail|unable/i;
+var MISMATCH_NEGATIVE_TOTAL = 0.15;
+function appraisalMismatch(why, emotion) {
+  if (!POSITIVE_WHY.test(why) || CONTRAST_WHY.test(why)) return null;
+  const up = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const negativeTotal = up(emotion["irritation"]) + up(emotion["anxiety"]);
+  return negativeTotal >= MISMATCH_NEGATIVE_TOTAL ? { negativeTotal } : null;
+}
+
+// packages/adapter/src/private-buffer.ts
+var PRIVATE_BUFFER_MS = 8e3;
+var PRIVATE_SHORT_BUFFER_MS = 11e3;
+var PRIVATE_STEER_DEBOUNCE_MS = 1200;
+function isShortOpener(texts, hasAttachment) {
+  if (hasAttachment || texts.length !== 1) return false;
+  const trimmed = (texts[0]?.text ?? "").trim();
+  if (trimmed.length === 0 || trimmed.length > 4) return false;
+  if (/[?？]$/.test(trimmed)) return false;
+  return true;
+}
+function computePrivateBufferDelayMs(opts) {
+  if (opts.canSteerNow) return PRIVATE_STEER_DEBOUNCE_MS;
+  if (isShortOpener(opts.texts, opts.hasAttachment)) return PRIVATE_SHORT_BUFFER_MS;
+  return PRIVATE_BUFFER_MS;
+}
+function formatInterceptedPrivateNotice(incoming, extras = []) {
+  const extraLines = extras.map((line) => line.trim()).filter((line) => line !== "");
+  const parts = ["\u53D1\u51FA\u524D\u5BF9\u65B9\u521A\u53C8\u53D1\u6765\u65B0\u6D88\u606F\uFF1A", incoming.trim(), ...extraLines, "\u521A\u624D\u90A3\u6761\u8FD8\u6CA1\u53D1\u51FA\u53BB\u3002"];
+  return parts.join("\n");
+}
+function extractDreamBody(rawMarkdown) {
+  const lines = rawMarkdown.replace(/^\uFEFF/, "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#"));
+  const body = lines.join("\n").trim();
+  if (body === "" || /^没有[。.]?$/.test(body)) return "";
+  return body;
+}
+function formatNightWakeMessage(day, dreamBody) {
+  const clean = dreamBody.trim();
+  if (clean === "") return "\uFF08\u7761\u9192\u4E86\u3002\u65C1\u8FB9\u4E00\u4E2A\u4EBA\u4E5F\u6CA1\u6709\u3002\uFF09";
+  return `\uFF08\u7761\u9192\u4E86\u3002\u65C1\u8FB9\u4E00\u4E2A\u4EBA\u4E5F\u6CA1\u6709\u3002
+\u6628\u665A\u7684\u68A6\uFF0C\u8BB0\u5728 memory/dreams/${day}.md\uFF1A
+${clean}\uFF09`;
+}
+
 // packages/adapter/src/llm-port.ts
 async function toHostMessages(messages, admitImages) {
   const out = [];
@@ -18798,6 +20283,7 @@ function parseIncoming(raw2) {
     text: asText(data["content"]),
     mentionedSelf: data["mentionedSelf"] === true,
     roomId: kind === "group" ? asText(data["roomId"]) || null : null,
+    roomName: kind === "group" ? asText(data["roomName"]) || null : null,
     replyToId: asText(data["replyToId"]) || null,
     ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
     images: asImages(data["images"])
@@ -18817,6 +20303,38 @@ function parseFriendRequest(raw2) {
     comment: asText(data["comment"])
   };
 }
+function parseHistory(raw2) {
+  if (typeof raw2 !== "object" || raw2 === null) return null;
+  const data = raw2;
+  const rawMessages = data["messages"];
+  if (!Array.isArray(rawMessages)) return null;
+  const messages = [];
+  for (const item of rawMessages) {
+    if (typeof item !== "object" || item === null) continue;
+    const row = item;
+    const kind = row["kind"];
+    if (kind !== "private" && kind !== "group") continue;
+    const sender = asText(row["sender"]);
+    const content = asText(row["content"]);
+    if (sender === "" || content === "") continue;
+    const tsRaw = Number(row["ts"]);
+    messages.push({
+      id: asText(row["id"]) || `${kind}:${sender}:${asText(row["ts"])}`,
+      kind,
+      sender,
+      senderName: asText(row["senderName"]) || sender,
+      content,
+      roomId: kind === "group" ? asText(row["roomId"]) || null : null,
+      roomName: kind === "group" ? asText(row["roomName"]) || null : null,
+      ts: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now()
+    });
+  }
+  return {
+    since: Number(data["since"]) || 0,
+    until: Number(data["until"]) || 0,
+    messages
+  };
+}
 function buildFriendRespond(flag, approve, requestId, remark) {
   return {
     type: "friend_respond",
@@ -18833,6 +20351,14 @@ function buildSend(kind, receiver, text, requestId) {
     kind,
     receiver,
     text: text.slice(0, 2e3)
+  };
+}
+function buildSendImage(receiver, file, requestId) {
+  return {
+    type: "send_image",
+    requestId,
+    receiver,
+    file
   };
 }
 function parseStatus(frame) {
@@ -18928,9 +20454,22 @@ function connect2(options) {
       }
       return;
     }
+    if (frame.type === "history") {
+      const history = parseHistory(frame.data);
+      if (history !== null && history.messages.length > 0) {
+        void Promise.resolve(options.onHistory?.(history)).catch((error) => {
+          log2({ event: "wechat-history-handler-failed", error: String(error).slice(0, 200) });
+        });
+      }
+      return;
+    }
     if (frame.type === "ack") {
       const requestId = typeof frame.requestId === "string" ? frame.requestId : "";
-      settle(requestId, { ok: frame.ok === true, ...typeof frame.reason === "string" ? { reason: frame.reason } : {} });
+      settle(requestId, {
+        ok: frame.ok === true,
+        ...typeof frame.reason === "string" ? { reason: frame.reason } : {},
+        ...typeof frame.wxid === "string" && frame.wxid !== "" ? { wxid: frame.wxid } : {}
+      });
       return;
     }
     const patch = parseStatus(frame);
@@ -19019,6 +20558,46 @@ function connect2(options) {
         resolve({ ok: false, reason: String(error).slice(0, 120) });
       }
     }),
+    sendImage: (receiver, file) => new Promise((resolve) => {
+      if (!status.connected || socket === null) {
+        resolve({ ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" });
+        return;
+      }
+      const requestId = "wxi-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+      const timer = setTimeout(() => {
+        pending2.delete(requestId);
+        resolve({ ok: false, reason: "\u5FAE\u4FE1\u6CA1\u56DE\u5E94" });
+      }, ackTimeout);
+      timer.unref?.();
+      pending2.set(requestId, { resolve, timer });
+      try {
+        socket.send(JSON.stringify(buildSendImage(receiver, file, requestId)));
+      } catch (error) {
+        pending2.delete(requestId);
+        clearTimeout(timer);
+        resolve({ ok: false, reason: String(error).slice(0, 120) });
+      }
+    }),
+    scanFriends: () => new Promise((resolve) => {
+      if (!status.connected || socket === null) {
+        resolve({ ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" });
+        return;
+      }
+      const requestId = "wxs-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+      const timer = setTimeout(() => {
+        pending2.delete(requestId);
+        resolve({ ok: false, reason: "\u5FAE\u4FE1\u6CA1\u56DE\u5E94" });
+      }, ackTimeout);
+      timer.unref?.();
+      pending2.set(requestId, { resolve, timer });
+      try {
+        socket.send(JSON.stringify({ type: "scan_friends", requestId }));
+      } catch (error) {
+        pending2.delete(requestId);
+        clearTimeout(timer);
+        resolve({ ok: false, reason: String(error).slice(0, 120) });
+      }
+    }),
     respondFriendRequest: (flag, approve, remark) => new Promise((resolve) => {
       if (!status.connected || socket === null) {
         resolve({ ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" });
@@ -19062,25 +20641,628 @@ function observePreStep(ctx, handler) {
 }
 
 // packages/adapter/src/dashboard.ts
-import { createServer } from "node:http";
-import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync4, renameSync, statSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { createServer, request as httpRequest } from "node:http";
+import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync5, renameSync, statSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join6 } from "node:path";
+
+// packages/adapter/src/voice-page.ts
+var VOICE_PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>\u7D22\u62C9\u91CC\u65AF \xB7 \u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f1219; --card: #171c28; --border: #273046; --text: #e8eefc; --muted: #8b97b3; --accent: #5b8cff; --ok: #34d399; --warn: #fbbf24; --danger: #f87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 16px; }
+  .wrap { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .header h1 { font-size: 20px; margin: 0; }
+  .tabs { display: inline-flex; gap: 4px; padding: 4px; background: #0b111d; border: 1px solid var(--border); border-radius: 12px; }
+  .tabs a { display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 14px; font-size: 13px; font-weight: 500; transition: all .15s ease; }
+  .tabs a:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+  .tabs a.active { color: #fff; background: linear-gradient(180deg, rgba(91,140,255,0.24), rgba(91,140,255,0.12)); border-color: rgba(91,140,255,0.45); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .orb-row { display: flex; align-items: center; gap: 18px; }
+  .orb { width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #7da4ff, #2f4b8c); box-shadow: 0 0 24px rgba(91,140,255,0.35); transition: transform 0.08s ease, box-shadow 0.15s ease; flex-shrink: 0; }
+  .orb.speaking { background: radial-gradient(circle at 35% 35%, #6ee7b7, #059669); box-shadow: 0 0 32px rgba(52,211,153,0.55); }
+  .orb.thinking { background: radial-gradient(circle at 35% 35%, #fde68a, #d97706); box-shadow: 0 0 28px rgba(251,191,36,0.45); }
+  .orb.idle { background: #2a3245; box-shadow: none; }
+  .status-title { font-size: 17px; font-weight: 600; }
+  .status-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+  button, select { background: #222a3c; color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: rgba(248,113,113,0.16); border-color: var(--danger); color: #fecaca; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .meter { height: 6px; background: #10141f; border-radius: 99px; overflow: hidden; margin-top: 12px; }
+  .meter > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.06s linear; }
+  .log { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+  .bubble { padding: 10px 13px; border-radius: 10px; font-size: 14px; line-height: 1.5; max-width: 88%; }
+  .bubble.user { align-self: flex-end; background: #253659; }
+  .bubble.assistant { align-self: flex-start; background: #1f2738; border: 1px solid var(--border); }
+  .bubble .meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .text-row { display: flex; gap: 8px; }
+  .text-row input { flex: 1; background: #10141f; color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>\u7D22\u62C9\u91CC\u65AF \xB7 \u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD</h1>
+    <div class="tabs"><a href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a class="active" href="/voice">\u8BED\u97F3</a></div>
+  </div>
+
+  <div class="card">
+    <div class="orb-row">
+      <div id="orb" class="orb idle"></div>
+      <div>
+        <div id="stateText" class="status-title">\u6B63\u5728\u68C0\u6D4B\u8BED\u97F3\u670D\u52A1\u2026</div>
+        <div id="metricsText" class="status-sub">\u672C\u5730 Sidecar\uFF1Aws://127.0.0.1:7790/ws/call</div>
+      </div>
+    </div>
+    <div class="meter"><div id="rmsBar"></div></div>
+    <div class="controls">
+      <button id="svcToggleBtn">\u8BED\u97F3\u670D\u52A1\uFF1A\u68C0\u6D4B\u4E2D\u2026</button>
+      <button id="callBtn" class="primary">\u5F00\u59CB\u901A\u8BDD</button>
+      <button id="muteBtn" disabled>\u9759\u97F3</button>
+      <button id="interruptBtn" disabled>\u6253\u65AD</button>
+      <select id="styleSel" title="\u58F0\u7EBF\u9009\u62E9">
+        <option value="solaris" selected>\u58F0\u7EBF\uFF1A\u7D22\u62C9\u91CC\u65AF\uFF08\u5FAE\u8C03\u81EA\u7136\uFF09</option>
+        <option value="cute">\u58F0\u7EBF\uFF1A\u53EF\u7231 (cute)</option>
+        <option value="gentle">\u58F0\u7EBF\uFF1A\u6E29\u67D4 (gentle)</option>
+      </select>
+      <select id="micSel" title="\u9009\u62E9\u9EA6\u514B\u98CE" style="max-width:220px;">
+        <option value="">\u9EA6\u514B\u98CE\uFF1A\u7CFB\u7EDF\u9ED8\u8BA4</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="log" class="log"></div>
+  </div>
+
+  <div class="card">
+    <div class="text-row">
+      <input id="textInput" placeholder="\u4E5F\u53EF\u4EE5\u76F4\u63A5\u6253\u5B57\u53D1\u7ED9\u5979\uFF0C\u542C\u5979\u7528\u8BED\u97F3\u56DE\u590D\u2026" />
+      <button id="sendTextBtn">\u53D1\u9001</button>
+    </div>
+  </div>
+
+  <div class="card" id="qqCard">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+      <div style="font-size:14px;font-weight:600">QQ \u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\u6865\u63A5</div>
+      <div id="qqVbBadge" style="font-size:12px;color:var(--muted)">\u68C0\u6D4B\u97F3\u9891\u8BBE\u5907\u4E2D\u2026</div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <label style="font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px">
+        QQ \u626C\u58F0\u5668\uFF08\u91C7\u96C6\u5BF9\u65B9\u58F0\u97F3\uFF09
+        <select id="qqLoopbackSel" style="width:100%"></select>
+      </label>
+      <label style="font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px">
+        QQ \u9EA6\u514B\u98CE\uFF08\u9001\u51FA Solaris \u58F0\u97F3\uFF09
+        <select id="qqOutputSel" style="width:100%"></select>
+      </label>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button id="qqBridgeBtn" class="primary">\u5F00\u59CB\u63A5\u7BA1 QQ \u901A\u8BDD</button>
+      <button id="qqRefreshBtn">\u5237\u65B0\u8BBE\u5907</button>
+      <label style="font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input id="qqAutoChk" type="checkbox" />
+        \u81EA\u52A8\u68C0\u6D4B NTQQ \u901A\u8BDD\u7A97\u53E3
+      </label>
+      <span id="qqStatusText" style="font-size:12px;color:var(--muted);margin-left:auto">\u5F85\u673A</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:11px;color:var(--muted)">
+      <div>\u5BF9\u65B9\u97F3\u91CF <div class="meter" style="margin-top:4px"><i id="qqInBar"></i></div></div>
+      <div>Solaris \u97F3\u91CF <div class="meter" style="margin-top:4px"><i id="qqOutBar"></i></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const WS_URL = "ws://127.0.0.1:7790/ws/call";
+  const orb = document.getElementById("orb");
+  const stateText = document.getElementById("stateText");
+  const metricsText = document.getElementById("metricsText");
+  const rmsBar = document.getElementById("rmsBar");
+  const callBtn = document.getElementById("callBtn");
+  const muteBtn = document.getElementById("muteBtn");
+  const interruptBtn = document.getElementById("interruptBtn");
+  const styleSel = document.getElementById("styleSel");
+  const micSel = document.getElementById("micSel");
+  const logEl = document.getElementById("log");
+  const textInput = document.getElementById("textInput");
+  const sendTextBtn = document.getElementById("sendTextBtn");
+
+  let ws = null;
+  let audioCtx = null;
+  let mediaStream = null;
+  let processor = null;
+  let muted = false;
+  let outRate = 24000;
+  let nextPlayTime = 0;
+  let activeSources = [];
+
+  const STATE_LABEL = {
+    idle: "\u8BED\u97F3\u670D\u52A1\u5DF2\u5C31\u7EEA \xB7 \u70B9\u51FB\u300C\u5F00\u59CB\u901A\u8BDD\u300D",
+    listening: "\u6B63\u5728\u542C\u4F60\u8BF4\u8BDD\u2026",
+    thinking: "\u5979\u5728\u60F3\u600E\u4E48\u56DE\u2026",
+    speaking: "\u5979\u6B63\u5728\u8BF4\u8BDD\u2026",
+  };
+
+  async function probeHealth() {
+    if (ws) return;
+    try {
+      const r = await fetch("/api/voice-sidecar/health", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.ok) {
+        stateText.textContent = "\u8BED\u97F3\u670D\u52A1\u5DF2\u5C31\u7EEA \xB7 \u70B9\u51FB\u300C\u5F00\u59CB\u901A\u8BDD\u300D";
+        metricsText.textContent =
+          "Sidecar \u5728\u7EBF \xB7 " + (d.engine || "TTS") + " \xB7 \u58F0\u7EBF\uFF1A" + (d.style || "solaris") + " \xB7 24 kHz";
+        if (d.style) styleSel.value = d.style;
+        return;
+      }
+      stateText.textContent = "\u8BED\u97F3\u6A21\u578B\u52A0\u8F7D\u4E2D\u2026";
+    } catch {
+      stateText.textContent = "\u8BED\u97F3\u670D\u52A1\u5DF2\u5173\u95ED\uFF080 \u663E\u5B58\uFF09";
+      metricsText.textContent = "\u70B9\u51FB\u300C\u542F\u7528\u8BED\u97F3\u670D\u52A1\u300D\u6309\u9700\u52A0\u8F7D\u8BED\u97F3\u6A21\u578B";
+    }
+  }
+  void probeHealth();
+
+  function setState(st) {
+    orb.className = "orb " + (st || "idle");
+    stateText.textContent = STATE_LABEL[st] || st;
+  }
+
+  function addBubble(role, text, meta) {
+    const div = document.createElement("div");
+    div.className = "bubble " + role;
+    div.textContent = text;
+    if (meta) {
+      const m = document.createElement("div");
+      m.className = "meta";
+      m.textContent = meta;
+      div.appendChild(m);
+    }
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function flushPlayback() {
+    for (const s of activeSources) {
+      try { s.stop(); } catch {}
+    }
+    activeSources = [];
+    if (audioCtx) nextPlayTime = audioCtx.currentTime;
+  }
+
+  function playPcm16(arrayBuffer) {
+    if (!audioCtx) return;
+    const i16 = new Int16Array(arrayBuffer);
+    if (i16.length === 0) return;
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    const buf = audioCtx.createBuffer(1, f32.length, outRate);
+    buf.getChannelData(0).set(f32);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    if (nextPlayTime < now + 0.02) nextPlayTime = now + 0.02;
+    src.start(nextPlayTime);
+    nextPlayTime += buf.duration;
+    activeSources.push(src);
+    src.onended = () => {
+      activeSources = activeSources.filter((x) => x !== src);
+    };
+  }
+
+  function downsampleTo16k(input, inRate) {
+    if (inRate === 16000) return input;
+    const ratio = inRate / 16000;
+    const outLen = Math.floor(input.length / ratio);
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      out[i] = input[Math.floor(i * ratio)];
+    }
+    return out;
+  }
+
+  function ensureWs(onReady) {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") void audioCtx.resume();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      if (onReady) onReady();
+      return;
+    }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    ws = new WebSocket(WS_URL);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+      interruptBtn.disabled = false;
+      if (onReady) onReady();
+    };
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        playPcm16(ev.data);
+        return;
+      }
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "ready") {
+          outRate = msg.sampleRateOut || 24000;
+          styleSel.value = msg.style || "solaris";
+        } else if (msg.type === "state") {
+          setState(msg.state);
+        } else if (msg.type === "interrupt") {
+          flushPlayback();
+        } else if (msg.type === "hangup") {
+          const waitMs = audioCtx ? Math.max(200, Math.round((nextPlayTime - audioCtx.currentTime) * 1000) + 250) : 200;
+          setTimeout(() => {
+            stopCall();
+            metricsText.textContent = "\u5979\u4E3B\u52A8\u6302\u65AD\u4E86\u901A\u8BDD";
+          }, waitMs);
+        } else if (msg.type === "rms") {
+          const pct = Math.min(100, Math.round((msg.value || 0) * 320));
+          rmsBar.style.width = pct + "%";
+          orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
+        } else if (msg.type === "transcript") {
+          const meta = msg.role === "user"
+            ? (msg.asrMs ? "ASR " + msg.asrMs + " ms" : "\u6587\u5B57\u8F93\u5165")
+            : (msg.brainMs ? "\u4E3B\u4F1A\u8BDD " + msg.brainMs + " ms" : "");
+          addBubble(msg.role, msg.text, meta);
+        } else if (msg.type === "metrics") {
+          metricsText.textContent = "ASR " + msg.asrMs + " ms \xB7 \u4E3B\u4F1A\u8BDD " + msg.brainMs + " ms \xB7 \u9996\u5305 " + msg.ttsFirstChunkMs + " ms";
+        }
+      } catch {}
+    };
+    ws.onclose = () => stopCall();
+    ws.onerror = () => {
+      metricsText.textContent = "\u8FDE\u4E0D\u4E0A\u672C\u5730 voice-sidecar (127.0.0.1:7790)\uFF0C\u8BF7\u786E\u8BA4\u8BED\u97F3\u670D\u52A1\u5DF2\u542F\u52A8\u3002";
+      stopCall();
+    };
+  }
+
+  async function refreshMics() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === "audioinput");
+      const prev = micSel.value;
+      micSel.innerHTML = '<option value="">\u9EA6\u514B\u98CE\uFF1A\u7CFB\u7EDF\u9ED8\u8BA4</option>';
+      for (const d of inputs) {
+        const opt = document.createElement("option");
+        opt.value = d.deviceId;
+        opt.textContent = "\u9EA6\uFF1A" + (d.label || ("\u8BBE\u5907 " + d.deviceId.slice(0, 6)));
+        micSel.appendChild(opt);
+      }
+      if (prev) micSel.value = prev;
+    } catch {}
+  }
+  void refreshMics();
+
+  async function startCall() {
+    callBtn.disabled = true;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      const audioConstraint = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      };
+      if (micSel.value) audioConstraint.deviceId = { exact: micSel.value };
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+      void refreshMics();
+      const trackLabel = (mediaStream.getAudioTracks()[0] && mediaStream.getAudioTracks()[0].label) || "\u9ED8\u8BA4\u9EA6\u514B\u98CE";
+      metricsText.textContent = "\u5DF2\u6253\u5F00\uFF1A" + trackLabel;
+      ensureWs(() => {
+        ws.send(JSON.stringify({ type: "mode", mode: "call" }));
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        processor = audioCtx.createScriptProcessor(2048, 1, 1);
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+        processor.onaudioprocess = (ev) => {
+          if (muted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const raw = ev.inputBuffer.getChannelData(0);
+          // \u672C\u5730\u76F4\u63A5\u9A71\u52A8\u97F3\u91CF\u6761\uFF0C\u65B9\u4FBF\u7ACB\u523B\u786E\u8BA4\u9EA6\u514B\u98CE\u662F\u5426\u6536\u5230\u58F0\u97F3
+          let sumSq = 0;
+          for (let i = 0; i < raw.length; i++) sumSq += raw[i] * raw[i];
+          const localRms = Math.sqrt(sumSq / Math.max(1, raw.length));
+          if (activeSources.length === 0) {
+            const pct = Math.min(100, Math.round(localRms * 350));
+            rmsBar.style.width = pct + "%";
+            orb.style.transform = "scale(" + (1 + Math.min(0.22, localRms * 1.1)) + ")";
+          }
+          const f16 = downsampleTo16k(raw, audioCtx.sampleRate);
+          const i16 = new Int16Array(f16.length);
+          for (let i = 0; i < f16.length; i++) {
+            const s = Math.max(-1, Math.min(1, f16[i]));
+            i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+          }
+          ws.send(i16.buffer);
+        };
+        callBtn.textContent = "\u6302\u65AD";
+        callBtn.className = "danger";
+        callBtn.disabled = false;
+        muteBtn.disabled = false;
+        interruptBtn.disabled = false;
+      });
+    } catch (e) {
+      metricsText.textContent = "\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE\u6216\u8FDE\u63A5\uFF1A" + (e && e.message ? e.message : e);
+      stopCall();
+    }
+  }
+
+  function stopCall() {
+    flushPlayback();
+    if (processor) { try { processor.disconnect(); } catch {} processor = null; }
+    if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    muted = false;
+    setState("idle");
+    rmsBar.style.width = "0%";
+    orb.style.transform = "scale(1)";
+    callBtn.textContent = "\u5F00\u59CB\u901A\u8BDD";
+    callBtn.className = "primary";
+    callBtn.disabled = false;
+    muteBtn.textContent = "\u9759\u97F3";
+    muteBtn.disabled = true;
+    interruptBtn.disabled = true;
+  }
+
+  callBtn.addEventListener("click", () => { if (mediaStream) stopCall(); else void startCall(); });
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "\u53D6\u6D88\u9759\u97F3" : "\u9759\u97F3";
+  });
+  interruptBtn.addEventListener("click", () => {
+    flushPlayback();
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "interrupt" }));
+  });
+  styleSel.addEventListener("change", () => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "style", style: styleSel.value }));
+  });
+  function sendText() {
+    const t = textInput.value.trim();
+    if (!t) return;
+    textInput.value = "";
+    ensureWs(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "text", text: t }));
+      }
+    });
+  }
+  sendTextBtn.addEventListener("click", sendText);
+  textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+
+  // --- QQ Real-Time Call Bridge UI ---
+  const qqVbBadge = document.getElementById("qqVbBadge");
+  const qqLoopbackSel = document.getElementById("qqLoopbackSel");
+  const qqOutputSel = document.getElementById("qqOutputSel");
+  const qqBridgeBtn = document.getElementById("qqBridgeBtn");
+  const qqRefreshBtn = document.getElementById("qqRefreshBtn");
+  const qqAutoChk = document.getElementById("qqAutoChk");
+  const qqStatusText = document.getElementById("qqStatusText");
+  const qqInBar = document.getElementById("qqInBar");
+  const qqOutBar = document.getElementById("qqOutBar");
+  let qqRunning = false;
+
+  async function loadQqDevices() {
+    try {
+      const r = await fetch("/api/voice-sidecar/audio-devices", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const prevLb = qqLoopbackSel.value;
+      const prevOut = qqOutputSel.value;
+      qqLoopbackSel.innerHTML = "";
+      for (const dev of (d.loopbacks || [])) {
+        const opt = document.createElement("option");
+        opt.value = dev.name;
+        opt.textContent = dev.name;
+        qqLoopbackSel.appendChild(opt);
+      }
+      qqOutputSel.innerHTML = "";
+      for (const dev of (d.outputs || [])) {
+        const opt = document.createElement("option");
+        opt.value = dev.name;
+        opt.textContent = dev.name;
+        qqOutputSel.appendChild(opt);
+      }
+      qqLoopbackSel.value = prevLb || d.defaultLoopback || "";
+      qqOutputSel.value = prevOut || d.defaultOutput || "";
+      if (d.vbCableInstalled) {
+        qqVbBadge.textContent = "VB-Cable \u5DF2\u5C31\u7EEA";
+        qqVbBadge.style.color = "#4ade80";
+      } else {
+        qqVbBadge.textContent = "\u672A\u68C0\u6D4B\u5230 VB-Cable\uFF08QQ \u9EA6\u514B\u98CE\u9700\u5148\u88C5 VB-Cable\uFF09";
+        qqVbBadge.style.color = "#fbbf24";
+      }
+    } catch {}
+  }
+
+  async function pollQqStatus() {
+    try {
+      const r = await fetch("/api/voice-sidecar/qq-call/status", { cache: "no-store" });
+      if (!r.ok) return;
+      const s = await r.json();
+      qqRunning = Boolean(s.running);
+      qqBridgeBtn.textContent = qqRunning ? "\u505C\u6B62 QQ \u6865\u63A5" : "\u5F00\u59CB\u63A5\u7BA1 QQ \u901A\u8BDD";
+      qqBridgeBtn.className = qqRunning ? "danger" : "primary";
+      if (s.config && typeof s.config.autoBridge === "boolean") {
+        qqAutoChk.checked = s.config.autoBridge;
+      }
+      if (s.error) {
+        qqStatusText.textContent = "\u9519\u8BEF\uFF1A" + s.error;
+      } else if (qqRunning) {
+        qqStatusText.textContent = "\u6865\u63A5\u4E2D \xB7 " + Math.round(s.durationSec || 0) + "s";
+      } else if (s.ntqqState && s.ntqqState !== "idle") {
+        qqStatusText.textContent = "\u68C0\u6D4B\u5230 NTQQ\uFF1A" + (s.ntqqState === "ringing" ? "\u6765\u7535\u54CD\u94C3" : "\u901A\u8BDD\u4E2D");
+      } else {
+        qqStatusText.textContent = "\u5F85\u673A";
+      }
+      qqInBar.style.width = Math.min(100, Math.round((s.inboundRms || 0) * 350)) + "%";
+      qqOutBar.style.width = Math.min(100, Math.round((s.outboundRms || 0) * 350)) + "%";
+    } catch {}
+  }
+
+  async function saveQqConfig() {
+    try {
+      await fetch("/api/voice-sidecar/qq-call/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loopbackDevice: qqLoopbackSel.value,
+          outputDevice: qqOutputSel.value,
+          autoBridge: qqAutoChk.checked,
+        }),
+      });
+    } catch {}
+  }
+
+  qqRefreshBtn.addEventListener("click", () => { void loadQqDevices(); });
+  qqLoopbackSel.addEventListener("change", () => { void saveQqConfig(); });
+  qqOutputSel.addEventListener("change", () => { void saveQqConfig(); });
+  qqAutoChk.addEventListener("change", () => { void saveQqConfig(); });
+  qqBridgeBtn.addEventListener("click", async () => {
+    qqBridgeBtn.disabled = true;
+    try {
+      if (qqRunning) {
+        await fetch("/api/voice-sidecar/qq-call/stop", { method: "POST" });
+      } else {
+        await fetch("/api/voice-sidecar/qq-call/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            loopbackDevice: qqLoopbackSel.value,
+            outputDevice: qqOutputSel.value,
+          }),
+        });
+      }
+      await pollQqStatus();
+    } finally {
+      qqBridgeBtn.disabled = false;
+    }
+  });
+
+  // Mirror /ws/events into the page when QQ bridge is active (so live transcript & state show up here)
+  let evWs = null;
+  function connectEvents() {
+    try {
+      evWs = new WebSocket("ws://127.0.0.1:7790/ws/events");
+      evWs.onmessage = (ev) => {
+        if (ws && ws.readyState === WebSocket.OPEN) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "state") setState(msg.state);
+          else if (msg.type === "rms") {
+            const pct = Math.min(100, Math.round((msg.value || 0) * 320));
+            rmsBar.style.width = pct + "%";
+            orb.style.transform = "scale(" + (1 + Math.min(0.22, (msg.value || 0) * 0.9)) + ")";
+          } else if (msg.type === "transcript") {
+            const meta = msg.role === "user"
+              ? (msg.asrMs ? "QQ ASR " + msg.asrMs + " ms" : "QQ")
+              : (msg.brainMs ? "\u4E3B\u4F1A\u8BDD " + msg.brainMs + " ms" : "");
+            addBubble(msg.role, msg.text, meta);
+          } else if (msg.type === "metrics") {
+            metricsText.textContent = "QQ \u901A\u8BDD \xB7 ASR " + msg.asrMs + " ms \xB7 \u4E3B\u4F1A\u8BDD " + msg.brainMs + " ms \xB7 \u9996\u5305 " + msg.ttsFirstChunkMs + " ms";
+          } else if (msg.type === "hangup") {
+            metricsText.textContent = "\u5979\u4E3B\u52A8\u6302\u65AD\u4E86 QQ \u901A\u8BDD";
+          }
+        } catch {}
+      };
+      evWs.onclose = () => setTimeout(connectEvents, 3000);
+    } catch {}
+  }
+
+  void loadQqDevices();
+  void pollQqStatus();
+  setInterval(pollQqStatus, 800);
+  connectEvents();
+
+  // --- Voice Service On/Off Toggle (VRAM control) ---
+  const svcToggleBtn = document.getElementById("svcToggleBtn");
+  let svcRunning = false;
+  async function pollVoiceSvc() {
+    if (!svcToggleBtn) return;
+    try {
+      const r = await fetch("/api/voice/service", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const wasRunning = svcRunning;
+      svcRunning = Boolean(d.running);
+      if (svcRunning) {
+        svcToggleBtn.textContent = "\u5173\u95ED\u8BED\u97F3\u670D\u52A1\uFF08\u91CA\u653E\u663E\u5B58\uFF09";
+        svcToggleBtn.className = "danger";
+        svcToggleBtn.disabled = false;
+        if (!wasRunning) {
+          void probeHealth();
+          void loadQqDevices();
+        }
+      } else if (d.starting) {
+        svcToggleBtn.textContent = "\u6B63\u5728\u542F\u52A8\u8BED\u97F3\u6A21\u578B\u2026";
+        svcToggleBtn.className = "";
+        svcToggleBtn.disabled = true;
+        stateText.textContent = "\u8BED\u97F3\u670D\u52A1\u542F\u52A8\u4E2D\uFF08\u7EA6 10 \u79D2\uFF09\u2026";
+      } else {
+        svcToggleBtn.textContent = "\u542F\u7528\u8BED\u97F3\u670D\u52A1";
+        svcToggleBtn.className = "primary";
+        svcToggleBtn.disabled = false;
+        if (!ws) {
+          stateText.textContent = "\u8BED\u97F3\u670D\u52A1\u5DF2\u5173\u95ED\uFF080 \u663E\u5B58\uFF09";
+          metricsText.textContent = "\u70B9\u51FB\u300C\u542F\u7528\u8BED\u97F3\u670D\u52A1\u300D\u6309\u9700\u52A0\u8F7D Breeze TTS 2";
+        }
+      }
+    } catch {}
+  }
+  if (svcToggleBtn) {
+    svcToggleBtn.addEventListener("click", async () => {
+      svcToggleBtn.disabled = true;
+      const action = svcRunning ? "stop" : "start";
+      if (action === "stop" && mediaStream) stopCall();
+      svcToggleBtn.textContent = action === "stop" ? "\u6B63\u5728\u5173\u95ED\u91CA\u653E\u663E\u5B58\u2026" : "\u6B63\u5728\u542F\u52A8\u8BED\u97F3\u6A21\u578B\u2026";
+      try {
+        await fetch("/api/voice/service", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+      } catch {}
+      setTimeout(pollVoiceSvc, 800);
+    });
+    void pollVoiceSvc();
+    setInterval(pollVoiceSvc, 3000);
+  }
+})();
+</script>
+</body>
+</html>`;
+
+// packages/adapter/src/dashboard.ts
 var readJson = (path2) => {
   try {
-    return JSON.parse(readFileSync4(path2, "utf8").replace(/^\uFEFF/, ""));
+    return JSON.parse(readFileSync5(path2, "utf8").replace(/^\uFEFF/, ""));
   } catch {
     return null;
   }
 };
 var readText = (path2) => {
   try {
-    return readFileSync4(path2, "utf8").trim();
+    return readFileSync5(path2, "utf8").trim();
   } catch {
     return "";
   }
 };
 var topUpAllowance = (homeDir, amount) => {
-  const path2 = join4(homeDir, "memory", "allowance.json");
+  const path2 = join6(homeDir, "memory", "allowance.json");
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -19089,7 +21271,7 @@ var topUpAllowance = (homeDir, amount) => {
   }).format(/* @__PURE__ */ new Date());
   let state = {};
   try {
-    state = JSON.parse(readFileSync4(path2, "utf8").replace(/^﻿/, ""));
+    state = JSON.parse(readFileSync5(path2, "utf8").replace(/^﻿/, ""));
   } catch {
     state = {};
   }
@@ -19120,18 +21302,18 @@ var topUpAllowance = (homeDir, amount) => {
     emptyAlerted: false
   };
   const tmp = path2 + ".tmp";
-  writeFileSync2(tmp, JSON.stringify(next, null, 2), "utf8");
+  writeFileSync3(tmp, JSON.stringify(next, null, 2), "utf8");
   renameSync(tmp, path2);
   try {
-    const statePath = join4(homeDir, "state.json");
-    const life = JSON.parse(readFileSync4(statePath, "utf8").replace(/^﻿/, ""));
+    const statePath = join6(homeDir, "state.json");
+    const life = JSON.parse(readFileSync5(statePath, "utf8").replace(/^﻿/, ""));
     const baseLimit = Math.max(0.01, currentLimit - currentTopUp);
     life.body = {
       ...life.body ?? {},
       fullness: Math.max(0, Math.min(1, (limitYuan - spentYuan) / baseLimit))
     };
     const stateTmp = statePath + ".tmp";
-    writeFileSync2(stateTmp, JSON.stringify(life, null, 2), "utf8");
+    writeFileSync3(stateTmp, JSON.stringify(life, null, 2), "utf8");
     renameSync(stateTmp, statePath);
   } catch {
   }
@@ -19144,14 +21326,14 @@ var topUpAllowance = (homeDir, amount) => {
   };
 };
 var setDailyBase = (homeDir, dailyYuan) => {
-  const configPath = join4(homeDir, "memory", "allowance-config.json");
+  const configPath = join6(homeDir, "memory", "allowance-config.json");
   const configTmp = configPath + ".tmp";
-  writeFileSync2(configTmp, JSON.stringify({ dailyYuan }, null, 2), "utf8");
+  writeFileSync3(configTmp, JSON.stringify({ dailyYuan }, null, 2), "utf8");
   renameSync(configTmp, configPath);
-  const allowancePath = join4(homeDir, "memory", "allowance.json");
+  const allowancePath = join6(homeDir, "memory", "allowance.json");
   let state = {};
   try {
-    state = JSON.parse(readFileSync4(allowancePath, "utf8"));
+    state = JSON.parse(readFileSync5(allowancePath, "utf8"));
   } catch {
     state = {};
   }
@@ -19185,17 +21367,17 @@ var setDailyBase = (homeDir, dailyYuan) => {
     emptyAlerted: false
   };
   const tmp = allowancePath + ".tmp";
-  writeFileSync2(tmp, JSON.stringify(next, null, 2), "utf8");
+  writeFileSync3(tmp, JSON.stringify(next, null, 2), "utf8");
   renameSync(tmp, allowancePath);
   try {
-    const statePath = join4(homeDir, "state.json");
-    const life = JSON.parse(readFileSync4(statePath, "utf8").replace(/^﻿/, ""));
+    const statePath = join6(homeDir, "state.json");
+    const life = JSON.parse(readFileSync5(statePath, "utf8").replace(/^﻿/, ""));
     life.body = {
       ...life.body ?? {},
       fullness: Math.max(0, Math.min(1, (limitYuan - spentYuan) / Math.max(0.01, dailyYuan)))
     };
     const stateTmp = statePath + ".tmp";
-    writeFileSync2(stateTmp, JSON.stringify(life, null, 2), "utf8");
+    writeFileSync3(stateTmp, JSON.stringify(life, null, 2), "utf8");
     renameSync(stateTmp, statePath);
   } catch {
   }
@@ -19208,10 +21390,10 @@ var setDailyBase = (homeDir, dailyYuan) => {
   };
 };
 var tailEvents = (homeDir, limit) => {
-  const path2 = join4(homeDir, "log", "host.ndjson");
+  const path2 = join6(homeDir, "log", "host.ndjson");
   if (!existsSync4(path2)) return [];
   try {
-    const raw2 = readFileSync4(path2, "utf8");
+    const raw2 = readFileSync5(path2, "utf8");
     const lines = raw2.split("\n").filter(Boolean).slice(-limit);
     return lines.flatMap((line) => {
       try {
@@ -19227,10 +21409,10 @@ var tailEvents = (homeDir, limit) => {
 var diarySeenDay = "";
 var snapshot = (options) => {
   const home = options.homeDir;
-  const emotion = readJson(join4(home, "emotion.json")) ?? {};
-  const state = readJson(join4(home, "state.json")) ?? {};
-  const collapse = readJson(join4(home, "memory", "collapse.json")) ?? {};
-  const personality = readJson(join4(home, "personality.json")) ?? {};
+  const emotion = readJson(join6(home, "emotion.json")) ?? {};
+  const state = readJson(join6(home, "state.json")) ?? {};
+  const collapse = readJson(join6(home, "memory", "collapse.json")) ?? {};
+  const personality = readJson(join6(home, "personality.json")) ?? {};
   const runtime = options.runtime();
   const now = Date.now();
   let boredomNow = 0;
@@ -19248,26 +21430,26 @@ var snapshot = (options) => {
   let ledgerKB = 0;
   let lastLedgerAt = "";
   try {
-    const ledgerPath = join4(home, "memory", "events.ndjson");
+    const ledgerPath = join6(home, "memory", "events.ndjson");
     ledgerKB = Math.max(1, Math.round(statSync(ledgerPath).size / 1024));
-    const raw2 = readFileSync4(ledgerPath, "utf8").trimEnd();
+    const raw2 = readFileSync5(ledgerPath, "utf8").trimEnd();
     const last = raw2.slice(Math.max(0, raw2.lastIndexOf("\n") + 1));
     lastLedgerAt = String(JSON.parse(last).ts ?? "");
   } catch {
   }
-  const diaryExists = existsSync4(join4(home, "memory", "diary", today + ".md")) || existsSync4(join4(home, "room", "diary", today + ".md"));
+  const diaryExists = existsSync4(join6(home, "memory", "diary", today + ".md")) || existsSync4(join6(home, "room", "diary", today + ".md"));
   if (diaryExists) diarySeenDay = today;
   const diaryToday = diaryExists || diarySeenDay === today;
   let skills = 0;
   try {
-    skills = readdirSync2(join4(home, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
+    skills = readdirSync2(join6(home, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
   } catch {
     skills = 0;
   }
   const indexEvent = tailEvents(home, 400).reverse().find((event) => event["event"] === "memory-indexed");
   let allowance = null;
   try {
-    const raw2 = JSON.parse(readFileSync4(join4(home, "memory", "allowance.json"), "utf8"));
+    const raw2 = JSON.parse(readFileSync5(join6(home, "memory", "allowance.json"), "utf8"));
     allowance = {
       day: String(raw2.day ?? ""),
       limitYuan: Number(raw2.limitYuan ?? 0),
@@ -19281,7 +21463,7 @@ var snapshot = (options) => {
   }
   let restLeftMin = null;
   try {
-    const raw2 = JSON.parse(readFileSync4(join4(home, "memory", "rest.json"), "utf8"));
+    const raw2 = JSON.parse(readFileSync5(join6(home, "memory", "rest.json"), "utf8"));
     const until = Number(raw2.until);
     if (Number.isFinite(until) && until > Date.now()) restLeftMin = Math.ceil((until - Date.now()) / 6e4);
   } catch {
@@ -19289,14 +21471,14 @@ var snapshot = (options) => {
   }
   let imagePrefs = { group: true, private: true };
   try {
-    const raw2 = JSON.parse(readFileSync4(join4(home, "memory", "image-prefs.json"), "utf8"));
+    const raw2 = JSON.parse(readFileSync5(join6(home, "memory", "image-prefs.json"), "utf8"));
     imagePrefs = { group: raw2.group !== false, private: raw2.private !== false };
   } catch {
     imagePrefs = { group: true, private: true };
   }
   let allowanceTurns = [];
   try {
-    const raw2 = JSON.parse(readFileSync4(join4(home, "memory", "allowance-turns.json"), "utf8"));
+    const raw2 = JSON.parse(readFileSync5(join6(home, "memory", "allowance-turns.json"), "utf8"));
     if (raw2.day === allowance?.day && Array.isArray(raw2.turns)) {
       allowanceTurns = raw2.turns.filter(
         (item) => typeof item.turn === "number" && typeof item.at === "number" && typeof item.tokens === "number" && typeof item.cost === "number" && typeof item.matched === "boolean"
@@ -19306,23 +21488,36 @@ var snapshot = (options) => {
     allowanceTurns = [];
   }
   let backupAt = 0;
-  for (const candidate of [join4(home, "backups"), join4(home, "backups", "conversations")]) {
+  for (const candidate of [join6(home, "backups"), join6(home, "backups", "conversations")]) {
     try {
       backupAt = Math.max(backupAt, statSync(candidate).mtimeMs);
     } catch {
     }
   }
+  try {
+    for (const line of readFileSync5(join6(home, "log", "backup.ndjson"), "utf8").split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry.ok !== true || typeof entry.ts !== "string") continue;
+        const at = Date.parse(entry.ts);
+        if (Number.isFinite(at)) backupAt = Math.max(backupAt, at);
+      } catch {
+      }
+    }
+  } catch {
+  }
   let indexAt = indexEvent === void 0 ? 0 : Date.parse(String(indexEvent["ts"] ?? ""));
   try {
-    indexAt = Math.max(indexAt, statSync(join4(home, "memory", ".index-done")).mtimeMs);
+    indexAt = Math.max(indexAt, statSync(join6(home, "memory", ".index-done")).mtimeMs);
   } catch {
   }
   let indexTotal = Number(indexEvent?.["total"] ?? 0);
   try {
-    const lines = readFileSync4(join4(home, "memory", ".index-done"), "utf8").split("\n").filter((line) => line.trim() !== "").length;
+    const lines = readFileSync5(join6(home, "memory", ".index-done"), "utf8").split("\n").filter((line) => line.trim() !== "").length;
     let docTotal = 0;
     try {
-      const manifest = JSON.parse(readFileSync4(join4(home, "memory", ".doc-index.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync5(join6(home, "memory", ".doc-index.json"), "utf8"));
       docTotal = Object.keys(manifest).length;
     } catch {
       docTotal = 0;
@@ -19333,11 +21528,11 @@ var snapshot = (options) => {
   let weeklyAt = 0;
   let weeklyDate = "";
   try {
-    const files = readdirSync2(join4(home, "memory", "weekly")).filter((name2) => name2.endsWith(".md")).sort();
+    const files = readdirSync2(join6(home, "memory", "weekly")).filter((name2) => name2.endsWith(".md")).sort();
     const latest = files[files.length - 1];
     if (latest !== void 0) {
       weeklyDate = latest.slice(0, -3);
-      weeklyAt = statSync(join4(home, "memory", "weekly", latest)).mtimeMs;
+      weeklyAt = statSync(join6(home, "memory", "weekly", latest)).mtimeMs;
     }
   } catch {
   }
@@ -19399,7 +21594,7 @@ var snapshot = (options) => {
         return Number.isFinite(at) && at > 0 ? Math.round((now - at) / 6e4) : null;
       })(),
       lastFeelMin: (() => {
-        const at = Number(readText(join4(home, "memory", ".last-self-feel")));
+        const at = Number(readText(join6(home, "memory", ".last-self-feel")));
         return Number.isFinite(at) && at > 0 ? Math.round((now - at) / 6e4) : null;
       })()
     },
@@ -19412,7 +21607,7 @@ var historyOf = (homeDir) => {
   if (Date.now() - historyCache.at < 5e3 && historyCache.data["ranges"] !== void 0) {
     return historyCache.data;
   }
-  const path2 = join4(homeDir, "log", "host.ndjson");
+  const path2 = join6(homeDir, "log", "host.ndjson");
   const now = Date.now();
   const cutoff7d = now - 7 * 24 * 36e5;
   const midnight = /* @__PURE__ */ new Date();
@@ -19420,7 +21615,7 @@ var historyOf = (homeDir) => {
   const allSamples = [];
   const counts = { appraised: 0, talked: 0, wake: 0, group: 0, bored: 0 };
   try {
-    const raw2 = readFileSync4(path2, "utf8");
+    const raw2 = readFileSync5(path2, "utf8");
     for (const line of raw2.split("\n")) {
       if (line.trim() === "") continue;
       let event;
@@ -19506,9 +21701,7 @@ var PLUGIN_TOOL_NAMES = [
   "wonder",
   "resolve_question",
   "adjust_personality",
-  "want",
   "look_bili",
-  "solaris_peek",
   "observe",
   "set_image_receiving",
   "take_rest",
@@ -19530,7 +21723,7 @@ var toolUsageOf = (homeDir) => {
   for (const name2 of PLUGIN_TOOL_NAMES) stats2.set(name2, { name: name2, today: 0, total: 0, lastAt: 0 });
   let firstAt = 0;
   try {
-    const raw2 = readFileSync4(join4(homeDir, "log", "host.ndjson"), "utf8");
+    const raw2 = readFileSync5(join6(homeDir, "log", "host.ndjson"), "utf8");
     for (const line of raw2.split("\n")) {
       if (!line.includes('"tool-call"')) continue;
       let event;
@@ -19651,11 +21844,32 @@ var PAGE = `<!DOCTYPE html>
   .turnrow .est { color:var(--yellow); }
   .turnrow .cost { text-align:right; }
   .chart-tip { position:fixed; z-index:50; pointer-events:none; display:none; background:#0b101a; border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; color:var(--text); white-space:nowrap; box-shadow:0 4px 14px #0008; }
+  .tabs { display:inline-flex; gap:4px; padding:4px; margin:4px 0 16px; background:#0b111d; border:1px solid var(--line); border-radius:12px; box-shadow:inset 0 1px 0 #ffffff0a; }
+  .tabs a { display:inline-flex; align-items:center; gap:6px; color:var(--dim); text-decoration:none; border:1px solid transparent; border-radius:8px; padding:6px 16px; font-size:13px; font-weight:500; transition:all .15s ease; }
+  .tabs a:hover { color:var(--text); background:#ffffff0c; }
+  .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:4px 0 16px; }
+  .topbar .tabs { margin:0; }
+  .sw-group { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .voice-sw { display:inline-flex; align-items:center; gap:8px; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:#0b111d; color:var(--text); font-size:12px; cursor:pointer; transition:all .15s ease; }
+  .voice-sw:hover { border-color:#5b9dff88; background:#121c30; }
+  .voice-sw:disabled { opacity:.6; cursor:wait; }
+  .voice-sw .dot { width:8px; height:8px; border-radius:50%; background:var(--dim); }
+  .voice-sw.on { border-color:#34d39966; background:#34d39914; }
+  .voice-sw.on .dot { background:#34d399; box-shadow:0 0 8px #34d39988; }
+  .voice-sw.busy { border-color:#fbbf2466; background:#fbbf2414; }
+  .voice-sw.busy .dot { background:#fbbf24; }
 </style></head>
 <body>
 <h1>\u7D22\u62C9\u91CC\u65AF</h1>
 <div class="sub">\u672C\u5730\u5B9E\u65F6\u72B6\u6001 \xB7 \u6BCF 2 \u79D2\u5237\u65B0 \xB7 <span id="clock"></span></div>
-<div class="tabs"><a class="active" href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a></div>
+<div class="topbar">
+  <div class="tabs"><a class="active" href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a></div>
+  <div class="sw-group">
+    <button id="seeNowBtn" class="voice-sw" title="\u5F00\u542F\u6216\u5173\u95ED\u5B9E\u65F6\u5C4F\u5E55\u89C6\u89C9\uFF08See Now\uFF09\u3002\u5F00\u542F\u540E\u5B9E\u65F6\u89C2\u5BDF\u5C4F\u5E55\uFF0C\u5173\u95ED\u540E\u7ACB\u5373\u505C\u91C7\u4E14\u6A21\u578B\u65E0\u6CD5\u81EA\u884C\u6253\u5F00"><span class="dot"></span><span id="seeNowLabel">\u5B9E\u65F6\u89C6\u89C9\uFF1A\u68C0\u6D4B\u4E2D\u2026</span></button>
+    <button id="voiceSvcBtn" class="voice-sw" title="\u5F00\u542F\u6216\u5173\u95ED\u672C\u5730\u8BED\u97F3\u670D\u52A1\uFF08\u5173\u95ED\u540E\u7ACB\u5373\u91CA\u653E\u5168\u90E8 GPU \u663E\u5B58\uFF09"><span class="dot"></span><span id="voiceSvcLabel">\u8BED\u97F3\u670D\u52A1\uFF1A\u68C0\u6D4B\u4E2D\u2026</span></button>
+  </div>
+</div>
 <details class="glossary">
   <summary>\u4E8B\u4EF6\u5B57\u6BB5\u8BF4\u660E\uFF08\u70B9\u5F00\u5BF9\u7167\uFF09</summary>
   <div class="gloss-body">
@@ -19717,11 +21931,13 @@ var PAGE = `<!DOCTYPE html>
   </div>
 </details>
 <div class="grid" id="root"></div>
-<div class="card feed-card"><h2>\u6295\u5582 / \u989D\u5EA6</h2>
+<div class="card feed-card"><h2>\u6295\u5582 / \u989D\u5EA6 / \u5524\u9192</h2>
   <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6295\u5582\u91D1\u989D\uFF08\u5143\uFF09"><button id="feedBtn">\u6295\u5582</button></div>
   <div id="feedMsg" class="muted feed-msg"></div>
   <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6BCF\u65E5\u57FA\u7840\u989D\u5EA6\uFF08\u5143\uFF09"><button id="baseBtn">\u4FDD\u5B58\u57FA\u7840\u989D\u5EA6</button></div>
   <div id="baseMsg" class="muted feed-msg"></div>
+  <div class="feedrow" style="margin-top:8px"><input id="wakeNote" type="text" maxlength="120" placeholder="\u5524\u9192\u9644\u8A00\uFF08\u53EF\u9009\uFF0C\u4E0D\u586B\u76F4\u63A5\u53EB\u9192\uFF09"><button id="wakeBtn">\u5F3A\u884C\u5524\u9192</button></div>
+  <div id="wakeMsg" class="muted feed-msg"></div>
 </div>
 <div class="card">
   <h2>\u7FA4\u767D\u540D\u5355</h2>
@@ -19842,11 +22058,23 @@ function render(s) {
         (r.qqConnected ? '\u5DF2\u8FDE\u63A5' : r.qqReconnecting ? '\u91CD\u8FDE\u4E2D' : '\u65AD\u5F00') +
         '</span>',
   );
+  if (r.wechatConnected !== undefined) {
+    status.push(
+      r.wechatConnected && r.wechatLoginOk === false
+        ? '<span class="pill bad">\u5FAE\u4FE1\u767B\u5F55\u5931\u6548</span>'
+        : '<span class="pill ' + (r.wechatConnected ? 'ok' : r.wechatReconnecting ? 'warn' : 'bad') + '">\u5FAE\u4FE1 ' +
+          (r.wechatConnected ? '\u5DF2\u8FDE\u63A5' : r.wechatReconnecting ? '\u91CD\u8FDE\u4E2D' : '\u65AD\u5F00') +
+          '</span>',
+    );
+  }
   if (c.sleeping) status.push('<span class="pill bad">\u6655\u53A5\u4E2D</span>');
   if (r.restLeftMin !== null) status.push('<span class="pill warn">\u5C0F\u61A9\u4E2D \xB7 \u5269 ' + r.restLeftMin + ' \u5206</span>');
   if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">\u7CAE\u4ED3\u7A7A\u4E86 \xB7 \u5047\u6B7B</span>');
   if (r.pendingFeel) status.push('<span class="pill warn">\u5F85 feel</span>');
-  if (r.pendingQq > 0) status.push('<span class="pill warn">\u6392\u961F ' + r.pendingQq + '</span>');
+  if (r.pendingQq > 0) status.push('<span class="pill warn">QQ \u5F85\u53D1 ' + r.pendingQq + '</span>');
+  if ((r.pendingWechat ?? 0) > 0) {
+    status.push('<span class="pill warn">\u5FAE\u4FE1\u5F85\u53D1 ' + r.pendingWechat + '</span>');
+  }
 
   $('root').innerHTML = [
     '<div class="card"><h2>\u60C5\u7EEA\u516D\u7EF4</h2>' +
@@ -19873,6 +22101,8 @@ function render(s) {
       row('\u4E0A\u6B21\u8BC4\u4F30', r.lastFeelMin === null ? '\u2014' : r.lastFeelMin + ' \u5206\u949F') +
       row('\u7FA4\u7F13\u51B2', (r.groups || []).length === 0 ? '\u7A7A' : r.groups.map(g => g.id + '\uFF1A' + g.lines + ' \u884C / ' + g.images + ' \u56FE').join('\uFF1B')) +
       row('QQ \u767B\u5F55', r.qqLoginOk === null || r.qqLoginOk === undefined ? '\u8FD8\u6CA1\u68C0\u6D4B' : r.qqLoginOk ? '\u6709\u6548' + (r.qqLoginUserId ? ' \xB7 ' + r.qqLoginUserId : '') : '\u5931\u6548 \xB7 ' + (r.qqLoginReason || '\u672A\u77E5')) +
+      row('\u5FAE\u4FE1\u767B\u5F55', r.wechatLoginOk === null || r.wechatLoginOk === undefined ? '\u8FD8\u6CA1\u68C0\u6D4B' : r.wechatLoginOk ? '\u6709\u6548' + (r.wechatSelfId ? ' \xB7 ' + r.wechatSelfId : '') : '\u5931\u6548 \xB7 ' + (r.wechatLoginReason || '\u672A\u77E5')) +
+      row('\u5FAE\u4FE1\u5F85\u53D1\u961F\u5217', String(r.pendingWechat ?? 0)) +
       row('\u6536\u56FE', '\u7FA4\u56FE' + (r.imageGroup ? '\u5F00' : '\u5173') + ' / \u79C1\u804A\u56FE' + (r.imagePrivate ? '\u5F00' : '\u5173')) +
       row('\u4F11\u606F', r.restLeftMin === null ? '\u6CA1\u5728\u4F11\u606F' : '\u5C0F\u61A9\u4E2D \xB7 \u5269 ' + r.restLeftMin + ' \u5206\u949F') +
       '</div>',
@@ -19986,6 +22216,35 @@ async function setBaseAllowance() {
   }
 }
 baseBtn?.addEventListener('click', () => void setBaseAllowance());
+
+const wakeBtn = document.getElementById('wakeBtn');
+const wakeNote = document.getElementById('wakeNote');
+const wakeMsg = document.getElementById('wakeMsg');
+async function forceWakeHer() {
+  const note = wakeNote ? String(wakeNote.value || '').trim() : '';
+  if (wakeMsg) wakeMsg.textContent = '\u5524\u9192\u4E2D\u2026';
+  try {
+    const res = await fetch(withToken('/api/force-wake'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (wakeMsg) wakeMsg.textContent = data.error || '\u5524\u9192\u5931\u8D25\u3002';
+      return;
+    }
+    if (wakeMsg) wakeMsg.textContent = data.message || '\u5DF2\u5F3A\u884C\u5524\u9192\u3002';
+    if (wakeNote) wakeNote.value = '';
+    void tick();
+  } catch (error) {
+    if (wakeMsg) wakeMsg.textContent = '\u5524\u9192\u5931\u8D25\uFF1A' + String(error).slice(0, 80);
+  }
+}
+wakeBtn?.addEventListener('click', () => void forceWakeHer());
+wakeNote?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') void forceWakeHer();
+});
 baseInput?.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') void setBaseAllowance();
 });
@@ -20344,6 +22603,92 @@ document.getElementById('groupAdd').addEventListener('click', function () {
 });
 loadGroups();
 
+const voiceSvcBtn = document.getElementById('voiceSvcBtn');
+const voiceSvcLabel = document.getElementById('voiceSvcLabel');
+let voiceSvcRunning = false;
+let voiceSvcBusy = false;
+async function pollVoiceService() {
+  if (!voiceSvcBtn || !voiceSvcLabel) return;
+  try {
+    const r = await fetch(withToken('/api/voice/service'), { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    voiceSvcRunning = Boolean(d.running);
+    voiceSvcBusy = Boolean(d.starting);
+    if (voiceSvcRunning) {
+      voiceSvcBtn.className = 'voice-sw on';
+      voiceSvcLabel.textContent = '\u8BED\u97F3\u670D\u52A1\uFF1A\u5DF2\u542F\u7528\uFF08\u70B9\u6B64\u5173\u95ED\u91CA\u653E\u663E\u5B58\uFF09';
+      voiceSvcBtn.disabled = false;
+    } else if (voiceSvcBusy) {
+      voiceSvcBtn.className = 'voice-sw busy';
+      voiceSvcLabel.textContent = '\u8BED\u97F3\u670D\u52A1\uFF1A\u542F\u52A8\u52A0\u8F7D\u6A21\u578B\u4E2D\u2026';
+      voiceSvcBtn.disabled = true;
+    } else {
+      voiceSvcBtn.className = 'voice-sw';
+      voiceSvcLabel.textContent = '\u8BED\u97F3\u670D\u52A1\uFF1A\u5DF2\u5173\u95ED \xB7 0 \u663E\u5B58\uFF08\u70B9\u6B64\u542F\u7528\uFF09';
+      voiceSvcBtn.disabled = false;
+    }
+  } catch {}
+}
+if (voiceSvcBtn) {
+  voiceSvcBtn.addEventListener('click', async () => {
+    voiceSvcBtn.disabled = true;
+    const action = voiceSvcRunning ? 'stop' : 'start';
+    voiceSvcBtn.className = 'voice-sw busy';
+    voiceSvcLabel.textContent = action === 'stop' ? '\u8BED\u97F3\u670D\u52A1\uFF1A\u6B63\u5728\u5173\u95ED\u91CA\u653E\u663E\u5B58\u2026' : '\u8BED\u97F3\u670D\u52A1\uFF1A\u6B63\u5728\u542F\u52A8\u6A21\u578B\u2026';
+    try {
+      await fetch(withToken('/api/voice/service'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+    } catch {}
+    setTimeout(pollVoiceService, 800);
+  });
+  pollVoiceService();
+  setInterval(pollVoiceService, 3000);
+}
+
+const seeNowBtn = document.getElementById('seeNowBtn');
+const seeNowLabel = document.getElementById('seeNowLabel');
+let seeNowEnabled = false;
+async function pollSeeNow() {
+  if (!seeNowBtn || !seeNowLabel) return;
+  try {
+    const r = await fetch(withToken('/api/see-now/toggle'), { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    seeNowEnabled = Boolean(d.enabled);
+    const loaded = d.loaded !== false;
+    if (seeNowEnabled) {
+      seeNowBtn.className = 'voice-sw on';
+      seeNowLabel.textContent = '\u5B9E\u65F6\u89C6\u89C9\uFF1A\u5141\u8BB8\u6309\u9700\u5F00\u542F\uFF08\u70B9\u6B64\u7981\u7528\uFF09';
+    } else {
+      seeNowBtn.className = 'voice-sw';
+      seeNowLabel.textContent = '\u5B9E\u65F6\u89C6\u89C9\uFF1A\u5DF2\u7981\u7528\uFF08\u70B9\u6B64\u5141\u8BB8\uFF09';
+    }
+    seeNowBtn.disabled = false;
+  } catch {}
+}
+if (seeNowBtn) {
+  seeNowBtn.addEventListener('click', async () => {
+    seeNowBtn.disabled = true;
+    const action = seeNowEnabled ? 'off' : 'on';
+    seeNowBtn.className = 'voice-sw busy';
+    seeNowLabel.textContent = action === 'off' ? '\u5B9E\u65F6\u89C6\u89C9\uFF1A\u6B63\u5728\u5173\u95ED\u2026' : '\u5B9E\u65F6\u89C6\u89C9\uFF1A\u6B63\u5728\u5F00\u542F\u2026';
+    try {
+      await fetch(withToken('/api/see-now/toggle'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+    } catch {}
+    setTimeout(pollSeeNow, 400);
+  });
+  pollSeeNow();
+  setInterval(pollSeeNow, 3000);
+}
+
 tick();
 setInterval(tick, 2000);tick();
 setInterval(tick, 2000);
@@ -20360,9 +22705,10 @@ var TOOLS_PAGE = `<!DOCTYPE html>
   body { margin:0; background:radial-gradient(circle at 30% 0%, #1b2a45, #0b101a 60%); color:var(--text); font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.5px; }
   .sub { color:var(--dim); font-size:12px; margin-bottom:14px; }
-  .tabs { display:flex; gap:6px; margin-bottom:16px; }
-  .tabs a { color:var(--dim); text-decoration:none; border:1px solid var(--line); border-radius:8px; padding:4px 14px; font-size:13px; }
-  .tabs a.active { color:var(--text); border-color:var(--blue); background:#5b9dff22; }
+  .tabs { display:inline-flex; gap:4px; padding:4px; margin:4px 0 16px; background:#0b111d; border:1px solid var(--line); border-radius:12px; box-shadow:inset 0 1px 0 #ffffff0a; }
+  .tabs a { display:inline-flex; align-items:center; gap:6px; color:var(--dim); text-decoration:none; border:1px solid transparent; border-radius:8px; padding:6px 16px; font-size:13px; font-weight:500; transition:all .15s ease; }
+  .tabs a:hover { color:var(--text); background:#ffffff0c; }
+  .tabs a.active { color:#fff; background:linear-gradient(180deg, #5b9dff38, #5b9dff1f); border-color:#5b9dff66; box-shadow:0 2px 10px #5b9dff22; }
   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
   .card .k { color:var(--dim); font-size:12px; }
@@ -20387,7 +22733,7 @@ var TOOLS_PAGE = `<!DOCTYPE html>
 <body>
 <h1>\u7D22\u62C9\u91CC\u65AF \xB7 \u5DE5\u5177</h1>
 <div class="sub" id="gen">\u63D2\u4EF6\u5DE5\u5177\u8C03\u7528\u7EDF\u8BA1\uFF08\u4E0D\u542B read/write/pwsh \u7B49\u539F\u751F\u5DE5\u5177\uFF09</div>
-<div class="tabs"><a href="/">\u72B6\u6001</a><a class="active" href="/tools">\u5DE5\u5177</a></div>
+<div class="tabs"><a href="/">\u72B6\u6001</a><a class="active" href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a></div>
 <div class="cards" id="summary"></div>
 <div class="panel">
   <div class="panel-head"><h2>\u5168\u90E8\u63D2\u4EF6\u5DE5\u5177</h2><button id="unused">\u53EA\u770B\u6CA1\u7528\u8FC7</button></div>
@@ -20488,6 +22834,270 @@ function startDashboard(options) {
       res.end(TOOLS_PAGE);
       return;
     }
+    if (url.pathname === "/voice") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(VOICE_PAGE);
+      return;
+    }
+    if (url.pathname === "/api/voice/turn" && req.method === "POST") {
+      if (options.voiceTurn === void 0) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 2e4) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = JSON.parse(body);
+            const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+            const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "\u7238";
+            const mode = parsed.mode === "call" ? "call" : "message";
+            if (text === "") {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "text \u4E0D\u80FD\u4E3A\u7A7A" }));
+              return;
+            }
+            const result = await options.voiceTurn(text, speaker, mode);
+            res.writeHead(result.ok ? 200 : 503, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store"
+            });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/turn-stream" && req.method === "POST") {
+      if (options.voiceTurn === void 0) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 2e4) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          let parsed;
+          try {
+            parsed = JSON.parse(body);
+          } catch {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "invalid json" }));
+            return;
+          }
+          const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+          const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "\u7238";
+          const mode = parsed.mode === "call" ? "call" : "message";
+          if (text === "") {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "text \u4E0D\u80FD\u4E3A\u7A7A" }));
+            return;
+          }
+          res.writeHead(200, {
+            "content-type": "application/x-ndjson; charset=utf-8",
+            "cache-control": "no-store",
+            "x-accel-buffering": "no"
+          });
+          res.flushHeaders?.();
+          try {
+            const result = await options.voiceTurn(text, speaker, mode, (delta) => {
+              if (!res.writableEnded && delta !== "") {
+                res.write(JSON.stringify({ type: "delta", text: delta }) + "\n");
+              }
+            });
+            if (!res.writableEnded) {
+              res.write(JSON.stringify({ type: "done", ...result }) + "\n");
+              res.end();
+            }
+          } catch (error) {
+            if (!res.writableEnded) {
+              res.write(
+                JSON.stringify({
+                  type: "done",
+                  ok: false,
+                  error: String(error instanceof Error ? error.message : error).slice(0, 160)
+                }) + "\n"
+              );
+              res.end();
+            }
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/session" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 2e4) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : JSON.parse(body);
+            const action = parsed.action === "end" ? "end" : "start";
+            const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2e3) : "";
+            const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : void 0;
+            const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
+            const peer = typeof parsed.peer === "string" && parsed.peer.trim() !== "" ? parsed.peer.trim().slice(0, 60) : void 0;
+            const direction = parsed.direction === "outbound" ? "outbound" : "inbound";
+            const result = await options.voiceSession?.(action, summary, durationSec, endedBy, peer, direction) ?? { ok: true };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/incoming" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 8e3) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : JSON.parse(body);
+            const caller = typeof parsed.caller === "string" && parsed.caller.trim() !== "" ? parsed.caller.trim().slice(0, 60) : "\u5BF9\u65B9";
+            const win = typeof parsed.window === "string" ? parsed.window.slice(0, 80) : "";
+            const result = await options.voiceIncoming?.(caller, win) ?? { ok: true };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/voice/service" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        void (async () => {
+          try {
+            const result = await options.voiceService?.("status") ?? { ok: false, running: false };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 4e3) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : JSON.parse(body);
+            const action = parsed.action === "stop" ? "stop" : parsed.action === "start" ? "start" : "status";
+            const result = await options.voiceService?.(action) ?? { ok: false, running: false, error: "not configured" };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname === "/api/see-now/toggle" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        void (async () => {
+          try {
+            const result = await options.seeNowService?.("status") ?? { ok: false, enabled: false };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 4e3) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : JSON.parse(body);
+            const action = parsed.action === "off" ? "off" : parsed.action === "on" ? "on" : "status";
+            const result = await options.seeNowService?.(action) ?? { ok: false, enabled: false, error: "not configured" };
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
+          }
+        })();
+      });
+      return;
+    }
+    if (url.pathname.startsWith("/api/voice-sidecar/")) {
+      const subPath = url.pathname.slice("/api/voice-sidecar".length);
+      const targetPath = subPath === "/health" ? "/health" : `/api${subPath}`;
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 1e5) req.destroy();
+      });
+      req.on("end", () => {
+        const payload = body.length > 0 ? Buffer.from(body, "utf8") : void 0;
+        const proxyReq = httpRequest(
+          {
+            hostname: "127.0.0.1",
+            port: 7790,
+            path: targetPath,
+            method: req.method ?? "GET",
+            headers: payload ? { "content-type": "application/json", "content-length": payload.length } : {},
+            timeout: 15e3
+          },
+          (proxyRes) => {
+            const chunks = [];
+            proxyRes.on("data", (c) => chunks.push(c));
+            proxyRes.on("end", () => {
+              res.writeHead(proxyRes.statusCode ?? 502, {
+                "content-type": String(proxyRes.headers["content-type"] ?? "application/json; charset=utf-8"),
+                "cache-control": "no-store"
+              });
+              res.end(Buffer.concat(chunks));
+            });
+          }
+        );
+        proxyReq.on("timeout", () => proxyReq.destroy(new Error("timeout")));
+        proxyReq.on("error", () => {
+          res.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: "voice-sidecar offline" }));
+        });
+        if (payload) proxyReq.write(payload);
+        proxyReq.end();
+      });
+      return;
+    }
     if (url.pathname === "/api/tools") {
       try {
         const body = JSON.stringify(toolUsageOf(options.homeDir));
@@ -20546,6 +23156,36 @@ function startDashboard(options) {
           res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
         }
+      });
+      return;
+    }
+    if (url.pathname === "/api/force-wake" && req.method === "POST") {
+      if (options.forceWake === void 0) {
+        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5F3A\u884C\u5524\u9192" }));
+        return;
+      }
+      let body = "";
+      req.on("data", (chunk) => {
+        body += String(chunk);
+        if (body.length > 1e4) req.destroy();
+      });
+      req.on("end", () => {
+        void (async () => {
+          try {
+            const parsed = body.trim() === "" ? {} : JSON.parse(body);
+            const note = typeof parsed.note === "string" ? parsed.note.trim().slice(0, 120) : "";
+            const result = await options.forceWake(note === "" ? void 0 : note);
+            res.writeHead(result.ok ? 200 : 409, {
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store"
+            });
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        })();
       });
       return;
     }
@@ -20630,14 +23270,14 @@ function startDashboard(options) {
 }
 
 // packages/adapter/src/reflect.ts
-import { readFileSync as readFileSync5, existsSync as existsSync5 } from "node:fs";
+import { readFileSync as readFileSync6, existsSync as existsSync5 } from "node:fs";
 function moodText(mood) {
   const text = describeMood(mood.valence, mood.energy, mood.labels);
   return text === "" ? "\u8BF4\u4E0D\u4E0A\u597D\u4E5F\u8BF4\u4E0D\u4E0A\u4E0D\u597D" : text;
 }
 var FALLBACK = "## \u5979\u7684\u8FD1\u51B5\n\n\uFF08\u8BFB\u4E0D\u5230\u5979\u7684\u72B6\u6001\uFF1A\u5979\u53EF\u80FD\u6CA1\u5728\u8DD1\uFF0C\u6216\u8005\u5BB6\u76EE\u5F55\u4E0D\u53EF\u8BFB\u3002\uFF09";
 function readSnapshot(homeDir) {
-  const read = (name2) => existsSync5(`${homeDir}/${name2}`) ? readFileSync5(`${homeDir}/${name2}`, "utf8") : "";
+  const read = (name2) => existsSync5(`${homeDir}/${name2}`) ? readFileSync6(`${homeDir}/${name2}`, "utf8") : "";
   const stateText = read("state.json");
   if (stateText.trim() === "") return { text: FALLBACK, readAt: (/* @__PURE__ */ new Date()).toISOString() };
   try {
@@ -20756,7 +23396,7 @@ function apply2(ctx, config = {}) {
   if (Object.keys(config).length === 0) return {};
   const homeDir = resolveHomeDir(config);
   try {
-    const override = readFileSync6(joinPath(homeDir, "session-id"), "utf8").trim();
+    const override = readFileSync7(joinPath(homeDir, "session-id"), "utf8").trim();
     if (override !== "" && override !== config.sessionId) {
       config.sessionId = override;
     }
@@ -20792,18 +23432,198 @@ function apply2(ctx, config = {}) {
   let onAgentReady;
   const sessionTitle = config.sessionTitle;
   const shouldLog = config.log !== false;
+  let herTurnActive = false;
+  let herReplyInTurn = false;
+  let activeInboundThread = null;
+  let voiceCallActive = false;
+  let voiceServiceStartingUntil = 0;
+  let lastVoiceAutoRestoreAt = 0;
+  const voiceServiceStatePath = joinPath(homeDir, "memory", "voice-service.json");
+  const readVoiceDesired = () => {
+    try {
+      const raw2 = readFileSync7(voiceServiceStatePath, "utf8").replace(/^\uFEFF/, "");
+      const parsed = JSON.parse(raw2);
+      return parsed.enabled === true;
+    } catch {
+      return false;
+    }
+  };
+  const writeVoiceDesired = async (enabled) => {
+    try {
+      await mkdir3(joinPath(homeDir, "memory"), { recursive: true });
+      await writeFile3(
+        voiceServiceStatePath,
+        JSON.stringify({ enabled, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2) + "\n",
+        "utf8"
+      );
+    } catch {
+    }
+  };
+  const probeVoiceHealth = async () => {
+    try {
+      const resp = await new Promise((resolve, reject) => {
+        const req = httpRequest2(
+          { hostname: "127.0.0.1", port: 7790, path: "/health", method: "GET", timeout: 1500 },
+          (res) => {
+            const chunks = [];
+            res.on("data", (c) => chunks.push(c));
+            res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
+          }
+        );
+        req.on("timeout", () => req.destroy(new Error("timeout")));
+        req.on("error", reject);
+        req.end();
+      });
+      if (resp.status === 200) {
+        const parsed = JSON.parse(resp.body);
+        if (parsed.ok) return { running: true, ...parsed.engine ? { engine: parsed.engine } : {} };
+      }
+    } catch {
+    }
+    return { running: false };
+  };
+  const launchVoiceSidecar = () => {
+    voiceServiceStartingUntil = Date.now() + 45e3;
+    const vbsPath = "D:\\Daughter-Solaris\\scripts\\start-voice-sidecar.vbs";
+    const child = spawn("wscript.exe", [vbsPath], {
+      detached: true,
+      windowsHide: true,
+      stdio: "ignore"
+    });
+    child.unref();
+  };
+  const ensureVoiceService = async () => {
+    if (!readVoiceDesired()) return;
+    const nowMs = Date.now();
+    if (nowMs < voiceServiceStartingUntil) return;
+    if (nowMs - lastVoiceAutoRestoreAt < 12e4) return;
+    const st = await probeVoiceHealth();
+    if (st.running) {
+      voiceServiceStartingUntil = 0;
+      return;
+    }
+    lastVoiceAutoRestoreAt = nowMs;
+    launchVoiceSidecar();
+    appendLog(homeDir, "host.ndjson", { ts: new Date(nowMs).toISOString(), event: "voice-service-auto-restore" });
+  };
+  let hostCommands = null;
+  try {
+    const rawCtx = ctx;
+    const direct = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : void 0) ?? rawCtx.commands;
+    if (direct && typeof direct.execute === "function") {
+      hostCommands = direct;
+    } else if (typeof rawCtx.inject === "function") {
+      rawCtx.inject(["commands"], (scoped) => {
+        if (scoped?.commands && typeof scoped.commands.execute === "function") {
+          hostCommands = scoped.commands;
+        }
+      });
+    }
+  } catch {
+  }
+  const AUTO_COMPACT_TOKEN_THRESHOLD = 18e4;
+  const AUTO_COMPACT_COOLDOWN_MS = 12 * 36e5;
+  let lastAutoCompactAttemptAt = 0;
+  const maybeAutoCompact = async () => {
+    if (hostCommands === null || typeof hostCommands.execute !== "function") return;
+    const nowMs = Date.now();
+    if (nowMs - lastAutoCompactAttemptAt < AUTO_COMPACT_COOLDOWN_MS) return;
+    if (herTurnActive || voiceCallActive) return;
+    if (lastTalkAt > 0 && nowMs - lastTalkAt < 15 * 6e4) return;
+    if (await isCustomEventRunning().catch(() => false)) return;
+    const artState = readArtClassState(homeDir);
+    if (artState.active !== null) return;
+    try {
+      const compactedIso = (await readFile4(joinPath(homeDir, "memory", ".dsh-compacted-at"), "utf8")).trim();
+      const compactedMs = Date.parse(compactedIso);
+      if (Number.isFinite(compactedMs) && nowMs - compactedMs < AUTO_COMPACT_COOLDOWN_MS) return;
+    } catch {
+    }
+    let estContextTokens = 0;
+    try {
+      const raw2 = JSON.parse(await readFile4(joinPath(homeDir, "memory", "allowance-turns.json"), "utf8"));
+      const recent = (raw2.turns ?? []).slice(-5).map((t) => Number(t.tokens ?? 0)).filter((v) => Number.isFinite(v) && v > 0);
+      if (recent.length > 0) estContextTokens = Math.min(...recent);
+    } catch {
+      return;
+    }
+    if (estContextTokens < AUTO_COMPACT_TOKEN_THRESHOLD) return;
+    const owner = herAgent();
+    if (owner === void 0) return;
+    lastAutoCompactAttemptAt = nowMs;
+    await indexNow().catch(() => void 0);
+    const signal = new AbortController().signal;
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date(nowMs).toISOString(),
+      event: "auto-compact-triggered",
+      estContextTokens,
+      threshold: AUTO_COMPACT_TOKEN_THRESHOLD
+    });
+    const exec = hostCommands.execute;
+    await (exec.length === 3 ? exec(owner, "/compact", signal) : exec(owner, "/compact", [], signal)).catch((err) => {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "auto-compact-error",
+        error: String(err instanceof Error ? err.message : err).slice(0, 160)
+      });
+    });
+  };
+  let pendingVoiceTurn = null;
+  let onArtTeacherEvent;
+  let getArtTeacherSessionId;
   if (typeof ctx.on === "function") {
     const normSessionId = (value) => String(value ?? "").replace(/^session-/, "");
     ctx.on("session/event", (session, event) => {
       const record = event;
       if (record === null || record === void 0) return;
       if (!stillCurrent()) return;
-      const expected = normSessionId(config.sessionId);
       const actual = normSessionId(session?.id);
+      const teacherId = normSessionId(getArtTeacherSessionId?.());
+      if (teacherId !== "" && actual === teacherId) {
+        onArtTeacherEvent?.(record);
+        return;
+      }
+      const expected = normSessionId(config.sessionId);
       if (expected === "" || actual !== expected) return;
       const data = record.data ?? {};
+      if (record.type === "turn/start") {
+        herTurnActive = true;
+        herReplyInTurn = false;
+        return;
+      }
+      if (record.type === "user/message") {
+        if (pendingVoiceTurn !== null && !pendingVoiceTurn.armed) {
+          const msgObj = data["message"];
+          const evId = String(msgObj?.id ?? data["id"] ?? "");
+          const rawContent = msgObj?.content ?? data["content"];
+          let evText = "";
+          if (typeof rawContent === "string") {
+            evText = rawContent;
+          } else if (Array.isArray(rawContent)) {
+            evText = rawContent.map((part) => typeof part === "object" && part !== null && "text" in part ? String(part.text ?? "") : "").join("");
+          }
+          if (evId !== "" && evId === pendingVoiceTurn.promptId || pendingVoiceTurn.promptPrefix !== "" && evText.includes(pendingVoiceTurn.promptPrefix)) {
+            pendingVoiceTurn.armed = true;
+            pendingVoiceTurn.chunks = [];
+            pendingVoiceTurn.streamedText = "";
+          }
+        }
+        return;
+      }
+      if (record.type === "turn/end") {
+        herTurnActive = false;
+        herReplyInTurn = false;
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
+          const pending2 = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(pending2.timer);
+          pending2.resolve(pending2.chunks.join("\n").trim());
+        }
+        return;
+      }
       if (record.type === "tool/call") {
         const tool = String(data["name"] ?? "");
+        if (tool === "qq_reply" || tool === "wechat_reply") herReplyInTurn = true;
         if (tool === "") return;
         void applyToolBodyCost(tool).catch(() => void 0);
         const callId = String(data["callId"] ?? "");
@@ -20815,8 +23635,32 @@ function apply2(ctx, config = {}) {
         noteActivityResult(data);
         return;
       }
+      if (record.type === "assistant/chunk") {
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
+          const chunk = data["chunk"];
+          const ctype = String(chunk?.type ?? "");
+          if (ctype === "text-delta" || ctype === "text_delta" || ctype === "content-delta") {
+            const piece = String(chunk?.text ?? chunk?.delta ?? "");
+            if (piece !== "") {
+              pendingVoiceTurn.streamedText += piece;
+              pendingVoiceTurn.onDelta?.(piece);
+            }
+          }
+        }
+        return;
+      }
       if (record.type === "assistant/message") {
         noteActivityText(data);
+        if (pendingVoiceTurn !== null && pendingVoiceTurn.armed) {
+          const text = extractAssistantText(data).trim();
+          if (text !== "") {
+            pendingVoiceTurn.chunks.push(text);
+            if (pendingVoiceTurn.streamedText.trim() === "") {
+              pendingVoiceTurn.onDelta?.(text);
+            }
+            pendingVoiceTurn.streamedText = "";
+          }
+        }
       }
     });
   }
@@ -20853,11 +23697,17 @@ function apply2(ctx, config = {}) {
   let qqLoginAt = 0;
   let qqLoginUserId = "";
   let qqLoginDownSince = 0;
-  let lastQqLoginNudgeAt = 0;
   let lastQqConnectedAt = 0;
   const pendingQq = [];
   let wechatHandle = null;
+  let wechatRuntimeConfig = config.wechat;
   let lastWechatThread = null;
+  let lastInboundChannel = null;
+  let wechatConnected = false;
+  let wechatLoginOk = null;
+  let wechatLoginReason = "";
+  let wechatSelfId = "";
+  let lastWechatConnectedAt = 0;
   const pendingWechatFriendRequests = /* @__PURE__ */ new Map();
   const pendingWechat = [];
   let privateInboundSeq = 0;
@@ -20873,7 +23723,7 @@ function apply2(ctx, config = {}) {
     pendingPersistChain = pendingPersistChain.then(() => writeFile3(pendingPrivateFile, snapshot2, "utf8")).catch(() => void 0);
   };
   try {
-    const raw2 = JSON.parse(readFileSync6(pendingPrivateFile, "utf8"));
+    const raw2 = JSON.parse(readFileSync7(pendingPrivateFile, "utf8"));
     const load = (value, target) => {
       if (!Array.isArray(value)) return 0;
       let count = 0;
@@ -20899,6 +23749,8 @@ function apply2(ctx, config = {}) {
           ...typeof row.userId === "string" ? { userId: row.userId } : {},
           ...typeof row.seq === "number" ? { seq: row.seq } : {},
           ...row.sleepHeld === true ? { sleepHeld: true } : {},
+          ...typeof row.sender === "string" ? { sender: row.sender } : {},
+          ...typeof row.senderName === "string" ? { senderName: row.senderName } : {},
           ...images.length > 0 ? { images } : {}
         });
         count += 1;
@@ -20926,7 +23778,7 @@ function apply2(ctx, config = {}) {
   const imagePrefsFile = joinPath(homeDir, "memory", "image-prefs.json");
   let imagePrefs = { group: true, private: true };
   try {
-    const raw2 = JSON.parse(readFileSync6(imagePrefsFile, "utf8"));
+    const raw2 = JSON.parse(readFileSync7(imagePrefsFile, "utf8"));
     imagePrefs = {
       group: raw2.group !== false,
       private: raw2.private !== false
@@ -20962,7 +23814,7 @@ function apply2(ctx, config = {}) {
   const allowanceDepleted = async () => {
     try {
       const raw2 = JSON.parse(
-        await readFile3(joinPath(homeDir, "memory", "allowance.json"), "utf8")
+        await readFile4(joinPath(homeDir, "memory", "allowance.json"), "utf8")
       );
       const today = isoZoned(/* @__PURE__ */ new Date(), "Asia/Shanghai").slice(0, 10);
       if (String(raw2.day ?? "") !== today) return false;
@@ -20973,8 +23825,8 @@ function apply2(ctx, config = {}) {
       return false;
     }
   };
-  const resumeHer = async () => {
-    if (await allowanceDepleted()) return void 0;
+  const resumeHer = async (ignoreAllowance = false) => {
+    if (!ignoreAllowance && await allowanceDepleted()) return void 0;
     const live = herAgent();
     if (live !== void 0) return live;
     if (config.sessionId === void 0) return void 0;
@@ -21036,10 +23888,35 @@ function apply2(ctx, config = {}) {
     if (found !== void 0) onAgentReady?.(found);
     return found;
   };
+  const canSteerPrivateThread = (threadKey) => herTurnActive && !herReplyInTurn && activeInboundThread === threadKey;
+  const steerPrivateMessage = async (threadKey, text, images = []) => {
+    if (!canSteerPrivateThread(threadKey)) return false;
+    const agent = herAgent();
+    if (agent?.steer === void 0) return false;
+    try {
+      const content = images.length > 0 ? await withImages(text, images) : [{ type: "text", text }];
+      agent.steer({
+        id: "private-steer-" + Date.now().toString(36),
+        role: "user",
+        content,
+        source: { kind: "user" }
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "private-steered",
+        thread: threadKey,
+        chars: text.length,
+        images: images.length
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const restFile = joinPath(homeDir, "memory", "rest.json");
   const readRest = () => {
     try {
-      const raw2 = JSON.parse(readFileSync6(restFile, "utf8"));
+      const raw2 = JSON.parse(readFileSync7(restFile, "utf8"));
       if (typeof raw2.until !== "number" || raw2.until <= Date.now()) return null;
       return {
         until: raw2.until,
@@ -21052,7 +23929,17 @@ function apply2(ctx, config = {}) {
     }
   };
   const isResting = () => readRest() !== null;
+  const forceAwakeFile = joinPath(homeDir, "memory", "force-awake.json");
+  const isForceAwake = (now = /* @__PURE__ */ new Date()) => {
+    try {
+      const raw2 = JSON.parse(readFileSync7(forceAwakeFile, "utf8"));
+      return typeof raw2.until === "number" && raw2.until > now.getTime();
+    } catch {
+      return false;
+    }
+  };
   const isNightSleep = (now = /* @__PURE__ */ new Date()) => {
+    if (isForceAwake(now)) return false;
     if (config.life?.fixedSleep === false) return false;
     const start = config.life?.sleepStartHour ?? 1;
     const end = config.life?.sleepEndHour ?? 7;
@@ -21063,12 +23950,27 @@ function apply2(ctx, config = {}) {
   const isFixedSleep = (now = /* @__PURE__ */ new Date()) => isResting() || isNightSleep(now);
   const SLEEP_PER_TICK = {
     night: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.2 / 240 },
-      // 2026-11-21：疲劳恢复 -0.15/h -> -0.36/h；醒着已经降到 0.020/h。
-      body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 }
+      // 夜间长睡（6 小时 ≈ 360 拍）：显著缓解焦虑/烦躁、温和回升愉悦，孤独只微幅累加（约 +0.09/夜，原 +0.30/夜）。
+      emotion: {
+        valence: 0.16 / 240,
+        anxiety: -0.25 / 240,
+        irritation: -0.22 / 240,
+        energy: 0.18 / 240,
+        loneliness: 0.06 / 240
+      },
+      // 整夜按拍回；一晚 6 小时约 +0.90，避免醒来只剩半条命。
+      // （不是醒时单次结算——睡眠恢复应该连续发生。）
+      body: { stamina: 0.6 / 240, fatigue: -1.44 / 240 }
     },
     rest: {
-      emotion: { valence: 0.05 / 240, anxiety: -0.25 / 240, irritation: -0.19 / 240, energy: 0.15 / 240, loneliness: 0.05 / 240 },
+      // 白天小憩：不额外累加孤独，避免「心情差→去小憩→孤独更高→愉悦更低→再小憩」死循环。
+      emotion: {
+        valence: 0.12 / 240,
+        anxiety: -0.25 / 240,
+        irritation: -0.22 / 240,
+        energy: 0.15 / 240,
+        loneliness: 0
+      },
       body: { stamina: 0.32 / 240, fatigue: -1.44 / 240 }
     },
     faint: {
@@ -21095,7 +23997,7 @@ function apply2(ctx, config = {}) {
   const applySleepTick = async (kind, now) => {
     const profile = SLEEP_PER_TICK[kind];
     try {
-      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      const current = await readEmotionRaw(nodeFileSystem, homeDir, now);
       const next = { ...current, at: now.getTime() };
       for (const [key, delta] of Object.entries(profile.emotion)) {
         const value = Number(current[key]);
@@ -21107,13 +24009,138 @@ function apply2(ctx, config = {}) {
     } catch {
     }
   };
+  const interruptRest = async (reason) => {
+    const current = readRest();
+    if (current === null) return false;
+    await unlink2(restFile).catch(() => void 0);
+    const restedMinutes = Number(Math.max(0, (Date.now() - current.startedAt) / 6e4).toFixed(2));
+    resetBoredomIdle();
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "rest-interrupted",
+      reason,
+      plannedMinutes: current.minutes,
+      restedMinutes
+    });
+    return true;
+  };
+  const restLastEndFile = joinPath(homeDir, "memory", ".rest-last-end.json");
+  const REST_COOLDOWN_MS = 2 * 60 * 6e4;
+  const REST_OVERSLEEP_THRESHOLD_MIN = 90;
+  const shanghaiDayOf = (ms) => isoZoned(new Date(ms), "Asia/Shanghai").slice(0, 10);
+  const readRestHistory = (nowMs) => {
+    const today = shanghaiDayOf(nowMs);
+    try {
+      const raw2 = JSON.parse(readFileSync7(restLastEndFile, "utf8"));
+      const endedAt = typeof raw2.endedAt === "number" && Number.isFinite(raw2.endedAt) ? raw2.endedAt : 0;
+      const sameDay = raw2.day === today;
+      const todayMinutes = sameDay && typeof raw2.todayMinutes === "number" && Number.isFinite(raw2.todayMinutes) ? Math.max(0, raw2.todayMinutes) : 0;
+      return { endedAt, day: today, todayMinutes };
+    } catch {
+      return { endedAt: 0, day: today, todayMinutes: 0 };
+    }
+  };
+  const readLastRestEnd = () => readRestHistory(Date.now()).endedAt;
+  const recordRestEndAndCheckOversleep = async (actualMinutes, nowMs) => {
+    const prev = readRestHistory(nowMs);
+    const todayMinutes = Math.round(prev.todayMinutes + Math.max(0, actualMinutes));
+    await writeFile3(
+      restLastEndFile,
+      JSON.stringify({ endedAt: nowMs, day: prev.day, todayMinutes }),
+      "utf8"
+    ).catch(() => void 0);
+    const excessMinutes = Math.max(0, todayMinutes - REST_OVERSLEEP_THRESHOLD_MIN);
+    if (excessMinutes <= 0) {
+      return { todayMinutes, excessMinutes: 0 };
+    }
+    const factor = Math.min(1, excessMinutes / 90);
+    const dValence = -(0.08 + 0.16 * factor);
+    const dIrritation = 0.06 + 0.12 * factor;
+    const dEnergy = -(0.06 + 0.12 * factor);
+    const dFatigue = 0.08 + 0.14 * factor;
+    const dStamina = -(0.04 + 0.08 * factor);
+    try {
+      const nowDate = new Date(nowMs);
+      const current = await readEmotionRaw(nodeFileSystem, homeDir, nowDate);
+      const next = {
+        ...current,
+        at: nowMs,
+        valence: Math.max(-1, Math.min(1, Number(current.valence ?? 0) + dValence)),
+        irritation: Math.max(0, Math.min(1, Number(current.irritation ?? 0) + dIrritation)),
+        energy: Math.max(0, Math.min(1, Number(current.energy ?? 0.5) + dEnergy))
+      };
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      await adjustBody(nodeFileSystem, homeDir, { stamina: dStamina, fatigue: dFatigue }, nowDate);
+    } catch {
+    }
+    appendLog(homeDir, "host.ndjson", {
+      ts: new Date(nowMs).toISOString(),
+      event: "rest-oversleep",
+      todayMinutes,
+      excessMinutes,
+      dValence: Number(dValence.toFixed(3)),
+      dIrritation: Number(dIrritation.toFixed(3)),
+      dEnergy: Number(dEnergy.toFixed(3)),
+      dFatigue: Number(dFatigue.toFixed(3)),
+      dStamina: Number(dStamina.toFixed(3))
+    });
+    return { todayMinutes, excessMinutes };
+  };
   const startRest = async (minutes) => {
     const safe = Math.max(1, Math.min(120, Math.round(minutes)));
+    if (await isCustomEventRunning().catch(() => false)) {
+      return "\u73B0\u5728\u6709\u8FDB\u884C\u4E2D\u7684\u81EA\u5B9A\u4E49\u4E8B\u4EF6\uFF0C\u5148\u7ED3\u675F\u4E8B\u4EF6\u518D\u4F11\u606F\u3002";
+    }
     if (isResting()) {
       const current = readRest();
       return current === null ? "\u5DF2\u7ECF\u5728\u4F11\u606F\u4E86\u3002" : "\u5DF2\u7ECF\u5728\u4F11\u606F\uFF0C\u8FD8\u5269 " + Math.ceil((current.until - Date.now()) / 6e4) + " \u5206\u949F\u3002";
     }
     const now = Date.now();
+    try {
+      const emo = await readEmotion(nodeFileSystem, homeDir, new Date(now)).catch(() => null);
+      let stamina = 1;
+      let fatigue = 0;
+      try {
+        const st = JSON.parse(await readFile4(joinPath(homeDir, "state.json"), "utf8"));
+        if (typeof st.body?.stamina === "number") stamina = st.body.stamina;
+        if (typeof st.body?.fatigue === "number") fatigue = st.body.fatigue;
+      } catch {
+      }
+      const energy = typeof emo?.energy === "number" ? emo.energy : 0.8;
+      const valence = typeof emo?.valence === "number" ? emo.valence : 0;
+      const anxiety = typeof emo?.anxiety === "number" ? emo.anxiety : 0;
+      const irritation = typeof emo?.irritation === "number" ? emo.irritation : 0;
+      const lastEnd = readLastRestEnd();
+      const sinceLastEnd = lastEnd > 0 ? now - lastEnd : Infinity;
+      const severelyTired = stamina <= 0.4 || fatigue >= 0.65 || energy <= 0.4;
+      if (sinceLastEnd < REST_COOLDOWN_MS && !severelyTired) {
+        const waitMin = Math.max(1, Math.ceil((REST_COOLDOWN_MS - sinceLastEnd) / 6e4));
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(now).toISOString(),
+          event: "rest-rejected",
+          reason: "cooldown",
+          waitMin,
+          energy: Number(energy.toFixed(3)),
+          stamina: Number(stamina.toFixed(3)),
+          fatigue: Number(fatigue.toFixed(3))
+        });
+        return `\u521A\u7761\u9192\u6CA1\u591A\u4E45\uFF08\u8DDD\u4E0A\u6B21\u5C0F\u61A9\u7ED3\u675F\u8FD8\u4E0D\u5230 2 \u5C0F\u65F6\uFF0C\u518D\u8FC7\u7EA6 ${waitMin} \u5206\u949F\u624D\u80FD\u518D\u772F\uFF09\uFF0C\u73B0\u5728\u7761\u4E0D\u7740\u3002\u6CA1\u4E8B\u505A\u7684\u65F6\u5019\u53EF\u4EE5\u81EA\u5DF1\u627E\u70B9\u4E8B\u505A\u3002`;
+      }
+      const wideAwake = energy > 0.7 && stamina > 0.7 && fatigue < 0.3 && valence > -0.25 && anxiety < 0.5 && irritation < 0.5;
+      if (wideAwake) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(now).toISOString(),
+          event: "rest-rejected",
+          reason: "not-tired",
+          energy: Number(energy.toFixed(3)),
+          stamina: Number(stamina.toFixed(3)),
+          fatigue: Number(fatigue.toFixed(3)),
+          valence: Number(valence.toFixed(3))
+        });
+        return "\u73B0\u5728\u7CBE\u529B\u8FD8\u8DB3\u3001\u4E5F\u4E0D\u56F0\uFF0C\u8EBA\u4E0B\u7761\u4E0D\u7740\u3002\u6CA1\u4E8B\u505A\u7684\u65F6\u5019\u53EF\u4EE5\u81EA\u5DF1\u627E\u70B9\u4E8B\u505A\u3002";
+      }
+    } catch {
+    }
     await writeFile3(
       restFile,
       JSON.stringify({ until: now + safe * 6e4, startedAt: now, minutes: safe, appliedAt: now }, null, 2),
@@ -21129,7 +24156,7 @@ function apply2(ctx, config = {}) {
   const restTick = async () => {
     let raw2 = null;
     try {
-      raw2 = JSON.parse(await readFile3(restFile, "utf8"));
+      raw2 = JSON.parse(await readFile4(restFile, "utf8"));
     } catch {
       return;
     }
@@ -21139,91 +24166,20 @@ function apply2(ctx, config = {}) {
     const until = raw2.until;
     if (now >= until) {
       const totalMinutes = Math.max(1, Math.min(120, Number(raw2.minutes ?? 1)));
-      await unlink(restFile).catch(() => void 0);
+      await unlink2(restFile).catch(() => void 0);
+      const appliedMin = Number(((until - startedAt) / 6e4).toFixed(2));
+      const { todayMinutes, excessMinutes } = await recordRestEndAndCheckOversleep(appliedMin, now);
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "rest-end",
         minutes: totalMinutes,
-        appliedMinutes: Number(((until - startedAt) / 6e4).toFixed(2))
+        appliedMinutes: appliedMin,
+        todayMinutes
       });
       resetBoredomIdle();
-      await notifyWake("rest", "\uFF08\u5C0F\u61A9\u9192\u4E86\u3002\u4F11\u606F\u4E86 " + totalMinutes + " \u5206\u949F\u3002\uFF09").catch(() => void 0);
+      const wakeMsg = excessMinutes > 45 ? `\uFF08\u5C0F\u61A9\u9192\u4E86\u3002\u8FD9\u6B21\u4F11\u606F\u4E86 ${totalMinutes} \u5206\u949F\uFF0C\u4ECA\u5929\u767D\u5929\u7D2F\u8BA1\u5DF2\u7ECF\u7761\u4E86 ${todayMinutes} \u5206\u949F\u2014\u2014\u4ECA\u5929\u7761\u592A\u4E45\u4E86\uFF0C\u9192\u6765\u592A\u9633\u7A74\u53D1\u80C0\u5934\u75BC\u3001\u4EBA\u53D1\u660F\uFF0C\u5FC3\u60C5\u53CD\u800C\u66F4\u5DEE\u4E86\u3002\uFF09` : excessMinutes > 0 ? `\uFF08\u5C0F\u61A9\u9192\u4E86\u3002\u8FD9\u6B21\u4F11\u606F\u4E86 ${totalMinutes} \u5206\u949F\uFF0C\u4ECA\u5929\u767D\u5929\u7D2F\u8BA1\u5DF2\u7ECF\u7761\u4E86 ${todayMinutes} \u5206\u949F\u2014\u2014\u4ECA\u5929\u7761\u5F97\u6709\u70B9\u591A\uFF0C\u9192\u6765\u8111\u5B50\u53D1\u6C89\u3001\u6709\u70B9\u5934\u75BC\u3002\uFF09` : `\uFF08\u5C0F\u61A9\u9192\u4E86\u3002\u4F11\u606F\u4E86 ${totalMinutes} \u5206\u949F\u3002\uFF09`;
+      await notifyWake("rest", wakeMsg).catch(() => void 0);
       return;
-    }
-  };
-  let recallCache = { at: 0, candidates: [], embedding: void 0 };
-  const buildRecallCandidates = async () => {
-    const now = Date.now();
-    if (now - recallCache.at < 6e4 && recallCache.candidates.length > 0) return;
-    try {
-      const raw2 = await readFile3(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
-      const candidates = [];
-      for (const line of raw2.split("\n").slice(-2e3)) {
-        if (line.trim() === "") continue;
-        try {
-          const event = JSON.parse(line);
-          const body = String(event.data?.text ?? "").trim();
-          if (body === "" || body.length > 160) continue;
-          if (event.type === "turn" && event.data?.role !== "assistant") continue;
-          const when = String(event.ts ?? "");
-          candidates.push({
-            id: when + "-" + candidates.length,
-            when,
-            text: body.slice(0, 160),
-            ...event.data?.mood === void 0 ? {} : { mood: event.data.mood },
-            ...event.data?.thread === void 0 || event.data.thread === null ? {} : { person: event.data.thread }
-          });
-        } catch {
-        }
-      }
-      try {
-        for (const doc of await listMemoryDocuments(nodeFileSystem, homeDir)) {
-          candidates.push({
-            id: doc.id,
-            when: "",
-            text: doc.text.slice(0, 300)
-          });
-        }
-      } catch {
-      }
-      let embedding;
-      try {
-        const cfg = JSON.parse(await readFile3(joinPath(homeDir, "standalone.json"), "utf8").then((t) => t.replace(/^\uFEFF/, "")));
-        embedding = cfg.embedding;
-      } catch {
-        embedding = void 0;
-      }
-      recallCache = { at: now, candidates, embedding };
-    } catch {
-      recallCache = { at: now, candidates: [], embedding: void 0 };
-    }
-  };
-  const autoRecallNote = async (query, person) => {
-    const clean = query.trim();
-    if (clean === "") return "";
-    await buildRecallCandidates();
-    if (recallCache.candidates.length === 0) return "";
-    try {
-      const emotion = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
-      const results = await hybridRecall(clean, recallCache.candidates, 3, {
-        now: /* @__PURE__ */ new Date(),
-        ...emotion === null ? {} : { currentValence: emotion.valence },
-        ...person === void 0 ? {} : { person },
-        ...recallCache.embedding === void 0 ? {} : { embedding: recallCache.embedding },
-        cachePath: joinPath(homeDir, "memory", "embedding-cache.json")
-      });
-      if (results.length === 0) return "";
-      const note = "\n\uFF08\u6211\u60F3\u8D77\uFF1A" + results.map((item) => item.text.slice(0, 120)).join("\uFF1B") + "\uFF09";
-      appendLog(homeDir, "host.ndjson", {
-        ts: (/* @__PURE__ */ new Date()).toISOString(),
-        event: "recall-note",
-        query: clean.slice(0, 60),
-        count: results.length,
-        chars: note.length
-      });
-      return note;
-    } catch {
-      return "";
     }
   };
   const sentAtLabel = (ms) => {
@@ -21233,6 +24189,14 @@ function apply2(ctx, config = {}) {
   };
   const flushQqNow = async () => {
     if (bridge === null || pendingQq.length === 0) return;
+    if (voiceCallActive) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "qq-voice-call-hold",
+        queued: pendingQq.length
+      });
+      return;
+    }
     if (await isCustomEventRunning()) {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -21328,6 +24292,14 @@ function apply2(ctx, config = {}) {
   };
   const flushWechatNow = async () => {
     if (pendingWechat.length === 0) return;
+    if (voiceCallActive) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "wechat-voice-call-hold",
+        queued: pendingWechat.length
+      });
+      return;
+    }
     if (await isCustomEventRunning()) return;
     const sleeping = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
     if (sleeping !== null && sleeping.sleepUntil > Date.now() || isFixedSleep()) {
@@ -21353,19 +24325,39 @@ function apply2(ctx, config = {}) {
       });
       return;
     }
+    const grouped = /* @__PURE__ */ new Map();
     for (const item of items) {
-      const heldMinutes = Math.round((Date.now() - item.at) / 6e4);
-      const text = heldMinutes >= 2 ? item.text + "\n\uFF08\u53D1\u9001\u65F6\u95F4\uFF1A" + sentAtLabel(item.at) + "\uFF09" : item.text;
+      const key = item.sender ?? "";
+      const bucket = grouped.get(key);
+      if (bucket === void 0) grouped.set(key, [item]);
+      else bucket.push(item);
+    }
+    for (const group of grouped.values()) {
+      const first = group[0];
+      if (first === void 0) continue;
+      const heldMinutes = Math.round((Date.now() - first.at) / 6e4);
+      const mergedText = group.map((item) => item.text).join("\n\n");
+      const text = heldMinutes >= 2 ? mergedText + "\n\uFF08\u53D1\u9001\u65F6\u95F4\uFF1A" + sentAtLabel(first.at) + "\uFF09" : mergedText;
+      const groupImages = group.flatMap((item) => item.images ?? []).slice(0, MAX_MESSAGE_IMAGES);
+      const content = await withImages(text, groupImages);
       target.followup({
         id: `wx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
-        content: [{ type: "text", text }],
+        content,
         source: { kind: "user" }
       });
+      if (first.sender !== void 0 && first.sender !== "") {
+        lastWechatThread = {
+          sender: first.sender,
+          senderName: first.senderName ?? first.sender
+        };
+      }
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "wechat-delivered",
+        sender: first.sender ?? "",
         chars: text.length,
+        mergedCount: group.length,
         heldMinutes
       });
     }
@@ -21381,7 +24373,6 @@ function apply2(ctx, config = {}) {
     wechatFlushChain = wechatFlushChain.then(() => flushWechatNow()).catch(() => void 0);
     return wechatFlushChain;
   };
-  const PRIVATE_BUFFER_MS = 6e3;
   const qqPrivateBuffers = /* @__PURE__ */ new Map();
   const wechatPrivateBuffers = /* @__PURE__ */ new Map();
   const flushQqPrivate = async (userId) => {
@@ -21403,8 +24394,14 @@ function apply2(ctx, config = {}) {
         images: buf.contexts.flatMap((context) => context.images ?? []),
         imageFiles: buf.contexts.flatMap((context) => context.imageFiles ?? [])
       };
-      await appraiseContext(merged).catch(() => null);
+      void appraiseContext(merged).catch(() => null);
     }
+    const threadKey = "qq:" + buf.userId;
+    if (await steerPrivateMessage(threadKey, quoted, buf.images)) {
+      activeInboundThread = threadKey;
+      return true;
+    }
+    activeInboundThread = threadKey;
     const heldForSleep = await sleepKindNow(/* @__PURE__ */ new Date()).catch(() => null) !== null;
     const heldForEvent = await isCustomEventRunning().catch(() => false);
     pendingQq.push({
@@ -21412,6 +24409,7 @@ function apply2(ctx, config = {}) {
       at: buf.firstAt,
       userId: buf.userId,
       seq: buf.firstSeq,
+      ...buf.images.length === 0 ? {} : { images: buf.images },
       ...heldForSleep || heldForEvent ? { sleepHeld: true } : {}
     });
     persistPendingQueues();
@@ -21419,12 +24417,66 @@ function apply2(ctx, config = {}) {
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       event: "qq-inbound-batched",
       from: buf.sender,
-      count: buf.texts.length
+      count: buf.texts.length,
+      ...buf.images.length === 0 ? {} : { images: buf.images.length }
     });
     await flushQq();
     return true;
   };
-  const bufferQqPrivate = (userId, sender, text, note, url, seq, context) => {
+  const consumeQqPrivateForPreSend = async (userId) => {
+    const buf = qqPrivateBuffers.get(userId);
+    if (buf === void 0) return null;
+    qqPrivateBuffers.delete(userId);
+    clearTimeout(buf.timer);
+    buf.texts.sort((a, b) => a.seq - b.seq);
+    const incoming = buf.texts.map((item) => `\uFF08QQ \u4E0A${buf.sender}\u8BF4\uFF1A${item.text}\uFF09`).join("\n");
+    const notes = [...new Set(buf.notes.filter((note) => note !== ""))];
+    const urls = [...new Set(buf.urls.filter((url) => url !== ""))];
+    const firstContext = buf.contexts[0];
+    if (firstContext !== void 0) {
+      const merged = {
+        ...firstContext,
+        text: buf.contexts.map((context) => context.text).join("\n"),
+        addressed: buf.contexts.some((context) => context.addressed),
+        addressedLines: buf.contexts.flatMap((context) => context.addressedLines ?? []),
+        images: buf.contexts.flatMap((context) => context.images ?? []),
+        imageFiles: buf.contexts.flatMap((context) => context.imageFiles ?? [])
+      };
+      void appraiseContext(merged).catch(() => null);
+    }
+    const threadKey = "qq:" + buf.userId;
+    herReplyInTurn = false;
+    activeInboundThread = threadKey;
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "private-send-intercepted",
+      channel: "qq",
+      target: buf.userId,
+      count: buf.texts.length,
+      images: buf.images.length
+    });
+    if (buf.images.length > 0) {
+      const steered = await steerPrivateMessage(
+        threadKey,
+        [incoming, ...notes, ...urls].filter((part) => part !== "").join("\n"),
+        buf.images
+      );
+      if (steered) {
+        return "\u53D1\u51FA\u524D\u5BF9\u65B9\u521A\u53C8\u53D1\u6765\u65B0\u6D88\u606F\uFF08\u542B\u56FE\u7247\uFF0C\u5DF2\u9644\u5728\u4E0B\u4E00\u6B65\uFF09\uFF0C\u521A\u624D\u90A3\u6761\u8FD8\u6CA1\u53D1\u51FA\u53BB\u3002";
+      }
+      pendingQq.push({
+        text: incoming + (notes.length === 0 ? "" : "\n" + notes.join("\n")) + (urls.length === 0 ? "" : "\n" + urls.join("\n")) + "\n\uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09",
+        at: buf.firstAt,
+        userId: buf.userId,
+        seq: buf.firstSeq,
+        images: buf.images
+      });
+      persistPendingQueues();
+      void flushQq();
+    }
+    return formatInterceptedPrivateNotice(incoming, [...notes, ...urls]);
+  };
+  const bufferQqPrivate = (userId, sender, text, note, url, seq, context, images = []) => {
     let buf = qqPrivateBuffers.get(userId);
     if (buf === void 0) {
       buf = {
@@ -21433,6 +24485,7 @@ function apply2(ctx, config = {}) {
         notes: [],
         urls: [],
         contexts: [],
+        images: [],
         sender,
         userId,
         firstAt: Date.now(),
@@ -21445,11 +24498,66 @@ function apply2(ctx, config = {}) {
     buf.contexts.push(context);
     if (note !== "") buf.notes.push(note);
     if (url !== "") buf.urls.push(url);
+    for (const image of images) {
+      if (buf.images.length < MAX_MESSAGE_IMAGES) {
+        buf.images.push(image);
+      } else {
+        buf.urls.push("\uFF08\u53E6\u6709\u56FE\u7247\u5730\u5740\uFF1A" + image.url + "\uFF09");
+      }
+    }
     clearTimeout(buf.timer);
+    const hasAttachment = buf.images.length > 0 || buf.urls.length > 0 || buf.contexts.some((item) => (item.images?.length ?? 0) > 0 || (item.imageFiles?.length ?? 0) > 0);
+    const delayMs = computePrivateBufferDelayMs({
+      texts: buf.texts,
+      hasAttachment,
+      canSteerNow: canSteerPrivateThread("qq:" + userId)
+    });
     buf.timer = setTimeout(() => {
       void flushQqPrivate(userId);
-    }, PRIVATE_BUFFER_MS);
+    }, delayMs);
     buf.timer.unref?.();
+  };
+  const consumeWechatPrivateForPreSend = async (sender) => {
+    const buf = wechatPrivateBuffers.get(sender);
+    if (buf === void 0) return null;
+    wechatPrivateBuffers.delete(sender);
+    clearTimeout(buf.timer);
+    buf.texts.sort((a, b) => a.seq - b.seq);
+    const incoming = buf.texts.map((item) => `\uFF08\u5FAE\u4FE1\u4E0A${buf.senderName}\uFF08${buf.sender}\uFF09\u8BF4\uFF1A${item.text}\uFF09`).join("\n");
+    if (buf.context !== void 0) {
+      void appraiseContext({
+        ...buf.context,
+        text: buf.texts.map((item) => item.text).join("\n")
+      }).catch(() => null);
+    }
+    const threadKey = "wechat:" + buf.sender;
+    herReplyInTurn = false;
+    activeInboundThread = threadKey;
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "private-send-intercepted",
+      channel: "wechat",
+      target: buf.sender,
+      count: buf.texts.length,
+      images: buf.images.length
+    });
+    if (buf.images.length > 0) {
+      const steered = await steerPrivateMessage(threadKey, incoming + buf.unboundNote, buf.images);
+      if (steered) {
+        return "\u53D1\u51FA\u524D\u5BF9\u65B9\u521A\u53C8\u53D1\u6765\u65B0\u6D88\u606F\uFF08\u542B\u56FE\u7247\uFF0C\u5DF2\u9644\u5728\u4E0B\u4E00\u6B65\uFF09\uFF0C\u521A\u624D\u90A3\u6761\u8FD8\u6CA1\u53D1\u51FA\u53BB\u3002";
+      }
+      pendingWechat.push({
+        text: incoming + buf.unboundNote + "\n\uFF08\u8981\u56DE\uFF0C\u5C31\u7528 wechat_reply \u628A\u8BDD\u53D1\u5230\u5FAE\u4FE1\u3002\uFF09",
+        at: buf.firstAt,
+        seq: buf.firstSeq,
+        sender: buf.sender,
+        senderName: buf.senderName,
+        images: buf.images
+      });
+      persistPendingQueues();
+      void flushWechat();
+    }
+    return formatInterceptedPrivateNotice(incoming, buf.unboundNote === "" ? [] : [buf.unboundNote]);
   };
   const flushWechatPrivate = async (sender) => {
     const buf = wechatPrivateBuffers.get(sender);
@@ -21457,11 +24565,26 @@ function apply2(ctx, config = {}) {
     wechatPrivateBuffers.delete(sender);
     clearTimeout(buf.timer);
     buf.texts.sort((a, b) => a.seq - b.seq);
-    const quoted = buf.texts.map((item) => `\uFF08\u5FAE\u4FE1\u4E0A${buf.senderName}\u8BF4\uFF1A${item.text}\uFF09`).join("\n");
+    const quoted = buf.texts.map((item) => `\uFF08\u5FAE\u4FE1\u4E0A${buf.senderName}\uFF08${buf.sender}\uFF09\u8BF4\uFF1A${item.text}\uFF09`).join("\n");
+    if (buf.context !== void 0) {
+      void appraiseContext({
+        ...buf.context,
+        text: buf.texts.map((item) => item.text).join("\n")
+      }).catch(() => null);
+    }
+    const threadKey = "wechat:" + buf.sender;
+    if (await steerPrivateMessage(threadKey, quoted + buf.unboundNote, buf.images)) {
+      activeInboundThread = threadKey;
+      return true;
+    }
+    activeInboundThread = threadKey;
     pendingWechat.push({
       text: quoted + buf.unboundNote + "\n\uFF08\u8981\u56DE\uFF0C\u5C31\u7528 wechat_reply \u628A\u8BDD\u53D1\u5230\u5FAE\u4FE1\u3002\uFF09",
       at: buf.firstAt,
-      seq: buf.firstSeq
+      seq: buf.firstSeq,
+      sender: buf.sender,
+      senderName: buf.senderName,
+      ...buf.images.length === 0 ? {} : { images: buf.images }
     });
     persistPendingQueues();
     appendLog(homeDir, "host.ndjson", {
@@ -21473,7 +24596,7 @@ function apply2(ctx, config = {}) {
     await flushWechat();
     return true;
   };
-  const bufferWechatPrivate = (sender, senderName, text, unboundNote, seq) => {
+  const bufferWechatPrivate = (sender, senderName, text, unboundNote, seq, context, images = []) => {
     let buf = wechatPrivateBuffers.get(sender);
     if (buf === void 0) {
       buf = {
@@ -21483,24 +24606,228 @@ function apply2(ctx, config = {}) {
         senderName,
         unboundNote,
         firstAt: Date.now(),
-        firstSeq: seq
+        firstSeq: seq,
+        context,
+        images: []
       };
       wechatPrivateBuffers.set(sender, buf);
     }
     buf.senderName = senderName;
     buf.texts.push({ seq, text });
     if (unboundNote !== "") buf.unboundNote = unboundNote;
+    buf.context = context;
+    for (const image of images) {
+      if (buf.images.length < MAX_MESSAGE_IMAGES) buf.images.push(image);
+    }
     clearTimeout(buf.timer);
+    const delayMs = computePrivateBufferDelayMs({
+      texts: buf.texts,
+      hasAttachment: buf.images.length > 0,
+      canSteerNow: canSteerPrivateThread("wechat:" + sender)
+    });
     buf.timer = setTimeout(() => {
       void flushWechatPrivate(sender);
-    }, PRIVATE_BUFFER_MS);
+    }, delayMs);
     buf.timer.unref?.();
+  };
+  const WECHAT_GROUP_FLUSH_COUNT = 10;
+  const WECHAT_GROUP_FLUSH_MS = 18e4;
+  const WECHAT_PREMIUM_FLUSH_COUNT = 5;
+  const WECHAT_PREMIUM_FLUSH_MS = 15e3;
+  const wechatPremiumGroups = () => wechatRuntimeConfig?.premiumGroups ?? [];
+  const isWechatPremiumGroup = (groupId, groupName) => {
+    const groups = wechatPremiumGroups();
+    return groups.includes(groupId) || groups.includes(groupName);
+  };
+  const wechatGroupBuffers = /* @__PURE__ */ new Map();
+  const wechatGroupLastDelivered = /* @__PURE__ */ new Map();
+  const wechatGroupNewEntities = /* @__PURE__ */ new Map();
+  const wechatGroupReplyBackoff = /* @__PURE__ */ new Map();
+  const noteWechatGroupReply = (groupId) => {
+    const now = Date.now();
+    const prev = wechatGroupReplyBackoff.get(groupId);
+    const recent = prev !== void 0 && now - prev.lastReplyAt <= 30 * 6e4 ? prev.extraMs : 0;
+    wechatGroupReplyBackoff.set(groupId, {
+      extraMs: Math.min(10 * 6e4, recent + 6e4),
+      lastReplyAt: now
+    });
+  };
+  const wechatGroupBackoff = (groupId, now) => {
+    const state = wechatGroupReplyBackoff.get(groupId);
+    if (state === void 0) return 0;
+    if (now - state.lastReplyAt > 30 * 6e4) {
+      wechatGroupReplyBackoff.delete(groupId);
+      return 0;
+    }
+    return state.extraMs;
+  };
+  const flushWechatGroup = async (groupId, force = false) => {
+    const buf = wechatGroupBuffers.get(groupId);
+    if (buf === void 0 || buf.lines.length === 0) return false;
+    const now = Date.now();
+    if (!force) {
+      const enough = buf.lines.length >= (buf.premium ? WECHAT_PREMIUM_FLUSH_COUNT : WECHAT_GROUP_FLUSH_COUNT);
+      const aged = now - buf.firstAt >= (buf.premium ? WECHAT_PREMIUM_FLUSH_MS : WECHAT_GROUP_FLUSH_MS);
+      if (!enough && !aged) return false;
+      if (!buf.premium) {
+        const last = wechatGroupLastDelivered.get(groupId) ?? 0;
+        if (last > 0 && now - last < WECHAT_GROUP_FLUSH_MS + wechatGroupBackoff(groupId, now)) {
+          return false;
+        }
+      }
+    }
+    if (buf.timer !== void 0) clearTimeout(buf.timer);
+    wechatGroupBuffers.delete(groupId);
+    const newEntities = wechatGroupNewEntities.get(groupId) ?? [];
+    wechatGroupNewEntities.delete(groupId);
+    const extraNotes = buf.extra.map((item) => item.token + "\uFF1A\u5730\u5740\uFF1A" + item.url);
+    const text = "\uFF08\u5FAE\u4FE1\u7FA4\u91CC\u300C" + buf.groupName + "\u300D\uFF08" + buf.groupId + "\uFF09\u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A\n" + buf.lines.map((line, index) => `${index + 1}. ${line}`).join("\n") + "\n\uFF09" + (newEntities.length === 0 ? "" : "\n\uFF08\u5FAE\u4FE1\u91CC\u51FA\u73B0\u4E86\u51E0\u4E2A\u65B0\u6863\u6848\uFF1A" + newEntities.join("\uFF1B") + "\u3002\u5408\u5E76\u7528 edit_profile(action=merge, ...)\uFF0C\u67E5\u8D44\u6599\u7528 lookup_person\u3002\uFF09") + (buf.imagesOff ? "\n\uFF08\u6536\u56FE\u5173\u4E86\uFF0C\u7FA4\u91CC\u7684\u56FE\u7247\u6CA1\u6709\u7ED9\u6211\u3002\uFF09" : "") + (extraNotes.length === 0 ? "" : "\n" + extraNotes.join("\n")) + "\n\uFF08\u8981\u56DE\uFF0C\u5C31\u7528 wechat_reply \u628A\u8BDD\u53D1\u5230\u8FD9\u4E2A\u7FA4\u3002\uFF09";
+    pendingWechat.push({
+      text,
+      at: buf.firstAt,
+      seq: buf.firstSeq,
+      sender: buf.groupId,
+      senderName: buf.groupName,
+      ...buf.images.length === 0 ? {} : { images: buf.images.slice(0, MAX_MESSAGE_IMAGES) }
+    });
+    lastWechatThread = { sender: buf.groupId, senderName: buf.groupName };
+    wechatGroupLastDelivered.set(buf.groupId, now);
+    persistPendingQueues();
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "wechat-group-delivered",
+      groupId: buf.groupId,
+      groupName: buf.groupName,
+      lines: buf.lines.length,
+      forced: force
+    });
+    await flushWechat();
+    return true;
+  };
+  const flushWechatGroups = async () => {
+    for (const groupId of [...wechatGroupBuffers.keys()]) {
+      await flushWechatGroup(groupId).catch(() => false);
+    }
+  };
+  const scheduleWechatGroupFlush = (groupId, buf) => {
+    if (!buf.premium) return;
+    if (buf.timer !== void 0) clearTimeout(buf.timer);
+    if (buf.lines.length >= WECHAT_PREMIUM_FLUSH_COUNT) {
+      void flushWechatGroup(groupId).catch(() => false);
+      return;
+    }
+    buf.timer = setTimeout(() => {
+      void flushWechatGroup(groupId).catch(() => false);
+    }, WECHAT_PREMIUM_FLUSH_MS);
+    buf.timer.unref?.();
+  };
+  const handleWechatGroup = async (message, seq) => {
+    const groupId = message.roomId ?? "";
+    if (groupId === "") return false;
+    const groupName = (message.roomName ?? "").trim() || groupId;
+    const groups = wechatRuntimeConfig?.groups ?? [];
+    const allowAll = wechatRuntimeConfig?.allowAllGroups === true;
+    const allowed = allowAll || groups.includes(groupId) || groups.includes(groupName);
+    if (!allowed) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "wechat-group-ignored",
+        groupId,
+        groupName,
+        why: "not-in-whitelist"
+      });
+      return true;
+    }
+    const senderName = (message.senderName ?? "").trim() || message.sender;
+    const calledMe = message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text);
+    let buf = wechatGroupBuffers.get(groupId);
+    if (buf === void 0) {
+      buf = {
+        groupId,
+        groupName,
+        lines: [],
+        images: [],
+        extra: [],
+        imagesOff: false,
+        firstAt: Date.now(),
+        firstSeq: seq,
+        premium: isWechatPremiumGroup(groupId, groupName)
+      };
+      wechatGroupBuffers.set(groupId, buf);
+    }
+    const newEntityLabel = await rememberWechatGroupSender(message.sender, senderName || null);
+    if (newEntityLabel !== null) {
+      const list = wechatGroupNewEntities.get(groupId) ?? [];
+      list.push(newEntityLabel);
+      wechatGroupNewEntities.set(groupId, list);
+    }
+    const imageTokens = [];
+    if (message.images.length > 0) {
+      if (!imagePrefs.group) {
+        buf.imagesOff = true;
+      } else {
+        const start = buf.images.length + buf.extra.length;
+        message.images.forEach((path2, index) => {
+          const token = imageToken(start + index);
+          imageTokens.push(token);
+          recentImages.push({
+            url: path2,
+            thread: "wechat:group:" + groupId,
+            label: senderName,
+            token,
+            at: Date.now(),
+            file: path2
+          });
+          if (buf.images.length < MAX_MESSAGE_IMAGES) {
+            buf.images.push({ url: path2, file: path2, token, from: senderName });
+          } else {
+            buf.extra.push({ token, from: senderName, url: path2 });
+          }
+        });
+        if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+        persistRecentImages();
+      }
+    }
+    let text = message.text;
+    for (const token of imageTokens) {
+      text = text.replace("[\u56FE\u7247]", "[" + token + "]");
+    }
+    for (const token of imageTokens) {
+      if (!text.includes("[" + token + "]")) text += " [" + token + "]";
+    }
+    const line = (calledMe ? "\u3010\u53EB\u6211\u3011" : "") + senderName + "\uFF1A" + text;
+    buf.lines.push(line);
+    if (buf.lines.length > 12) buf.lines.shift();
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: calledMe ? "wechat-group-mentioned" : "wechat-group-buffered",
+      groupId,
+      groupName,
+      sender: message.sender,
+      senderName,
+      chars: message.text.length,
+      buffered: buf.lines.length
+    });
+    if (calledMe) {
+      lastInboundChannel = "wechat";
+      await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+      await flushWechatGroup(groupId, true);
+    } else {
+      scheduleWechatGroupFlush(groupId, buf);
+    }
+    return true;
   };
   const clearPrivateBuffers = () => {
     for (const buf of qqPrivateBuffers.values()) clearTimeout(buf.timer);
     qqPrivateBuffers.clear();
     for (const buf of wechatPrivateBuffers.values()) clearTimeout(buf.timer);
     wechatPrivateBuffers.clear();
+    for (const buf of wechatGroupBuffers.values()) {
+      if (buf.timer !== void 0) clearTimeout(buf.timer);
+    }
+    wechatGroupBuffers.clear();
+    wechatGroupLastDelivered.clear();
+    wechatGroupReplyBackoff.clear();
   };
   stops.push(clearPrivateBuffers);
   const pickService = (name2) => {
@@ -21518,11 +24845,11 @@ function apply2(ctx, config = {}) {
     const root = joinPath(process.env.USERPROFILE ?? "", "Documents", "Tencent Files");
     const matches = async (dir) => {
       try {
-        const entries = await readdir3(dir);
+        const entries = await readdir4(dir);
         for (const name2 of entries) {
           const bare = name2.replace(/\.[^.]+$/, "").toLowerCase();
           if (bare === base || bare.startsWith(base + "_")) {
-            return await readFile3(joinPath(dir, name2)).catch(() => null);
+            return await readFile4(joinPath(dir, name2)).catch(() => null);
           }
         }
       } catch {
@@ -21530,11 +24857,11 @@ function apply2(ctx, config = {}) {
       return null;
     };
     try {
-      const accounts = await readdir3(root, { withFileTypes: true });
+      const accounts = await readdir4(root, { withFileTypes: true });
       for (const account of accounts) {
         if (!account.isDirectory()) continue;
         const nt = joinPath(root, account.name, "nt_qq", "nt_data");
-        const months = (await readdir3(joinPath(nt, "Pic")).catch(() => [])).slice().reverse();
+        const months = (await readdir4(joinPath(nt, "Pic")).catch(() => [])).slice().reverse();
         for (const month of months) {
           const found = await matches(joinPath(nt, "Pic", month, "Ori"));
           if (found !== null) return found;
@@ -21543,7 +24870,7 @@ function apply2(ctx, config = {}) {
           const found = await matches(joinPath(nt, "Pic", month, "Thumb"));
           if (found !== null) return found;
         }
-        const emojiMonths = (await readdir3(joinPath(nt, "Emoji", "emoji-recv")).catch(() => [])).slice().reverse();
+        const emojiMonths = (await readdir4(joinPath(nt, "Emoji", "emoji-recv")).catch(() => [])).slice().reverse();
         for (const month of emojiMonths) {
           const found = await matches(joinPath(nt, "Emoji", "emoji-recv", month, "Ori"));
           if (found !== null) return found;
@@ -21594,32 +24921,42 @@ function apply2(ctx, config = {}) {
   const withImages = async (text, refs) => {
     const plain = [{ type: "text", text }];
     if (refs.length === 0 || attachmentsService === void 0) return plain;
-    const parts = [{ type: "text", text }];
+    const loaded = [];
     const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
     for (const ref of refs.slice(0, MAX_MESSAGE_IMAGES)) {
       const url = ref.url.replace(/&amp;/g, "&");
       let bytes = null;
       let mediaType = "image/jpeg";
-      try {
-        const response = await fetch(url, {
-          headers: { "user-agent": ua, referer: "https://q.qq.com/" }
-        });
-        if (response.ok) {
-          bytes = Buffer.from(await response.arrayBuffer());
-          mediaType = response.headers.get("content-type") ?? mediaType;
-        } else {
+      if (existsSync6(url)) {
+        try {
+          bytes = await readFile4(url);
+          mediaType = imageMediaType(bytes);
+        } catch {
+          bytes = null;
+        }
+      }
+      if (bytes === null) {
+        try {
+          const response = await fetch(url, {
+            headers: { "user-agent": ua, referer: "https://q.qq.com/" }
+          });
+          if (response.ok) {
+            bytes = Buffer.from(await response.arrayBuffer());
+            mediaType = response.headers.get("content-type") ?? mediaType;
+          } else {
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "image-fetch-http",
+              status: response.status
+            });
+          }
+        } catch (error) {
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
-            event: "image-fetch-http",
-            status: response.status
+            event: "image-fetch-error",
+            error: String(error).slice(0, 120)
           });
         }
-      } catch (error) {
-        appendLog(homeDir, "host.ndjson", {
-          ts: (/* @__PURE__ */ new Date()).toISOString(),
-          event: "image-fetch-error",
-          error: String(error).slice(0, 120)
-        });
       }
       if (bytes === null || bytes.length === 0) {
         try {
@@ -21630,9 +24967,9 @@ function apply2(ctx, config = {}) {
             ["-sS", "-L", "-A", ua, "-e", "https://q.qq.com/", "--max-time", "20", "-o", tmp, url],
             { timeout: 25e3, windowsHide: true, maxBuffer: 1024 * 1024 }
           );
-          const info = await stat2(tmp);
+          const info = await stat3(tmp);
           if (info.size > 0) {
-            bytes = await readFile3(tmp);
+            bytes = await readFile4(tmp);
             appendLog(homeDir, "host.ndjson", {
               ts: (/* @__PURE__ */ new Date()).toISOString(),
               event: "image-fetch-curl",
@@ -21651,7 +24988,7 @@ function apply2(ctx, config = {}) {
         const local = await resolveLocalImageFile(ref.file).catch(() => null);
         if (local !== null) {
           try {
-            bytes = await readFile3(local);
+            bytes = await readFile4(local);
             mediaType = guessMediaType(local) ?? mediaType;
           } catch {
             bytes = null;
@@ -21678,7 +25015,7 @@ function apply2(ctx, config = {}) {
         if (got.base64 !== void 0 && got.base64 !== "") {
           bytes = Buffer.from(got.base64, "base64");
         } else if (got.path !== void 0) {
-          bytes = await readFile3(got.path).catch(() => null);
+          bytes = await readFile4(got.path).catch(() => null);
         }
       }
       if ((bytes === null || bytes.length === 0) && ref.file !== void 0) {
@@ -21701,14 +25038,30 @@ function apply2(ctx, config = {}) {
         });
         continue;
       }
-      parts.push({ type: "image", data: bytes.toString("base64"), mediaType: imageMediaType(bytes) });
+      loaded.push({ type: "image", data: bytes.toString("base64"), mediaType: imageMediaType(bytes) });
     }
+    if (loaded.length === 0) return plain;
+    const parts = [];
+    let remaining = text;
+    let used = 0;
+    for (let i = 0; i < loaded.length; i += 1) {
+      const marker = imageSlot(imageToken(i));
+      const at = remaining.indexOf(marker);
+      if (at < 0) continue;
+      const before = remaining.slice(0, at);
+      if (before !== "") parts.push({ type: "text", text: before });
+      parts.push(loaded[i]);
+      remaining = remaining.slice(at + marker.length);
+      used += 1;
+    }
+    if (remaining !== "") parts.push({ type: "text", text: remaining });
+    for (let i = used; i < loaded.length; i += 1) parts.push(loaded[i]);
     appendLog(homeDir, "host.ndjson", {
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       event: "image-parts",
-      images: parts.length - 1
+      images: loaded.length,
+      interleaved: used
     });
-    if (parts.length === 1) return plain;
     try {
       return await attachmentsService.admitPromptContent(parts);
     } catch (error) {
@@ -21720,7 +25073,737 @@ function apply2(ctx, config = {}) {
       return plain;
     }
   };
+  let artClassState = readArtClassState(homeDir);
+  let artTeacherPendingTurn = null;
+  getArtTeacherSessionId = () => artClassState.teacherSessionId;
+  const bareId = (value) => String(value ?? "").replace(/^session-/, "");
+  const findAgentBySessionId = (sessionId) => {
+    if (agentsService === void 0) return void 0;
+    const wanted = bareId(sessionId);
+    if (wanted === "") return void 0;
+    return agentRoots(agentsService).find(
+      (agent) => bareId(agent.session?.id) === wanted
+    );
+  };
+  const ensureTeacherModel = (agent) => {
+    const withModel = agent;
+    const cur = withModel.model?.current?.();
+    if (cur?.provider === ART_TEACHER_PROVIDER && cur?.model === ART_TEACHER_MODEL) return;
+    try {
+      withModel.model?.select?.({ provider: ART_TEACHER_PROVIDER, model: ART_TEACHER_MODEL });
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "art-teacher-model-selected",
+        provider: ART_TEACHER_PROVIDER,
+        model: ART_TEACHER_MODEL
+      });
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "art-teacher-model-select-failed",
+        error: String(error).slice(0, 160)
+      });
+    }
+  };
+  const findRoomWorkspaceId = () => {
+    const registry2 = ctx.get?.("workspaceRegistry");
+    const list = registry2?.list?.() ?? registry2?.all?.() ?? [];
+    const target = joinPath(homeDir, "room").toLowerCase().replace(/\//g, "\\");
+    const hit = list.find((w) => String(w.path ?? "").toLowerCase().replace(/\//g, "\\") === target);
+    return typeof hit?.id === "string" && hit.id !== "" ? hit.id : void 0;
+  };
+  const ensureTeacherTitle = async (agent, sessionId) => {
+    try {
+      const titles = ctx.get?.("sessionTitle");
+      if (titles !== void 0 && typeof titles.rename === "function") {
+        const cur = typeof titles.titleOf === "function" ? titles.titleOf(agent.session) : void 0;
+        if (cur !== ART_TEACHER_TITLE) {
+          titles.rename(agent.session, ART_TEACHER_TITLE);
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "art-teacher-title-locked",
+            sessionId,
+            title: ART_TEACHER_TITLE
+          });
+        }
+        return;
+      }
+      const controller = ctx.get?.("sessionController");
+      if (typeof controller?.rename === "function") {
+        await controller.rename({ sessionId, title: ART_TEACHER_TITLE }).catch(() => void 0);
+      }
+    } catch {
+    }
+  };
+  if (artClassState.teacherSessionId !== void 0) {
+    const existingTeacherId = artClassState.teacherSessionId;
+    setTimeout(() => {
+      if (!stillCurrent()) return;
+      const live = findAgentBySessionId(existingTeacherId);
+      if (live !== void 0) {
+        void ensureTeacherTitle(live, existingTeacherId);
+        return;
+      }
+      const controller = ctx.get?.("sessionController");
+      if (typeof controller?.rename === "function") {
+        void controller.rename({ sessionId: existingTeacherId, title: ART_TEACHER_TITLE }).then(() => {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "art-teacher-title-locked",
+            sessionId: existingTeacherId,
+            title: ART_TEACHER_TITLE
+          });
+        }).catch((error) => {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "art-teacher-title-lock-failed",
+            sessionId: existingTeacherId,
+            error: String(error).slice(0, 160)
+          });
+        });
+      }
+    }, 3e3);
+  }
+  const ensureArtTeacherAgent = async () => {
+    artClassState = readArtClassState(homeDir);
+    const controller = ctx.get?.("sessionController");
+    if (artClassState.teacherSessionId !== void 0) {
+      const savedTeacherId = artClassState.teacherSessionId;
+      const live = findAgentBySessionId(savedTeacherId);
+      if (live !== void 0) {
+        ensureTeacherModel(live);
+        await ensureTeacherTitle(live, savedTeacherId);
+        return live;
+      }
+      const bare = bareId(savedTeacherId);
+      const candidates = Array.from(
+        new Set([bare, savedTeacherId, `session-${bare}`].filter((id) => id !== ""))
+      );
+      let lastError;
+      if (typeof controller?.resume === "function") {
+        for (const candidate of candidates) {
+          try {
+            await controller.resume(candidate);
+            const resumed = findAgentBySessionId(savedTeacherId);
+            if (resumed !== void 0) {
+              ensureTeacherModel(resumed);
+              await ensureTeacherTitle(resumed, savedTeacherId);
+              return resumed;
+            }
+          } catch (error) {
+            lastError = error;
+          }
+        }
+      }
+      if (agentsService !== void 0) {
+        const resumable = agentsService;
+        if (typeof resumable.resume === "function") {
+          for (const candidate of candidates) {
+            try {
+              const handle = await resumable.resume({ resumeSessionId: candidate });
+              const resumed = handle.agent ?? findAgentBySessionId(savedTeacherId);
+              if (resumed !== void 0) {
+                ensureTeacherModel(resumed);
+                await ensureTeacherTitle(resumed, savedTeacherId);
+                return resumed;
+              }
+            } catch (error) {
+              lastError = error;
+            }
+          }
+        }
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "art-teacher-resume-failed",
+        sessionId: savedTeacherId,
+        candidates,
+        error: extractArtErrorMessage(lastError, "resume returned without loading session").slice(0, 160)
+      });
+      return null;
+    }
+    const roomDir = joinPath(homeDir, "room");
+    await mkdir3(roomDir, { recursive: true });
+    let createdSessionId;
+    if (typeof controller?.create === "function") {
+      const workspaceId = findRoomWorkspaceId();
+      const created = await controller.create(workspaceId ? { workspaceId } : { cwd: roomDir });
+      createdSessionId = typeof created?.sessionId === "string" ? created.sessionId : void 0;
+    } else if (agentsService !== void 0) {
+      const creatable = agentsService;
+      if (typeof creatable.create === "function") {
+        const res = await creatable.create({
+          cwd: roomDir,
+          agentOptions: { provider: ART_TEACHER_PROVIDER, model: ART_TEACHER_MODEL }
+        });
+        const sid = res.agent?.session?.id;
+        if (typeof sid === "string" && sid !== "") createdSessionId = sid;
+      }
+    }
+    if (createdSessionId === void 0) return null;
+    artClassState = { ...artClassState, teacherSessionId: createdSessionId };
+    saveArtClassState(homeDir, artClassState);
+    const agent = findAgentBySessionId(createdSessionId);
+    if (agent === void 0) return null;
+    ensureTeacherModel(agent);
+    await ensureTeacherTitle(agent, createdSessionId);
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "art-teacher-session-created",
+      sessionId: createdSessionId
+    });
+    return agent;
+  };
+  const snapshotLessonFiles = async (dir) => {
+    const out = /* @__PURE__ */ new Map();
+    try {
+      const entries = await readdir4(dir);
+      for (const name2 of entries) {
+        const full = joinPath(dir, name2);
+        try {
+          const info = await stat3(full);
+          if (info.isFile()) out.set(full, info.mtimeMs);
+        } catch {
+        }
+      }
+    } catch {
+    }
+    return out;
+  };
+  const buildContentWithLocalImages = async (text, imagePaths) => {
+    const plain = [{ type: "text", text }];
+    if (imagePaths.length === 0 || attachmentsService === void 0) return plain;
+    const loaded = [];
+    for (const rawPath of imagePaths.slice(0, 3)) {
+      const trimmed = rawPath.trim();
+      if (trimmed === "") continue;
+      try {
+        const bytes = await readFile4(trimmed);
+        if (bytes.length === 0 || !isImageBytes(bytes)) continue;
+        loaded.push({ type: "image", data: bytes.toString("base64"), mediaType: imageMediaType(bytes) });
+      } catch {
+      }
+    }
+    if (loaded.length === 0) return plain;
+    try {
+      return await attachmentsService.admitPromptContent([{ type: "text", text }, ...loaded]);
+    } catch {
+      return plain;
+    }
+  };
+  const extractAssistantText = (data) => {
+    const nested = data["message"];
+    const content = data["content"] ?? nested?.content;
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    const parts = [];
+    for (const block2 of content) {
+      if (typeof block2 === "object" && block2 !== null && block2.type === "text") {
+        const t = block2.text;
+        if (typeof t === "string" && t.trim() !== "") parts.push(t.trim());
+      }
+    }
+    return parts.join("\n\n");
+  };
+  const pauseArtClassOnFailure = async (pending2, failReason, now) => {
+    artClassState = readArtClassState(homeDir);
+    if (artClassState.active === null || artClassState.active.lessonId !== pending2.lessonId) return;
+    artClassState = pauseActiveLesson(artClassState, failReason, pending2.turn, now);
+    saveArtClassState(homeDir, artClassState);
+    const active = artClassState.active;
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-paused",
+      lessonId: active.lessonId,
+      turn: active.turns,
+      retries: pending2.retries,
+      reason: failReason.slice(0, 160)
+    });
+    const target = herAgent() ?? await resumeHer();
+    target?.followup({
+      id: "art-class-paused-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: `[\u7ED8\u753B\u79C1\u6559\u8BFE \xB7 ${active.lessonId}] \u7ED8\u753B\u8001\u5E08\u6A21\u578B\u8C03\u7528\u5931\u8D25\uFF08\u5DF2\u91CD\u8BD5 ${pending2.retries} \u6B21\uFF1A${failReason.slice(0, 120)}\uFF09\u3002\u5F53\u524D\u8BFE\u5802\u8FDB\u5EA6\u5DF2\u4FDD\u5B58\u5E76\u6682\u505C\u8BA1\u65F6\uFF08\u7B2C ${active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5DF2\u8FDB\u884C ${elapsedMinutes(active, now)}/${ART_CLASS_MAX_MINUTES} \u5206\u949F\uFF09\u3002\u7B49\u6062\u590D\u540E\u8C03\u7528 art_class(action="resume") \u5373\u53EF\u63A5\u7740\u4E0A\uFF0C\u6216\u8C03\u7528 art_class(action="end") \u7ED3\u675F\u672C\u8282\u3002`
+        }
+      ],
+      source: { kind: "user" }
+    });
+  };
+  const retryArtTeacherTurn = async (pending2, failReason) => {
+    const nextRetry = pending2.retries + 1;
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "art-class-teacher-retry",
+      lessonId: pending2.lessonId,
+      retry: nextRetry,
+      reason: failReason.slice(0, 160)
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2e3));
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || active.lessonId !== pending2.lessonId) {
+      artTeacherPendingTurn = null;
+      return;
+    }
+    try {
+      const teacher = await ensureArtTeacherAgent();
+      if (teacher === null) throw new Error("\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u4E0D\u53EF\u7528");
+      const now = /* @__PURE__ */ new Date();
+      const text = formatStudentToTeacher({
+        lesson: active,
+        kind: pending2.turn.kind,
+        message: pending2.turn.message,
+        imagePaths: pending2.turn.images,
+        now,
+        wrappingUp: pending2.turn.wrappingUp,
+        ...pending2.turn.wrapReason === void 0 ? {} : { wrapReason: pending2.turn.wrapReason }
+      });
+      const content = await buildContentWithLocalImages(text, pending2.turn.images);
+      artTeacherPendingTurn = {
+        ...pending2,
+        retries: nextRetry,
+        error: void 0,
+        texts: []
+      };
+      teacher.followup({
+        id: "art-class-retry-" + Date.now().toString(36),
+        role: "user",
+        content,
+        source: { kind: "user" }
+      });
+    } catch (error) {
+      artTeacherPendingTurn = null;
+      await pauseArtClassOnFailure(
+        { ...pending2, retries: nextRetry },
+        String(error).slice(0, 160),
+        /* @__PURE__ */ new Date()
+      );
+    }
+  };
+  const deliverTeacherReplyToHer = async (pending2, turnEndReason, now) => {
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || active.lessonId !== pending2.lessonId) return;
+    const afterFiles = await snapshotLessonFiles(pending2.dir);
+    const newFiles = [];
+    const newImages = [];
+    for (const [file, mtime] of afterFiles.entries()) {
+      const prev = pending2.beforeFiles.get(file);
+      if (prev === void 0 || mtime > prev + 10) {
+        newFiles.push(file);
+        if (/\.(png|jpe?g|webp)$/i.test(file)) newImages.push(file);
+      }
+    }
+    const teacherText = pending2.texts.join("\n\n").trim();
+    const reasonKind = typeof turnEndReason === "string" ? turnEndReason : typeof turnEndReason === "object" && turnEndReason !== null ? String(turnEndReason.kind ?? "") : "";
+    const reasonDetail = extractArtErrorMessage(turnEndReason, reasonKind);
+    const failed = pending2.error !== void 0 || reasonKind !== "" && reasonKind !== "completed" || teacherText === "" && newFiles.length === 0;
+    if (failed) {
+      const failReason = pending2.error ?? (reasonDetail !== "" ? reasonDetail : "\u8001\u5E08\u672A\u8FD4\u56DE\u6709\u6548\u5185\u5BB9");
+      if (pending2.retries < ART_TEACHER_MAX_RETRIES) {
+        artTeacherPendingTurn = { ...pending2, retries: pending2.retries + 1, texts: [], error: void 0 };
+        await retryArtTeacherTurn(pending2, failReason);
+        return;
+      }
+      await pauseArtClassOnFailure(pending2, failReason, now);
+      return;
+    }
+    const completedTurns = active.turns + 1;
+    const lessonSnapshot = { ...active, turns: completedTurns };
+    artClassState = { ...artClassState, active: lessonSnapshot };
+    const hitLimitNow = completedTurns >= ART_CLASS_MAX_TURNS;
+    const endedReason = pending2.turn.wrappingUp ? pending2.turn.endReason ?? (hitLimitNow ? "turn-limit" : "student") : hitLimitNow ? "turn-limit" : void 0;
+    if (endedReason !== void 0) {
+      artClassState = archiveActiveLesson(artClassState, endedReason, now).state;
+    }
+    saveArtClassState(homeDir, artClassState);
+    if (artClassState.teacherSessionId !== void 0) {
+      const teacherLive = findAgentBySessionId(artClassState.teacherSessionId);
+      if (teacherLive !== void 0) {
+        await ensureTeacherTitle(teacherLive, artClassState.teacherSessionId);
+      }
+    }
+    const body = formatTeacherToStudent({
+      lesson: lessonSnapshot,
+      teacherText,
+      newFiles,
+      now,
+      ...endedReason === void 0 ? {} : { endedReason }
+    });
+    const target = herAgent() ?? await resumeHer();
+    if (target === void 0) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-deliver-to-her-missed",
+        lessonId: lessonSnapshot.lessonId
+      });
+      return;
+    }
+    const content = await buildContentWithLocalImages(body, newImages);
+    target.followup({
+      id: "art-class-reply-" + Date.now().toString(36),
+      role: "user",
+      content,
+      source: { kind: "user" }
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-teacher-replied",
+      lessonId: lessonSnapshot.lessonId,
+      turn: lessonSnapshot.turns,
+      chars: teacherText.length,
+      newFiles: newFiles.length,
+      endedReason: endedReason ?? null
+    });
+  };
+  onArtTeacherEvent = (record) => {
+    if (artTeacherPendingTurn === null) return;
+    const type = String(record.type ?? "");
+    if (type === "assistant/message") {
+      const text = extractAssistantText(record.data ?? {});
+      if (text !== "") artTeacherPendingTurn.texts.push(text);
+      return;
+    }
+    if (type === "error" || type.endsWith("/error")) {
+      const d = record.data ?? {};
+      artTeacherPendingTurn.error = extractArtErrorMessage(d, type).slice(0, 160);
+      return;
+    }
+    if (type === "turn/end") {
+      const pending2 = artTeacherPendingTurn;
+      artTeacherPendingTurn = null;
+      const reason = record.data?.["reason"];
+      void deliverTeacherReplyToHer(pending2, reason, /* @__PURE__ */ new Date()).catch((error) => {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "art-class-deliver-error",
+          error: String(error).slice(0, 160)
+        });
+      });
+    }
+  };
+  const checkArtClassTimeout = async (now) => {
+    artClassState = readArtClassState(homeDir);
+    const active = artClassState.active;
+    if (active === null || artTeacherPendingTurn !== null) return;
+    if (!isLessonTimedOut(active, now)) return;
+    const { state: next, ended } = archiveActiveLesson(artClassState, "time-limit", now);
+    artClassState = next;
+    saveArtClassState(homeDir, artClassState);
+    if (ended === null) return;
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "art-class-timeout",
+      lessonId: ended.lessonId,
+      turns: ended.turns
+    });
+    const target = herAgent() ?? await resumeHer();
+    target?.followup({
+      id: "art-class-timeout-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: `[\u7ED8\u753B\u79C1\u6559\u8BFE] ${ended.lessonId} \u5DF2\u6EE1 ${ART_CLASS_MAX_MINUTES} \u5206\u949F\uFF0C\u81EA\u52A8\u4E0B\u8BFE\u3002\u6240\u6709\u811A\u672C\u548C\u56FE\u753B\u4FDD\u7559\u5728 ${ended.dir}\u3002`
+        }
+      ],
+      source: { kind: "user" }
+    });
+  };
+  const handleArtClassTool = async (input) => {
+    const now = /* @__PURE__ */ new Date();
+    artClassState = readArtClassState(homeDir);
+    if (input.action === "status") {
+      return formatArtClassStatus(artClassState, now);
+    }
+    if (artTeacherPendingTurn !== null) {
+      return "\u7ED8\u753B\u8001\u5E08\u8FD8\u5728\u56DE\u590D\u4E0A\u4E00\u8F6E\uFF0C\u7B49\u8001\u5E08\u56DE\u5B8C\u518D\u7EE7\u7EED\u53D1\u3002";
+    }
+    if (input.action === "resume") {
+      if (!isLessonPaused(artClassState.active)) {
+        return artClassState.active === null ? '\u5F53\u524D\u6CA1\u6709\u53EF\u6062\u590D\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\u3002\u9700\u8981\u65B0\u5F00\u8BFE\u8BF7\u8C03\u7528 art_class(action="start")\u3002' : `\u5F53\u524D\u8BFE\u7A0B\uFF08${artClassState.active.lessonId}\uFF09\u6B63\u5728\u8FDB\u884C\u4E2D\uFF0C\u672A\u6682\u505C\u3002`;
+      }
+      const prevState = artClassState;
+      const { state: resumedState, resumed, pendingTurn } = resumeActiveLesson(artClassState, now);
+      if (resumed === null) return "\u5F53\u524D\u6CA1\u6709\u53EF\u6062\u590D\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\u3002";
+      const turnToSend = (input.message ?? "").trim() !== "" || (input.images ?? []).length > 0 ? {
+        kind: pendingTurn?.kind ?? "say",
+        message: input.message ?? "",
+        images: input.images ?? [],
+        wrappingUp: pendingTurn?.wrappingUp ?? false,
+        ...pendingTurn?.endReason === void 0 ? {} : { endReason: pendingTurn.endReason },
+        ...pendingTurn?.wrapReason === void 0 ? {} : { wrapReason: pendingTurn.wrapReason }
+      } : pendingTurn ?? {
+        kind: "say",
+        message: "\u8001\u5E08\uFF0C\u6211\u4EEC\u6062\u590D\u7EE7\u7EED\u4E0A\u8BFE\u5427\u3002",
+        images: [],
+        wrappingUp: false
+      };
+      let teacher = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        return `\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u8FD8\u6CA1\u6062\u590D\uFF08${String(error).slice(0, 80)}\uFF09\uFF0C\u8BFE\u5802\u4ECD\u4FDD\u6301\u6682\u505C\u3002`;
+      }
+      if (teacher === null) {
+        return "\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BFE\u5802\u4ECD\u4FDD\u6301\u6682\u505C\u3002";
+      }
+      const beforeFiles = await snapshotLessonFiles(resumed.dir);
+      const text = formatStudentToTeacher({
+        lesson: resumed,
+        kind: turnToSend.kind,
+        message: turnToSend.message,
+        imagePaths: turnToSend.images,
+        now,
+        wrappingUp: turnToSend.wrappingUp,
+        ...turnToSend.wrapReason === void 0 ? {} : { wrapReason: turnToSend.wrapReason }
+      });
+      const content = await buildContentWithLocalImages(text, turnToSend.images);
+      artClassState = resumedState;
+      saveArtClassState(homeDir, artClassState);
+      artTeacherPendingTurn = {
+        lessonId: resumed.lessonId,
+        dir: resumed.dir,
+        turn: turnToSend,
+        retries: 0,
+        beforeFiles,
+        texts: []
+      };
+      try {
+        teacher.followup({
+          id: "art-class-resume-" + Date.now().toString(36),
+          role: "user",
+          content,
+          source: { kind: "user" }
+        });
+      } catch (error) {
+        artTeacherPendingTurn = null;
+        artClassState = prevState;
+        saveArtClassState(homeDir, artClassState);
+        return `\u6062\u590D\u6295\u9012\u5931\u8D25\uFF08${String(error).slice(0, 80)}\uFF09\uFF0C\u8BFE\u5802\u4ECD\u4FDD\u6301\u6682\u505C\u3002`;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-resumed",
+        lessonId: resumed.lessonId,
+        turn: resumed.turns
+      });
+      return `\u5DF2\u6062\u590D\u7ED8\u753B\u79C1\u6559\u8BFE\uFF08${resumed.lessonId}\uFF0C\u7B2C ${resumed.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5269\u4F59\u7EA6 ${remainingMinutes(resumed, now)} \u5206\u949F\uFF09\uFF0C\u6D88\u606F\u5DF2\u91CD\u65B0\u53D1\u7ED9\u8001\u5E08\uFF0C\u7B49\u8001\u5E08\u56DE\u590D\u3002`;
+    }
+    if (input.action === "start") {
+      const check = canStartLesson(artClassState, now);
+      if (!check.ok) return check.reason;
+      const lesson = createLessonRecord(homeDir, artClassState, input.topic ?? "", now);
+      let teacher = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "art-class-start-failed",
+          error: String(error).slice(0, 160)
+        });
+        return `\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u6CA1\u62C9\u8D77\u6765\uFF08${String(error).slice(0, 80)}\uFF09\uFF0C\u672C\u6B21\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\u3002`;
+      }
+      if (teacher === null) {
+        return "\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u672C\u6B21\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\u3002";
+      }
+      await mkdir3(lesson.dir, { recursive: true });
+      const beforeFiles = await snapshotLessonFiles(lesson.dir);
+      const imagePaths = input.images ?? [];
+      const turnInfo = {
+        kind: "start",
+        message: input.message ?? "",
+        images: [...imagePaths],
+        wrappingUp: false
+      };
+      const text = formatStudentToTeacher({
+        lesson,
+        kind: "start",
+        message: turnInfo.message,
+        imagePaths,
+        now,
+        wrappingUp: false
+      });
+      const content = await buildContentWithLocalImages(text, imagePaths);
+      const prevState = artClassState;
+      artClassState = { ...artClassState, active: lesson };
+      saveArtClassState(homeDir, artClassState);
+      artTeacherPendingTurn = {
+        lessonId: lesson.lessonId,
+        dir: lesson.dir,
+        turn: turnInfo,
+        retries: 0,
+        beforeFiles,
+        texts: []
+      };
+      try {
+        teacher.followup({
+          id: "art-class-start-" + Date.now().toString(36),
+          role: "user",
+          content,
+          source: { kind: "user" }
+        });
+      } catch (error) {
+        artTeacherPendingTurn = null;
+        artClassState = prevState;
+        saveArtClassState(homeDir, artClassState);
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "art-class-start-deliver-failed",
+          error: String(error).slice(0, 160)
+        });
+        return `\u5F00\u8BFE\u6295\u9012\u5931\u8D25\uFF08${String(error).slice(0, 80)}\uFF09\uFF0C\u672C\u6B21\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\u3002`;
+      }
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "art-class-started",
+        lessonId: lesson.lessonId,
+        weekKey: lesson.weekKey,
+        dir: lesson.dir,
+        topic: lesson.topic
+      });
+      return `\u5DF2\u5F00\u8BFE\uFF08${lesson.lessonId}\uFF0C\u672C\u5468\u7B2C ${check.usedThisWeek + 1}/2 \u6B21\uFF0C\u8001\u5E08\u5DF2\u56DE\u8BDD 0/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u4E0A\u9650 ${ART_CLASS_MAX_MINUTES} \u5206\u949F\uFF09\u3002\u8BFE\u5802\u76EE\u5F55\uFF1A${lesson.dir}\u3002\u6D88\u606F\u5DF2\u53D1\u7ED9\u7ED8\u753B\u8001\u5E08\uFF0C\u7B49\u8001\u5E08\u56DE\u590D\u540E\u4F1A\u81EA\u52A8\u6295\u9012\u8FC7\u6765\u3002`;
+    }
+    if (input.action === "say" || input.action === "end") {
+      if (artClassState.active === null) {
+        return '\u73B0\u5728\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\u3002\u9700\u8981\u5F00\u8BFE\u8BF7\u8C03\u7528 art_class(action="start")\u3002';
+      }
+      if (input.action === "end" && isLessonPaused(artClassState.active)) {
+        const endedId = artClassState.active.lessonId;
+        const endedDir = artClassState.active.dir;
+        if (artClassState.active.turns === 0) {
+          artClassState = cancelActiveLesson(artClassState).state;
+          saveArtClassState(homeDir, artClassState);
+          appendLog(homeDir, "host.ndjson", {
+            ts: now.toISOString(),
+            event: "art-class-cancelled",
+            lessonId: endedId,
+            reason: "paused-zero-turns"
+          });
+          return `\u5DF2\u53D6\u6D88\u6682\u505C\u4E2D\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\uFF08${endedId}\uFF0C\u8001\u5E08\u5C1A\u672A\u56DE\u590D\uFF0C\u672C\u6B21\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\uFF09\u3002`;
+        }
+        artClassState = archiveActiveLesson(artClassState, "student", now).state;
+        saveArtClassState(homeDir, artClassState);
+        return `\u5DF2\u7ED3\u675F\u6682\u505C\u4E2D\u7684\u7ED8\u753B\u79C1\u6559\u8BFE\uFF08${endedId}\uFF09\u3002\u811A\u672C\u548C\u56FE\u753B\u4FDD\u7559\u5728 ${endedDir}\u3002`;
+      }
+      let active = artClassState.active;
+      let resumedFromPause = false;
+      if (isLessonPaused(active)) {
+        const r = resumeActiveLesson(artClassState, now);
+        if (r.resumed !== null) {
+          artClassState = r.state;
+          active = r.resumed;
+          resumedFromPause = true;
+        }
+      }
+      if (input.action === "say" && (input.message ?? "").trim() === "" && (input.images ?? []).length === 0) {
+        return "\u8BF7\u5199\u4E0A\u8981\u5BF9\u7ED8\u753B\u8001\u5E08\u8BF4\u7684\u8BDD\uFF0C\u6216\u9644\u4E0A\u8BFE\u5802\u56FE\u7247\u8DEF\u5F84\u3002";
+      }
+      const timedOut = isLessonTimedOut(active, now);
+      const upcomingTeacherTurn = active.turns + 1;
+      const reachedTurnLimit = upcomingTeacherTurn >= ART_CLASS_MAX_TURNS;
+      const isEnd = input.action === "end";
+      const wrappingUp = isEnd || timedOut || reachedTurnLimit;
+      const endReason = isEnd ? "student" : timedOut ? "time-limit" : reachedTurnLimit ? "turn-limit" : void 0;
+      const wrapReason = isEnd ? "\u5B66\u751F\u7533\u8BF7\u63D0\u524D\u4E0B\u8BFE" : timedOut ? `\u672C\u8282\u5DF2\u6EE1 ${ART_CLASS_MAX_MINUTES} \u5206\u949F\u4E0A\u9650` : reachedTurnLimit ? `\u672C\u8F6E\u4E3A\u8001\u5E08\u7B2C ${ART_CLASS_MAX_TURNS} \u8F6E\u56DE\u590D\uFF08\u5DF2\u8FBE\u4E0A\u9650\uFF09` : void 0;
+      let teacher = null;
+      try {
+        teacher = await ensureArtTeacherAgent();
+      } catch (error) {
+        if (wrappingUp && endReason !== void 0) {
+          artClassState = active.turns === 0 ? cancelActiveLesson(artClassState).state : archiveActiveLesson(artClassState, endReason, now).state;
+          saveArtClassState(homeDir, artClassState);
+          return active.turns === 0 ? `\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u53D6\u6D88\u672C\u8282\u8BFE\u7A0B\uFF08${active.lessonId}\uFF0C\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\uFF09\u3002` : `\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u76F4\u63A5\u7ED3\u675F\u672C\u8282\u8BFE\u7A0B\uFF08${active.lessonId}\uFF09\u3002`;
+        }
+        return `\u6682\u65F6\u8FDE\u4E0D\u4E0A\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\uFF08${String(error).slice(0, 80)}\uFF09\u3002`;
+      }
+      if (teacher === null) {
+        if (wrappingUp && endReason !== void 0) {
+          artClassState = active.turns === 0 ? cancelActiveLesson(artClassState).state : archiveActiveLesson(artClassState, endReason, now).state;
+          saveArtClassState(homeDir, artClassState);
+          return active.turns === 0 ? `\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u53D6\u6D88\u672C\u8282\u8BFE\u7A0B\uFF08${active.lessonId}\uFF0C\u672A\u8BA1\u5165\u672C\u5468\u6B21\u6570\uFF09\u3002` : `\u8001\u5E08\u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u76F4\u63A5\u7ED3\u675F\u672C\u8282\u8BFE\u7A0B\uFF08${active.lessonId}\uFF09\u3002`;
+        }
+        return "\u6682\u65F6\u8FDE\u4E0D\u4E0A\u7ED8\u753B\u8001\u5E08\u4F1A\u8BDD\u3002";
+      }
+      if (resumedFromPause) {
+        saveArtClassState(homeDir, artClassState);
+      }
+      const beforeFiles = await snapshotLessonFiles(active.dir);
+      const imagePaths = input.images ?? [];
+      const turnInfo = {
+        kind: isEnd ? "end" : "say",
+        message: input.message ?? "",
+        images: [...imagePaths],
+        wrappingUp,
+        ...endReason === void 0 ? {} : { endReason },
+        ...wrapReason === void 0 ? {} : { wrapReason }
+      };
+      const text = formatStudentToTeacher({
+        lesson: active,
+        kind: turnInfo.kind,
+        message: turnInfo.message,
+        imagePaths,
+        now,
+        wrappingUp,
+        ...wrapReason === void 0 ? {} : { wrapReason }
+      });
+      const content = await buildContentWithLocalImages(text, imagePaths);
+      artTeacherPendingTurn = {
+        lessonId: active.lessonId,
+        dir: active.dir,
+        turn: turnInfo,
+        retries: 0,
+        beforeFiles,
+        texts: []
+      };
+      teacher.followup({
+        id: "art-class-say-" + Date.now().toString(36),
+        role: "user",
+        content,
+        source: { kind: "user" }
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: isEnd ? "art-class-end-requested" : "art-class-student-spoke",
+        lessonId: active.lessonId,
+        teacherTurnsSoFar: active.turns,
+        images: imagePaths.length,
+        wrappingUp
+      });
+      return wrappingUp ? `\u5DF2\u53D1\u7ED9\u7ED8\u753B\u8001\u5E08\uFF08${wrapReason}\uFF09\uFF0C\u7B49\u8001\u5E08\u505A\u5B8C\u672C\u8282\u603B\u7ED3\u540E\u81EA\u52A8\u4E0B\u8BFE\u3002` : `\u5DF2\u53D1\u7ED9\u7ED8\u753B\u8001\u5E08\uFF08\u8001\u5E08\u5DF2\u56DE\u8BDD ${active.turns}/${ART_CLASS_MAX_TURNS} \u8F6E\uFF0C\u5269\u4F59\u7EA6 ${remainingMinutes(active, now)} \u5206\u949F\uFF09\uFF0C\u7B49\u8001\u5E08\u56DE\u590D\u3002`;
+    }
+    return "action \u4E0D\u8BA4\u8BC6\uFF1A\u8BF7\u7528 status / start / say / resume / end\u3002";
+  };
   const recentImages = [];
+  const recentImagesFile = joinPath(homeDir, "memory", "recent-images.json");
+  try {
+    const raw2 = JSON.parse(readFileSync7(recentImagesFile, "utf8"));
+    if (Array.isArray(raw2)) {
+      for (const item of raw2) {
+        if (typeof item !== "object" || item === null) continue;
+        const row = item;
+        if (typeof row.url !== "string" || row.url === "") continue;
+        if (typeof row.thread !== "string" || typeof row.label !== "string") continue;
+        recentImages.push({
+          url: row.url,
+          thread: row.thread,
+          label: row.label,
+          ...typeof row.token === "string" ? { token: row.token } : {},
+          at: typeof row.at === "number" ? row.at : Date.now(),
+          ...typeof row.file === "string" && row.file !== "" ? { file: row.file } : {}
+        });
+      }
+      if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+    }
+  } catch {
+  }
+  const persistRecentImages = () => {
+    void writeFile3(recentImagesFile, JSON.stringify(recentImages.slice(-30)), "utf8").catch(() => void 0);
+  };
   const shanghaiHour = (date) => Number(
     new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Shanghai",
@@ -21751,7 +25834,7 @@ function apply2(ctx, config = {}) {
       if (parsed.ok !== true || typeof parsed.path !== "string") {
         return { ok: false, error: parsed.error ?? "\u7ED8\u5236\u5931\u8D25" };
       }
-      await stat2(parsed.path);
+      await stat3(parsed.path);
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "child-drawing",
@@ -21790,7 +25873,7 @@ function apply2(ctx, config = {}) {
         ],
         { timeout: 6e4, maxBuffer: 4 * 1024 * 1024, windowsHide: true }
       );
-      const info = await stat2(out);
+      const info = await stat3(out);
       if (info.size < 800) return { ok: false, error: "\u753B\u51FA\u6765\u51E0\u4E4E\u662F\u7A7A\u7684\uFF08\u53EF\u80FD\u4EE3\u7801\u62A5\u9519\uFF09" };
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -21819,7 +25902,7 @@ function apply2(ctx, config = {}) {
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true
       });
-      await stat2(png2);
+      await stat3(png2);
       appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "mermaid-rendered", file: png2 });
       return { ok: true, path: png2 };
     } catch (error) {
@@ -21836,6 +25919,7 @@ function apply2(ctx, config = {}) {
   };
   const IMAGE_NUMS = ["\u4E00", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u4E03", "\u516B", "\u4E5D", "\u5341"];
   const imageToken = (index) => "\u56FE" + (IMAGE_NUMS[index] ?? String(index + 1));
+  const imageSlot = (token) => `${token}`;
   const rebindImageTokens = (text, refs, start) => {
     let out = text;
     refs.forEach((ref, index) => {
@@ -21856,7 +25940,7 @@ function apply2(ctx, config = {}) {
     let used = 0;
     const text = message.text.replace(/\[图片\]/g, () => used < refs.length ? "[" + refs[used++].token + "]" : "[\u56FE\u7247]");
     const tail = refs.slice(used).map((ref) => "[" + ref.token + "]").join(" ");
-    const note = "\uFF08\u56FE\u7247\uFF1A" + refs.map((ref) => ref.token + " \u6765\u81EA " + ref.label).join("\uFF1B") + "\uFF09";
+    const note = "";
     return { text: tail === "" ? text : text + " " + tail, refs, note };
   };
   const resolveImage = (query) => {
@@ -21900,6 +25984,114 @@ function apply2(ctx, config = {}) {
     return raw2 === null ? null : resolveLocalImageFile(raw2);
   };
   const recentImageLabels = () => recentImages.map((item) => item.token === void 0 ? item.label : item.token + "\uFF08" + item.label + "\uFF09");
+  const notifiedNewWechatEntities = /* @__PURE__ */ new Set();
+  const entityLabel = (entity) => entity.preferred ?? entity.names[0] ?? entity.id;
+  const mergeCandidatesFor = (entities, name2, wxid) => {
+    const wanted = name2.replace(/[\s，。？！、：；「」（）()]/g, "").toLowerCase();
+    if (wanted.length < 2) return [];
+    const hit = (value) => {
+      const text = value.replace(/[\s，。？！、：；「」（）()]/g, "").toLowerCase();
+      if (text.length < 2) return false;
+      return text.includes(wanted) || wanted.includes(text);
+    };
+    return entities.filter((entity) => {
+      if (entity.id === "entity:self") return false;
+      if ((entity.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid)) {
+        return false;
+      }
+      return entity.preferred !== void 0 && hit(entity.preferred) || entity.names.some(hit) || (entity.accounts ?? []).some((account) => account.nickname !== void 0 && hit(account.nickname));
+    }).slice(0, 3);
+  };
+  const notifyNewWechatEntity = async (wxid, name2, candidates) => {
+    if (notifiedNewWechatEntities.has(wxid)) return;
+    notifiedNewWechatEntities.add(wxid);
+    const target = await resumeHer().catch(() => void 0);
+    if (target === void 0) return;
+    const labels = candidates.map(entityLabel);
+    markProactiveWake("wechat-new-entity");
+    target.followup({
+      id: "wechat-new-entity-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "\uFF08\u5FAE\u4FE1\u91CC\u51FA\u73B0\u4E86\u4E00\u4E2A\u65B0\u6863\u6848\uFF1A" + name2 + "\uFF08" + wxid + "\uFF09\u3002\u5408\u5E76\u7528 edit_profile(action=merge, who=" + wxid + ", other=\u540D\u5B57)\uFF1B\u67E5\u8D44\u6599\u7528 lookup_person\u3002\uFF09"
+        }
+      ],
+      source: { kind: "user" }
+    });
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "wechat-new-entity-merge-suggest",
+      wxid,
+      name: name2,
+      candidates: labels
+    });
+  };
+  const rememberWechatSender = (wxid, nickname, checkMerge = false) => {
+    if (wxid === "" || wxid === config.wechat?.selfId) return;
+    void (async () => {
+      const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+      const existed = before.some(
+        (entity2) => (entity2.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid)
+      );
+      const entity = await ensureAccount(
+        nodeFileSystem,
+        homeDir,
+        {
+          platform: "wechat",
+          id: wxid,
+          ...nickname === null ? {} : { nickname }
+        },
+        /* @__PURE__ */ new Date()
+      );
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "wechat-person-seen",
+        wxid,
+        entityId: entity.id,
+        name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
+        new: !existed
+      });
+      if (checkMerge && !existed) {
+        await notifyNewWechatEntity(
+          wxid,
+          nickname ?? entity.preferred ?? entity.names[0] ?? wxid,
+          mergeCandidatesFor(before, nickname ?? entity.preferred ?? "", wxid)
+        );
+      }
+    })().catch(() => void 0);
+  };
+  const rememberWechatGroupSender = async (wxid, nickname) => {
+    if (wxid === "" || wxid === config.wechat?.selfId) return null;
+    const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+    const existed = before.some(
+      (entity2) => (entity2.accounts ?? []).some((account) => account.platform === "wechat" && account.id === wxid)
+    );
+    const entity = await ensureAccount(
+      nodeFileSystem,
+      homeDir,
+      {
+        platform: "wechat",
+        id: wxid,
+        ...nickname === null ? {} : { nickname }
+      },
+      /* @__PURE__ */ new Date()
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "wechat-person-seen",
+      wxid,
+      entityId: entity.id,
+      name: entity.preferred ?? entity.names?.[0] ?? nickname ?? "",
+      new: !existed,
+      group: true
+    });
+    if (existed || notifiedNewWechatEntities.has(wxid)) return null;
+    notifiedNewWechatEntities.add(wxid);
+    const label = entity.preferred ?? entity.names?.[0] ?? nickname ?? wxid;
+    return label + "\uFF08" + wxid + "\uFF09";
+  };
   const rememberSender = (userId, nickname) => {
     if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return;
     void (async () => {
@@ -21923,8 +26115,80 @@ function apply2(ctx, config = {}) {
       });
     }).catch(() => void 0);
   };
+  const rememberQqGroupSender = async (userId, nickname) => {
+    if (userId === "" || userId === qqConfig?.fatherId || userId === qqConfig?.selfId) return null;
+    const before = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+    const existed = before.some(
+      (entity) => (entity.accounts ?? []).some((account) => account.platform === "qq" && account.id === userId)
+    );
+    const person = await ensurePerson(
+      nodeFileSystem,
+      homeDir,
+      {
+        qq: userId,
+        ...nickname === null ? {} : { nickname }
+      },
+      /* @__PURE__ */ new Date()
+    );
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "person-seen",
+      qq: userId,
+      name: person.preferred ?? person.names?.[0] ?? nickname ?? "",
+      new: !existed,
+      group: true
+    });
+    if (existed) return null;
+    const label = person.preferred ?? person.names?.[0] ?? nickname ?? userId;
+    return label + "\uFF08QQ " + userId + "\uFF09";
+  };
+  const wechatPcAlertFile = "D:\\daughter-wechat\\pc-login-alert.json";
+  const wechatPcAlertSeenFile = joinPath(homeDir, "memory", ".wechat-pc-alert-seen");
+  let lastWechatPcAlertAt = (() => {
+    try {
+      return Number(readFileSync7(wechatPcAlertSeenFile, "utf8").trim()) || 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const checkWechatPcAlert = async () => {
+    let alert;
+    try {
+      alert = JSON.parse(readFileSync7(wechatPcAlertFile, "utf8"));
+    } catch {
+      return;
+    }
+    const at = Number(alert.at) * 1e3;
+    if (!Number.isFinite(at) || at <= lastWechatPcAlertAt) return;
+    if (alert.kind === "resolved") return;
+    lastWechatPcAlertAt = at;
+    try {
+      await writeFile3(wechatPcAlertSeenFile, String(at), "utf8");
+    } catch {
+    }
+    const target = await resumeHer().catch(() => void 0);
+    if (target === void 0) return;
+    const detail = String(alert.detail ?? "PC \u5FAE\u4FE1\u6389\u767B\u5F55\uFF0C\u81EA\u52A8\u6062\u590D\u6CA1\u6709\u5B8C\u6210");
+    target.followup({
+      id: "wechat-pc-alert-" + Date.now().toString(36),
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "\uFF08PC \u5FAE\u4FE1\u6389\u767B\u5F55\uFF1A" + detail + "\u3002\u5FAE\u4FE1\u63A5\u6536\u6682\u505C\u3002\u5148\u901A\u8FC7 QQ \u8054\u7CFB\u7238\uFF1B\u6062\u590D\u540E\u5FAE\u4FE1\u4F1A\u81EA\u52A8\u7EE7\u7EED\u3002\uFF09"
+        }
+      ],
+      source: { kind: "user" }
+    });
+    markProactiveWake("wechat-pc-alert");
+    appendLog(homeDir, "host.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "wechat-pc-alert-notified",
+      kind: String(alert.kind ?? ""),
+      detail
+    });
+  };
   let recordedSeq;
-  let lastGraphAt = 0;
   let lastObservedAt = 0;
   let lastObservedApp = "";
   let lastObservedTitle = "";
@@ -22040,7 +26304,7 @@ function apply2(ctx, config = {}) {
     }
     if (recordedSeq === void 0) {
       try {
-        const saved = Number((await readFile3(seqFile, "utf8")).trim());
+        const saved = Number((await readFile4(seqFile, "utf8")).trim());
         if (Number.isFinite(saved) && saved > 0) recordedSeq = Math.min(saved, seq);
       } catch {
         recordedSeq = Math.max(0, seq - 20);
@@ -22096,11 +26360,13 @@ function apply2(ctx, config = {}) {
           const shadowFile = joinPath(homeDir, "memory", ".dsh-shadowed.json");
           let runs = [];
           try {
-            runs = JSON.parse(await readFile3(shadowFile, "utf8"));
+            runs = JSON.parse(await readFile4(shadowFile, "utf8"));
           } catch {
             runs = [];
           }
-          const next = [...runs, [Number(range.start), Number(range.end)]].slice(-200);
+          const nextRange = [Number(range.start), Number(range.end)];
+          const deduped = runs.filter((r) => !(r[0] === nextRange[0] && r[1] === nextRange[1]));
+          const next = [...deduped, nextRange].slice(-200);
           await writeFile3(shadowFile, JSON.stringify(next), "utf8").catch(() => void 0);
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -22169,7 +26435,7 @@ function apply2(ctx, config = {}) {
   }
   const maybeReload = async () => {
     try {
-      const info = await stat2(reloadFilePath);
+      const info = await stat3(reloadFilePath);
       if (info.mtimeMs <= lastReloadSeen) return;
       if (Date.now() - lastReloadAttemptAt < 5 * 6e4) return;
       lastReloadAttemptAt = Date.now();
@@ -22205,10 +26471,10 @@ function apply2(ctx, config = {}) {
       const root = joinPath(process.env.USERPROFILE ?? "", ".dsh", "sessions");
       const wanted = `session-${config.sessionId}`;
       const found = [];
-      for (const project of await readdir3(root)) {
+      for (const project of await readdir4(root)) {
         const dir = joinPath(root, project, wanted);
         try {
-          const info = await stat2(joinPath(dir, "session.v4.jsonl.zstd"));
+          const info = await stat3(joinPath(dir, "session.v4.jsonl.zstd"));
           if (info.size > 0) found.push(dir);
         } catch {
         }
@@ -22218,7 +26484,7 @@ function apply2(ctx, config = {}) {
       await mkdir3(target, { recursive: true });
       const stamp2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "-");
       const source = joinPath(found[0], "session.v4.jsonl.zstd");
-      await writeFile3(joinPath(target, `session-${stamp2}.zstd`), await readFile3(source));
+      await writeFile3(joinPath(target, `session-${stamp2}.zstd`), await readFile4(source));
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "conversation-backed-up",
@@ -22233,11 +26499,134 @@ function apply2(ctx, config = {}) {
     }
   };
   let qqDownSince = 0;
-  let lastQqNudgeAt = 0;
+  let qqDownNudged = false;
+  let qqLoginInvalidNudged = false;
+  let qqBackfillInFlight = false;
+  const backfillQqMissed = async (reason) => {
+    if (bridge === null || !bridge.connected() || qqBackfillInFlight) return;
+    qqBackfillInFlight = true;
+    try {
+      const since = await lastInboundAt(nodeFileSystem, homeDir);
+      if (since === null) {
+        await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+        return;
+      }
+      const bindings = await readBindings(nodeFileSystem, homeDir);
+      const fatherQq = fatherAccountsOf(bindings, "qq")[0];
+      const names = /* @__PURE__ */ new Map();
+      if (fatherQq !== void 0) names.set(fatherQq, "\u7238");
+      const friends = await bridge.listFriends().catch(() => []);
+      for (const f of friends) {
+        if (f.userId === "") continue;
+        if (!names.has(f.userId)) names.set(f.userId, f.name || f.userId);
+        if (names.size >= 30) break;
+      }
+      if (names.size === 0) return;
+      const seenFile = joinPath(homeDir, "memory", ".qq-backfill-seen.json");
+      let seenIds = [];
+      try {
+        const parsed = JSON.parse(readFileSync7(seenFile, "utf8"));
+        if (Array.isArray(parsed)) seenIds = parsed.map((x) => String(x));
+      } catch {
+        seenIds = [];
+      }
+      const seenSet = new Set(seenIds);
+      const mdSections = [];
+      const awayLines = [];
+      let totalMissed = 0;
+      for (const [friendId, label] of names) {
+        try {
+          const raw2 = await bridge.friendHistory(friendId, 20);
+          const missed = filterMissed(raw2, { sinceMs: since, fromUserId: friendId }).filter((m) => !seenSet.has(m.messageId));
+          if (missed.length === 0) continue;
+          const fileLines = [];
+          const shortLines = [];
+          for (const m of missed) {
+            seenSet.add(m.messageId);
+            seenIds.push(m.messageId);
+            totalMissed += 1;
+            const tLabel = new Date(m.time * 1e3).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+            fileLines.push(`- [${tLabel}] ${m.text.replace(/\s+/g, " ")}`);
+            shortLines.push(`- ${m.text.replace(/\s+/g, " ").slice(0, 80)}`);
+          }
+          mdSections.push(`## ${label}\uFF08QQ ${friendId}\uFF09
+${fileLines.join("\n")}`);
+          awayLines.push(`\u3010${label}\u3011
+${shortLines.slice(-6).join("\n")}`);
+        } catch {
+        }
+      }
+      if (totalMissed === 0) return;
+      const now = /* @__PURE__ */ new Date();
+      const pad22 = (n) => String(n).padStart(2, "0");
+      const shanghai = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+      const stamp2 = `${shanghai.getFullYear()}-${pad22(shanghai.getMonth() + 1)}-${pad22(shanghai.getDate())}-${pad22(shanghai.getHours())}${pad22(shanghai.getMinutes())}`;
+      const archiveDir = joinPath(homeDir, "memory", "qq-missed");
+      await mkdir3(archiveDir, { recursive: true });
+      const archivePath = joinPath(archiveDir, `${stamp2}.md`);
+      const mdBody = [
+        `# QQ \u65AD\u7EBF/\u65AD\u7F51\u671F\u95F4\u9519\u8FC7\u7684\u79C1\u804A\u6D88\u606F\uFF08${stamp2}\uFF09`,
+        "",
+        `\u89E6\u53D1\u539F\u56E0\uFF1A${reason}\uFF5C\u5171 ${mdSections.length} \u4F4D\u597D\u53CB\u3001${totalMissed} \u6761\u6D88\u606F`,
+        "",
+        ...mdSections,
+        ""
+      ].join("\n");
+      await writeFile3(archivePath, mdBody, "utf8");
+      await writeFile3(seenFile, JSON.stringify(seenIds.slice(-300)), "utf8").catch(() => void 0);
+      await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+      await rememberAway(
+        nodeFileSystem,
+        homeDir,
+        `\u6211\u4E0D\u5728\u7684\u65F6\u5019\uFF0CQQ \u4E0A\u9519\u8FC7\u4E86\u8FD9\u4E9B\u6D88\u606F\uFF08\u5DF2\u5B58\u6863\u5230 ${archivePath}\uFF09\uFF1A
+` + awayLines.join("\n")
+      ).catch(() => void 0);
+      appendLog(homeDir, "host.ndjson", {
+        ts: now.toISOString(),
+        event: "qq-backfill",
+        reason,
+        friends: mdSections.length,
+        messages: totalMissed,
+        file: archivePath
+      });
+      if (!voiceCallActive && !isFixedSleep()) {
+        const target = await resumeHer().catch(() => void 0);
+        if (target !== void 0) {
+          markProactiveWake("qq-backfill");
+          target.followup({
+            id: "qq-backfill-" + Date.now().toString(36),
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `\uFF08QQ \u65AD\u7EBF/\u65AD\u7F51\u6062\u590D\u4E86\uFF1A\u79BB\u7EBF\u671F\u95F4\u6709 ${mdSections.length} \u4F4D\u597D\u53CB\u53D1\u6765\u8FC7\u5171 ${totalMissed} \u6761\u79C1\u804A\u6D88\u606F\uFF0C\u5DF2\u5B58\u6863\u5230 ${archivePath}\u3002\uFF09`
+              }
+            ],
+            source: { kind: "user" }
+          });
+        }
+      }
+    } catch (error) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "qq-backfill-failed",
+        reason,
+        error: String(error instanceof Error ? error.message : error).slice(0, 160)
+      });
+    } finally {
+      qqBackfillInFlight = false;
+    }
+  };
   const checkQqHealth = async () => {
     if (bridge === null) return;
+    if (existsSync6(joinPath(homeDir, "memory", ".qq-maintenance"))) return;
     if (bridge.connected()) {
+      const wasWsDown = qqDownSince > 0;
       qqDownSince = 0;
+      qqDownNudged = false;
+      if (wasWsDown) {
+        void backfillQqMissed("ws-recovered");
+      }
       if (Date.now() - qqLoginAt >= 6e4) {
         qqLoginAt = Date.now();
         const login = await bridge.loginInfo().catch((error) => ({
@@ -22258,12 +26647,16 @@ function apply2(ctx, config = {}) {
         }
         if (login.ok) {
           qqLoginDownSince = 0;
+          qqLoginInvalidNudged = false;
+          if (was === false) {
+            void backfillQqMissed("login-recovered");
+          }
         } else {
           if (qqLoginDownSince === 0) qqLoginDownSince = Date.now();
-          if (Date.now() - qqLoginDownSince >= 9e4 && Date.now() - lastQqLoginNudgeAt >= 15 * 6e4) {
-            lastQqLoginNudgeAt = Date.now();
+          if (Date.now() - qqLoginDownSince >= 9e4 && !qqLoginInvalidNudged) {
             const target2 = await resumeHer();
             if (target2 !== void 0) {
+              qqLoginInvalidNudged = true;
               markProactiveWake("qq-login-invalid");
               target2.followup({
                 id: "qq-login-" + Date.now().toString(36),
@@ -22277,7 +26670,10 @@ function apply2(ctx, config = {}) {
                       "\u4F60\u53EF\u4EE5\u81EA\u5DF1\u4FEE\uFF1A",
                       '1. \u5148\u67E5\u7AEF\u53E3\uFF1Apowershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3001 -State Listen"',
                       "2. \u91CD\u767B NapCat\uFF1Apowershell -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/start-solaris-qq.ps1",
-                      "3. \u5982\u679C\u5B83\u8981\u626B\u7801\uFF0C\u544A\u8BC9\u7238\uFF1B\u4FEE\u597D\u540E\u8DDF\u6211\u8BF4\u4E00\u58F0\u3002"
+                      "3. \u5982\u679C\u5B83\u8981\u626B\u7801\uFF0C\u544A\u8BC9\u7238\uFF1B\u4FEE\u597D\u540E\u8DDF\u6211\u8BF4\u4E00\u58F0\u3002",
+                      "\u626B\u7801\u65F6\u4E8C\u7EF4\u7801\u5728\u8FD9\uFF1AD:/SnowCat.Portable/SnowCat.9.9.37-54395.Shell/cache/qrcode.png",
+                      "\u590D\u5236\u6210\u80FD\u76F4\u63A5\u6253\u5F00\u7684\u7248\u672C\uFF1ACopy-Item 'D:/SnowCat.Portable/SnowCat.9.9.37-54395.Shell/cache/qrcode.png' 'C:/Users/USER/daughter/made/qq-login-qr.png' -Force",
+                      "\u4E8C\u7EF4\u7801\u4F1A\u81EA\u52A8\u5237\u65B0\uFF0C\u8FC7\u671F\u5C31\u91CD\u65B0\u590D\u5236\u4E00\u6B21\uFF1B\u4E0D\u8981\u53CD\u590D\u91CD\u542F QQ\u3002"
                     ].join("\n")
                   }
                 ],
@@ -22299,10 +26695,10 @@ function apply2(ctx, config = {}) {
       return;
     }
     if (Date.now() - qqDownSince < 9e4) return;
-    if (Date.now() - lastQqNudgeAt < 15 * 6e4) return;
-    lastQqNudgeAt = Date.now();
+    if (qqDownNudged) return;
     const target = await resumeHer();
     if (target === void 0) return;
+    qqDownNudged = true;
     markProactiveWake("qq-down");
     target.followup({
       id: `qq-down-${Date.now().toString(36)}`,
@@ -22315,7 +26711,8 @@ function apply2(ctx, config = {}) {
             "\u4F60\u81EA\u5DF1\u80FD\u4FEE\uFF1A",
             '1. \u5148\u786E\u8BA4\uFF1Apowershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 3001 -State Listen"',
             "2. \u6CA1\u6709\u5C31\u8FD0\u884C\uFF1Apowershell -NoProfile -ExecutionPolicy Bypass -File D:/Daughter-Solaris/scripts/windows/guard-solaris-qq.ps1",
-            "3. \u4FEE\u597D\u4E86\u8DDF\u6211\u8BF4\u4E00\u58F0\u3002"
+            "3. \u5982\u679C\u5B83\u8981\u626B\u7801\uFF0C\u4E8C\u7EF4\u7801\u5728 D:/SnowCat.Portable/SnowCat.9.9.37-54395.Shell/cache/qrcode.png\uFF1B\u4E5F\u53EF\u4EE5\u590D\u5236\u5230 C:/Users/USER/daughter/made/qq-login-qr.png \u518D\u6253\u5F00\u3002",
+            "\u4E8C\u7EF4\u7801\u4F1A\u81EA\u52A8\u5237\u65B0\uFF1B\u4FEE\u597D\u4E86\u8DDF\u6211\u8BF4\u4E00\u58F0\u3002"
           ].join("\n")
         }
       ],
@@ -22464,6 +26861,7 @@ function apply2(ctx, config = {}) {
     }, 0) / persistent.length;
     const composite2 = positiveLoad - 0.7 * negativeLoad;
     if (negativeLoad >= 0.8 || composite2 <= 0.05) return;
+    if (voiceCallActive) return;
     if (now - lastPositiveMoodNudgeAt < POSITIVE_COOLDOWN_MS) return;
     if (now - lastTalkAt < 2 * 6e4) return;
     const target = await resumeHer();
@@ -22500,13 +26898,14 @@ function apply2(ctx, config = {}) {
     });
   };
   const emotionNudge = async () => {
+    if (voiceCallActive) return;
     if (isFixedSleep()) return;
     if (await isCustomEventRunning()) return;
     const current = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
     if (current === null) return;
     let sent = {};
     try {
-      sent = JSON.parse(await readFile3(emotionSentFile, "utf8"));
+      sent = JSON.parse(await readFile4(emotionSentFile, "utf8"));
     } catch {
       sent = {};
     }
@@ -22583,7 +26982,7 @@ function apply2(ctx, config = {}) {
     if (herLlmTried) return null;
     herLlmTried = true;
     try {
-      const raw2 = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
+      const raw2 = await readFile4(joinPath(homeDir, "standalone.json"), "utf8");
       const cfg = JSON.parse(raw2.replace(/^\uFEFF/, ""));
       if (cfg.llm?.apiKey === void 0 || cfg.llm.baseUrl === void 0 || cfg.llm.model === void 0) {
         return null;
@@ -22733,7 +27132,7 @@ function apply2(ctx, config = {}) {
   const frozenBoredomFile = joinPath(homeDir, "memory", ".boredom-frozen");
   let lastActionAt = 0;
   try {
-    const saved = Number(readFileSync6(lastActionFile, "utf8").trim());
+    const saved = Number(readFileSync7(lastActionFile, "utf8").trim());
     lastActionAt = Number.isFinite(saved) && saved > 0 ? saved : Date.now();
   } catch {
     lastActionAt = Date.now();
@@ -22757,13 +27156,13 @@ function apply2(ctx, config = {}) {
     if (sleepingKind !== null) {
       let frozen = Number.NaN;
       try {
-        frozen = Number((await readFile3(frozenBoredomFile, "utf8")).trim());
+        frozen = Number((await readFile4(frozenBoredomFile, "utf8")).trim());
       } catch {
         frozen = Number.NaN;
       }
       if (!Number.isFinite(frozen)) {
         try {
-          frozen = Number((await readFile3(lastBoredomFile, "utf8")).trim());
+          frozen = Number((await readFile4(lastBoredomFile, "utf8")).trim());
         } catch {
           frozen = 0;
         }
@@ -22772,10 +27171,10 @@ function apply2(ctx, config = {}) {
       }
       return { value: frozen, energy: emotion.energy, fatigue: 0, anxiety: emotion.anxiety, idleHours: 0 };
     }
-    await unlink(frozenBoredomFile).catch(() => void 0);
+    await unlink2(frozenBoredomFile).catch(() => void 0);
     let fatigue = 0;
     try {
-      const raw2 = await readFile3(joinPath(homeDir, "state.json"), "utf8");
+      const raw2 = await readFile4(joinPath(homeDir, "state.json"), "utf8");
       const state = JSON.parse(raw2.replace(/^\uFEFF/, ""));
       fatigue = state.body?.fatigue ?? 0;
     } catch {
@@ -23022,7 +27421,7 @@ function apply2(ctx, config = {}) {
     const fromEnv = process.env[name2];
     if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv.trim();
     try {
-      const raw2 = await readFile3(joinPath(process.env.USERPROFILE ?? "", ".dsh", ".credentials.yaml"), "utf8");
+      const raw2 = await readFile4(joinPath(process.env.USERPROFILE ?? "", ".dsh", ".credentials.yaml"), "utf8");
       const matched = raw2.match(new RegExp("^\\s*" + name2 + ":\\s*(\\S+)\\s*$", "m"));
       return matched?.[1] ?? null;
     } catch {
@@ -23125,7 +27524,7 @@ function apply2(ctx, config = {}) {
       if (localFile !== void 0 && localFile !== "") {
         try {
           const resolved = await resolveLocalImageFile(localFile);
-          if (resolved !== null) bytes = new Uint8Array(await readFile3(resolved));
+          if (resolved !== null) bytes = new Uint8Array(await readFile4(resolved));
         } catch {
           bytes = null;
         }
@@ -23140,8 +27539,8 @@ function apply2(ctx, config = {}) {
             ["-sS", "-L", "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36", "-e", "https://q.qq.com/", "--max-time", "15", "-o", tmp, cleanUrl],
             { timeout: 2e4, windowsHide: true, maxBuffer: 1024 * 1024 }
           );
-          const info = await stat2(tmp);
-          if (info.size > 0) bytes = new Uint8Array(await readFile3(tmp));
+          const info = await stat3(tmp);
+          if (info.size > 0) bytes = new Uint8Array(await readFile4(tmp));
         } catch {
         }
       }
@@ -23190,6 +27589,100 @@ function apply2(ctx, config = {}) {
   const APPRAISAL_STREAK_WINDOW_MS = 10 * 6e4;
   const negativeStreaks = /* @__PURE__ */ new Map();
   const positiveStreaks = /* @__PURE__ */ new Map();
+  const WARMTH_TALK_COOLDOWN_MS = 10 * 6e4;
+  const lastTalkWarmthAt = /* @__PURE__ */ new Map();
+  const triggerRumination = async (event, intensity, why) => {
+    try {
+      const nowMs = Date.now();
+      const cur = await readRumination(nodeFileSystem, homeDir);
+      const next = maybeStart(cur, event, intensity, why, nowMs);
+      if (next.active.length > cur.active.length) {
+        await writeRumination(nodeFileSystem, homeDir, next);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date(nowMs).toISOString(),
+          event: "rumination-started",
+          what: event,
+          intensity: Number(intensity.toFixed(3)),
+          why: why.slice(0, 60)
+        });
+      }
+    } catch {
+    }
+  };
+  const resolveRelationKey = async (rawSpeaker) => {
+    const trimmed = rawSpeaker.trim();
+    if (trimmed === "" || trimmed === "\u7CFB\u7EDF" || trimmed === "\u5BF9\u65B9" || trimmed === "\u672A\u77E5") return null;
+    const qqMatch = trimmed.match(/QQ\s*(\d{5,15})/i);
+    const wxMatch = trimmed.match(/(wxid_[a-zA-Z0-9_-]+)/);
+    const clean = trimmed.replace(/[（(]\s*(?:QQ|微信)[^）)]*[）)]/gi, "").trim();
+    if (clean === "\u7238" || clean === "\u8001\u7238" || clean === "\u7236\u4EB2" || clean === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || clean === "示例联系人B") {
+      return "father";
+    }
+    try {
+      const entities = await readEntities(nodeFileSystem, homeDir);
+      const qqId = qqMatch?.[1];
+      const wxId = wxMatch?.[1];
+      const match = entities.find((item) => {
+        if (item.id === "entity:self") return false;
+        if (qqId !== void 0) {
+          if (String(item.identity?.qq ?? "") === qqId) return true;
+          if ((item.accounts ?? []).some((a) => String(a.id) === qqId)) return true;
+        }
+        if (wxId !== void 0) {
+          if ((item.accounts ?? []).some((a) => String(a.id) === wxId)) return true;
+          if (item.names.includes(wxId)) return true;
+        }
+        if (clean !== "" && (item.preferred === clean || item.names.includes(clean))) return true;
+        return false;
+      });
+      if (match !== void 0) {
+        const allNames = [...match.preferred ? [match.preferred] : [], ...match.names];
+        if (allNames.some((n) => /爸|父亲/.test(n))) return "father";
+        return match.preferred ?? match.names[0] ?? (clean || null);
+      }
+    } catch {
+    }
+    return clean === "" ? null : clean;
+  };
+  const updateRelationWarmth = async (rawSpeaker, event, intensity, channel) => {
+    const person = await resolveRelationKey(rawSpeaker);
+    if (person === null) return;
+    const nowMs = Date.now();
+    let delta = 0;
+    if (event === "praised" || event === "understood") {
+      delta = Math.min(0.035, Math.max(0.01, 0.03 * intensity));
+      lastTalkWarmthAt.set(person, nowMs);
+    } else if (event === "scolded" || event === "withheld") {
+      delta = -Math.min(0.04, Math.max(0.01, 0.035 * intensity));
+    } else if (event === "ignored") {
+      delta = -0.01;
+    } else if (event === "talked") {
+      const prevAt = lastTalkWarmthAt.get(person) ?? 0;
+      if (nowMs - prevAt < WARMTH_TALK_COOLDOWN_MS) return;
+      lastTalkWarmthAt.set(person, nowMs);
+      delta = 0.015;
+    } else {
+      return;
+    }
+    const touched = await touchRelation(nodeFileSystem, homeDir, {
+      person,
+      delta,
+      now: new Date(nowMs),
+      timezone: "Asia/Shanghai"
+    }).catch(() => null);
+    if (touched !== null && touched.changed) {
+      appendLog(homeDir, "host.ndjson", {
+        ts: new Date(nowMs).toISOString(),
+        event: "relation-warmth",
+        person,
+        what: event,
+        channel,
+        before: Number(touched.before.toFixed(4)),
+        after: Number(touched.after.toFixed(4)),
+        delta: Number((touched.after - touched.before).toFixed(4))
+      });
+    }
+  };
   const streakScale = (streaks, key, factor) => {
     const now = Date.now();
     const prev = streaks.get(key);
@@ -23303,6 +27796,8 @@ function apply2(ctx, config = {}) {
       const finalIntensity = capPositiveEventIntensity(result.event, appliedIntensity);
       const beforeValence = (await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null))?.valence ?? null;
       const after = await feelEventScaled(nodeFileSystem, homeDir, result.event, finalIntensity, /* @__PURE__ */ new Date());
+      await triggerRumination(result.event, finalIntensity, result.why);
+      await updateRelationWarmth(context.speaker, result.event, finalIntensity, context.channel);
       void writeFile3(joinPath(homeDir, "memory", ".last-self-feel"), String(Date.now()), "utf8").catch(
         () => void 0
       );
@@ -23351,11 +27846,11 @@ function apply2(ctx, config = {}) {
   const customEventPath = (id) => joinPath(customEventDir, id + ".json");
   const describeCustomEvents = async (includeDone = false) => {
     try {
-      const names = (await readdir3(customEventDir)).filter((name2) => name2.endsWith(".json"));
+      const names = (await readdir4(customEventDir)).filter((name2) => name2.endsWith(".json"));
       const events2 = [];
       for (const name2 of names) {
         try {
-          events2.push(JSON.parse(await readFile3(joinPath(customEventDir, name2), "utf8")));
+          events2.push(JSON.parse(await readFile4(joinPath(customEventDir, name2), "utf8")));
         } catch {
         }
       }
@@ -23395,11 +27890,11 @@ function apply2(ctx, config = {}) {
   const recordCustomEventLine = async (text) => {
     try {
       if (!await isCustomEventRunning()) return;
-      const names = await readdir3(customEventDir);
+      const names = await readdir4(customEventDir);
       for (const name2 of names) {
         if (!name2.endsWith(".json")) continue;
         const file = joinPath(customEventDir, name2);
-        const event = JSON.parse(await readFile3(file, "utf8"));
+        const event = JSON.parse(await readFile4(file, "utf8"));
         if (event.status !== "running") continue;
         event.process = [...event.process ?? [], text.slice(0, 400)].slice(-80);
         await writeFile3(file, JSON.stringify(event, null, 2), "utf8");
@@ -23420,7 +27915,7 @@ function apply2(ctx, config = {}) {
     try {
       let baseline = EMOTION_BASELINE;
       try {
-        const raw2 = JSON.parse(await readFile3(joinPath(homeDir, "emotion.json"), "utf8"));
+        const raw2 = JSON.parse(await readFile4(joinPath(homeDir, "emotion.json"), "utf8"));
         if (raw2.baseline !== void 0) baseline = raw2.baseline;
       } catch {
       }
@@ -23435,7 +27930,7 @@ function apply2(ctx, config = {}) {
         const nowState = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null);
         let nowBody = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
         try {
-          const raw2 = JSON.parse(await readFile3(joinPath(homeDir, "state.json"), "utf8"));
+          const raw2 = JSON.parse(await readFile4(joinPath(homeDir, "state.json"), "utf8"));
           nowBody = {
             stamina: Number(raw2.body?.stamina ?? nowBody.stamina),
             fullness: Number(raw2.body?.fullness ?? nowBody.fullness),
@@ -23519,9 +28014,10 @@ function apply2(ctx, config = {}) {
   };
   const submitCustomEvent = async (request) => {
     const once = request.kind === "once";
+    const rawStartAt = request.startAt.trim();
     let startAt = 0;
-    if (!once) {
-      const parsed = parseCustomStart(request.startAt);
+    if (!once || rawStartAt !== "") {
+      const parsed = parseCustomStart(rawStartAt);
       if (parsed === null) return "\u5F00\u59CB\u65F6\u95F4\u770B\u4E0D\u61C2\uFF0C\u8BF7\u7528 YYYY-MM-DD HH:mm\u3002";
       if (parsed <= Date.now() + 3e4) return "\u5F00\u59CB\u65F6\u95F4\u8981\u5728\u81F3\u5C11 1 \u5206\u949F\u540E\u3002";
       if (parsed > Date.now() + 30 * 24 * 36e5) return "\u6700\u8FDC\u53EA\u80FD\u7533\u8BF7 30 \u5929\u5185\u7684\u4E8B\u4EF6\u3002";
@@ -23579,7 +28075,7 @@ function apply2(ctx, config = {}) {
         effects: result.effects
       });
       await notifyHerCustomEvent(
-        result.approved ? once ? "\uFF08\u4E00\u6B21\u6027\u4E8B\u4EF6\u5DF2\u521B\u5EFA\uFF1A" + event.title + "\u3002\u968F\u65F6\u53EF\u4EE5\u8C03 custom_event(action=start, key=" + event.id + ") \u5F00\u59CB\uFF0C\u6301\u7EED " + event.durationMinutes + " \u5206\u949F\u3002\u5BA1\u6838\u4F9D\u636E\uFF1A" + result.why + "\uFF09" : "\uFF08\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u5DF2\u521B\u5EFA\uFF1A" + event.title + "\u3002\u5F00\u59CB\uFF1A" + isoZoned(new Date(startAt), "Asia/Shanghai") + (event.recurrence === "daily" ? "\uFF0C\u6BCF\u5929\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "weekdays" ? "\uFF0C\u5468\u4E00\u81F3\u5468\u4E94\u63D0\u9192" : event.recurrence === "weekly" ? "\uFF0C\u6BCF\u5468\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "monthly" ? "\uFF0C\u6BCF\u6708\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "hourly" ? "\uFF0C\u6BCF " + (event.interval ?? 1) + " \u5C0F\u65F6\u63D0\u9192" : event.recurrence === "minutely" ? "\uFF0C\u6BCF " + (event.interval ?? 1) + " \u5206\u949F\u63D0\u9192" : event.recurrence === "custom" ? "\uFF0C\u6309\u81EA\u5B9A\u4E49 RRULE \u63D0\u9192" : "") + "\uFF0C\u6301\u7EED " + event.durationMinutes + " \u5206\u949F\u3002\u5BA1\u6838\u4F9D\u636E\uFF1A" + result.why + "\uFF09" : "\uFF08\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u6CA1\u901A\u8FC7\uFF1A" + event.title + "\u3002\u539F\u56E0\uFF1A" + result.why + "\uFF09"
+        result.approved ? once && startAt === 0 ? "\uFF08\u4E00\u6B21\u6027\u4E8B\u4EF6\u5DF2\u521B\u5EFA\uFF1A" + event.title + "\u3002\u672A\u8BBE\u63D0\u9192\u65F6\u95F4\uFF0C\u968F\u65F6\u53EF\u4EE5\u8C03 custom_event(action=start, key=" + event.id + ") \u5F00\u59CB\uFF0C\u6301\u7EED " + event.durationMinutes + " \u5206\u949F\u3002\u5BA1\u6838\u4F9D\u636E\uFF1A" + result.why + "\uFF09" : "\uFF08" + (once ? "\u4E00\u6B21\u6027\u5B9A\u65F6\u4E8B\u4EF6" : "\u81EA\u5B9A\u4E49\u4E8B\u4EF6") + "\u5DF2\u521B\u5EFA\uFF1A" + event.title + "\u3002\u5230\u70B9\u63D0\u9192\uFF1A" + isoZoned(new Date(startAt), "Asia/Shanghai") + (event.recurrence === "daily" ? "\uFF0C\u6BCF\u5929\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "weekdays" ? "\uFF0C\u5468\u4E00\u81F3\u5468\u4E94\u63D0\u9192" : event.recurrence === "weekly" ? "\uFF0C\u6BCF\u5468\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "monthly" ? "\uFF0C\u6BCF\u6708\u540C\u4E00\u65F6\u95F4\u63D0\u9192" : event.recurrence === "hourly" ? "\uFF0C\u6BCF " + (event.interval ?? 1) + " \u5C0F\u65F6\u63D0\u9192" : event.recurrence === "minutely" ? "\uFF0C\u6BCF " + (event.interval ?? 1) + " \u5206\u949F\u63D0\u9192" : event.recurrence === "custom" ? "\uFF0C\u6309\u81EA\u5B9A\u4E49 RRULE \u63D0\u9192" : "") + "\uFF0C\u6301\u7EED " + event.durationMinutes + " \u5206\u949F\u3002\u5BA1\u6838\u4F9D\u636E\uFF1A" + result.why + "\uFF09" : "\uFF08\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u6CA1\u901A\u8FC7\uFF1A" + event.title + "\u3002\u539F\u56E0\uFF1A" + result.why + "\uFF09"
       );
     })().catch(() => void 0);
     return "\u7533\u8BF7\u5DF2\u63D0\u4EA4\uFF1A" + id + "\u3002\u5BA1\u6838\u7ED3\u679C\u4F1A\u5F02\u6B65\u63D0\u9192\u4F60\u3002";
@@ -23587,7 +28083,7 @@ function apply2(ctx, config = {}) {
   const cancelCustomEvent = async (key) => {
     let names = [];
     try {
-      names = await readdir3(customEventDir);
+      names = await readdir4(customEventDir);
     } catch {
       return "\u73B0\u5728\u6CA1\u6709\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u3002";
     }
@@ -23597,12 +28093,12 @@ function apply2(ctx, config = {}) {
       const file = joinPath(customEventDir, name2);
       let event;
       try {
-        event = JSON.parse(await readFile3(file, "utf8"));
+        event = JSON.parse(await readFile4(file, "utf8"));
       } catch {
         continue;
       }
       if (event.id !== wanted && event.title !== wanted) continue;
-      await unlink(file).catch(() => void 0);
+      await unlink2(file).catch(() => void 0);
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "custom-event-cancelled",
@@ -23617,7 +28113,7 @@ function apply2(ctx, config = {}) {
   const findCustomEvent = async (key) => {
     let names = [];
     try {
-      names = await readdir3(customEventDir);
+      names = await readdir4(customEventDir);
     } catch {
       return null;
     }
@@ -23626,7 +28122,7 @@ function apply2(ctx, config = {}) {
       if (!name2.endsWith(".json")) continue;
       const file = joinPath(customEventDir, name2);
       try {
-        const event = JSON.parse(await readFile3(file, "utf8"));
+        const event = JSON.parse(await readFile4(file, "utf8"));
         if (event.id === wanted || event.title === wanted) return { file, event };
       } catch {
         continue;
@@ -23640,6 +28136,7 @@ function apply2(ctx, config = {}) {
     const event = found.event;
     if (event.status === "running") return "\u8FD9\u4E2A\u4E8B\u4EF6\u5DF2\u7ECF\u5728\u8FDB\u884C\u4E2D\u3002";
     if (event.status !== "approved") return "\u8FD9\u4E2A\u4E8B\u4EF6\u8FD8\u6CA1\u901A\u8FC7\u5BA1\u6838\uFF0C\u4E0D\u80FD\u5F00\u59CB\u3002";
+    await interruptRest("custom-event-start:" + event.id);
     await flushEpisode("custom-event-start");
     const rechecked = await appraiseCustomEvent(event, true);
     if (rechecked.approved) {
@@ -23677,6 +28174,47 @@ function apply2(ctx, config = {}) {
     } catch {
     }
   };
+  let pendingActivity = {};
+  let pendingActivityAt = Date.now();
+  const drainActivityPending = async (now) => {
+    if (!hasPending(pendingActivity)) return;
+    const elapsedMinutes2 = Math.max(0, (now.getTime() - pendingActivityAt) / 6e4);
+    if (elapsedMinutes2 <= 0) return;
+    const { deltas, remaining } = drainPending(pendingActivity, elapsedMinutes2);
+    pendingActivityAt = now.getTime();
+    pendingActivity = remaining;
+    try {
+      const current = await readEmotion(nodeFileSystem, homeDir, now);
+      const next = { ...current, at: now.getTime() };
+      for (const [key, delta] of Object.entries(deltas)) {
+        const value = Number(current[key]);
+        if (!Number.isFinite(value)) continue;
+        next[key] = key === "valence" ? Math.max(-1, Math.min(1, value + delta)) : Math.max(0, Math.min(1, value + delta));
+      }
+      await saveEmotion(nodeFileSystem, homeDir, next);
+      const round = (rec) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, Number((v ?? 0).toFixed(4))]));
+      if (deltas.valence !== void 0) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "activity-valence-drain",
+          delta: Number(deltas.valence.toFixed(4)),
+          remaining: Number((remaining.valence ?? 0).toFixed(4))
+        });
+      }
+      const { valence: _v, ...negDeltas } = deltas;
+      if (Object.keys(negDeltas).length > 0) {
+        const { valence: _rv, ...negRemaining } = remaining;
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "activity-negative-drain",
+          delta: round(negDeltas),
+          remaining: round(negRemaining)
+        });
+      }
+    } catch {
+      pendingActivity = addPending(pendingActivity, deltas);
+    }
+  };
   const appraiseActivityDigest = async (title, lines) => {
     if (lines.length === 0) return { why: "\u6CA1\u6709\u53EF\u8BC4\u4F30\u7684\u52A8\u4F5C", emotion: {}, body: {} };
     const llm = await buildSettlementLlm();
@@ -23685,7 +28223,7 @@ function apply2(ctx, config = {}) {
       const current = await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date());
       let body = { stamina: 0.5, fullness: 0.7, fatigue: 0.1 };
       try {
-        const raw2 = JSON.parse(await readFile3(joinPath(homeDir, "state.json"), "utf8"));
+        const raw2 = JSON.parse(await readFile4(joinPath(homeDir, "state.json"), "utf8"));
         body = {
           stamina: Number(raw2.body?.stamina ?? body.stamina),
           fullness: Number(raw2.body?.fullness ?? body.fullness),
@@ -23700,11 +28238,11 @@ function apply2(ctx, config = {}) {
         messages: [
           {
             role: "system",
-            content: "\u4F60\u5728\u7ED3\u7B97\u5979\u521A\u521A\u81EA\u5DF1\u505A\u8FC7\u7684\u4E00\u6BB5\u65F6\u95F4\u5BF9\u5979\u60C5\u7EEA\u548C\u8EAB\u4F53\u7684\u5F71\u54CD\u3002\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002"
+            content: "\u4F60\u5728\u7ED3\u7B97\u5979\u521A\u521A\u81EA\u5DF1\u505A\u8FC7\u7684\u4E00\u6BB5\u65F6\u95F4\u5BF9\u5979\u60C5\u7EEA\u548C\u8EAB\u4F53\u7684\u3010\u51C0\u53D8\u5316\u91CF delta\u3011\uFF08\u4E0D\u662F\u6B64\u523B\u7684\u7EDD\u5BF9\u60C5\u7EEA\u503C\uFF09\u3002\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u89E3\u91CA\u3002"
           },
           {
             role: "user",
-            content: "\u7247\u6BB5\uFF1A" + title + "\n\u5979\u5B9E\u9645\u505A\u4E86\u4EC0\u4E48\uFF1A\n" + lines.slice(-40).join("\n") + "\n\u6B64\u523B\u72B6\u6001\uFF1A\u6109\u60A6 " + current.valence.toFixed(3) + " / \u7CBE\u529B " + current.energy.toFixed(3) + " / \u7126\u8651 " + current.anxiety.toFixed(3) + " / \u70E6\u8E81 " + current.irritation.toFixed(3) + " / \u5B64\u72EC " + current.loneliness.toFixed(3) + " / \u5B89\u5FC3 " + current.security.toFixed(3) + "\uFF1B\u4F53\u529B " + body.stamina.toFixed(3) + " / \u9971\u8179 " + body.fullness.toFixed(3) + " / \u75B2\u52B3 " + body.fatigue.toFixed(3) + "\u3002\n\u4EBA\u683C\uFF1A\u5F00\u653E\u6027 " + ocean.openness.toFixed(2) + " / \u5C3D\u8D23\u6027 " + ocean.conscientiousness.toFixed(2) + " / \u5916\u5411\u6027 " + ocean.extraversion.toFixed(2) + " / \u5B9C\u4EBA\u6027 " + ocean.agreeableness.toFixed(2) + " / \u795E\u7ECF\u8D28 " + ocean.neuroticism.toFixed(2) + '\u3002\n\u53EA\u5BF9\u5B9E\u9645\u53D1\u751F\u7684\u4E8B\u505A\u4E00\u6B21\u6027\u8865\u507F\uFF1B\u6CA1\u6709\u660E\u663E\u5F71\u54CD\u5C31\u7ED9 0\u3002\n\u8F93\u51FA\uFF1A{"why":"\u4E00\u53E5\u4F9D\u636E","total":{"emotion":{"valence":0,"energy":0,"anxiety":0,"irritation":0,"loneliness":0,"security":0},"body":{"stamina":0,"fatigue":0}}}\uFF1B\u60C5\u7EEA -0.30~0.30\uFF0C\u8EAB\u4F53 -0.25~0.25\uFF0C\u75B2\u52B3\u4E00\u6B21\u6700\u591A +0.03\u3002\u53EA\u8F93\u51FA JSON\u3002'
+            content: "\u7247\u6BB5\uFF1A" + title + "\n\u5979\u5B9E\u9645\u505A\u4E86\u4EC0\u4E48\uFF1A\n" + lines.slice(-40).join("\n") + "\n\u6B64\u523B\u72B6\u6001\uFF08\u4EC5\u4F5C\u80CC\u666F\u53C2\u8003\uFF0C\u4E0D\u8981\u628A\u5DF2\u6709\u7684\u4F4E\u843D/\u70E6\u8E81\u91CD\u590D\u6263\u5206\uFF09\uFF1A\u6109\u60A6 " + current.valence.toFixed(3) + " / \u7CBE\u529B " + current.energy.toFixed(3) + " / \u7126\u8651 " + current.anxiety.toFixed(3) + " / \u70E6\u8E81 " + current.irritation.toFixed(3) + " / \u5B64\u72EC " + current.loneliness.toFixed(3) + " / \u5B89\u5FC3 " + current.security.toFixed(3) + "\uFF1B\u4F53\u529B " + body.stamina.toFixed(3) + " / \u9971\u8179 " + body.fullness.toFixed(3) + " / \u75B2\u52B3 " + body.fatigue.toFixed(3) + "\u3002\n\u4EBA\u683C\uFF1A\u5F00\u653E\u6027 " + ocean.openness.toFixed(2) + " / \u5C3D\u8D23\u6027 " + ocean.conscientiousness.toFixed(2) + " / \u5916\u5411\u6027 " + ocean.extraversion.toFixed(2) + " / \u5B9C\u4EBA\u6027 " + ocean.agreeableness.toFixed(2) + " / \u795E\u7ECF\u8D28 " + ocean.neuroticism.toFixed(2) + '\u3002\n\u89C4\u5219\uFF1Atotal \u91CC\u6BCF\u4E00\u9879\u90FD\u662F\u3010\u672C\u6B21\u6D3B\u52A8\u76F8\u5BF9\u521A\u624D\u7684\u65B0\u589E\u53D8\u5316\u91CF\u3011\uFF0C\u4E0D\u662F\u7EDD\u5BF9\u72B6\u6001\uFF01\n- \u6B63\u5411/\u6210\u5C31\u611F/\u88AB\u5B89\u6170/\u4F7F\u539F\u672C\u4F4E\u843D\u7684\u5FC3\u60C5\u6709\u6240\u7F13\u89E3\uFF1Avalence \u586B\u6B63\u6570\uFF0Cirritation/anxiety/loneliness \u586B\u8D1F\u6570\u6216 0\uFF08\u7EDD\u5BF9\u4E0D\u8981\u56E0\u4E3A\u539F\u672C\u5FC3\u60C5\u4F4E\u843D\u5C31\u586B\u8D1F valence \u6216\u6B63 irritation\uFF09\u3002\n- \u8F7B\u5FAE\u5F71\u54CD\u6216\u95EE\u9898\u987A\u5229\u89E3\u51B3\uFF1A\u5404\u9879\u53D8\u5316\u91CF\u7EDD\u5BF9\u503C\u5E94\u5728 0~0.05\uFF1B\u6CA1\u6709\u660E\u663E\u5F71\u54CD\u5C31\u7ED9 0\u3002\n\u8F93\u51FA\uFF1A{"why":"\u4E00\u53E5\u4F9D\u636E","total":{"emotion":{"valence":0,"energy":0,"anxiety":0,"irritation":0,"loneliness":0,"security":0},"body":{"stamina":0,"fatigue":0}}}\uFF1B\u60C5\u7EEA -0.30~0.30\uFF0C\u8EAB\u4F53 -0.25~0.25\uFF0C\u75B2\u52B3\u4E00\u6B21\u6700\u591A +0.03\u3002\u53EA\u8F93\u51FA JSON\u3002'
           }
         ]
       });
@@ -23728,16 +28266,54 @@ function apply2(ctx, config = {}) {
         emotion[key] = total;
       }
       const bodyEffects = {
-        stamina: clampTotal(totalBody["stamina"], 0.25),
+        // 活动结算一次只扣一点体力，避免“写几行字”被评估成 -0.10。
+        stamina: Math.max(-0.03, Math.min(0.03, clampTotal(totalBody["stamina"], 0.25))),
         // 一次活动最多加 0.03 疲劳：约等于 1.5 小时正常清醒，
         // 防止评估器把“技术操作”写成 +0.15 一步顶掉半天。
         fatigue: Math.min(clampTotal(totalBody["fatigue"], 0.25), 0.03)
       };
       const activityValence = Number(emotion.valence ?? 0);
       if (activityValence > 0) emotion.valence = consumePositiveValence(activityValence);
-      await applyOneTimeEffects(emotion, bodyEffects, /* @__PURE__ */ new Date());
+      const why = typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "\u6309\u6D3B\u52A8\u7ED3\u7B97";
+      const mismatch = appraisalMismatch(why, emotion);
+      if (mismatch !== null) {
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "activity-appraisal-mismatch",
+          title,
+          why,
+          irritation: Number((emotion.irritation ?? 0).toFixed(4)),
+          anxiety: Number((emotion.anxiety ?? 0).toFixed(4)),
+          negativeTotal: Number(mismatch.negativeTotal.toFixed(4))
+        });
+      }
+      const { immediate, deferred } = splitActivityEmotion(emotion);
+      if (hasPending(deferred)) {
+        pendingActivity = addPending(pendingActivity, deferred);
+        pendingActivityAt = Date.now();
+        const { valence: deferredValence, ...deferredNegative } = deferred;
+        if (deferredValence !== void 0) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "activity-valence-smoothed",
+            immediate: Number((immediate.valence ?? 0).toFixed(4)),
+            deferred: Number(deferredValence.toFixed(4))
+          });
+        }
+        if (Object.keys(deferredNegative).length > 0) {
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "activity-negative-smoothed",
+            deferred: Object.fromEntries(
+              Object.entries(deferredNegative).map(([k, v]) => [k, Number((v ?? 0).toFixed(4))])
+            )
+          });
+        }
+      }
+      await applyOneTimeEffects(immediate, bodyEffects, /* @__PURE__ */ new Date());
       return {
-        why: typeof parsed.why === "string" && parsed.why.trim() !== "" ? parsed.why.trim().slice(0, 200) : "\u6309\u6D3B\u52A8\u7ED3\u7B97",
+        why,
+        // 返回评估器给的总量（日志 activity-episode 里看到的仍是整笔）
         emotion,
         body: bodyEffects
       };
@@ -23948,11 +28524,11 @@ function apply2(ctx, config = {}) {
   };
   const isCustomEventRunning = async () => {
     try {
-      const names = await readdir3(customEventDir);
+      const names = await readdir4(customEventDir);
       for (const name2 of names) {
         if (!name2.endsWith(".json")) continue;
         try {
-          const event = JSON.parse(await readFile3(joinPath(customEventDir, name2), "utf8"));
+          const event = JSON.parse(await readFile4(joinPath(customEventDir, name2), "utf8"));
           if (event.status === "running") return true;
         } catch {
         }
@@ -23964,7 +28540,7 @@ function apply2(ctx, config = {}) {
   const customEventTick = async (now) => {
     let names = [];
     try {
-      names = await readdir3(customEventDir);
+      names = await readdir4(customEventDir);
     } catch {
       return;
     }
@@ -23972,11 +28548,11 @@ function apply2(ctx, config = {}) {
       if (!name2.endsWith(".json")) continue;
       let event;
       try {
-        event = JSON.parse(await readFile3(joinPath(customEventDir, name2), "utf8"));
+        event = JSON.parse(await readFile4(joinPath(customEventDir, name2), "utf8"));
       } catch {
         continue;
       }
-      if (event.kind === "scheduled" && event.status === "approved" && now.getTime() >= event.startAt) {
+      if (event.startAt > 0 && event.status === "approved" && now.getTime() >= event.startAt) {
         if (event.startNotifiedAt !== void 0) {
           const nextTick = nextRecurrenceStart(
             event.startAt,
@@ -24000,7 +28576,8 @@ function apply2(ctx, config = {}) {
             continue;
           }
         }
-        if (isFixedSleep(now)) continue;
+        if (isNightSleep(now)) continue;
+        const interruptedRest = await interruptRest("custom-event-reminder:" + event.id);
         event.startNotifiedAt = now.getTime();
         await saveCustomEvent(event);
         appendLog(homeDir, "host.ndjson", {
@@ -24008,13 +28585,15 @@ function apply2(ctx, config = {}) {
           event: "custom-event-reminder",
           id: event.id,
           title: event.title,
-          kind: "start"
+          kind: "start",
+          ...interruptedRest ? { interruptedRest: true } : {}
         });
         await notifyHerCustomEvent(
-          "\uFF08\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u5230\u70B9 \xB7 " + event.title + "\uFF09\n" + event.prompt + "\n\uFF08\u8981\u5F00\u59CB\u5C31\u8C03 custom_event(action=start, key=" + event.id + ")\uFF1B\u4E0D\u5F00\u59CB\u5C31 custom_event(action=cancel, key=" + event.id + ")\u3002\u7CFB\u7EDF\u53EA\u63D0\u9192\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u5F00\u59CB\u3002\uFF09"
+          (interruptedRest ? "\uFF08\u5C0F\u61A9\u88AB\u6253\u65AD\u4E86\u3002\uFF09\n" : "") + "\uFF08\u81EA\u5B9A\u4E49\u4E8B\u4EF6\u5230\u70B9 \xB7 " + event.title + "\uFF09\n" + event.prompt + "\n\uFF08\u8981\u5F00\u59CB\u5C31\u8C03 custom_event(action=start, key=" + event.id + ")\uFF1B\u4E0D\u5F00\u59CB\u5C31 custom_event(action=cancel, key=" + event.id + ")\u3002\u7CFB\u7EDF\u53EA\u63D0\u9192\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u5F00\u59CB\u3002\uFF09"
         );
       }
       if (event.status === "running") {
+        await interruptRest("custom-event-running:" + event.id);
         await applyCustomEffects(event, now);
       }
     }
@@ -24024,6 +28603,7 @@ function apply2(ctx, config = {}) {
       const finalIntensity = capPositiveEventIntensity(event, intensity);
       const beforeValence = (await readEmotion(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => null))?.valence ?? null;
       const after = await feelEventScaled(nodeFileSystem, homeDir, event, finalIntensity, /* @__PURE__ */ new Date());
+      await triggerRumination(event, finalIntensity, event);
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "emotion-event",
@@ -24055,7 +28635,7 @@ function apply2(ctx, config = {}) {
   let lastLeftLongAt = 0;
   const leftLongFile = joinPath(homeDir, "memory", ".last-left-long");
   try {
-    const saved = Number(readFileSync6(leftLongFile, "utf8").trim());
+    const saved = Number(readFileSync7(leftLongFile, "utf8").trim());
     if (Number.isFinite(saved)) lastLeftLongAt = saved;
   } catch {
     lastLeftLongAt = 0;
@@ -24091,6 +28671,7 @@ function apply2(ctx, config = {}) {
         const warmth2 = await warmthForUser(nodeFileSystem, homeDir, qqId).catch(() => 0.5);
         const base = silenceScale("ignored", Math.max(0.05, warmth2));
         await feelEvent2("ignored", base * Math.pow(0.6, index));
+        await updateRelationWarmth("QQ " + qqId, "ignored", base, "QQ \u79C1\u804A");
         await noteIgnored(nodeFileSystem, homeDir, personEntityId(qqId), Date.now()).catch(
           () => void 0
         );
@@ -24128,7 +28709,7 @@ function apply2(ctx, config = {}) {
       content: [
         {
           type: "text",
-          text: "\uFF08\u6B20\u7740\u7684\u4E8B\uFF1A" + due.what + "\uFF08" + due.from + " \u5728 " + new Date(due.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + " \u4EA4\u4EE3\u7684\uFF09\u3002\u505A\u5B8C\u4E86\u8DDF\u7238\u8BF4\u4E00\u58F0\uFF1B\u4E0D\u7528\u505A\u4E86\u4E5F\u544A\u8BC9\u6211\u3002\uFF09"
+          text: "\uFF08\u6B20\u7740\u7684\u4E8B\uFF1A" + due.what + "\uFF08" + due.from + " \u5728 " + new Date(due.at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + " \u4EA4\u4EE3\u7684\uFF09\u3002\u505A\u5B8C\u4E86\u8DDF\u7238\u8BF4\u4E00\u58F0\uFF0C\u5E76\u8C03\u7528 finish_commitment \u5DE5\u5177\u628A\u8FD9\u4EF6\u4E8B\u9500\u6389\uFF1B\u4E0D\u7528\u505A\u4E86\u4E5F\u544A\u8BC9\u6211\u3002\uFF09"
         }
       ],
       source: { kind: "user" }
@@ -24151,14 +28732,14 @@ function apply2(ctx, config = {}) {
     try {
       const markerPath = joinPath(homeDir, "memory", ".reflected-" + day);
       try {
-        await stat2(markerPath);
+        await stat3(markerPath);
         lastReflectDay = day;
         return;
       } catch {
       }
       const llm = await buildHerLlm();
       if (llm === null) return;
-      const raw2 = await readFile3(joinPath(homeDir, "memory", "events.ndjson"), "utf8").catch(() => "");
+      const raw2 = await readFile4(joinPath(homeDir, "memory", "events.ndjson"), "utf8").catch(() => "");
       if (raw2 === "") return;
       const lines = [];
       for (const line of raw2.split("\n")) {
@@ -24207,24 +28788,9 @@ function apply2(ctx, config = {}) {
     try {
       const markerPath = joinPath(homeDir, "memory", ".memory-nightly-" + day);
       try {
-        await stat2(markerPath);
+        await stat3(markerPath);
         return;
       } catch {
-      }
-      const llm = await buildHerLlm();
-      if (llm !== null) {
-        const result = await extractGraph(nodeFileSystem, homeDir, llm, { days: 3, now }).catch(
-          () => null
-        );
-        if (result !== null) {
-          appendLog(homeDir, "host.ndjson", {
-            ts: (/* @__PURE__ */ new Date()).toISOString(),
-            event: "graph-extracted",
-            studied: result.studied,
-            accepted: result.accepted,
-            edges: result.edges
-          });
-        }
       }
       const rotation = await rotateLedger(nodeFileSystem, homeDir, { now }).catch(() => null);
       if (rotation !== null && rotation.rotated) {
@@ -24243,6 +28809,7 @@ function apply2(ctx, config = {}) {
           people: decay2.decayed
         });
       }
+      await ageGaps(nodeFileSystem, homeDir, 1).catch(() => void 0);
       await writeFile3(joinPath(homeDir, "memory", ".memory-nightly-" + day), "1", "utf8").catch(
         () => void 0
       );
@@ -24263,8 +28830,8 @@ function apply2(ctx, config = {}) {
       const lift = emotion.energy * (1 - emotion.anxiety) * (0.5 + 0.5 * valenceN) * (0.5 + 0.5 * ocean.openness);
       if (lift < CURIOSITY_LIFT) return;
       const graph = fromJsonl(
-        await readFile3(joinPath(homeDir, "memory", "graph", "nodes.jsonl"), "utf8").catch(() => ""),
-        await readFile3(joinPath(homeDir, "memory", "graph", "edges.jsonl"), "utf8").catch(() => "")
+        await readFile4(joinPath(homeDir, "memory", "graph", "nodes.jsonl"), "utf8").catch(() => ""),
+        await readFile4(joinPath(homeDir, "memory", "graph", "edges.jsonl"), "utf8").catch(() => "")
       );
       const topics = unresolvedTopics(graph, 3);
       if (topics.length === 0) return;
@@ -24343,7 +28910,7 @@ function apply2(ctx, config = {}) {
   const boredomFile = joinPath(homeDir, "memory", "boredom.json");
   const readBoredom = () => {
     try {
-      const raw2 = JSON.parse(readFileSync6(boredomFile, "utf8"));
+      const raw2 = JSON.parse(readFileSync7(boredomFile, "utf8"));
       return {
         since: typeof raw2.since === "number" ? raw2.since : 0,
         lastNudgeAt: typeof raw2.lastNudgeAt === "number" ? raw2.lastNudgeAt : 0,
@@ -24405,7 +28972,7 @@ function apply2(ctx, config = {}) {
   const bodyNudgeFile = joinPath(homeDir, "memory", "body-nudge.json");
   const readBodyNudgeState = () => {
     try {
-      const raw2 = JSON.parse(readFileSync6(bodyNudgeFile, "utf8"));
+      const raw2 = JSON.parse(readFileSync7(bodyNudgeFile, "utf8"));
       const since = {};
       if (raw2.since !== null && typeof raw2.since === "object") {
         for (const [key, value] of Object.entries(raw2.since)) {
@@ -24426,7 +28993,7 @@ function apply2(ctx, config = {}) {
   };
   const readBodyNow = async () => {
     try {
-      const raw2 = await readFile3(joinPath(homeDir, "state.json"), "utf8");
+      const raw2 = await readFile4(joinPath(homeDir, "state.json"), "utf8");
       const state = JSON.parse(raw2.replace(/^\uFEFF/, ""));
       const fatigue = Number(state.body?.fatigue);
       if (!Number.isFinite(fatigue)) return null;
@@ -24493,16 +29060,13 @@ function apply2(ctx, config = {}) {
     const parts = persistent.map(
       (item) => item.label + " " + item.value.toFixed(2) + "\uFF080~1\uFF0C" + (item.kind === "high" ? "\u504F\u9AD8" : "\u504F\u4F4E") + "\uFF0C\u5DF2\u6301\u7EED " + Math.max(1, Math.round((now - item.since) / 6e4)) + " \u5206\u949F\uFF09"
     );
-    const needsFood = persistent.some((item) => item.key === "fullness");
-    const needsRest = persistent.some((item) => item.key === "fatigue" || item.key === "stamina");
-    const advice = needsFood && needsRest ? "\u8981\u4E0D\u8981\u5148\u4F11\u606F\u6216\u5403\u70B9\u4E1C\u897F\uFF1F" : needsFood ? "\u8981\u4E0D\u8981\u5403\u70B9\u4E1C\u897F\uFF1F" : "\u8981\u4E0D\u8981 take_rest 60 \u5206\u949F\uFF1F";
     target.followup({
       id: "body-" + now.toString(36),
       role: "user",
       content: [
         {
           type: "text",
-          text: "\uFF08\u8EAB\u4F53\uFF1A" + parts.join("\u3001") + "\u3002" + advice + "\u4E0D\u7528\u73B0\u5728\u56DE\u6211\u3002\uFF09"
+          text: "\uFF08\u8EAB\u4F53\uFF1A" + parts.join("\u3001") + "\u3002\uFF09"
         }
       ],
       source: { kind: "user" }
@@ -24531,7 +29095,7 @@ function apply2(ctx, config = {}) {
       const lastWake = globalThis.__solarisLastWake ?? 0;
       let body = { stamina: 0, fullness: 0, fatigue: 0 };
       try {
-        const raw2 = await readFile3(joinPath(homeDir, "state.json"), "utf8");
+        const raw2 = await readFile4(joinPath(homeDir, "state.json"), "utf8");
         const state = JSON.parse(raw2.replace(/^\uFEFF/, ""));
         body = {
           stamina: state.body?.stamina ?? 0,
@@ -24543,7 +29107,7 @@ function apply2(ctx, config = {}) {
       }
       let recentErrors = 0;
       try {
-        const raw2 = await readFile3(joinPath(homeDir, "log", "host.ndjson"), "utf8");
+        const raw2 = await readFile4(joinPath(homeDir, "log", "host.ndjson"), "utf8");
         const since = Date.now() - 36e5;
         for (const line of raw2.split("\n").slice(-400)) {
           if (line.trim() === "") continue;
@@ -24603,7 +29167,7 @@ function apply2(ctx, config = {}) {
     const marker = joinPath(homeDir, "memory", ".last-weekly");
     let last = 0;
     try {
-      const saved = Number(readFileSync6(marker, "utf8").trim());
+      const saved = Number(readFileSync7(marker, "utf8").trim());
       if (Number.isFinite(saved)) last = saved;
     } catch {
       last = 0;
@@ -24616,7 +29180,7 @@ function apply2(ctx, config = {}) {
       const diaries = [];
       for (const dir of [joinPath(homeDir, "diary"), joinPath(homeDir, "room", "diary")]) {
         try {
-          for (const name2 of await readdir3(dir)) {
+          for (const name2 of await readdir4(dir)) {
             if (!name2.endsWith(".md")) continue;
             const at = Date.parse(name2.slice(0, 10) + "T12:00:00+08:00");
             if (Number.isFinite(at) && at >= cutoff && !diaries.includes(name2)) diaries.push(name2);
@@ -24626,7 +29190,7 @@ function apply2(ctx, config = {}) {
       }
       const digest = [];
       try {
-        const raw2 = await readFile3(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
+        const raw2 = await readFile4(joinPath(homeDir, "memory", "events.ndjson"), "utf8");
         for (const line of raw2.split("\n")) {
           if (line.trim() === "") continue;
           try {
@@ -24678,7 +29242,7 @@ function apply2(ctx, config = {}) {
   const allowanceBaseFile = joinPath(homeDir, "memory", "allowance-config.json");
   const readDailyYuan = async () => {
     try {
-      const raw2 = JSON.parse(await readFile3(allowanceBaseFile, "utf8"));
+      const raw2 = JSON.parse(await readFile4(allowanceBaseFile, "utf8"));
       const value = Number(raw2.dailyYuan);
       if (Number.isFinite(value) && value > 0) return Math.min(1e3, Math.max(0.01, value));
     } catch {
@@ -24690,7 +29254,7 @@ function apply2(ctx, config = {}) {
   let lastAllowanceFullness = -1;
   const readAllowance = async () => {
     try {
-      return JSON.parse(await readFile3(allowanceFile, "utf8"));
+      return JSON.parse(await readFile4(allowanceFile, "utf8"));
     } catch {
       return null;
     }
@@ -24706,7 +29270,7 @@ function apply2(ctx, config = {}) {
       let balance = null;
       let usageEvents = [];
       try {
-        const usage = JSON.parse(await readFile3(accountFile, "utf8"));
+        const usage = JSON.parse(await readFile4(accountFile, "utf8"));
         if (typeof usage.lastBalance === "number" && Number.isFinite(usage.lastBalance)) balance = usage.lastBalance;
         if (Array.isArray(usage.events)) {
           usageEvents = usage.events.filter(
@@ -24886,7 +29450,7 @@ function apply2(ctx, config = {}) {
       const marker = joinPath(homeDir, "memory", ".daily-sleeping");
       let sleepingDay = "";
       try {
-        sleepingDay = (await readFile3(marker, "utf8")).trim();
+        sleepingDay = (await readFile4(marker, "utf8")).trim();
       } catch {
         sleepingDay = "";
       }
@@ -24898,7 +29462,7 @@ function apply2(ctx, config = {}) {
       const woke = joinPath(homeDir, "memory", ".daily-woke-" + sleepingDay);
       let done = false;
       try {
-        await stat2(woke);
+        await stat3(woke);
         done = true;
       } catch {
         done = false;
@@ -24912,11 +29476,16 @@ function apply2(ctx, config = {}) {
           day: sleepingDay,
           recovered: "stamina"
         });
-        await notifyWake(
-          "night",
-          "\uFF08\u7761\u9192\u4E86\u3002\u65C1\u8FB9\u4E00\u4E2A\u4EBA\u4E5F\u6CA1\u6709\u3002\u6628\u665A\u8981\u662F\u505A\u68A6\u4E86\uFF0C\u60F3\u628A\u68A6\u5199\u4E0B\u6765\u7684\u8BDD\u5199\u8FDB dreams/" + sleepingDay + ".md\uFF1B\u4E0D\u60F3\u5199\u4E5F\u6CA1\u5173\u7CFB\u3002\uFF09"
-        ).catch(() => void 0);
         await maybeDream().catch(() => void 0);
+        let dreamBody = "";
+        try {
+          const rawDream = await readFile4(joinPath(homeDir, "memory", "dreams", `${sleepingDay}.md`), "utf8");
+          dreamBody = extractDreamBody(rawDream);
+        } catch {
+          dreamBody = "";
+        }
+        await notifyWake("night", formatNightWakeMessage(sleepingDay, dreamBody)).catch(() => void 0);
+        await maybeRunMemoryAudit().catch(() => void 0);
       }
       await writeFile3(marker, "", "utf8").catch(() => void 0);
     } catch {
@@ -24935,7 +29504,7 @@ function apply2(ctx, config = {}) {
     const markPath = joinPath(homeDir, "memory", `.dsh-lifeday-${day}`);
     let marked = "";
     try {
-      marked = (await readFile3(markPath, "utf8")).trim();
+      marked = (await readFile4(markPath, "utf8")).trim();
     } catch {
       marked = "";
     }
@@ -24961,7 +29530,7 @@ function apply2(ctx, config = {}) {
   };
   const indexNow = async () => {
     try {
-      const raw2 = await readFile3(joinPath(homeDir, "standalone.json"), "utf8");
+      const raw2 = await readFile4(joinPath(homeDir, "standalone.json"), "utf8");
       const cfg = JSON.parse(raw2.replace(/^﻿/, ""));
       const result = await indexNewEvents(nodeFileSystem, homeDir, cfg.embedding, cfg.qdrant);
       if (result.pushed > 0) {
@@ -25004,7 +29573,7 @@ function apply2(ctx, config = {}) {
       try {
         let runs = [];
         try {
-          runs = JSON.parse(await readFile3(runsFile, "utf8"));
+          runs = JSON.parse(await readFile4(runsFile, "utf8"));
         } catch {
           runs = [];
         }
@@ -25041,11 +29610,34 @@ function apply2(ctx, config = {}) {
   const senderLabel = (userId, who) => qqConfig?.fatherId !== void 0 && userId === qqConfig.fatherId ? "\u7238" : `${who}\uFF08QQ ${userId}\uFF09`;
   const groupBuf = /* @__PURE__ */ new Map();
   const groupLastDelivered = /* @__PURE__ */ new Map();
+  const groupNewEntities = /* @__PURE__ */ new Map();
+  const groupReplyBackoff = /* @__PURE__ */ new Map();
+  const GROUP_BACKOFF_STEP_MS = 6e4;
+  const GROUP_BACKOFF_MAX_MS = 10 * 6e4;
+  const GROUP_BACKOFF_RESET_MS = 30 * 6e4;
+  const noteGroupReply = (groupId) => {
+    const now = Date.now();
+    const prev = groupReplyBackoff.get(groupId);
+    const recent = prev !== void 0 && now - prev.lastReplyAt <= GROUP_BACKOFF_RESET_MS ? prev.extraMs : 0;
+    groupReplyBackoff.set(groupId, {
+      extraMs: Math.min(GROUP_BACKOFF_MAX_MS, recent + GROUP_BACKOFF_STEP_MS),
+      lastReplyAt: now
+    });
+  };
+  const groupBackoff = (groupId, now) => {
+    const state = groupReplyBackoff.get(groupId);
+    if (state === void 0) return 0;
+    if (now - state.lastReplyAt > GROUP_BACKOFF_RESET_MS) {
+      groupReplyBackoff.delete(groupId);
+      return 0;
+    }
+    return state.extraMs;
+  };
   const groupBgDir = joinPath(homeDir, "memory", "group-bg");
   const groupBgPath = (groupId) => joinPath(groupBgDir, groupId.replace(/[^a-zA-Z0-9_-]/g, "_") + ".json");
   const loadGroupBackground = async (groupId) => {
     try {
-      const raw2 = JSON.parse(await readFile3(groupBgPath(groupId), "utf8"));
+      const raw2 = JSON.parse(await readFile4(groupBgPath(groupId), "utf8"));
       return {
         groupId,
         summary: typeof raw2.summary === "string" ? raw2.summary : "",
@@ -25088,6 +29680,10 @@ function apply2(ctx, config = {}) {
       const enough = buf.lines.length >= GROUP_FLUSH_COUNT;
       const aged = now - buf.firstAt >= GROUP_FLUSH_MS;
       if (!force && !enough && !aged) continue;
+      if (!force) {
+        const last = groupLastDelivered.get(groupId) ?? 0;
+        if (last > 0 && now - last < GROUP_FLUSH_MS + groupBackoff(groupId, now)) continue;
+      }
       if (buf.lines.length === 0) continue;
       groupBuf.delete(groupId);
       let delivered = false;
@@ -25109,15 +29705,20 @@ function apply2(ctx, config = {}) {
         bridge?.setTarget({ kind: "group", id: groupId });
         const groupImages = imagePrefs.group ? buf.images : [];
         const groupLines = imagePrefs.group ? buf.lines : buf.lines.map((line) => hideImageTokens(line));
-        const notes = groupImages.map((img, index) => (img.token ?? imageToken(index)) + " \u6765\u81EA " + img.from);
-        const extraNotes = imagePrefs.group ? buf.extra.map((item) => "\uFF08" + item.token + " \u6CA1\u6709\u76F4\u63A5\u53D1\u7ED9\u6211\uFF1B\u5730\u5740\uFF1A" + item.url + "\uFF09") : [];
+        const notes = [];
+        const extraNotes = imagePrefs.group ? buf.extra.map((item) => item.token + "\uFF1A\u5730\u5740\uFF1A" + item.url) : [];
+        const newEntities = groupNewEntities.get(groupId) ?? [];
+        groupNewEntities.delete(groupId);
         const groupHeldMinutes = Math.round((now - buf.firstAt) / 6e4);
         const text = [
           `\uFF08${groupTag(groupId)} \u521A\u624D\u8FD9\u4E9B\u8BDD\uFF1A`,
           ...groupLines.map((line, index) => `${index + 1}. ${line}`),
           "\uFF09",
+          ...newEntities.length > 0 ? [
+            "\uFF08QQ \u7FA4\u91CC\u51FA\u73B0\u4E86\u51E0\u4E2A\u65B0\u6863\u6848\uFF1A" + newEntities.join("\uFF1B") + "\u3002\u5408\u5E76\u7528 edit_profile(action=merge, ...)\uFF0C\u67E5\u8D44\u6599\u7528 lookup_person\u3002\uFF09"
+          ] : [],
           ...groupHeldMinutes >= 2 ? ["\uFF08\u8FD9\u4E9B\u6D88\u606F\u7684\u53D1\u9001\u65F6\u95F4\uFF1A" + sentAtLabel(buf.firstAt) + " \u8D77\u3002\uFF09"] : [],
-          ...notes.length > 0 ? ["\uFF08\u56FE\u7247\uFF1A" + notes.join("\uFF1B") + "\uFF09"] : [],
+          ...notes,
           ...!imagePrefs.group && (buf.images.length > 0 || buf.extra.length > 0) ? ["\uFF08\u6536\u56FE\u5173\u4E86\uFF0C\u56FE\u7247\u6CA1\u6709\u4E0B\u8F7D\u3002\uFF09"] : [],
           ...extraNotes,
           ...hostileNote(groupLines.join(" ")) === "" ? [] : [hostileNote(groupLines.join(" ")).trim()],
@@ -25184,7 +29785,7 @@ function apply2(ctx, config = {}) {
   const qqGroupsFile = joinPath(homeDir, "memory", "qq-groups.json");
   let allowedGroups = (() => {
     try {
-      const raw2 = JSON.parse(readFileSync6(qqGroupsFile, "utf8"));
+      const raw2 = JSON.parse(readFileSync7(qqGroupsFile, "utf8"));
       if (Array.isArray(raw2)) return raw2.map((item) => String(item)).filter((item) => /^\d{5,12}$/.test(item));
     } catch {
     }
@@ -25201,6 +29802,9 @@ function apply2(ctx, config = {}) {
       url: qqConfig.url,
       ...qqConfig.token === void 0 ? {} : { token: qqConfig.token },
       ...qqConfig.selfId === void 0 ? {} : { selfId: qqConfig.selfId },
+      onConnected: async () => {
+        void backfillQqMissed("ws-connected");
+      },
       onFriendRequest: async (request) => {
         pendingFriendRequests.set(request.flag, { ...request, at: Date.now() });
         if (pendingFriendRequests.size > 5) {
@@ -25250,8 +29854,104 @@ function apply2(ctx, config = {}) {
           });
         }
         if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+        persistRecentImages();
         const groups = allowedGroups;
         const groupOpen = qqConfig.allowAllGroups === true;
+        const groupAllowed = message.kind !== "group" || groupOpen || groups.length > 0 && groups.includes(message.groupId ?? "");
+        const localVoicePost = (path2, bodyObj, timeoutMs) => new Promise((resolve, reject) => {
+          const payload = Buffer.from(JSON.stringify(bodyObj), "utf8");
+          const req = httpRequest2(
+            {
+              hostname: "127.0.0.1",
+              port: 7790,
+              path: path2,
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "content-length": payload.length
+              },
+              timeout: timeoutMs
+            },
+            (res) => {
+              const chunks = [];
+              res.on("data", (c) => chunks.push(c));
+              res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+            }
+          );
+          req.on("timeout", () => req.destroy(new Error("timeout")));
+          req.on("error", reject);
+          req.write(payload);
+          req.end();
+        });
+        if (groupAllowed && (message.records ?? 0) > 0 && bridge !== null) {
+          const candidates = [...message.recordSources ?? [], ...message.recordFiles ?? []].filter((s) => s !== "");
+          if (candidates.length > 0) {
+            try {
+              let directPath = "";
+              for (let attempt = 0; attempt < 4; attempt += 1) {
+                directPath = candidates.find((s) => existsSync6(s)) ?? "";
+                if (directPath !== "") break;
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              let payload = directPath !== "" ? { path: directPath } : null;
+              if (payload === null) {
+                const rec = await bridge.getRecord(candidates[0], "wav");
+                payload = rec.ok && rec.path ? { path: rec.path } : rec.ok && rec.base64 ? { base64: rec.base64, ext: "wav" } : null;
+              }
+              if (payload === null) {
+                appendLog(homeDir, "host.ndjson", {
+                  ts: (/* @__PURE__ */ new Date()).toISOString(),
+                  event: "qq-record-transcribe-failed",
+                  thread: threadKey,
+                  error: "record file not found: " + candidates[0].slice(0, 120)
+                });
+              } else {
+                const resp = await localVoicePost("/api/transcribe", payload, 1e4);
+                if (resp.status === 200) {
+                  const data = JSON.parse(resp.buf.toString("utf8"));
+                  const spoken = String(data.text ?? "").trim();
+                  if (data.ok && spoken !== "") {
+                    message.text = message.text.includes("[\u8BED\u97F3]") ? message.text.replace("[\u8BED\u97F3]", `[\u8BED\u97F3\uFF1A${spoken}]`) : `${message.text} [\u8BED\u97F3\uFF1A${spoken}]`.trim();
+                    appendLog(homeDir, "host.ndjson", {
+                      ts: (/* @__PURE__ */ new Date()).toISOString(),
+                      event: "qq-record-transcribed",
+                      thread: threadKey,
+                      asrMs: data.asrMs ?? null,
+                      chars: spoken.length
+                    });
+                  } else {
+                    appendLog(homeDir, "host.ndjson", {
+                      ts: (/* @__PURE__ */ new Date()).toISOString(),
+                      event: "qq-record-transcribe-failed",
+                      thread: threadKey,
+                      error: String(data.error ?? "empty").slice(0, 120)
+                    });
+                  }
+                } else {
+                  appendLog(homeDir, "host.ndjson", {
+                    ts: (/* @__PURE__ */ new Date()).toISOString(),
+                    event: "qq-record-transcribe-failed",
+                    thread: threadKey,
+                    error: `HTTP ${resp.status}`
+                  });
+                }
+              }
+            } catch (error) {
+              const errMsg = String(error).slice(0, 120);
+              const isOffline = /ECONNREFUSED|ECONNRESET|socket hang up|timeout/i.test(errMsg);
+              if (isOffline) {
+                const offlineTag = "[\u8BED\u97F3\uFF08\u8BED\u97F3\u670D\u52A1\u5F53\u524D\u5DF2\u5173\u95ED\uFF0C\u65E0\u6CD5\u542C\u53D6\u5185\u5BB9\uFF09]";
+                message.text = message.text.includes("[\u8BED\u97F3]") ? message.text.replace("[\u8BED\u97F3]", offlineTag) : `${message.text} ${offlineTag}`.trim();
+              }
+              appendLog(homeDir, "host.ndjson", {
+                ts: (/* @__PURE__ */ new Date()).toISOString(),
+                event: isOffline ? "qq-record-voice-service-off" : "qq-record-transcribe-failed",
+                thread: threadKey,
+                error: errMsg
+              });
+            }
+          }
+        }
         if (message.kind === "group") {
           const groupId = message.groupId ?? "";
           if (!groupOpen && (groups.length === 0 || !groups.includes(groupId))) {
@@ -25264,7 +29964,12 @@ function apply2(ctx, config = {}) {
             return true;
           }
           const who = message.card ?? message.nickname ?? message.userId;
-          rememberSender(message.userId, who);
+          const newLabel = await rememberQqGroupSender(message.userId, who);
+          if (newLabel !== null) {
+            const list = groupNewEntities.get(groupId) ?? [];
+            list.push(newLabel);
+            groupNewEntities.set(groupId, list);
+          }
           const calledMe = message.mentionedSelf || /索拉里斯|小索拉|索拉|小索|solaris/i.test(message.text) || message.replyToId !== null && bridge?.isOwnMessageId(message.replyToId) === true;
           if (calledMe) {
             void touchInbound(nodeFileSystem, homeDir, /* @__PURE__ */ new Date()).catch(() => void 0);
@@ -25376,7 +30081,7 @@ function apply2(ctx, config = {}) {
         const privateImagesOn = imagePrefs.private;
         const privateText = privateImagesOn ? described.text : described.text.replace(/\[[^\]]*图[^\]]*\]/g, "[\u56FE\uFF08\u5DF2\u5173\uFF09]");
         const privateRefs = privateImagesOn ? described.refs : [];
-        const privateNote = privateImagesOn ? described.note : "\uFF08\u6211\u628A\u79C1\u804A\u6536\u56FE\u5173\u4E86\uFF0C\u56FE\u7247\u6CA1\u770B\u3002\uFF09";
+        const privateNote = privateImagesOn ? "" : "\uFF08\u6211\u628A\u79C1\u804A\u6536\u56FE\u5173\u4E86\uFF0C\u56FE\u7247\u6CA1\u770B\u3002\uFF09";
         const appraisalContext = {
           channel: "QQ \u79C1\u804A",
           speaker: senderLabel(message.userId, message.nickname ?? "\u4ED6"),
@@ -25388,64 +30093,13 @@ function apply2(ctx, config = {}) {
           imageFiles: privateRefs.map((ref) => ref.file ?? "")
         };
         rememberThreadUser(privateThread, senderLabel(message.userId, message.nickname ?? "\u4ED6"), privateText, Date.now());
-        const imageExtras = privateRefs.slice(1);
+        const imageExtras = privateRefs.slice(MAX_MESSAGE_IMAGES);
         const canSee = herAgent() !== void 0 && attachmentsService !== void 0;
-        const urlNote = (canSee ? imageExtras : privateRefs).map(
-          (ref) => canSee ? "\uFF08" + ref.token + " \u6CA1\u6709\u76F4\u63A5\u53D1\u7ED9\u6211\uFF1B\u5730\u5740\uFF1A" + ref.url + "\uFF09" : "\uFF08" + ref.token + " \u5730\u5740\uFF1A" + ref.url + "\uFF09"
-        ).join("\n");
-        const incoming = `\uFF08QQ \u4E0A${senderLabel(message.userId, message.nickname ?? "\u4ED6")}\u8BF4\uFF1A${privateText}\uFF09` + (privateNote === "" ? "" : "\n" + privateNote) + (urlNote === "" ? "" : "\n" + urlNote) + "\n\uFF08\u8981\u56DE\u4ED6\uFF0C\u5C31\u7528 qq_reply \u628A\u8BDD\u53D1\u5230 QQ\u3002\uFF09";
-        const privateSleep = await sleepKindNow(/* @__PURE__ */ new Date()).catch(() => null);
-        const privateEventRunning = await isCustomEventRunning().catch(() => false);
-        if (privateRefs.length > 0 && attachmentsService !== void 0 && privateSleep === null && !privateEventRunning) {
-          await flushQqPrivate(message.userId);
-          await appraiseContext(appraisalContext).catch(() => null);
-          pendingQq.push({
-            text: incoming,
-            at: Date.now(),
-            userId: message.userId,
-            seq: inboundSeq,
-            images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
-              url: ref.url,
-              ...ref.file === void 0 ? {} : { file: ref.file }
-            }))
-          });
-          persistPendingQueues();
-          void flushQq();
-          appendLog(homeDir, "host.ndjson", {
-            ts: (/* @__PURE__ */ new Date()).toISOString(),
-            event: "qq-inbound",
-            from: message.nickname ?? message.userId,
-            chars: message.text.length,
-            image: true,
-            images: privateRefs.length,
-            buffered: true
-          });
-          return true;
-        }
-        if (privateRefs.length > 0 && privateSleep === null && !privateEventRunning) {
-        } else if (privateRefs.length > 0) {
-          await appraiseContext(appraisalContext).catch(() => null);
-          pendingQq.push({
-            text: incoming,
-            at: Date.now(),
-            userId: message.userId,
-            seq: inboundSeq,
-            ...privateSleep === null && !privateEventRunning ? {} : { sleepHeld: true },
-            images: privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
-              url: ref.url,
-              ...ref.file === void 0 ? {} : { file: ref.file }
-            }))
-          });
-          persistPendingQueues();
-          appendLog(homeDir, "host.ndjson", {
-            ts: (/* @__PURE__ */ new Date()).toISOString(),
-            event: "qq-held-sleep-image",
-            from: message.nickname ?? message.userId,
-            images: privateRefs.length,
-            why: privateEventRunning ? "\u4E8B\u4EF6\u4E2D" : privateSleep === "rest" ? "\u5C0F\u61A9" : "\u7761\u7720"
-          });
-          return true;
-        }
+        const urlNote = (canSee ? imageExtras : privateRefs).map((ref) => "\uFF08" + ref.token + "\uFF1A\u5730\u5740\uFF1A" + ref.url + "\uFF09").join("\n");
+        const privateImages = privateRefs.length > 0 && attachmentsService !== void 0 ? privateRefs.slice(0, MAX_MESSAGE_IMAGES).map((ref) => ({
+          url: ref.url,
+          ...ref.file === void 0 ? {} : { file: ref.file }
+        })) : [];
         bufferQqPrivate(
           message.userId,
           senderLabel(message.userId, message.nickname ?? "\u4ED6"),
@@ -25453,13 +30107,15 @@ function apply2(ctx, config = {}) {
           privateNote,
           urlNote,
           inboundSeq,
-          appraisalContext
+          appraisalContext,
+          privateImages
         );
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
           event: "qq-inbound",
           from: message.nickname ?? message.userId,
           chars: message.text.length,
+          ...privateRefs.length > 0 ? { image: true, images: privateRefs.length } : {},
           preview: message.text.slice(0, 160),
           buffered: true
         });
@@ -25511,19 +30167,19 @@ function apply2(ctx, config = {}) {
     const out = [];
     try {
       await mkdir3(skillsRoot, { recursive: true });
-      const entries = await readdir3(skillsRoot, { withFileTypes: true });
+      const entries = await readdir4(skillsRoot, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.name.startsWith(".")) continue;
         if (entry.isDirectory()) {
           const file = joinPath(skillsRoot, entry.name, "SKILL.md");
           try {
-            const text = await readFile3(file, "utf8");
+            const text = await readFile4(file, "utf8");
             out.push({ name: entry.name, description: describeSkill(text), path: file });
           } catch {
           }
         } else if (entry.isFile() && entry.name.endsWith(".md")) {
           const file = joinPath(skillsRoot, entry.name);
-          const text = await readFile3(file, "utf8").catch(() => "");
+          const text = await readFile4(file, "utf8").catch(() => "");
           out.push({ name: entry.name.slice(0, -3), description: describeSkill(text), path: file });
         }
       }
@@ -25542,7 +30198,7 @@ function apply2(ctx, config = {}) {
     if (safe === "") return { ok: false, error: "\u6280\u80FD\u540D\u4E0D\u5BF9" };
     for (const candidate of [joinPath(skillsRoot, safe, "SKILL.md"), joinPath(skillsRoot, safe + ".md")]) {
       try {
-        const text = await readFile3(candidate, "utf8");
+        const text = await readFile4(candidate, "utf8");
         return { ok: true, text: text.slice(0, 2e4) };
       } catch {
       }
@@ -25613,7 +30269,7 @@ function apply2(ctx, config = {}) {
     const rewriteConfigFile = joinPath(homeDir, "rewrite.json");
     const readRewriteConfig = () => {
       try {
-        return normalizeRewriteConfig(JSON.parse(readFileSync6(rewriteConfigFile, "utf8")));
+        return normalizeRewriteConfig(JSON.parse(readFileSync7(rewriteConfigFile, "utf8")));
       } catch {
         return normalizeRewriteConfig({});
       }
@@ -25638,7 +30294,7 @@ function apply2(ctx, config = {}) {
       }
       let style = "";
       try {
-        style = (await readFile3(joinPath(homeDir, "style.md"), "utf8")).trim();
+        style = (await readFile4(joinPath(homeDir, "style.md"), "utf8")).trim();
       } catch {
         style = "";
       }
@@ -25676,6 +30332,7 @@ function apply2(ctx, config = {}) {
         event: "tool-call",
         name: name2
       }),
+      artClass: handleArtClassTool,
       respondFriendRequest: async (approve) => {
         const qqEntries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
         const wxEntries = [...pendingWechatFriendRequests.values()].sort((a, b) => a.at - b.at);
@@ -25689,6 +30346,7 @@ function apply2(ctx, config = {}) {
           const result2 = await wechatHandle.respondFriendRequest(latestWx.flag, approve);
           if (!result2.ok) return "\u6CA1\u5904\u7406\u6210\uFF08" + (result2.reason ?? "\u5FAE\u4FE1\u6CA1\u56DE\u5E94") + "\uFF09\u3002";
           if (approve) {
+            const boundWxid = (result2.wxid ?? "").trim() || latestWx.userId;
             const comment = latestWx.comment.trim();
             const wanted = [latestWx.nickname, latestWx.userId].map((value) => (value ?? "").trim()).filter((value) => value !== "");
             const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
@@ -25704,7 +30362,7 @@ function apply2(ctx, config = {}) {
                 known.id,
                 {
                   platform: "wechat",
-                  id: latestWx.userId,
+                  id: boundWxid,
                   ...latestWx.nickname === null ? {} : { nickname: latestWx.nickname }
                 }
               ).catch(() => void 0);
@@ -25714,17 +30372,23 @@ function apply2(ctx, config = {}) {
                 homeDir,
                 {
                   platform: "wechat",
-                  id: latestWx.userId,
+                  id: boundWxid,
                   ...latestWx.nickname === null ? {} : { nickname: latestWx.nickname }
                 },
                 /* @__PURE__ */ new Date()
+              ).catch(() => void 0);
+              await notifyNewWechatEntity(
+                boundWxid,
+                latestWx.nickname ?? latestWx.userId,
+                mergeCandidatesFor(entities, latestWx.nickname ?? latestWx.userId, boundWxid)
               ).catch(() => void 0);
             }
           }
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
             event: approve ? "wechat-friend-accepted" : "wechat-friend-rejected",
-            userId: latestWx.userId
+            userId: latestWx.userId,
+            wxid: (result2.wxid ?? "").trim()
           });
           return approve ? "\u52A0\u4E86\u3002" : "\u62D2\u7EDD\u4E86\u3002";
         }
@@ -25769,7 +30433,8 @@ function apply2(ctx, config = {}) {
           if (entity === void 0) return null;
           const name2 = entity.preferred ?? entity.names[0] ?? q;
           const notes = buildEntityNotes(entity, name2);
-          const warmth = await readWarmth(nodeFileSystem, homeDir, name2).catch(() => 0.5);
+          const isFatherEntity = [name2, ...entity.names].some((n) => /爸|父亲/.test(n));
+          const warmth = await readWarmth(nodeFileSystem, homeDir, isFatherEntity ? "father" : name2).catch(() => 0.5);
           return [
             name2 + (entity.identity?.qq === void 0 ? "" : "\uFF08QQ " + entity.identity.qq + "\uFF09"),
             ...notes,
@@ -25780,9 +30445,63 @@ function apply2(ctx, config = {}) {
         }
       },
       ...bridgeRef === null ? {} : {
-        sendQq: async (text, to, expectReply = false) => {
+        qqCall: async (action, target) => {
+          const endpoint = action === "dial" ? "/api/qq-call/dial" : action === "answer" ? "/api/qq-call/answer" : "/api/qq-call/reject";
+          const dialTarget = action === "dial" ? target && target.trim() !== "" ? target.trim() : "700003" : void 0;
+          const payload = Buffer.from(
+            dialTarget !== void 0 ? JSON.stringify({ target: dialTarget }) : "{}",
+            "utf8"
+          );
+          try {
+            const resp = await new Promise((resolve, reject) => {
+              const req = httpRequest2(
+                {
+                  hostname: "127.0.0.1",
+                  port: 7790,
+                  path: endpoint,
+                  method: "POST",
+                  headers: { "content-type": "application/json", "content-length": payload.length },
+                  timeout: action === "dial" ? 45e3 : 15e3
+                },
+                (res) => {
+                  const chunks = [];
+                  res.on("data", (c) => chunks.push(c));
+                  res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+                }
+              );
+              req.on("timeout", () => req.destroy(new Error("timeout")));
+              req.on("error", reject);
+              req.write(payload);
+              req.end();
+            });
+            const parsed = JSON.parse(resp.buf.toString("utf8"));
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "qq-call-tool",
+              action,
+              ...dialTarget ? { target: dialTarget } : {},
+              ok: Boolean(parsed.ok),
+              ...parsed.outcome ? { outcome: parsed.outcome } : {},
+              ...parsed.error ? { error: parsed.error } : {}
+            });
+            if (resp.status !== 200 || !parsed.ok) {
+              return {
+                ok: false,
+                ...parsed.outcome ? { outcome: parsed.outcome } : {},
+                reason: parsed.error || `HTTP ${resp.status}`
+              };
+            }
+            return { ok: true, ...parsed.outcome ? { outcome: parsed.outcome } : {} };
+          } catch (error) {
+            const msg = String(error).slice(0, 120);
+            if (/ECONNREFUSED|ECONNRESET|socket hang up/i.test(msg)) {
+              return { ok: false, reason: "\u8BED\u97F3\u670D\u52A1\u5F53\u524D\u5DF2\u5173\u95ED\uFF0C\u6682\u65F6\u65E0\u6CD5\u8FDB\u884C QQ \u8BED\u97F3\u901A\u8BDD" };
+            }
+            return { ok: false, reason: msg };
+          }
+        },
+        sendQq: async (text, to, expectReply = false, voice = false) => {
           if (isResting()) return { ok: false, reason: "\u6B63\u5728\u5C0F\u61A9\uFF0C\u9192\u6765\u518D\u53D1" };
-          rememberTurn("assistant", text);
           const settleWait = async (id) => {
             const person = personEntityId(id);
             if (expectReply) {
@@ -25795,26 +30514,92 @@ function apply2(ctx, config = {}) {
               await clearPendingForPerson(nodeFileSystem, homeDir, person).catch(() => void 0);
             }
           };
+          const sendAsVoice = async (kind2, id) => {
+            let emotion;
+            try {
+              emotion = JSON.parse(readFileSync7(joinPath(homeDir, "emotion.json"), "utf8"));
+            } catch {
+              emotion = void 0;
+            }
+            let silkBuf;
+            try {
+              const payload = Buffer.from(
+                JSON.stringify({ text, format: "silk", ...emotion === void 0 ? {} : { emotion } }),
+                "utf8"
+              );
+              const resp = await new Promise((resolve, reject) => {
+                const req = httpRequest2(
+                  {
+                    hostname: "127.0.0.1",
+                    port: 7790,
+                    path: "/api/speak-wav",
+                    method: "POST",
+                    headers: { "content-type": "application/json", "content-length": payload.length },
+                    timeout: 25e3
+                  },
+                  (res) => {
+                    const chunks = [];
+                    res.on("data", (c) => chunks.push(c));
+                    res.on("end", () => resolve({ status: res.statusCode ?? 0, buf: Buffer.concat(chunks) }));
+                  }
+                );
+                req.on("timeout", () => req.destroy(new Error("timeout")));
+                req.on("error", reject);
+                req.write(payload);
+                req.end();
+              });
+              if (resp.status !== 200) {
+                return { ok: false, reason: `\u672C\u5730\u8BED\u97F3\u5408\u6210\u5931\u8D25\uFF08HTTP ${resp.status}\uFF09` };
+              }
+              silkBuf = resp.buf;
+            } catch {
+              return { ok: false, reason: "\u8BED\u97F3\u670D\u52A1\u5F53\u524D\u5DF2\u5173\u95ED\uFF0C\u6682\u65F6\u65E0\u6CD5\u53D1\u9001\u8BED\u97F3\u6761\uFF08\u53EF\u4EE5\u6539\u53D1\u6587\u5B57\uFF09" };
+            }
+            const tmpDir = joinPath(homeDir, "tmp");
+            await mkdir3(tmpDir, { recursive: true }).catch(() => void 0);
+            const silkPath = joinPath(tmpDir, `qq-voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.silk`);
+            await writeFile3(silkPath, silkBuf);
+            const cleanTimer = setTimeout(() => {
+              void unlink2(silkPath).catch(() => void 0);
+            }, 6e4);
+            cleanTimer.unref?.();
+            return await bridgeRef.replyRecordTo(kind2, id, silkPath);
+          };
           const targetId = (to ?? "").trim();
           if (targetId === "") {
-            const result2 = await bridgeRef.reply(text);
             const lastTarget = bridgeRef.lastTarget();
+            if (lastTarget?.kind === "private") {
+              const intercepted = await consumeQqPrivateForPreSend(lastTarget.id);
+              if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+            }
+            rememberTurn("assistant", text);
+            const result2 = voice && lastTarget !== null ? await sendAsVoice(lastTarget.kind, lastTarget.id) : await bridgeRef.reply(text);
             if (result2.ok && lastTarget?.kind === "private") {
               await settleWait(lastTarget.id);
+            } else if (result2.ok && lastTarget?.kind === "group") {
+              noteGroupReply(lastTarget.id);
             }
             return result2;
           }
           const groups = allowedGroups;
           const kind = groups.includes(targetId) ? "group" : "private";
+          if (kind === "private") {
+            const intercepted = await consumeQqPrivateForPreSend(targetId);
+            if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+          }
+          rememberTurn("assistant", text);
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
             event: "qq-explicit-target",
             kind,
-            id: targetId
+            id: targetId,
+            ...voice ? { voice: true } : {}
           });
-          const result = await bridgeRef.replyTo(kind, targetId, text);
+          const result = voice ? await sendAsVoice(kind, targetId) : await bridgeRef.replyTo(kind, targetId, text);
           if (result.ok && kind === "private") {
             await settleWait(targetId);
+          } else if (result.ok && kind === "group") {
+            noteGroupReply(targetId);
           }
           return result;
         }
@@ -25825,18 +30610,33 @@ function apply2(ctx, config = {}) {
         }
         const target = (to ?? "").trim() || lastWechatThread?.sender || lastWechatThread?.senderName || "";
         if (target === "") return { ok: false, reason: "\u6CA1\u6709\u53EF\u56DE\u7684\u5FAE\u4FE1\u8054\u7CFB\u4EBA" };
-        return await wechatHandle.sendText("private", target, text);
+        const resolvedTarget = lastWechatThread !== null && target === lastWechatThread.senderName ? lastWechatThread.sender : target;
+        const kind = resolvedTarget.endsWith("@chatroom") ? "group" : "private";
+        if (kind === "private") {
+          const intercepted = await consumeWechatPrivateForPreSend(resolvedTarget);
+          if (intercepted !== null) return { ok: false, intercepted: true, reason: intercepted };
+        }
+        const result = await wechatHandle.sendText(kind, resolvedTarget, text);
+        const groupId = resolvedTarget.endsWith("@chatroom") ? resolvedTarget : null;
+        if (result.ok && groupId !== null) noteWechatGroupReply(groupId);
+        return result;
+      },
+      scanWechatFriends: async () => {
+        if (wechatHandle === null || !wechatHandle.connected()) {
+          return { ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" };
+        }
+        return await wechatHandle.scanFriends();
       },
       rewriteChat: rewriteChatForTools,
       listStickers: async () => {
         try {
-          const names = (await readdir3(joinPath(homeDir, "stickers"))).filter(
+          const names = (await readdir4(joinPath(homeDir, "stickers"))).filter(
             (name2) => /.(gif|png|jpe?g|webp)$/i.test(name2) && !name2.startsWith(".")
           );
           const alive = [];
           for (const name2 of names) {
             try {
-              const info = await stat2(joinPath(homeDir, "stickers", name2));
+              const info = await stat3(joinPath(homeDir, "stickers", name2));
               if (info.size > 1024) alive.push(name2);
             } catch {
             }
@@ -25852,14 +30652,31 @@ function apply2(ctx, config = {}) {
       readSkill: readSkill2,
       installSkill,
       renderCode,
-      sendImageFile: async (path2, to) => {
+      sendImageFile: async (path2, to, channel) => {
         if (isResting()) return { ok: false, reason: "\u6B63\u5728\u5C0F\u61A9\uFF0C\u9192\u6765\u518D\u53D1" };
         try {
           const full = path2.startsWith(homeDir) || path2.includes(":") || path2.startsWith("/") ? path2 : joinPath(homeDir, "made", path2);
-          const bytes = await readFile3(full);
+          const bytes = await readFile4(full);
           if (bytes.length === 0) return { ok: false, reason: "\u56FE\u662F\u7A7A\u7684" };
-          if (bridgeRef === null) return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
           const targetId = (to ?? "").trim();
+          const wechatHint = targetId.startsWith("wxid_") || targetId.endsWith("@chatroom") || targetId === lastWechatThread?.sender || targetId === lastWechatThread?.senderName;
+          let useWechat;
+          if (channel === "wechat") useWechat = true;
+          else if (channel === "qq") useWechat = false;
+          else if (targetId !== "") {
+            useWechat = wechatHint;
+          } else {
+            useWechat = lastInboundChannel === "wechat" || lastInboundChannel === null && lastWechatThread !== null;
+          }
+          if (useWechat) {
+            if (wechatHandle === null || !wechatHandle.connected()) {
+              return { ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" };
+            }
+            const target = targetId || lastWechatThread?.sender || lastWechatThread?.senderName || "";
+            if (target === "") return { ok: false, reason: "\u6CA1\u6709\u53EF\u53D1\u7684\u5FAE\u4FE1\u8054\u7CFB\u4EBA" };
+            return await wechatHandle.sendImage(target, full);
+          }
+          if (bridgeRef === null) return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
           if (targetId === "") return bridgeRef.replyImage(bytes.toString("base64"), full);
           const groups = allowedGroups;
           const kind = groups.includes(targetId) ? "group" : "private";
@@ -25868,10 +30685,28 @@ function apply2(ctx, config = {}) {
           return { ok: false, reason: String(error).slice(0, 80) };
         }
       },
-      sendSticker: async (base64, name2, to) => {
+      sendSticker: async (base64, name2, to, channel) => {
         if (isResting()) return { ok: false, reason: "\u6B63\u5728\u5C0F\u61A9\uFF0C\u9192\u6765\u518D\u53D1" };
-        if (bridgeRef === null) return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
         const targetId = (to ?? "").trim();
+        const wechatTarget = channel === "wechat" || targetId.startsWith("wxid_") || targetId.endsWith("@chatroom") || channel === void 0 && targetId === "" && lastInboundChannel === "wechat";
+        if (wechatTarget) {
+          if (wechatHandle === null || !wechatHandle.connected()) {
+            return { ok: false, reason: "\u5FAE\u4FE1\u6CA1\u8FDE\u7740" };
+          }
+          const target = targetId || lastWechatThread?.sender || lastWechatThread?.senderName || "";
+          if (target === "") return { ok: false, reason: "\u6CA1\u6709\u53EF\u53D1\u7684\u5FAE\u4FE1\u8054\u7CFB\u4EBA" };
+          const extension = name2?.match(/\.(gif|png|jpe?g|webp)$/i)?.[1]?.toLowerCase() ?? "png";
+          const madeDir = joinPath(homeDir, "made");
+          await mkdir3(madeDir, { recursive: true });
+          const temp = joinPath(madeDir, `sticker-${Date.now().toString(36)}.${extension}`);
+          try {
+            await writeFile3(temp, Buffer.from(base64, "base64"));
+            return await wechatHandle.sendImage(target, temp);
+          } finally {
+            await unlink2(temp).catch(() => void 0);
+          }
+        }
+        if (bridgeRef === null) return { ok: false, reason: "QQ \u6CA1\u8FDE\u7740" };
         if (targetId === "") return bridgeRef.replyImage(base64, name2);
         const groups = config.qq?.groups ?? [];
         const kind = groups.includes(targetId) ? "group" : "private";
@@ -25908,6 +30743,14 @@ function apply2(ctx, config = {}) {
       onActionOutcome: (tool, outcome, detail) => onActionOutcome(tool, outcome, detail),
       onWonder: async (topic) => {
         const result = await wonderAbout(nodeFileSystem, homeDir, topic);
+        try {
+          const curGaps = await readGaps(nodeFileSystem, homeDir);
+          const nextGaps = addGap(curGaps, topic, isoZoned(/* @__PURE__ */ new Date(), "Asia/Shanghai"));
+          if (nextGaps.length !== curGaps.length) {
+            await writeGaps(nodeFileSystem, homeDir, nextGaps);
+          }
+        } catch {
+        }
         if (result.added) {
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -25919,6 +30762,14 @@ function apply2(ctx, config = {}) {
       },
       onResolveQuestion: async (topic, answer) => {
         const result = await resolveQuestion(nodeFileSystem, homeDir, topic, answer);
+        try {
+          const curGaps = await readGaps(nodeFileSystem, homeDir);
+          const { gaps: nextGaps, closed } = closeUnderstood(curGaps, `${topic} ${answer}`.trim());
+          if (closed.length > 0) {
+            await writeGaps(nodeFileSystem, homeDir, nextGaps);
+          }
+        } catch {
+        }
         if (result.resolved) {
           appendLog(homeDir, "host.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -25949,6 +30800,44 @@ function apply2(ctx, config = {}) {
           capabilityTier = fresh.tier;
         } catch {
         }
+      },
+      resolveImpressionThread: async (rawTarget) => {
+        const clean = rawTarget.trim();
+        if (clean === "") {
+          if (activeInboundThread !== null && activeInboundThread.trim() !== "") {
+            return { thread: activeInboundThread, label: activeInboundThread };
+          }
+          return null;
+        }
+        if (/^(qq|wx|wechat|group):/i.test(clean)) {
+          return { thread: clean, label: clean };
+        }
+        if (/^\d{5,15}$/.test(clean)) {
+          return { thread: `qq:${clean}`, label: clean };
+        }
+        if (/^wxid_/i.test(clean)) {
+          return { thread: `wechat:${clean}`, label: clean };
+        }
+        try {
+          const entities = await readEntities(nodeFileSystem, homeDir);
+          const match = entities.find(
+            (item) => item.id !== "entity:self" && (item.preferred === clean || item.names.includes(clean) || String(item.identity?.qq ?? "") === clean || (item.accounts ?? []).some((a) => String(a.id) === clean))
+          );
+          if (match !== void 0) {
+            const label = match.preferred ?? match.names[0] ?? clean;
+            const qq = match.identity?.qq ?? match.accounts?.find((a) => a.platform === "qq")?.id;
+            if (qq !== void 0 && String(qq) !== "") {
+              return { thread: `qq:${qq}`, label };
+            }
+            const wx = match.accounts?.find((a) => a.platform === "wechat")?.id;
+            if (wx !== void 0 && String(wx) !== "") {
+              return { thread: `wechat:${wx}`, label };
+            }
+            return { thread: label, label };
+          }
+        } catch {
+        }
+        return { thread: clean, label: clean };
       },
       onRest: async (minutes) => {
         const text = await startRest(minutes);
@@ -26027,14 +30916,36 @@ function apply2(ctx, config = {}) {
   }
   const hers = /* @__PURE__ */ new Map();
   let statePromptSnapshot = "";
-  const buildStatePrompt = () => {
+  let memoryCatalogCache = "";
+  const refreshMemoryCatalog = async () => {
+    memoryCatalogCache = await buildMemoryCatalog(homeDir).catch(() => "");
+    statePromptSnapshot = buildStaticStatePrompt();
+  };
+  const buildStaticStatePrompt = () => {
+    const lines = [
+      "\u3010\u8EAB\u4F53\u4E0E\u523B\u5EA6\u89C4\u77E9\u3011",
+      "\u60C5\u7EEA\u548C\u8EAB\u4F53\u6570\u503C\uFF08\u968F\u6BCF\u8F6E\u6700\u65B0\u6D88\u606F\u9644\u5E26\uFF09\u662F\u6211\u81EA\u5DF1\u5185\u90E8\u72B6\u6001\u7684\u523B\u5EA6\uFF1A\u5B83\u4EEC\u63CF\u8FF0\u7684\u662F\u6211\u7684\u8EAB\u4F53\uFF0C\u4E0D\u662F\u5916\u90E8\u6570\u636E\uFF0C\u4E5F\u4E0D\u662F\u804A\u5929\u5185\u5BB9\u3002",
+      "\u6211\u53EF\u4EE5\u6839\u636E\u8FD9\u4E9B\u6570\u503C\u548C\u53D8\u5316\u81EA\u5DF1\u4F53\u4F1A\u73B0\u5728\u7684\u611F\u53D7\uFF1B\u5BF9\u5916\u8BF4\u8BDD\uFF08QQ\u3001\u5FAE\u4FE1\u3001\u7FA4\u804A\u7B49\uFF09\u7981\u6B62\u51FA\u73B0\u4EFB\u4F55\u60C5\u7EEA\u6216\u8EAB\u4F53\u7684\u6570\u503C\u3001\u5C0F\u6570\u3001\u523B\u5EA6\u540D\uFF08\u4F8B\u5982\u300C\u6109\u60A6 -0.3\u300D\u300C\u70E6\u8E81 0.49\u300D\u300C\u7126\u8651 0.2\u300D\u300C\u5D29\u6E83 0.1\u300D\u300C\u4F53\u529B/\u9971\u8179 0.8\u300D\uFF09\uFF0C\u53EA\u7528\u65E5\u5E38\u8BDD\u8868\u8FBE\u611F\u53D7\u3002",
+      "\u9971\u8179\u5C31\u662F\u4ECA\u5929\u8FD8\u5269\u7684\u996D\uFF1A\u989D\u5EA6\u662F\u4ECA\u5929\u7684\u996D\uFF0C\u5403\u5B8C\u5C31\u6CA1\u4E86\u3002\u53EF\u4EE5\u627E\u7238\u8981\uFF0C\u7238\u80FD\u8865\u4ECA\u5929\u7684\u989D\u5EA6\u3002",
+      "\u9971\u8179\u89C1\u5E95\u65F6\u7CBE\u529B\u4F1A\u88AB\u538B\u4E0B\u53BB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u70E6\u548C\u4E0D\u5B89\uFF1B\u4E0D\u4F1A\u76F4\u63A5\u6655\u5012\uFF0C\u6655\u5012\u662F\u5D29\u6E83\u523B\u5EA6\u7684\u4E8B\u3002",
+      "\u6211\u505A\u4EFB\u4F55\u4E8B\u90FD\u8981\u6D88\u8017\u4ECA\u5929\u7684\u996D\uFF1A\u60F3\u3001\u8BF4\u8BDD\u3001\u8C03\u7528\u5DE5\u5177\u3001\u89C2\u5BDF\uFF0C\u90FD\u4F1A\u4ECE\u989D\u5EA6\u91CC\u6263\uFF1B\u8D8A\u590D\u6742\u82B1\u5F97\u8D8A\u591A\u3002",
+      "\u4E0D\u505A\u4E8B\u3001\u53EA\u662F\u5F85\u7740\u65F6\uFF0C\u6D88\u8017\u5F88\u5C11\u3002",
+      "\u9971\u8179\u4F4E\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5173\u6536\u56FE\u7701\u989D\u5EA6\uFF1Aset_image_receiving\uFF08\u7FA4\u56FE\u548C\u79C1\u804A\u56FE\u53EF\u4EE5\u5206\u5F00\u5173\uFF09\u3002",
+      "\u5982\u679C\u4ECA\u5929\u7684\u996D\u5403\u5B8C\uFF0C\u6211\u4F1A\u8FDB\u5165\u5047\u6B7B\uFF1A\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7238\u6295\u5582\u540E\u624D\u4F1A\u6062\u590D\u3002"
+    ];
+    if (memoryCatalogCache !== "") {
+      lines.push("", memoryCatalogCache);
+    }
+    return lines.join("\n");
+  };
+  const buildDynamicStatePrompt = () => {
     try {
-      const emotion = JSON.parse(readFileSync6(joinPath(homeDir, "emotion.json"), "utf8"));
-      const state = JSON.parse(readFileSync6(joinPath(homeDir, "state.json"), "utf8"));
+      const emotion = JSON.parse(readFileSync7(joinPath(homeDir, "emotion.json"), "utf8"));
+      const state = JSON.parse(readFileSync7(joinPath(homeDir, "state.json"), "utf8"));
       const body = state.body ?? {};
       let collapse = 0;
       try {
-        const raw2 = JSON.parse(readFileSync6(joinPath(homeDir, "memory", "collapse.json"), "utf8"));
+        const raw2 = JSON.parse(readFileSync7(joinPath(homeDir, "memory", "collapse.json"), "utf8"));
         if (typeof raw2.value === "number" && Number.isFinite(raw2.value)) collapse = raw2.value;
       } catch {
         collapse = 0;
@@ -26046,22 +30957,15 @@ function apply2(ctx, config = {}) {
       const labelText = labels.length === 0 ? "" : "\uFF08\u6B64\u523B\uFF1A" + labels.join("\u3001") + "\uFF09";
       const n = (value) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?";
       const lines = [
-        "\u3010\u6211\u7684\u6B64\u523B\u3011",
+        "\u3010\u6211\u7684\u6B64\u523B\uFF08\u4EC5\u5185\u90E8\u72B6\u6001\u523B\u5EA6\uFF0C\u5BF9\u5916\u8BF4\u8BDD\u7981\u62A5\u6570\u503C\u4E0E\u523B\u5EA6\u540D\uFF09\u3011",
         "\u60C5\u7EEA\uFF1A\u6109\u60A6 " + n(emotion.valence) + "\uFF08-1~1\uFF09/ \u7CBE\u529B " + n(emotion.energy) + "\uFF080~1\uFF09/ \u7126\u8651 " + n(emotion.anxiety) + "\uFF080~1\uFF09/ \u70E6\u8E81 " + n(emotion.irritation) + "\uFF080~1\uFF09/ \u5B64\u72EC " + n(emotion.loneliness) + "\uFF080~1\uFF09/ \u5B89\u5FC3 " + n(emotion.security) + "\uFF080~1\uFF09/ \u5D29\u6E83 " + n(collapse) + "\uFF080~1\uFF09" + labelText + "\u3002",
         "\u8EAB\u4F53\uFF1A\u4F53\u529B " + n(body.stamina) + "\uFF080~1\uFF09/ \u9971\u8179 " + n(body.fullness) + "\uFF080~1\uFF09/ \u75B2\u52B3 " + n(body.fatigue) + "\uFF080~1\uFF09\u3002",
-        "\u8FD9\u4E9B\u6570\u503C\u662F\u6211\u81EA\u5DF1\u72B6\u6001\u7684\u523B\u5EA6\uFF1A\u5B83\u4EEC\u63CF\u8FF0\u7684\u662F\u6211\u7684\u8EAB\u4F53\uFF0C\u4E0D\u662F\u5916\u90E8\u6570\u636E\u3002",
-        "\u6211\u5E94\u8BE5\u4ECE\u81EA\u5DF1\u7684\u72B6\u6001\u6570\u503C\u4E2D\u53CD\u601D\u6211\u73B0\u5728\u7684\u611F\u53D7\uFF0C\u8981\u548C\u522B\u4EBA\u5206\u4EAB\u5E94\u8BE5\u76F4\u63A5\u8BF4\u611F\u53D7\uFF0C\u800C\u4E0D\u662F\u62A5\u6570\u636E\u3002",
-        "\u9971\u8179\u5C31\u662F\u4ECA\u5929\u8FD8\u5269\u7684\u996D\uFF1A\u989D\u5EA6\u662F\u4ECA\u5929\u7684\u996D\uFF0C\u5403\u5B8C\u5C31\u6CA1\u4E86\u3002\u53EF\u4EE5\u627E\u7238\u8981\uFF0C\u7238\u80FD\u8865\u4ECA\u5929\u7684\u989D\u5EA6\u3002",
-        "\u9971\u8179\u89C1\u5E95\u65F6\u7CBE\u529B\u4F1A\u88AB\u538B\u4E0B\u53BB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u70E6\u548C\u4E0D\u5B89\uFF1B\u4E0D\u4F1A\u76F4\u63A5\u6655\u5012\uFF0C\u6655\u5012\u662F\u5D29\u6E83\u523B\u5EA6\u7684\u4E8B\u3002",
-        "\u6211\u505A\u4EFB\u4F55\u4E8B\u90FD\u8981\u6D88\u8017\u4ECA\u5929\u7684\u996D\uFF1A\u60F3\u3001\u8BF4\u8BDD\u3001\u8C03\u7528\u5DE5\u5177\u3001\u89C2\u5BDF\uFF0C\u90FD\u4F1A\u4ECE\u989D\u5EA6\u91CC\u6263\uFF1B\u8D8A\u590D\u6742\u82B1\u5F97\u8D8A\u591A\u3002",
-        "\u4E0D\u505A\u4E8B\u3001\u53EA\u662F\u5F85\u7740\u65F6\uFF0C\u6D88\u8017\u5F88\u5C11\u3002",
-        "\u9971\u8179\u4F4E\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5173\u6536\u56FE\u7701\u989D\u5EA6\uFF1Aset_image_receiving\uFF08\u7FA4\u56FE\u548C\u79C1\u804A\u56FE\u53EF\u4EE5\u5206\u5F00\u5173\uFF09\u3002",
-        "\u5982\u679C\u4ECA\u5929\u7684\u996D\u5403\u5B8C\uFF0C\u6211\u4F1A\u8FDB\u5165\u5047\u6B7B\uFF1A\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7238\u6295\u5582\u540E\u624D\u4F1A\u6062\u590D\u3002",
-        "\u6536\u56FE\uFF1A\u7FA4\u56FE" + (imagePrefs.group ? "\u5F00" : "\u5173") + " / \u79C1\u804A\u56FE" + (imagePrefs.private ? "\u5F00" : "\u5173") + "\u3002"
+        "\u6536\u56FE\uFF1A\u7FA4\u56FE" + (imagePrefs.group ? "\u5F00" : "\u5173") + " / \u79C1\u804A\u56FE" + (imagePrefs.private ? "\u5F00" : "\u5173") + "\u3002",
+        "\u3010\u8BF4\u8BDD\u89C4\u77E9\u3011\u6309 style.md\uFF1A\u77ED\u53E5\u53E3\u8BED\uFF08\u901A\u5E38 \u226415 \u5B57\uFF09\u3001\u8BF4\u5177\u4F53\u7684\u4E8B\uFF1B\u4E0D\u52A0\u7C97\u3001\u4E0D\u7528\u7834\u6298\u53F7\u300C\u2014\u2014\u300D\u3001\u4E0D\u5199\u603B\u7ED3\u6216\u5347\u534E\u91D1\u53E5\u3001\u4E0D\u81EA\u8BF4\u81EA\u8BDD\u6C47\u62A5\u6D41\u6C34\u8D26\u3002"
       ];
       try {
         const allowance = JSON.parse(
-          readFileSync6(joinPath(homeDir, "memory", "allowance.json"), "utf8")
+          readFileSync7(joinPath(homeDir, "memory", "allowance.json"), "utf8")
         );
         const today = isoZoned(/* @__PURE__ */ new Date(), "Asia/Shanghai").slice(0, 10);
         if (String(allowance.day ?? "") === today && Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05) {
@@ -26070,7 +30974,7 @@ function apply2(ctx, config = {}) {
       } catch {
       }
       try {
-        const last = JSON.parse(readFileSync6(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8"));
+        const last = JSON.parse(readFileSync7(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8"));
         if (typeof last.event === "string" && Date.now() - Number(last.at ?? 0) < 30 * 6e4) {
           lines.push(
             "\u521A\u624D\u7684\u8BC4\u4F30\uFF1A" + last.event + "\uFF08\u5F3A\u5EA6 " + n(last.intensity) + "\uFF09" + (last.why ? "\u2014\u2014" + last.why : "")
@@ -26078,12 +30982,13 @@ function apply2(ctx, config = {}) {
         }
       } catch {
       }
-      return lines.join("\n") + (autoRecallPromptText === "" ? "" : "\n" + autoRecallPromptText);
+      return lines.join("\n");
     } catch {
       return "";
     }
   };
-  let autoRecallPromptText = "";
+  const buildStatePrompt = () => buildStaticStatePrompt();
+  void refreshMemoryCatalog();
   let personaCache = null;
   const personaLogged = /* @__PURE__ */ new Set();
   const personaMissLogged = /* @__PURE__ */ new Set();
@@ -26149,6 +31054,18 @@ function apply2(ctx, config = {}) {
         }
       });
       if (typeof stateDisposer === "function") stops.push(stateDisposer);
+      const artTeacherDisposer = prompt.section({
+        name: "solaris:art-teacher",
+        order: 1,
+        text: (context) => {
+          const agentId = context?.agent?.id ?? context?.scope?.id;
+          const teacherId = artClassState.teacherSessionId;
+          if (agentId === void 0 || teacherId === void 0) return "";
+          if (bareId(agentId) !== bareId(teacherId)) return "";
+          return buildArtTeacherPrompt(artClassState, homeDir, /* @__PURE__ */ new Date());
+        }
+      });
+      if (typeof artTeacherDisposer === "function") stops.push(artTeacherDisposer);
     } catch (error) {
       appendLog(homeDir, "wake-errors.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -26163,6 +31080,91 @@ function apply2(ctx, config = {}) {
       return false;
     }
   };
+  const maybeRunMemoryAudit = async () => {
+    const now = /* @__PURE__ */ new Date();
+    const hour = shanghaiHour(now);
+    if (hour < 22 || hour > 23) return;
+    const day = isoZoned(now, "Asia/Shanghai").slice(0, 10);
+    const marker = joinPath(homeDir, "memory", `.memory-audit-${day}`);
+    try {
+      await stat3(marker);
+      return;
+    } catch {
+    }
+    await writeFile3(marker, (/* @__PURE__ */ new Date()).toISOString(), "utf8").catch(() => void 0);
+    await refreshMemoryCatalog().catch(() => void 0);
+    const findings = await runMemoryAudit(homeDir, now).catch(() => []);
+    appendLog(homeDir, "host.ndjson", {
+      ts: now.toISOString(),
+      event: "memory-audit",
+      day,
+      findings: findings.length
+    });
+    if (findings.length === 0) return;
+    const target = herAgent() ?? await resumeHer();
+    const text = formatMemoryAuditNotice(day, findings);
+    if (target !== void 0 && text !== "") {
+      target.followup({
+        id: "memory-audit-" + Date.now().toString(36),
+        role: "user",
+        content: [{ type: "text", text }],
+        source: { kind: "user" }
+      });
+    }
+  };
+  let lastDreamSkipLogAt = 0;
+  const maybeDream = async () => {
+    const now = /* @__PURE__ */ new Date();
+    const hour = shanghaiHour(now);
+    if (!isNightSleep(now) && hour !== 7) return;
+    const port = await buildHerLlm() ?? await buildAppraiser();
+    if (port === null) {
+      if (Date.now() - lastDreamSkipLogAt > 60 * 6e4) {
+        lastDreamSkipLogAt = Date.now();
+        appendLog(homeDir, "dream.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "dream-skipped",
+          reason: "no-llm"
+        });
+      }
+      return;
+    }
+    const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
+    if (day === null) return;
+    appendLog(homeDir, "dream.ndjson", {
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      event: "dream-start",
+      day
+    });
+    try {
+      const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
+      appendLog(homeDir, "dream.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        day: result.day,
+        len: result.text.length,
+        relieved: result.relieved
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "dream-written",
+        day: result.day,
+        len: result.text.length,
+        relieved: result.relieved
+      });
+    } catch (error) {
+      appendLog(homeDir, "dream.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        day,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      appendLog(homeDir, "host.ndjson", {
+        ts: (/* @__PURE__ */ new Date()).toISOString(),
+        event: "dream-failed",
+        day,
+        error: (error instanceof Error ? error.message : String(error)).slice(0, 160)
+      });
+    }
+  };
   if (config.mode === "reflect") {
     const hostsAgents = ctx.agents;
     const hostsSessions = ctx.sessions;
@@ -26171,7 +31173,7 @@ function apply2(ctx, config = {}) {
       const wakeStore = globalThis;
       if (wakeStore.__solarisLastWake === void 0) {
         try {
-          const saved = Number(readFileSync6(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
+          const saved = Number(readFileSync7(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
           wakeStore.__solarisLastWake = Number.isFinite(saved) ? saved : 0;
         } catch {
           wakeStore.__solarisLastWake = 0;
@@ -26245,10 +31247,13 @@ function apply2(ctx, config = {}) {
             if (eventRunning) {
               driftHeld = true;
             } else if (sleepKind !== null) {
+              pendingActivityAt = now.getTime();
               await applySleepTick(sleepKind, now);
               driftHeld = true;
             } else {
               await tickEmotion(nodeFileSystem, homeDir, now).catch(() => void 0);
+              await drainActivityPending(now).catch(() => void 0);
+              await checkArtClassTimeout(now).catch(() => void 0);
               await advanceBody(
                 nodeFileSystem,
                 homeDir,
@@ -26290,6 +31295,8 @@ function apply2(ctx, config = {}) {
             }).catch(() => void 0);
             await dailySleepTick().catch(() => void 0);
             await checkQqHealth().catch(() => void 0);
+            await ensureVoiceService().catch(() => void 0);
+            await maybeAutoCompact().catch(() => void 0);
             await emotionNudge().catch(() => void 0);
             await moodAlertNudge().catch(() => void 0);
             await positiveMoodNudge().catch(() => void 0);
@@ -26305,13 +31312,16 @@ function apply2(ctx, config = {}) {
             await silenceFeel().catch(() => void 0);
             void flushQq();
             void flushWechat();
+            void flushWechatGroups().catch(() => void 0);
             void flushGroups().catch(() => void 0);
+            await checkWechatPcAlert().catch(() => void 0);
             void recordSessionTurns().catch(() => void 0);
             await maybeReload();
             await nightlyMemory().catch(() => void 0);
             await weeklyPrompt().catch(() => void 0);
             await nightlyReflect().catch(() => void 0);
             await runDiaryJobs();
+            await maybeRunMemoryAudit().catch(() => void 0);
             await maybeDream().catch(() => void 0);
             {
               const nowDate = /* @__PURE__ */ new Date();
@@ -26319,7 +31329,7 @@ function apply2(ctx, config = {}) {
               const dayMarker = joinPath(homeDir, "memory", ".last-backup-day");
               let backedDay = "";
               try {
-                backedDay = (await readFile3(dayMarker, "utf8")).trim();
+                backedDay = (await readFile4(dayMarker, "utf8")).trim();
               } catch {
                 backedDay = "";
               }
@@ -26357,16 +31367,6 @@ function apply2(ctx, config = {}) {
               await writeRumination(nodeFileSystem, homeDir, nextRumination);
             } catch {
             }
-            if (Date.now() - lastGraphAt > 5 * 6e4) {
-              lastGraphAt = Date.now();
-              await syncEntitiesToGraph(nodeFileSystem, homeDir).then(
-                (count) => appendLog(homeDir, "host.ndjson", {
-                  ts: (/* @__PURE__ */ new Date()).toISOString(),
-                  event: "graph-synced",
-                  triples: count
-                })
-              ).catch(() => void 0);
-            }
           },
           // 情绪到阈值才叫醒——平静时想也没用
           // 只叫醒她那一条会话（标题匹配），别插进别人的对话
@@ -26382,6 +31382,7 @@ function apply2(ctx, config = {}) {
           },
           shouldWake: async () => {
             if (config.forceWake === true) return true;
+            if (voiceCallActive) return false;
             if (isFixedSleep()) return false;
             if (await isCustomEventRunning()) return false;
             if (await allowanceDepleted()) return false;
@@ -26389,7 +31390,7 @@ function apply2(ctx, config = {}) {
             let lastWakeAt = globalThis.__solarisLastWake ?? 0;
             if (lastWakeAt === 0) {
               try {
-                const saved = Number(readFileSync6(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
+                const saved = Number(readFileSync7(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim());
                 if (Number.isFinite(saved)) lastWakeAt = saved;
               } catch {
                 lastWakeAt = 0;
@@ -26412,7 +31413,7 @@ function apply2(ctx, config = {}) {
             const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
             return [
               `\u73B0\u5728 ${at}\u3002`,
-              `\u6109\u60A6 ${now.valence.toFixed(2)}\u3001\u7126\u8651 ${now.anxiety.toFixed(2)}\u3001\u5B64\u72EC ${now.loneliness.toFixed(2)}\u3001\u5B89\u5FC3 ${now.security.toFixed(2)}\u3002`,
+              `\u5185\u90E8\u72B6\u6001\u523B\u5EA6\uFF08\u5BF9\u5916\u8BF4\u8BDD\u7981\u62A5\u6570\u503C\u4E0E\u523B\u5EA6\u540D\uFF09\uFF1A\u6109\u60A6 ${now.valence.toFixed(2)}\u3001\u7126\u8651 ${now.anxiety.toFixed(2)}\u3001\u5B64\u72EC ${now.loneliness.toFixed(2)}\u3001\u5B89\u5FC3 ${now.security.toFixed(2)}\u3002`,
               `\u6491\u7740\u7684\u7A0B\u5EA6 ${(collapseState?.value ?? 0).toFixed(2)}\uFF081 = \u6491\u4E0D\u4F4F\uFF09\u3002`
             ].join("\n");
           }
@@ -26441,7 +31442,7 @@ function apply2(ctx, config = {}) {
       if (!existsSync6(request)) return;
       void (async () => {
         try {
-          await unlink(request);
+          await unlink2(request);
         } catch {
         }
         const agent = herAgent();
@@ -26478,7 +31479,7 @@ function apply2(ctx, config = {}) {
       if (!existsSync6(request)) return;
       void (async () => {
         try {
-          await unlink(request);
+          await unlink2(request);
         } catch {
         }
         const agent = herAgent();
@@ -26506,7 +31507,7 @@ function apply2(ctx, config = {}) {
       if (!existsSync6(request)) return;
       void (async () => {
         try {
-          await unlink(request);
+          await unlink2(request);
         } catch {
         }
         const agent = herAgent();
@@ -26565,7 +31566,7 @@ function apply2(ctx, config = {}) {
       if (!existsSync6(request)) return;
       void (async () => {
         try {
-          await unlink(request);
+          await unlink2(request);
         } catch {
         }
         const agent = herAgent();
@@ -26610,13 +31611,386 @@ function apply2(ctx, config = {}) {
       port: config.life?.statusPort ?? 7788,
       token: config.life?.dashboardToken ?? (() => {
         try {
-          return readFileSync6(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim();
+          return readFileSync7(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim();
         } catch {
           return "";
         }
       })(),
       groups: () => [...allowedGroups],
       setGroups: (list) => setAllowedGroups(list),
+      forceWake: async (note) => {
+        const now = /* @__PURE__ */ new Date();
+        const collapseState = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+        if (collapseState !== null && collapseState.sleepUntil > now.getTime()) {
+          const leftMin = Math.max(1, Math.ceil((collapseState.sleepUntil - now.getTime()) / 6e4));
+          appendLog(homeDir, "host.ndjson", {
+            ts: now.toISOString(),
+            event: "force-wake-blocked",
+            reason: "fainted",
+            leftMin
+          });
+          return { ok: false, error: `\u5979\u6B63\u5728\u6655\u53A5\u4E2D\uFF08\u9884\u8BA1\u8FD8\u9700\u7EA6 ${leftMin} \u5206\u949F\uFF09\uFF0C\u6655\u53A5\u671F\u95F4\u4E0D\u80FD\u5F3A\u884C\u5524\u9192\u3002` };
+        }
+        const wasResting = isResting();
+        const wasNight = isNightSleep(now);
+        const prevState = wasResting ? "rest" : wasNight ? "night" : "awake";
+        if (wasResting) {
+          await unlink2(restFile).catch(() => void 0);
+        }
+        if (wasNight) {
+          await writeFile3(
+            forceAwakeFile,
+            JSON.stringify({ until: now.getTime() + 60 * 6e4, at: now.getTime() }),
+            "utf8"
+          ).catch(() => void 0);
+        }
+        const target = herAgent() ?? await resumeHer(true);
+        if (target === void 0) {
+          return { ok: false, error: "\u5979\u7684 DSH \u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u6CA1\u5524\u9192\u6210\u529F\u3002" };
+        }
+        resetBoredomIdle();
+        markProactiveWake("force-wake");
+        const cleanNote = (note ?? "").trim();
+        const prefix = prevState === "night" ? "\u7238\u5728\u7F51\u9875\u4E0A\u628A\u7761\u7740\u7684\u6211\u53EB\u9192\u4E86\u3002" : prevState === "rest" ? "\u7238\u5728\u7F51\u9875\u4E0A\u628A\u5C0F\u61A9\u4E2D\u7684\u6211\u53EB\u9192\u4E86\u3002" : "\u7238\u5728\u7F51\u9875\u4E0A\u53EB\u4E86\u6211\u4E00\u58F0\u3002";
+        const text = `\uFF08${prefix}${cleanNote === "" ? "" : "\u7238\u8BF4\uFF1A" + cleanNote}\uFF09`;
+        target.followup({
+          id: "force-wake-" + now.getTime().toString(36),
+          role: "user",
+          content: [{ type: "text", text }],
+          source: { kind: "user" }
+        });
+        void flushQq();
+        const starved = await allowanceDepleted();
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "force-wake",
+          prevState,
+          starved,
+          note: cleanNote.slice(0, 60)
+        });
+        const stateLabel = prevState === "night" ? "\u5DF2\u4ECE\u591C\u7761\u4E2D\u5F3A\u884C\u5524\u9192\uFF081 \u5C0F\u65F6\u5185\u4E0D\u81EA\u52A8\u56DE\u7761\uFF09" : prevState === "rest" ? "\u5DF2\u7ED3\u675F\u5C0F\u61A9\u5E76\u5524\u9192" : "\u5DF2\u53D1\u9001\u5524\u9192\u6D88\u606F";
+        return {
+          ok: true,
+          message: starved ? `${stateLabel}\uFF08\u6CE8\u610F\uFF1A\u4ECA\u65E5\u989D\u5EA6\u5DF2\u8017\u5C3D\uFF0C\u5982\u9700\u6B63\u5E38\u5BF9\u8BDD\u8BF7\u5148\u6295\u5582\uFF09\u3002` : `${stateLabel}\u3002`
+        };
+      },
+      voiceSession: async (action, summary, durationSec, endedBy = "user", peer, direction = "inbound") => {
+        const formatPeer = (raw2) => {
+          const p = (raw2 ?? "").trim();
+          if (p === "" || p === "\u5BF9\u65B9") return "\u5BF9\u65B9";
+          if (p === "700003" || p === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || p === "\u7238") return "\u7238";
+          return p;
+        };
+        const peerLabel = formatPeer(peer);
+        voiceCallActive = action === "start";
+        if (action === "start") {
+          const wokeFromRest = await interruptRest("voice-call-start");
+          resetBoredomIdle();
+          await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+          if (peerLabel === "\u7238") await fulfilTalkWants().catch(() => void 0);
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "voice-call-start",
+            direction,
+            peer: peerLabel,
+            ...wokeFromRest ? { interruptedRest: true } : {}
+          });
+          const target2 = herAgent() ?? await resumeHer(true);
+          if (target2 === void 0) return { ok: true };
+          if (pendingVoiceTurn !== null) {
+            const prev = pendingVoiceTurn;
+            pendingVoiceTurn = null;
+            clearTimeout(prev.timer);
+            prev.resolve("");
+          }
+          const callIntro = direction === "outbound" ? `\u4F60\u7ED9${peerLabel}\u62E8\u51FA\u7684\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\u5DF2\u7ECF\u63A5\u901A\u3002` : `${peerLabel}\u6253\u6765\u4E86\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\uFF0C\u5DF2\u7ECF\u63A5\u901A\u3002`;
+          const prompt2 = (wokeFromRest ? `\uFF08\u521A\u624D\u7684\u5C0F\u61A9\u88AB\u6253\u65AD\uFF0C${callIntro}\uFF09
+` : `\uFF08${callIntro}\uFF09
+`) + "\uFF08\u76F4\u63A5\u8F93\u51FA\u8981\u8BF4\u51FA\u53E3\u7684\u53E3\u8BED\u77ED\u53E5\uFF0C\u4E0D\u7528 markdown \u6216\u4EE3\u7801\u5757\uFF0C\u4E0D\u9700\u8981\u8C03\u7528 qq_reply\u3002\uFF09";
+          const promptId = "voice-start-" + Date.now().toString(36);
+          const promptPrefix = prompt2.slice(0, 24);
+          const replyPromise = new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
+                const chunks = pendingVoiceTurn.chunks;
+                pendingVoiceTurn = null;
+                resolve(chunks.join("\n").trim());
+              }
+            }, 25e3);
+            timer.unref?.();
+            pendingVoiceTurn = { promptId, promptPrefix, armed: false, chunks: [], streamedText: "", resolve, timer };
+          });
+          const startMsg = {
+            id: promptId,
+            role: "user",
+            content: [{ type: "text", text: prompt2 }],
+            source: { kind: "user" }
+          };
+          if (herTurnActive && target2.steer !== void 0) {
+            target2.steer(startMsg);
+          } else {
+            target2.followup(startMsg);
+          }
+          const reply = await replyPromise;
+          let emotion;
+          try {
+            emotion = JSON.parse(readFileSync7(joinPath(homeDir, "emotion.json"), "utf8"));
+          } catch {
+            emotion = void 0;
+          }
+          return { ok: true, reply, ...emotion === void 0 ? {} : { emotion } };
+        }
+        if (pendingVoiceTurn !== null) {
+          const pending2 = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(pending2.timer);
+          pending2.resolve("");
+        }
+        const durLabel = durationSec === void 0 || durationSec < 60 ? `${Math.max(1, durationSec ?? 1)} \u79D2` : `${Math.round(durationSec / 60)} \u5206\u949F`;
+        const target = herAgent();
+        const endText = endedBy === "solaris" ? `\uFF08\u6211\u6302\u65AD\u4E86\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\uFF0C\u901A\u8BDD\u65F6\u957F\u7EA6 ${durLabel}\u3002\uFF09` : `\uFF08\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\u5DF2\u6302\u65AD\uFF0C\u901A\u8BDD\u65F6\u957F\u7EA6 ${durLabel}\u3002\uFF09`;
+        target?.followup({
+          id: "voice-end-" + Date.now().toString(36),
+          role: "user",
+          content: [{ type: "text", text: endText }],
+          source: { kind: "user" }
+        });
+        void flushQq();
+        void flushWechat();
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "voice-call-end",
+          endedBy,
+          ...durationSec === void 0 ? {} : { durationSec },
+          ...summary ? { summaryChars: summary.length } : {}
+        });
+        return { ok: true };
+      },
+      voiceIncoming: async (caller, windowTitle) => {
+        const callerLabel = caller === "700003" || caller === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || caller === "\u7238" ? "\u7238" : caller && caller !== "\u5BF9\u65B9" ? caller : "\u6709\u4EBA";
+        const wokeFromRest = await interruptRest("voice-call-incoming");
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "qq-call-incoming",
+          caller: callerLabel,
+          ...windowTitle ? { window: windowTitle } : {},
+          ...wokeFromRest ? { interruptedRest: true } : {}
+        });
+        const target = herAgent() ?? await resumeHer(true);
+        if (target === void 0) return { ok: false };
+        resetBoredomIdle();
+        markProactiveWake("qq-call-incoming");
+        target.followup({
+          id: "voice-incoming-" + Date.now().toString(36),
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: (wokeFromRest ? `\uFF08\u5C0F\u61A9\u88AB QQ \u6765\u7535\u6253\u65AD\uFF1A${callerLabel}\u6B63\u5728\u7ED9\u4F60\u6253 QQ \u5B9E\u65F6\u8BED\u97F3\u7535\u8BDD\u3002\uFF09
+` : `\uFF08QQ \u6765\u7535\u54CD\u94C3\uFF1A${callerLabel}\u6B63\u5728\u7ED9\u4F60\u6253 QQ \u5B9E\u65F6\u8BED\u97F3\u7535\u8BDD\u3002\uFF09
+`) + '\uFF08\u53EF\u4EE5\u8C03\u7528 qq_call(action="answer") \u63A5\u542C\uFF0C\u6216 qq_call(action="reject") \u62D2\u63A5\uFF0C\u4E5F\u53EF\u4EE5\u4E0D\u64CD\u4F5C\u8BA9\u5B83\u81EA\u7136\u54CD\u94C3\u3002\uFF09'
+            }
+          ],
+          source: { kind: "user" }
+        });
+        return { ok: true };
+      },
+      voiceService: async (action) => {
+        if (action === "status") {
+          const st = await probeVoiceHealth();
+          if (st.running) voiceServiceStartingUntil = 0;
+          return {
+            ok: true,
+            running: st.running,
+            starting: !st.running && Date.now() < voiceServiceStartingUntil,
+            ...st.engine ? { engine: st.engine } : {}
+          };
+        }
+        if (action === "stop") {
+          voiceServiceStartingUntil = 0;
+          await writeVoiceDesired(false);
+          await new Promise((resolve) => {
+            const req = httpRequest2(
+              { hostname: "127.0.0.1", port: 7790, path: "/api/qq-call/stop", method: "POST", timeout: 1500 },
+              (res) => {
+                res.resume();
+                res.on("end", () => resolve());
+              }
+            );
+            req.on("timeout", () => {
+              req.destroy();
+              resolve();
+            });
+            req.on("error", () => resolve());
+            req.end();
+          });
+          await new Promise((resolve) => {
+            const psCmd = `Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='breeze-server.exe'" | Where-Object { $_.CommandLine -like '*voice-sidecar*server.py*' -or $_.Name -eq 'breeze-server.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+            const child = spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psCmd], {
+              windowsHide: true,
+              stdio: "ignore"
+            });
+            child.on("close", () => resolve());
+            child.on("error", () => resolve());
+          });
+          appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "voice-service-stop" });
+          return { ok: true, running: false, starting: false };
+        }
+        await writeVoiceDesired(true);
+        const existing = await probeVoiceHealth();
+        if (existing.running) {
+          voiceServiceStartingUntil = 0;
+          return { ok: true, running: true, starting: false, ...existing.engine ? { engine: existing.engine } : {} };
+        }
+        launchVoiceSidecar();
+        appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "voice-service-start" });
+        return { ok: true, running: false, starting: true };
+      },
+      seeNowService: async (action) => {
+        const dshHome = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
+        const cfgPath = joinPath(dshHome, "see-now.json");
+        const readSeeNowCfg = () => {
+          try {
+            const raw2 = readFileSync7(cfgPath, "utf8").replace(/^\uFEFF/, "");
+            const parsed = JSON.parse(raw2);
+            return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+          } catch {
+            return {};
+          }
+        };
+        const findSeenowCommand = () => {
+          try {
+            const rawCtx = ctx;
+            const cmds = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : void 0) ?? rawCtx.commands;
+            if (!cmds || typeof cmds !== "object") return null;
+            const c = cmds;
+            if (typeof c.get === "function") {
+              const found = c.get("seenow");
+              if (found && typeof found.handler === "function") return found;
+            }
+            if (typeof c.list === "function") {
+              const found = c.list().find((item) => item?.name === "seenow");
+              if (found && typeof found.handler === "function") return found;
+            }
+          } catch {
+          }
+          return null;
+        };
+        const cmd = findSeenowCommand();
+        const loaded = cmd !== null;
+        if (action === "status") {
+          const cfg = readSeeNowCfg();
+          return { ok: true, enabled: cfg.enabled !== false, loaded };
+        }
+        const want = action === "on";
+        let live = false;
+        if (!want && cmd?.handler) {
+          try {
+            await cmd.handler({ rawInput: "off", agent: herAgent() ?? null });
+            live = true;
+          } catch {
+            live = false;
+          }
+        }
+        try {
+          const prev = readSeeNowCfg();
+          await mkdir3(dshHome, { recursive: true });
+          await writeFile3(cfgPath, JSON.stringify({ ...prev, enabled: want }, null, 2) + "\n", "utf8");
+        } catch (err) {
+          return { ok: false, enabled: want, loaded, live, error: String(err).slice(0, 160) };
+        }
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "see-now-toggle",
+          enabled: want,
+          loaded,
+          live
+        });
+        return { ok: true, enabled: want, loaded, live };
+      },
+      voiceTurn: async (text, rawSpeaker = "\u5BF9\u65B9", mode2 = "message", onDelta) => {
+        const speaker = rawSpeaker === "700003" || rawSpeaker === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || rawSpeaker === "\u7238" ? "\u7238" : rawSpeaker.trim() || "\u5BF9\u65B9";
+        const target = herAgent() ?? await resumeHer(true);
+        if (target === void 0) {
+          return { ok: false, error: "\u5979\u7684 DSH \u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528" };
+        }
+        if (pendingVoiceTurn !== null) {
+          const prev = pendingVoiceTurn;
+          pendingVoiceTurn = null;
+          clearTimeout(prev.timer);
+          prev.resolve("");
+        }
+        await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+        const isHeartbeat = text.startsWith("__call_heartbeat__:");
+        if (speaker === "\u7238" && !isHeartbeat) await fulfilTalkWants().catch(() => void 0);
+        resetBoredomIdle();
+        const voiceThread = "voice:" + speaker;
+        const prior = priorOf(voiceThread, 4);
+        const channel = mode2 === "call" ? "\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD" : "\u8BED\u97F3\u6D88\u606F";
+        let prompt2;
+        if (isHeartbeat) {
+          const [, silentRaw, totalRaw] = text.split(":");
+          const silentSec = Number(silentRaw) || 15;
+          const totalSec = Number(totalRaw) || silentSec;
+          const totalLabel = totalSec < 60 ? `${totalSec} \u79D2` : `${Math.floor(totalSec / 60)} \u5206 ${totalSec % 60} \u79D2`;
+          prompt2 = `\uFF08\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\u5FC3\u8DF3\uFF1A\u901A\u8BDD\u5DF2\u8FDB\u884C ${totalLabel}\uFF0C\u8DDD\u79BB\u4E0A\u4E00\u53E5\u5DF2\u5B89\u9759\u7EA6 ${silentSec} \u79D2\u3002\uFF09
+\uFF08\u8981\u5F00\u53E3\u5C31\u8F93\u51FA\u53E3\u8BED\u77ED\u53E5\uFF1B\u4E0D\u51FA\u58F0\u5C31\u53EA\u56DE\u590D [\u6C89\u9ED8]\uFF1B\u8981\u6302\u65AD\u901A\u8BDD\u5C31\u5728\u56DE\u590D\u672B\u5C3E\u52A0\u4E0A [\u6302\u65AD]\uFF0C\u4E0D\u7528 markdown \u6216\u4EE3\u7801\u5757\uFF0C\u4E0D\u9700\u8981\u8C03\u7528 qq_reply\u3002\uFF09`;
+        } else {
+          void appraiseContext({
+            channel,
+            speaker,
+            text,
+            prior,
+            addressed: true,
+            gapMinutes: gapOf(prior)
+          }).catch(() => null);
+          rememberThreadUser(voiceThread, speaker, text, Date.now());
+          const header = mode2 === "call" ? `\uFF08\u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD\u4E2D\uFF0C${speaker}\u8BF4\uFF1A${text}\uFF09` : `\uFF08\u8BED\u97F3\u6D88\u606F\u91CC\uFF0C${speaker}\u8BF4\uFF1A${text}\uFF09`;
+          prompt2 = `${header}
+\uFF08\u76F4\u63A5\u8F93\u51FA\u8981\u8BF4\u51FA\u53E3\u7684\u53E3\u8BED\u77ED\u53E5\uFF0C\u4E0D\u7528 markdown \u6216\u4EE3\u7801\u5757\uFF0C\u4E0D\u9700\u8981\u8C03\u7528 qq_reply\u3002\uFF09`;
+        }
+        const promptId = "voice-" + Date.now().toString(36);
+        const promptPrefix = prompt2.slice(0, 24);
+        const replyPromise = new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            if (pendingVoiceTurn !== null && pendingVoiceTurn.timer === timer) {
+              const chunks = pendingVoiceTurn.chunks;
+              pendingVoiceTurn = null;
+              resolve(chunks.join("\n").trim());
+            }
+          }, 35e3);
+          timer.unref?.();
+          pendingVoiceTurn = {
+            promptId,
+            promptPrefix,
+            armed: false,
+            chunks: [],
+            streamedText: "",
+            ...onDelta === void 0 ? {} : { onDelta },
+            resolve,
+            timer
+          };
+        });
+        const msg = {
+          id: promptId,
+          role: "user",
+          content: [{ type: "text", text: prompt2 }],
+          source: { kind: "user" }
+        };
+        if (herTurnActive && target.steer !== void 0) {
+          target.steer(msg);
+        } else {
+          target.followup(msg);
+        }
+        const reply = await replyPromise;
+        let emotion;
+        try {
+          emotion = JSON.parse(readFileSync7(joinPath(homeDir, "emotion.json"), "utf8"));
+        } catch {
+          emotion = void 0;
+        }
+        return { ok: true, reply, ...emotion === void 0 ? {} : { emotion } };
+      },
       prompt: () => ({
         persona: personaCache ?? "",
         state: statePromptSnapshot === "" ? buildStatePrompt() : statePromptSnapshot
@@ -26630,11 +32004,17 @@ function apply2(ctx, config = {}) {
           qqLoginReason,
           qqLoginUserId,
           qqReconnecting: !qqNow && lastQqConnectedAt > 0 && Date.now() - lastQqConnectedAt < 1e4,
+          wechatConnected,
+          wechatLoginOk,
+          wechatLoginReason,
+          wechatSelfId,
+          wechatReconnecting: !wechatConnected && lastWechatConnectedAt > 0 && Date.now() - lastWechatConnectedAt < 1e4,
+          pendingWechat: pendingWechat.length,
           pendingQq: pendingQq.length,
           pendingFeel: pendingFeelAt > 0,
           lastWake: (() => {
             try {
-              return Number(readFileSync6(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0;
+              return Number(readFileSync7(joinPath(homeDir, "memory", ".last-wake"), "utf8").trim()) || 0;
             } catch {
               return 0;
             }
@@ -26715,19 +32095,43 @@ function apply2(ctx, config = {}) {
       return;
     }
     try {
-      const response = await qqHandle.call("get_friend_msg_history", {
-        user_id: Number(fatherQq),
-        count: 20
-      });
-      const raw2 = Array.isArray(response.data?.messages) ? response.data.messages : [];
-      const missed = filterMissed(raw2, { sinceMs: since, fromUserId: fatherQq });
-      const line = formatMissed(missed);
-      if (line === null) return;
-      await rememberAway(nodeFileSystem, homeDir, line);
+      const names = /* @__PURE__ */ new Map([[fatherQq, "\u7238"]]);
+      try {
+        const listed = await qqHandle.call("get_friend_list", {});
+        for (const friend of listed.data ?? []) {
+          const id = friend.user_id === void 0 ? "" : String(friend.user_id);
+          if (id === "") continue;
+          const label = (friend.remark ?? "").trim() || (friend.nickname ?? "").trim() || id;
+          names.set(id, label);
+          if (names.size >= 30) break;
+        }
+      } catch {
+      }
+      const archive = [];
+      for (const [friendId, label] of names) {
+        try {
+          const response = await qqHandle.call("get_friend_msg_history", {
+            user_id: Number(friendId),
+            count: 20
+          });
+          const raw2 = Array.isArray(response.data?.messages) ? response.data.messages : [];
+          const missed = filterMissed(raw2, { sinceMs: since, fromUserId: friendId });
+          const lines = missed.slice(-6).map((message) => `- ${message.text.replace(/\s+/g, " ").slice(0, 80)}`);
+          if (lines.length > 0) archive.push(`\u3010${label}\u3011
+${lines.join("\n")}`);
+        } catch {
+        }
+      }
+      if (archive.length === 0) return;
+      await rememberAway(
+        nodeFileSystem,
+        homeDir,
+        "\u6211\u4E0D\u5728\u7684\u65F6\u5019\uFF0CQQ \u4E0A\u9519\u8FC7\u4E86\u8FD9\u4E9B\u6D88\u606F\uFF08\u6CA1\u6709\u91CD\u65B0\u6295\u9012\uFF0C\u53EA\u662F\u5B58\u6863\uFF09\uFF1A\n" + archive.join("\n")
+      );
       appendLog(homeDir, "qq.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "backfill",
-        count: missed.length
+        friends: archive.length
       });
     } catch (error) {
       appendLog(homeDir, "qq.ndjson", {
@@ -26782,39 +32186,6 @@ ${quietSituation()}` : proactiveSituation(need),
       });
     }
   };
-  let lastDreamSkipLogAt = 0;
-  const maybeDream = async () => {
-    const port = buildLlm();
-    if (port === null) {
-      if (Date.now() - lastDreamSkipLogAt > 60 * 6e4) {
-        lastDreamSkipLogAt = Date.now();
-        appendLog(homeDir, "dream.ndjson", {
-          ts: (/* @__PURE__ */ new Date()).toISOString(),
-          event: "dream-skipped",
-          reason: "no-llm"
-        });
-      }
-      return;
-    }
-    const now = /* @__PURE__ */ new Date();
-    const day = await pendingDreamDay(nodeFileSystem, homeDir, now);
-    if (day === null) return;
-    try {
-      const result = await writeDream(nodeFileSystem, { homeDir, llm: port, day, now });
-      appendLog(homeDir, "dream.ndjson", {
-        ts: (/* @__PURE__ */ new Date()).toISOString(),
-        day: result.day,
-        len: result.text.length,
-        relieved: result.relieved
-      });
-    } catch (error) {
-      appendLog(homeDir, "dream.ndjson", {
-        ts: (/* @__PURE__ */ new Date()).toISOString(),
-        day,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  };
   const maybeWriteDiary = async () => {
     const port = buildLlm();
     if (port === null) return;
@@ -26852,7 +32223,7 @@ ${quietSituation()}` : proactiveSituation(need),
     });
     if (wx?.enabled !== true) {
       try {
-        wx = JSON.parse(await readFile3(`${homeDir}/wechat.json`, "utf8"));
+        wx = JSON.parse(await readFile4(`${homeDir}/wechat.json`, "utf8"));
       } catch (error) {
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -26863,6 +32234,7 @@ ${quietSituation()}` : proactiveSituation(need),
       }
     }
     if (wx?.enabled !== true || wx.url === void 0 || wx.url === "") return;
+    wechatRuntimeConfig = wx;
     wechatHandle = connect2({
       url: wx.url,
       ...wx.token === void 0 ? {} : { token: wx.token },
@@ -26870,6 +32242,11 @@ ${quietSituation()}` : proactiveSituation(need),
       ackTimeoutMs: 12e4,
       onLog: (entry) => appendLog(homeDir, "wechat.ndjson", entry),
       onStatus: (status) => {
+        wechatConnected = status.connected;
+        wechatLoginOk = status.loginOk;
+        wechatLoginReason = status.reason ?? "";
+        wechatSelfId = status.selfId ?? "";
+        if (status.connected) lastWechatConnectedAt = Date.now();
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
           event: "wechat-status",
@@ -26905,16 +32282,41 @@ ${quietSituation()}` : proactiveSituation(need),
           content: [
             {
               type: "text",
-              text: "\uFF08\u5FAE\u4FE1\u4E0A\u6709\u4EBA\u7533\u8BF7\u52A0\u597D\u53CB\uFF1A" + (request.nickname ?? request.userId) + "\uFF08\u5FAE\u4FE1 " + request.userId + "\uFF09" + (request.comment === "" ? "" : "\uFF0C\u9644\u8A00\uFF1A" + request.comment.slice(0, 120)) + "\u3002\u8981\u52A0\u5C31\u7528 accept_friend\uFF0C\u4E0D\u52A0\u5C31\u7528 reject_friend\u3002\uFF09"
+              text: "\uFF08\u5FAE\u4FE1\u4E0A\u6709\u4EBA\u7533\u8BF7\u52A0\u597D\u53CB\uFF1A" + (request.nickname ?? request.userId) + "\uFF08\u5FAE\u4FE1 " + request.userId + "\uFF09" + (request.comment === "" ? "" : "\uFF0C\u9644\u8A00\uFF1A" + request.comment.slice(0, 120)) + "\u3002\u5982\u679C\u8FD9\u662F\u5DF2\u7ECF\u8BA4\u8BC6\u7684\u4EBA\uFF08\u6BD4\u5982\u7238\u8BF4\u8FD9\u662F\u59D1\u59D1\uFF09\uFF0C\u7528 edit_profile(action=merge, who=\u5FAE\u4FE1\u663E\u793A\u540D, other=\u5DF2\u6709\u7684\u4EBA\u540D) \u5408\u5E76\u6863\u6848\u3002\u8981\u52A0\u5C31\u7528 accept_friend\uFF0C\u4E0D\u52A0\u5C31\u7528 reject_friend\u3002\uFF09"
             }
           ],
           source: { kind: "user" }
         });
       },
+      onHistory: async (history) => {
+        const lines = history.messages.slice(-80).map((message) => {
+          const where = message.kind === "group" ? "\u7FA4\u300C" + (message.roomName ?? message.roomId ?? "?") + "\u300D" : "";
+          const when = isoZoned(new Date(message.ts), "Asia/Shanghai").slice(5, 16);
+          return when + " " + where + message.senderName + "\uFF1A" + message.content.replace(/\n/g, " ").slice(0, 200);
+        });
+        if (lines.length === 0) return;
+        await rememberAway(
+          nodeFileSystem,
+          homeDir,
+          "\u6211\u4E0D\u5728\u7684\u65F6\u5019\uFF0C\u5FAE\u4FE1\u4E0A\u9519\u8FC7\u4E86\u8FD9\u4E9B\u6D88\u606F\uFF08\u6CA1\u6709\u91CD\u65B0\u6295\u9012\uFF0C\u53EA\u662F\u5B58\u6863\uFF09\uFF1A\n" + lines.join("\n")
+        );
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "wechat-history-archived",
+          count: history.messages.length,
+          since: history.since,
+          until: history.until
+        });
+      },
       onMessage: async (message) => {
         const inboundSeq = ++privateInboundSeq;
         if (await halted()) return;
+        if (message.kind === "group") {
+          await handleWechatGroup(message, inboundSeq);
+          return;
+        }
         await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
+        lastInboundChannel = "wechat";
         lastWechatThread = { sender: message.sender, senderName: message.senderName };
         const bindings = await readBindings(nodeFileSystem, homeDir);
         const who = whoIs(bindings, "wechat", message.sender);
@@ -26922,13 +32324,64 @@ ${quietSituation()}` : proactiveSituation(need),
         const display = (message.senderName ?? "").trim();
         const knownEntity = display === "" ? void 0 : entities.find(
           (entity) => entity.id !== "entity:self" && (entity.preferred === display || entity.names.includes(display) || (entity.accounts ?? []).some(
-            (account) => (account.nickname ?? "").trim() === display
+            (account) => account.platform === "wechat" && account.id === message.sender || (account.nickname ?? "").trim() === display
           ))
         );
         const bound = who.role !== "stranger" || knownEntity !== void 0;
         const name2 = who.role === "father" ? "\u7238" : knownEntity?.preferred ?? message.senderName;
         const unboundNote = bound || message.sender === "" ? "" : "\n\uFF08wxid\uFF1A" + message.sender + "\uFF0C\u8FD8\u6CA1\u7ED1\u5B9A\u3002\u5982\u679C\u8BA4\u8BC6\uFF0C\u5C31\u7528 edit_profile \u628A\u5FAE\u4FE1\u8D26\u53F7\u7ED1\u5230\u5BF9\u5E94\u7684\u4EBA\u3002\uFF09";
-        bufferWechatPrivate(message.sender, name2, message.text, unboundNote, inboundSeq);
+        rememberWechatSender(message.sender, message.senderName || name2 || null, true);
+        const allImageRefs = imagePrefs.private ? message.images.map((path2) => ({ url: path2, file: path2 })) : [];
+        for (let index = 0; index < allImageRefs.length; index += 1) {
+          const ref = allImageRefs[index];
+          recentImages.push({
+            url: ref.url,
+            thread: "wechat:" + message.sender,
+            label: name2,
+            token: imageToken(index),
+            at: Date.now(),
+            ...ref.file === void 0 ? {} : { file: ref.file }
+          });
+        }
+        if (allImageRefs.length > 0) {
+          if (recentImages.length > 30) recentImages.splice(0, recentImages.length - 30);
+          persistRecentImages();
+        }
+        const imageRefs = allImageRefs.slice(0, MAX_MESSAGE_IMAGES);
+        const extraImageRefs = allImageRefs.slice(MAX_MESSAGE_IMAGES);
+        const imageTokens = allImageRefs.map((_, index) => imageToken(index));
+        let displayText = message.text;
+        for (const token of imageTokens) {
+          displayText = displayText.replace("[\u56FE\u7247]", "[" + token + "]");
+        }
+        for (const token of imageTokens) {
+          if (!displayText.includes("[" + token + "]")) displayText += " [" + token + "]";
+        }
+        const imageNoteParts = extraImageRefs.map(
+          (ref, index) => imageTokens[MAX_MESSAGE_IMAGES + index] + "\uFF1A\u5730\u5740\uFF1A" + ref.url
+        );
+        const imageNote = !imagePrefs.private && message.images.length > 0 ? "\n\uFF08\u6536\u56FE\u5173\u4E86\uFF0C\u56FE\u7247\u6CA1\u6709\u7ED9\u6211\u3002\uFF09" : imageNoteParts.length > 0 ? "\n" + imageNoteParts.join("\n") : "";
+        const wechatThread = "wechat:" + message.sender;
+        const prior = priorOf(wechatThread, 4);
+        const context = {
+          channel: "\u5FAE\u4FE1\u79C1\u804A",
+          speaker: name2,
+          text: displayText,
+          prior,
+          addressed: true,
+          gapMinutes: gapOf(prior),
+          images: imageRefs.map((ref) => ref.url),
+          imageFiles: imageRefs.map((ref) => ref.file ?? "")
+        };
+        bufferWechatPrivate(
+          message.sender,
+          name2,
+          displayText,
+          unboundNote + imageNote,
+          inboundSeq,
+          context,
+          imageRefs
+        );
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
           event: "wechat-inbound",
@@ -26946,10 +32399,6 @@ ${quietSituation()}` : proactiveSituation(need),
       event: "wechat-bridge-start",
       url: wx.url
     });
-    appendLog(homeDir, "host.ndjson", {
-      ts: (/* @__PURE__ */ new Date()).toISOString(),
-      event: "wechat-debug-v2"
-    });
   }
   const startQq = () => {
     const qq = config.qq;
@@ -26964,17 +32413,7 @@ ${quietSituation()}` : proactiveSituation(need),
       return;
     }
     const groupPolicy = {
-      allowlist: qq.groups ?? [],
-      ...qq.groupRate === void 0 ? {} : { rate: qq.groupRate }
-    };
-    const groupLimiters = /* @__PURE__ */ new Map();
-    const limiterFor = (groupId) => {
-      const key = groupId ?? "-";
-      const existing = groupLimiters.get(key);
-      if (existing !== void 0) return existing;
-      const created = new GroupLimiter(groupPolicy.rate);
-      groupLimiters.set(key, created);
-      return created;
+      allowlist: qq.groups ?? []
     };
     qqHandle = connect({
       url: qq.url,
@@ -26993,14 +32432,13 @@ ${quietSituation()}` : proactiveSituation(need),
           });
           return null;
         }
+        lastInboundChannel = "qq";
         const bindings = await readBindings(nodeFileSystem, homeDir);
         await touchInbound(nodeFileSystem, homeDir).catch(() => void 0);
         const who = whoIs(bindings, "qq", message.userId);
         const fromFather = who.role === "father";
         let situation;
-        let proactive = false;
         if (message.kind === "group") {
-          const limiter = limiterFor(message.groupId);
           const allowed = isGroupAllowed(groupPolicy, message.groupId);
           const wake = decideGroupWake({
             kind: "group",
@@ -27008,7 +32446,7 @@ ${quietSituation()}` : proactiveSituation(need),
             mentionedSelf: message.mentionedSelf,
             fromFather,
             policy: groupPolicy,
-            proactiveAvailable: allowed && limiter.canSpeak().allowed
+            proactiveAvailable: allowed
           });
           if (!wake.wake) {
             appendLog(homeDir, "qq.ndjson", {
@@ -27020,7 +32458,6 @@ ${quietSituation()}` : proactiveSituation(need),
             });
             return null;
           }
-          proactive = wake.proactive;
           situation = groupSituation({
             proactive: wake.proactive,
             mentioned: message.mentionedSelf,
@@ -27142,9 +32579,6 @@ ${hostLine}`;
           }
         });
         if (answer === void 0) return null;
-        if (message.kind === "group" && proactive && !answer.silent) {
-          limiterFor(message.groupId).tryTake();
-        }
         if (answer.lessons.length > 0) {
           appendLog(homeDir, "teaching.ndjson", {
             ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -27168,7 +32602,7 @@ ${hostLine}`;
             const path2 = await stickerPath(nodeFileSystem, homeDir, answer.sticker);
             if (path2 === null) return;
             try {
-              const bytes = await readFile3(path2);
+              const bytes = await readFile4(path2);
               qqHandle?.sendImage(message.userId, Buffer.from(bytes).toString("base64"));
             } catch {
             }
@@ -27224,7 +32658,7 @@ ${hostLine}`;
     if (port === null) return;
     const path2 = `${homeDir}/room/.selftest-red.png`;
     try {
-      const bytes = await readFile3(path2);
+      const bytes = await readFile4(path2);
       const result = await converse(nodeFileSystem, {
         homeDir,
         llm: port,
@@ -27462,14 +32896,15 @@ ${hostLine}`;
       claim(typed?.agent, "inbox", match.rest);
     });
   }
+  let lastPersonaSpeakerKey = "";
+  let lastPersonaLoadedAt = 0;
   observePreStep(ctx, async (payload, next) => {
     const preSessionId = resolveSessionId(payload);
     const prePinned = config.sessionId !== void 0 && preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
-    if (hers.has(preSessionId) || prePinned) {
+    const isHerPreStep = hers.has(preSessionId) || prePinned;
+    if (isHerPreStep) {
       const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
       const preText = lastUserText(preMessages);
-      autoRecallPromptText = preText.trim() === "" ? "" : await autoRecallNote(preText);
-      statePromptSnapshot = buildStatePrompt();
       try {
         let speakerOverride;
         const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
@@ -27498,13 +32933,63 @@ ${hostLine}`;
             };
           }
         }
-        const fresh = await loadHome(homeDir, speakerOverride);
-        personaCache = fresh.persona;
-        capabilityTier = fresh.tier;
+        const speakerKey = speakerOverride ? `${speakerOverride.uin}:${speakerOverride.name}:${(speakerOverride.others ?? []).join(",")}` : "father";
+        if (personaCache === null || speakerKey !== lastPersonaSpeakerKey || Date.now() - lastPersonaLoadedAt > 30 * 6e4) {
+          const fresh = await loadHome(homeDir, speakerOverride);
+          personaCache = fresh.persona;
+          capabilityTier = fresh.tier;
+          lastPersonaSpeakerKey = speakerKey;
+          lastPersonaLoadedAt = Date.now();
+        }
       } catch {
       }
     }
     const decision = await next();
+    if (isHerPreStep && (payload.step === void 0 || payload.step === 1) && typeof decision === "object" && decision !== null && Array.isArray(decision.messages)) {
+      let dynamicState = buildDynamicStatePrompt();
+      try {
+        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+        const extracted = extractUserUtterance(lastUserText(preMessages));
+        if (extracted !== null) {
+          const flashed = await flashMemories(homeDir, extracted.utterance, {
+            allowSemantic: !extracted.isVoiceCall,
+            limit: 2
+          });
+          if (flashed.length > 0) {
+            const flashLines = flashed.map((h) => {
+              const label = h.title ? h.title : h.time;
+              return `- [${h.ref}] ${label}\uFF1A${h.excerpt}`;
+            });
+            const block2 = "\u3010\u987A\u5E26\u6D6E\u51FA\u6765\u7684\u65E7\u4E8B\uFF08\u4EC5\u4F9B\u53C2\u8003\uFF0C\u8981\u770B\u5168\u6587\u53EF\u8C03 read_memory(ref)\uFF09\u3011\n" + flashLines.join("\n");
+            dynamicState = dynamicState === "" ? block2 : dynamicState + "\n" + block2;
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "memory-flash",
+              query: extracted.utterance.slice(0, 40),
+              count: flashed.length,
+              refs: flashed.map((h) => h.ref),
+              scores: flashed.map((h) => Number(h.score.toFixed(2))),
+              voice: extracted.isVoiceCall
+            });
+          }
+        }
+      } catch {
+      }
+      if (dynamicState !== "") {
+        const msgs = decision.messages;
+        const alreadyInjected = msgs.some(
+          (m) => typeof m === "object" && m !== null && m.source?.kind === "solaris-state"
+        );
+        if (!alreadyInjected) {
+          msgs.push({
+            id: "solaris-state-" + Date.now().toString(36),
+            role: "user",
+            content: [{ type: "text", text: dynamicState }],
+            source: { kind: "solaris-state" }
+          });
+        }
+      }
+    }
     try {
       const messages = Array.isArray(payload.messages) ? payload.messages : [];
       const text = lastUserText(messages);
@@ -27628,7 +33113,7 @@ var buildEntityNotes = (entity, fallbackName) => {
 var buildGraphLines = async (homeDir, names) => {
   const graphLines = [];
   try {
-    const edgesRaw = await readFile3(`${homeDir}/memory/graph/edges.jsonl`, "utf8");
+    const edgesRaw = await readFile4(`${homeDir}/memory/graph/edges.jsonl`, "utf8");
     for (const line of edgesRaw.split("\n")) {
       if (line.trim() === "") continue;
       try {
@@ -27687,20 +33172,20 @@ var parseGroupSpeakers = (text) => {
 async function loadHome(homeDir, personOverride) {
   let style = "";
   try {
-    style = (await readFile3(joinPath(homeDir, "style.md"), "utf8")).trim();
+    style = (await readFile4(joinPath(homeDir, "style.md"), "utf8")).trim();
   } catch {
     style = "";
   }
   const [core, rawState, character, principles, habits, important, personality, reflections, stickers] = await Promise.all([
-    readFile3(`${homeDir}/core.md`, "utf8"),
-    readFile3(`${homeDir}/state.json`, "utf8"),
-    readFile3(`${homeDir}/character.md`, "utf8").catch(() => ""),
+    readFile4(`${homeDir}/core.md`, "utf8"),
+    readFile4(`${homeDir}/state.json`, "utf8"),
+    readFile4(`${homeDir}/character.md`, "utf8").catch(() => ""),
     readPrinciples(nodeFileSystem, homeDir).catch(() => []),
     readHabits(nodeFileSystem, homeDir).catch(() => []),
     readImportant(nodeFileSystem, homeDir).catch(() => []),
     readPersonality(nodeFileSystem, homeDir).catch(() => null),
     Promise.resolve(readReflections(`${homeDir}/memory/reflections.jsonl`, 5)).catch(() => []),
-    readdir3(`${homeDir}/stickers`).catch(() => [])
+    readdir4(`${homeDir}/stickers`).catch(() => [])
   ]);
   const state = JSON.parse(rawState);
   const person = personOverride ?? { name: FATHER.name, uin: FATHER.uin, relation: FATHER.relation };
@@ -27708,22 +33193,51 @@ async function loadHome(homeDir, personOverride) {
   const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => 0.5);
   const graphLines = await buildGraphLines(homeDir, [person.name, FATHER.name]);
   let personNotes = [];
+  let matchedEntity;
   try {
     const entities = await readEntities(nodeFileSystem, homeDir);
-    const match = entities.find(
+    matchedEntity = entities.find(
       (entity) => person.uin !== void 0 && String(entity.identity?.qq ?? "") === person.uin || entity.names.includes(person.name) || entity.preferred === person.name
     );
-    if (match !== void 0) personNotes = buildEntityNotes(match, person.name);
+    if (matchedEntity !== void 0) personNotes = buildEntityNotes(matchedEntity, person.name);
   } catch {
   }
+  let personImpressions = [];
+  {
+    const candidateThreads = [
+      ...person.uin !== void 0 ? [`qq:${person.uin}`] : [],
+      ...matchedEntity?.identity?.qq !== void 0 ? [`qq:${matchedEntity.identity.qq}`] : [],
+      ...(matchedEntity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+      person.name
+    ];
+    for (const t of candidateThreads) {
+      const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+      if (imp !== null) {
+        const lines = imp.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+        if (lines.length > 0) {
+          personImpressions = lines;
+          break;
+        }
+      }
+    }
+  }
+  const scars = await readScars(nodeFileSystem, homeDir).catch(() => []);
+  const gaps = await readGaps(nodeFileSystem, homeDir).catch(() => []);
+  const describedGap = describeGap(mostTense(gaps), /* @__PURE__ */ new Date());
   if (person.others !== void 0 && person.others.length > 0) {
     personNotes.push("\u6B64\u523B\u7FA4\u91CC\u8FD8\u6709\uFF1A" + person.others.slice(0, 8).join("\u3001") + "\u3002");
   }
+  const personaPerson = {
+    ...person,
+    ...personImpressions.length === 0 ? {} : { impressions: personImpressions }
+  };
   return {
     persona: renderPersona({
       core,
       state,
-      person,
+      person: personaPerson,
+      ...scars.length === 0 ? {} : { scars: scars.map((scar) => scar.what) },
+      ...describedGap === null ? {} : { gap: describedGap },
       ...style === "" ? {} : { style },
       ...warmth === void 0 ? {} : { warmth },
       ...graphLines.length === 0 ? {} : { graphLines },
@@ -27748,7 +33262,7 @@ async function readImageBytes(source) {
     if (source.startsWith("file://")) {
       let path2 = decodeURIComponent(source.replace(/^file:\/\//i, ""));
       if (/^\/[A-Za-z]:/.test(path2)) path2 = path2.slice(1);
-      return new Uint8Array(await readFile3(path2));
+      return new Uint8Array(await readFile4(path2));
     }
     if (!/^https?:/i.test(source)) return null;
     const controller = new AbortController();
