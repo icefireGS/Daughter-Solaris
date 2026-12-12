@@ -23508,23 +23508,26 @@ function apply2(ctx, config = {}) {
   };
   let hostCompaction = null;
   let hostCommands = null;
+  const rawCtxForCompact = ctx;
   try {
-    const rawCtx = ctx;
-    const directComp = (typeof rawCtx.get === "function" ? rawCtx.get("compaction") : void 0) ?? rawCtx.compaction;
+    const directComp = typeof rawCtxForCompact.get === "function" ? rawCtxForCompact.get("compaction") : void 0;
     if (directComp && typeof directComp.compactNow === "function") {
       hostCompaction = directComp;
-    } else if (typeof rawCtx.inject === "function") {
-      rawCtx.inject(["compaction"], (scoped) => {
+    } else if (typeof rawCtxForCompact.inject === "function") {
+      rawCtxForCompact.inject(["compaction"], (scoped) => {
         if (scoped?.compaction && typeof scoped.compaction.compactNow === "function") {
           hostCompaction = scoped.compaction;
         }
       });
     }
-    const directCmd = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : void 0) ?? rawCtx.commands;
+  } catch {
+  }
+  try {
+    const directCmd = typeof rawCtxForCompact.get === "function" ? rawCtxForCompact.get("commands") : void 0;
     if (directCmd && typeof directCmd.execute === "function") {
       hostCommands = directCmd;
-    } else if (typeof rawCtx.inject === "function") {
-      rawCtx.inject(["commands"], (scoped) => {
+    } else if (typeof rawCtxForCompact.inject === "function") {
+      rawCtxForCompact.inject(["commands"], (scoped) => {
         if (scoped?.commands && typeof scoped.commands.execute === "function") {
           hostCommands = scoped.commands;
         }

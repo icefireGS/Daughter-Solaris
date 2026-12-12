@@ -558,41 +558,43 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   }
   let hostCompaction: HostCompactionService | null = null;
   let hostCommands: { execute?: (...args: unknown[]) => Promise<unknown> } | null = null;
+  const rawCtxForCompact = ctx as unknown as {
+    inject?: (
+      deps: string[],
+      cb: (scoped: {
+        compaction?: HostCompactionService;
+        commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
+      }) => void,
+    ) => void;
+    get?: (k: string) => unknown;
+  };
   try {
-    const rawCtx = ctx as unknown as {
-      inject?: (
-        deps: string[],
-        cb: (scoped: {
-          compaction?: HostCompactionService;
-          commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
-        }) => void,
-      ) => void;
-      get?: (k: string) => unknown;
-      compaction?: HostCompactionService;
-      commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
-    };
-    const directComp = (typeof rawCtx.get === "function" ? rawCtx.get("compaction") : undefined) ?? rawCtx.compaction;
+    const directComp = typeof rawCtxForCompact.get === "function" ? rawCtxForCompact.get("compaction") : undefined;
     if (directComp && typeof (directComp as HostCompactionService).compactNow === "function") {
       hostCompaction = directComp as HostCompactionService;
-    } else if (typeof rawCtx.inject === "function") {
-      rawCtx.inject(["compaction"], (scoped) => {
+    } else if (typeof rawCtxForCompact.inject === "function") {
+      rawCtxForCompact.inject(["compaction"], (scoped) => {
         if (scoped?.compaction && typeof scoped.compaction.compactNow === "function") {
           hostCompaction = scoped.compaction;
         }
       });
     }
-    const directCmd = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : undefined) ?? rawCtx.commands;
+  } catch {
+    // compaction 服务不可用时跳过，继续尝试 commands
+  }
+  try {
+    const directCmd = typeof rawCtxForCompact.get === "function" ? rawCtxForCompact.get("commands") : undefined;
     if (directCmd && typeof (directCmd as { execute?: unknown }).execute === "function") {
       hostCommands = directCmd as { execute?: (...args: unknown[]) => Promise<unknown> };
-    } else if (typeof rawCtx.inject === "function") {
-      rawCtx.inject(["commands"], (scoped) => {
+    } else if (typeof rawCtxForCompact.inject === "function") {
+      rawCtxForCompact.inject(["commands"], (scoped) => {
         if (scoped?.commands && typeof scoped.commands.execute === "function") {
           hostCommands = scoped.commands;
         }
       });
     }
   } catch {
-    // 宿主不暴露 compaction / commands 服务时安静跳过
+    // commands 服务不可用时安静跳过
   }
 
   const AUTO_COMPACT_TOKEN_THRESHOLD = 180_000;
