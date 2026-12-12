@@ -617,7 +617,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       threshold: AUTO_COMPACT_TOKEN_THRESHOLD,
     });
     const exec = hostCommands.execute;
-    await (exec.length === 3 ? exec(owner, "/compact", signal) : exec(owner, "/compact", [], signal)).catch((err) => {
+    await (
+      exec.length === 3
+        ? exec.call(hostCommands, owner, "/compact", signal)
+        : exec.call(hostCommands, owner, "/compact", [], signal)
+    ).catch((err) => {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "auto-compact-error",
@@ -3839,6 +3843,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const at = Number(alert.at) * 1000;
     if (!Number.isFinite(at) || at <= lastWechatPcAlertAt) return;
     if (alert.kind === "resolved") return;
+    // 她在睡觉（夜间睡眠 / 小憩 / 过劳沉睡）时不叫醒、不打扰；醒来后若仍未恢复再提醒
+    const collapse = await readCollapse(nodeFileSystem, homeDir).catch(() => null);
+    if ((collapse !== null && collapse.sleepUntil > Date.now()) || isFixedSleep()) {
+      return;
+    }
     lastWechatPcAlertAt = at;
     try {
       await writeFile(wechatPcAlertSeenFile, String(at), "utf8");

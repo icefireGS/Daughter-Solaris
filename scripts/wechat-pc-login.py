@@ -42,7 +42,7 @@ ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "192.0.2.1:5555")
 
 
 def _resolve_adb_serial() -> str:
-    """Return the currently online ADB device serial (auto-detecting IP changes via adb devices)."""
+    """Return the currently online ADB device serial (auto-connecting ADB_SERIAL if needed)."""
     try:
         from adbutils import adb as _adb
 
@@ -51,6 +51,16 @@ def _resolve_adb_serial() -> str:
             return ADB_SERIAL
         if devs:
             return devs[0]
+        if ":" in ADB_SERIAL:
+            try:
+                _adb.connect(ADB_SERIAL, timeout=5)
+                devs = [d.serial for d in _adb.device_list() if getattr(d, "state", "device") == "device"]
+                if ADB_SERIAL in devs:
+                    return ADB_SERIAL
+                if devs:
+                    return devs[0]
+            except Exception:
+                pass
     except Exception:
         pass
     try:
@@ -221,10 +231,28 @@ def login_button_box(img) -> tuple[int, int, int, int] | None:
     return (x0, y0, x1, y1)
 
 
+def is_qr_login_page(img) -> bool:
+    """识别纯二维码登录页（窄登录窗 + 检测到二维码），避免误判为已登录主界面。"""
+    if img is None:
+        return False
+    arr = np.asarray(img)
+    h, w = arr.shape[:2]
+    # 微信 4.x 登录窗尺寸约 440x580；主界面一般宽得多，限制尺寸避免聊天里出现二维码图片误触
+    if w > 620 or h > 760:
+        return False
+    try:
+        ok, _ = cv2.QRCodeDetector().detect(arr)
+        return bool(ok)
+    except Exception:
+        return False
+
+
 def state_of(img) -> str:
     box = login_button_box(img)
     if box is not None:
         return "login"
+    if is_qr_login_page(img):
+        return "qr"
     return "main"
 
 
@@ -425,15 +453,30 @@ def phone_scan_qr(qr_path: Path) -> bool:
         d.push(str(qr_path), remote)
         d.shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{remote}")
         time.sleep(0.8)
-        # 从微信主界面进 + → 扫一扫
+        # 从微信主界面进 + → 扫一扫（冷启动等待首页加载完再点 +）
         d.app_stop("com.tencent.mm")
         time.sleep(1)
         d.app_start("com.tencent.mm", wait=True)
-        time.sleep(2)
+        deadline = time.time() + 10.0
+        plus_node = None
+        while time.time() < deadline:
+            try:
+                node = d(descriptionContains="更多功能")
+                if node.exists:
+                    plus_node = node
+                    break
+                if d(text="通讯录").exists or d(text="发现").exists:
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
         w, h = d.window_size()
-        d.click(int(w * 0.936), int(h * 0.057))
-        time.sleep(0.8)
-        if not _click_text(d, "扫一扫", timeout=1.5):
+        if plus_node is not None:
+            plus_node.click()
+        else:
+            d.click(int(w * 0.936), int(h * 0.057))
+        time.sleep(1.0)
+        if not _click_text(d, "扫一扫", timeout=2.5):
             log("phone-scan-menu-missing")
             return False
         time.sleep(1.2)
@@ -444,9 +487,14 @@ def phone_scan_qr(qr_path: Path) -> bool:
         # 相册按时间倒序，刚 push 的二维码在左上
         d.click(int(w * 0.13), int(h * 0.18))
         time.sleep(1.5)
-        # 预览页如果有发送/完成，点一下；扫描页有时自动返回
+        # 预览页如果有发送/完成，点一下；扫描识别后如弹出「登录确认」页，自动点「登录」
         for needle in ("发送", "完成", "确定"):
             if _click_text(d, needle, timeout=1.0):
+                break
+        time.sleep(2.0)
+        for needle in ("登录", "确认登录", "允许"):
+            if _click_text(d, needle, timeout=1.5):
+                log("phone-qr-confirm-tapped", button=needle)
                 break
         log("phone-qr-scanned")
         return True
@@ -494,24 +542,24 @@ def recover() -> bool:
     if state == "main":
         clear_alert()
         return True
-    if state != "login":
+    if state not in ("login", "qr"):
         return True
-    write_alert("login-needed", "PC 微信掉登录，正在尝试手机确认")
-    if not click_login(hwnd):
-        log("pc-login-button-missing")
-        write_alert("login-button-missing", "PC 微信登录按钮没找到")
-        return False
-    # 先等手机确认
-    time.sleep(2.0)
-    if phone_confirm():
-        time.sleep(3.0)
-        hwnd = find_window()
-        if hwnd is not None and state_of(grab(hwnd)) == "main":
-            log("pc-login-recovered", via="phone")
-            clear_alert()
-            return True
-    # 手机确认不通：等 PC 出二维码，交给手机相册扫
-    time.sleep(8.0)
+    if state == "login":
+        if not click_login(hwnd):
+            log("pc-login-button-missing")
+            write_alert("login-button-missing", "PC 微信登录按钮没找到")
+            return False
+        # 先等手机确认
+        time.sleep(2.0)
+        if phone_confirm():
+            time.sleep(3.0)
+            hwnd = find_window()
+            if hwnd is not None and state_of(grab(hwnd)) == "main":
+                log("pc-login-recovered", via="phone")
+                clear_alert()
+                return True
+        # 手机确认不通：等 PC 出二维码，交给手机相册扫
+        time.sleep(8.0)
     hwnd = find_window()
     if hwnd is None:
         write_alert("login-window-gone", "登录时 PC 微信窗口消失")
@@ -591,7 +639,7 @@ def main() -> int:
             if state != _last_state:
                 log("pc-state", state=state)
                 _last_state = state
-            if state == "login" or state == "missing":
+            if state in ("login", "qr", "missing"):
                 recover()
         except Exception as exc:
             log("watchdog-error", error=str(exc)[:200])
