@@ -23506,12 +23506,23 @@ function apply2(ctx, config = {}) {
     launchVoiceSidecar();
     appendLog(homeDir, "host.ndjson", { ts: new Date(nowMs).toISOString(), event: "voice-service-auto-restore" });
   };
+  let hostCompaction = null;
   let hostCommands = null;
   try {
     const rawCtx = ctx;
-    const direct = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : void 0) ?? rawCtx.commands;
-    if (direct && typeof direct.execute === "function") {
-      hostCommands = direct;
+    const directComp = (typeof rawCtx.get === "function" ? rawCtx.get("compaction") : void 0) ?? rawCtx.compaction;
+    if (directComp && typeof directComp.compactNow === "function") {
+      hostCompaction = directComp;
+    } else if (typeof rawCtx.inject === "function") {
+      rawCtx.inject(["compaction"], (scoped) => {
+        if (scoped?.compaction && typeof scoped.compaction.compactNow === "function") {
+          hostCompaction = scoped.compaction;
+        }
+      });
+    }
+    const directCmd = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : void 0) ?? rawCtx.commands;
+    if (directCmd && typeof directCmd.execute === "function") {
+      hostCommands = directCmd;
     } else if (typeof rawCtx.inject === "function") {
       rawCtx.inject(["commands"], (scoped) => {
         if (scoped?.commands && typeof scoped.commands.execute === "function") {
@@ -23525,7 +23536,9 @@ function apply2(ctx, config = {}) {
   const AUTO_COMPACT_COOLDOWN_MS = 12 * 36e5;
   let lastAutoCompactAttemptAt = 0;
   const maybeAutoCompact = async () => {
-    if (hostCommands === null || typeof hostCommands.execute !== "function") return;
+    const canCompactNow = hostCompaction !== null && typeof hostCompaction.compactNow === "function";
+    const canExecCmd = hostCommands !== null && typeof hostCommands.execute === "function";
+    if (!canCompactNow && !canExecCmd) return;
     const nowMs = Date.now();
     if (nowMs - lastAutoCompactAttemptAt < AUTO_COMPACT_COOLDOWN_MS) return;
     if (herTurnActive || voiceCallActive) return;
@@ -23556,17 +23569,30 @@ function apply2(ctx, config = {}) {
     appendLog(homeDir, "host.ndjson", {
       ts: new Date(nowMs).toISOString(),
       event: "auto-compact-triggered",
+      via: canCompactNow ? "compaction.compactNow" : "commands.execute",
       estContextTokens,
       threshold: AUTO_COMPACT_TOKEN_THRESHOLD
     });
-    const exec = hostCommands.execute;
-    await (exec.length === 3 ? exec.call(hostCommands, owner, "/compact", signal) : exec.call(hostCommands, owner, "/compact", [], signal)).catch((err) => {
+    try {
+      if (canCompactNow) {
+        const res = await hostCompaction.compactNow(owner, signal);
+        appendLog(homeDir, "host.ndjson", {
+          ts: (/* @__PURE__ */ new Date()).toISOString(),
+          event: "auto-compact-done",
+          shadowedCount: Array.isArray(res?.shadowedSeqs) ? res.shadowedSeqs.length : 0,
+          shadowedTokens: res?.shadowedTokenCount ?? 0,
+          summarySeq: res?.summarySeq ?? null
+        });
+      } else {
+        await hostCommands.execute(owner, "/compact", [], signal);
+      }
+    } catch (err) {
       appendLog(homeDir, "host.ndjson", {
         ts: (/* @__PURE__ */ new Date()).toISOString(),
         event: "auto-compact-error",
         error: String(err instanceof Error ? err.message : err).slice(0, 160)
       });
-    });
+    }
   };
   let pendingVoiceTurn = null;
   let onArtTeacherEvent;

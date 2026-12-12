@@ -548,17 +548,42 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", { ts: new Date(nowMs).toISOString(), event: "voice-service-auto-restore" });
   };
 
-  /** 可选获取 DSH commands 服务（用于空闲时按阈值提前 /compact，防止 40 万+ token 稀释人设风格）。 */
+  /** 可选获取 DSH compaction / commands 服务（用于空闲时按阈值提前压缩，防止 40 万+ token 稀释人设风格）。 */
+  interface HostCompactionService {
+    compactNow?: (
+      agent: unknown,
+      signal: AbortSignal,
+      commandId?: string,
+    ) => Promise<{ shadowedSeqs?: unknown[]; shadowedTokenCount?: number; summarySeq?: number } | null>;
+  }
+  let hostCompaction: HostCompactionService | null = null;
   let hostCommands: { execute?: (...args: unknown[]) => Promise<unknown> } | null = null;
   try {
     const rawCtx = ctx as unknown as {
-      inject?: (deps: string[], cb: (scoped: { commands?: { execute?: (...args: unknown[]) => Promise<unknown> } }) => void) => void;
+      inject?: (
+        deps: string[],
+        cb: (scoped: {
+          compaction?: HostCompactionService;
+          commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
+        }) => void,
+      ) => void;
       get?: (k: string) => unknown;
+      compaction?: HostCompactionService;
       commands?: { execute?: (...args: unknown[]) => Promise<unknown> };
     };
-    const direct = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : undefined) ?? rawCtx.commands;
-    if (direct && typeof (direct as { execute?: unknown }).execute === "function") {
-      hostCommands = direct as { execute?: (...args: unknown[]) => Promise<unknown> };
+    const directComp = (typeof rawCtx.get === "function" ? rawCtx.get("compaction") : undefined) ?? rawCtx.compaction;
+    if (directComp && typeof (directComp as HostCompactionService).compactNow === "function") {
+      hostCompaction = directComp as HostCompactionService;
+    } else if (typeof rawCtx.inject === "function") {
+      rawCtx.inject(["compaction"], (scoped) => {
+        if (scoped?.compaction && typeof scoped.compaction.compactNow === "function") {
+          hostCompaction = scoped.compaction;
+        }
+      });
+    }
+    const directCmd = (typeof rawCtx.get === "function" ? rawCtx.get("commands") : undefined) ?? rawCtx.commands;
+    if (directCmd && typeof (directCmd as { execute?: unknown }).execute === "function") {
+      hostCommands = directCmd as { execute?: (...args: unknown[]) => Promise<unknown> };
     } else if (typeof rawCtx.inject === "function") {
       rawCtx.inject(["commands"], (scoped) => {
         if (scoped?.commands && typeof scoped.commands.execute === "function") {
@@ -567,15 +592,17 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
     }
   } catch {
-    // 宿主不暴露 commands 服务时安静跳过
+    // 宿主不暴露 compaction / commands 服务时安静跳过
   }
 
   const AUTO_COMPACT_TOKEN_THRESHOLD = 180_000;
   const AUTO_COMPACT_COOLDOWN_MS = 12 * 3_600_000;
   let lastAutoCompactAttemptAt = 0;
-  /** 仅当上下文滚到 >= 180k tokens、当前完全空闲、且距上次压缩 >= 12 小时时，先刷完向量索引再安全触发 /compact。 */
+  /** 仅当上下文滚到 >= 180k tokens、当前完全空闲、且距上次压缩 >= 12 小时时，先刷完向量索引再安全触发压缩。 */
   const maybeAutoCompact = async (): Promise<void> => {
-    if (hostCommands === null || typeof hostCommands.execute !== "function") return;
+    const canCompactNow = hostCompaction !== null && typeof hostCompaction.compactNow === "function";
+    const canExecCmd = hostCommands !== null && typeof hostCommands.execute === "function";
+    if (!canCompactNow && !canExecCmd) return;
     const nowMs = Date.now();
     if (nowMs - lastAutoCompactAttemptAt < AUTO_COMPACT_COOLDOWN_MS) return;
     if (herTurnActive || voiceCallActive) return;
@@ -613,21 +640,30 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     appendLog(homeDir, "host.ndjson", {
       ts: new Date(nowMs).toISOString(),
       event: "auto-compact-triggered",
+      via: canCompactNow ? "compaction.compactNow" : "commands.execute",
       estContextTokens,
       threshold: AUTO_COMPACT_TOKEN_THRESHOLD,
     });
-    const exec = hostCommands.execute;
-    await (
-      exec.length === 3
-        ? exec.call(hostCommands, owner, "/compact", signal)
-        : exec.call(hostCommands, owner, "/compact", [], signal)
-    ).catch((err) => {
+    try {
+      if (canCompactNow) {
+        const res = await hostCompaction!.compactNow!(owner, signal);
+        appendLog(homeDir, "host.ndjson", {
+          ts: new Date().toISOString(),
+          event: "auto-compact-done",
+          shadowedCount: Array.isArray(res?.shadowedSeqs) ? res.shadowedSeqs.length : 0,
+          shadowedTokens: res?.shadowedTokenCount ?? 0,
+          summarySeq: res?.summarySeq ?? null,
+        });
+      } else {
+        await hostCommands!.execute!(owner, "/compact", [], signal);
+      }
+    } catch (err) {
       appendLog(homeDir, "host.ndjson", {
         ts: new Date().toISOString(),
         event: "auto-compact-error",
         error: String(err instanceof Error ? err.message : err).slice(0, 160),
       });
-    });
+    }
   };
   interface PendingVoiceTurn {
     promptId: string;
