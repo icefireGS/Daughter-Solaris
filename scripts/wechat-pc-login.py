@@ -83,6 +83,40 @@ STARTUP_COOLDOWN = 90.0
 LOCK = Path(r"D:\daughter-wechat\pc-login.lock")
 _last_attempt = 0.0
 _last_state = ""
+_consecutive_failures = 0
+_backoff_until = 0.0
+MAX_CONSECUTIVE_FAILURES = 2
+FAILURE_BACKOFF_SEC = 7200.0
+
+
+def has_logged_in_weixin_process() -> bool:
+    """微信 4.x 登录后才会拉起 wxpublic/wxutility/wxocr 子进程；即使主窗缩进托盘也常驻。"""
+    try:
+        for proc in psutil.process_iter(["name", "cmdline"]):
+            name = (proc.info.get("name") or "").lower()
+            if name != "weixin.exe":
+                continue
+            cmd = " ".join(proc.info.get("cmdline") or ()).lower()
+            if any(tag in cmd for tag in ("--type=wxpublic", "--type=wxutility", "--type=wxocr")):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def has_main_weixin_process() -> bool:
+    """判断是否已有 Weixin.exe 主进程在跑（防止托盘隐藏时重复拉起第二个登录窗）。"""
+    try:
+        for proc in psutil.process_iter(["name", "cmdline"]):
+            name = (proc.info.get("name") or "").lower()
+            if name != "weixin.exe":
+                continue
+            cmd = " ".join(proc.info.get("cmdline") or ()).lower()
+            if "--type=" not in cmd:
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def _dpi_aware() -> None:
@@ -131,25 +165,31 @@ def clear_alert() -> None:
 
 
 def find_window() -> int | None:
-    found: list[tuple[int, str]] = []
+    found: list[tuple[int, int, int, bool, bool]] = []
 
     def enum(hwnd: int, _ctx: object) -> None:
         try:
             title = win32gui.GetWindowText(hwnd)
-            cls = win32gui.GetClassName(hwnd)
             if title == "微信" or "WeChat" in title or "Weixin" in title:
                 rect = win32gui.GetWindowRect(hwnd)
-                if rect[2] - rect[0] > 300:
-                    found.append((hwnd, f"{title}|{cls}"))
+                w, h = rect[2] - rect[0], rect[3] - rect[1]
+                if w > 300 and h > 200:
+                    found.append((hwnd, w, h, bool(win32gui.IsWindowVisible(hwnd)), bool(win32gui.IsIconic(hwnd))))
         except Exception:
             return
 
     win32gui.EnumWindows(enum, None)
     if not found:
         return None
-    # 可见窗口优先；全部隐藏时返回隐藏主窗口（正常登录态）
-    for hwnd, _label in found:
-        if win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd):
+    # 优先选宽主窗口（已登录主界面，避免多开残留的窄登录窗抢占判断）
+    for hwnd, w, _h, vis, ico in found:
+        if w >= 650 and vis and not ico:
+            return hwnd
+    for hwnd, w, _h, _vis, _ico in found:
+        if w >= 650:
+            return hwnd
+    for hwnd, _w, _h, vis, ico in found:
+        if vis and not ico:
             return hwnd
     return found[0][0]
 
@@ -313,6 +353,9 @@ def ensure_running() -> int | None:
     hwnd = find_window()
     if hwnd is not None:
         return hwnd
+    if has_logged_in_weixin_process() or has_main_weixin_process():
+        # 已有主进程在跑（例如隐藏在系统托盘），绝不重复拉起第二个 Weixin.exe 造成多开登录窗
+        return None
     if not WEXIN.exists():
         log("wechat-exe-missing", path=str(WEXIN))
         return None
@@ -528,58 +571,85 @@ def capture_qr(hwnd: int) -> Path | None:
     return QR_FILE
 
 
+def _record_recovery_failure(kind: str, detail: str) -> bool:
+    global _consecutive_failures, _backoff_until
+    _consecutive_failures += 1
+    if _consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+        _backoff_until = time.time() + FAILURE_BACKOFF_SEC
+        log("pc-login-backoff", failures=_consecutive_failures, seconds=int(FAILURE_BACKOFF_SEC))
+    write_alert(kind, detail)
+    return False
+
+
+def _reset_recovery_failures() -> None:
+    global _consecutive_failures, _backoff_until
+    _consecutive_failures = 0
+    _backoff_until = 0.0
+    clear_alert()
+
+
 def recover() -> bool:
     global _last_attempt
-    if time.time() - _last_attempt < STARTUP_COOLDOWN:
+    now = time.time()
+    if has_logged_in_weixin_process():
+        _reset_recovery_failures()
+        return True
+    if now < _backoff_until:
         return False
-    _last_attempt = time.time()
+    if now - _last_attempt < STARTUP_COOLDOWN:
+        return False
+    _last_attempt = now
     hwnd = ensure_running()
     if hwnd is None:
-        write_alert("pc-missing", "PC 微信没有启动起来")
-        return False
+        if has_logged_in_weixin_process():
+            _reset_recovery_failures()
+            return True
+        if has_main_weixin_process():
+            # 进程已在跑但窗口隐藏/托盘中，暂不误报
+            return True
+        return _record_recovery_failure("pc-missing", "PC 微信没有启动起来")
     state = state_of(grab(hwnd))
     log("pc-state", state=state, hwnd=hwnd)
     if state == "main":
-        clear_alert()
+        _reset_recovery_failures()
         return True
     if state not in ("login", "qr"):
         return True
     if state == "login":
         if not click_login(hwnd):
             log("pc-login-button-missing")
-            write_alert("login-button-missing", "PC 微信登录按钮没找到")
-            return False
+            return _record_recovery_failure("login-button-missing", "PC 微信登录按钮没找到")
         # 先等手机确认
         time.sleep(2.0)
         if phone_confirm():
             time.sleep(3.0)
             hwnd = find_window()
-            if hwnd is not None and state_of(grab(hwnd)) == "main":
+            if has_logged_in_weixin_process() or (hwnd is not None and state_of(grab(hwnd)) == "main"):
                 log("pc-login-recovered", via="phone")
-                clear_alert()
+                _reset_recovery_failures()
                 return True
         # 手机确认不通：等 PC 出二维码，交给手机相册扫
         time.sleep(8.0)
+    if has_logged_in_weixin_process():
+        _reset_recovery_failures()
+        return True
     hwnd = find_window()
     if hwnd is None:
-        write_alert("login-window-gone", "登录时 PC 微信窗口消失")
-        return False
+        return _record_recovery_failure("login-window-gone", "登录时 PC 微信窗口消失")
     qr = capture_qr(hwnd)
     if qr is None:
         log("pc-qr-capture-failed")
-        write_alert("qr-capture-failed", "PC 微信登录页没截到二维码")
-        return False
+        return _record_recovery_failure("qr-capture-failed", "PC 微信登录页没截到二维码")
     log("pc-qr-captured", path=str(qr))
     if phone_scan_qr(qr):
         time.sleep(4.0)
         hwnd = find_window()
-        if hwnd is not None and state_of(grab(hwnd)) == "main":
+        if has_logged_in_weixin_process() or (hwnd is not None and state_of(grab(hwnd)) == "main"):
             log("pc-login-recovered", via="qr")
-            clear_alert()
+            _reset_recovery_failures()
             return True
     log("pc-login-failed")
-    write_alert("recovery-failed", "手机确认和扫码都没能恢复 PC 微信登录")
-    return False
+    return _record_recovery_failure("recovery-failed", "手机确认和扫码都没能恢复 PC 微信登录")
 
 
 def another_watchdog() -> int | None:
@@ -631,11 +701,15 @@ def main() -> int:
     log("watchdog-start", watch=args.watch, interval=args.interval)
     while True:
         try:
-            hwnd = find_window()
-            if hwnd is None:
-                state = "missing"
+            if has_logged_in_weixin_process():
+                state = "main"
+                _reset_recovery_failures()
             else:
-                state = state_of(grab(hwnd))
+                hwnd = find_window()
+                if hwnd is None:
+                    state = "tray" if has_main_weixin_process() else "missing"
+                else:
+                    state = state_of(grab(hwnd))
             if state != _last_state:
                 log("pc-state", state=state)
                 _last_state = state
