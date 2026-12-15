@@ -20180,6 +20180,143 @@ function formatNightWakeMessage(day, dreamBody) {
 ${clean}\uFF09`;
 }
 
+// packages/adapter/src/speaker-card.ts
+function parseInboundSpeaker(text) {
+  if (!text || text.trim() === "") return null;
+  const qqPriv = text.match(/（QQ 上([^（\n]+)（QQ (\d+)）说：/);
+  if (qqPriv !== null) {
+    const label = String(qqPriv[1] ?? "").trim();
+    const qq = String(qqPriv[2] ?? "").trim();
+    if (label !== "" && label !== "\u7238" && qq !== "") {
+      return { platform: "qq", id: qq, label };
+    }
+    return null;
+  }
+  const wxPriv = text.match(/（微信上([^（\n]+)（([^）\n]+)）说：/);
+  if (wxPriv !== null) {
+    const label = String(wxPriv[1] ?? "").trim();
+    const wxid = String(wxPriv[2] ?? "").trim();
+    if (label !== "" && label !== "\u7238" && wxid !== "") {
+      return { platform: "wechat", id: wxid, label };
+    }
+    return null;
+  }
+  if (text.includes("\u521A\u624D\u8FD9\u4E9B\u8BDD")) {
+    const isWechatGroup = text.includes("\u5FAE\u4FE1\u7FA4\u91CC");
+    if (!isWechatGroup) {
+      const called = [];
+      for (const m of text.matchAll(/^\d+\.\s*【叫我】([^（\n]+)（QQ (\d+)）：/gm)) {
+        const label = String(m[1] ?? "").trim();
+        const qq = String(m[2] ?? "").trim();
+        if (label !== "" && qq !== "" && label !== "\u7238") called.push({ label, qq });
+      }
+      const counts2 = /* @__PURE__ */ new Map();
+      const others2 = [];
+      for (const m of text.matchAll(/^\d+\.\s*(?:【叫我】)?([^（\n]+)（QQ (\d+)）：/gm)) {
+        const label = String(m[1] ?? "").trim();
+        const qq = String(m[2] ?? "").trim();
+        if (label === "" || qq === "" || label === "\u7238") continue;
+        if (!others2.includes(label)) others2.push(label);
+        const cur = counts2.get(qq);
+        counts2.set(qq, { label, qq, n: (cur?.n ?? 0) + 1 });
+      }
+      const picked2 = called[called.length - 1] ?? [...counts2.values()].sort((a, b) => b.n - a.n)[0];
+      if (picked2 !== void 0) {
+        const rest = others2.filter((name2) => name2 !== picked2.label);
+        return {
+          platform: "qq",
+          id: picked2.qq,
+          label: picked2.label,
+          ...rest.length === 0 ? {} : { others: rest }
+        };
+      }
+      return null;
+    }
+    const counts = /* @__PURE__ */ new Map();
+    const others = [];
+    for (const m of text.matchAll(/^\d+\.\s*(?:【叫我】)?([^：\n]+)：/gm)) {
+      const raw2 = String(m[1] ?? "").trim();
+      if (raw2 === "" || raw2 === "\u7238") continue;
+      const withId = raw2.match(/^([^（]+)（([^）]+)）$/);
+      const label = (withId ? withId[1] : raw2)?.trim() ?? "";
+      const id = withId?.[2]?.trim();
+      if (label === "" || label === "\u7238") continue;
+      if (!others.includes(label)) others.push(label);
+      const key = id || label;
+      const cur = counts.get(key);
+      counts.set(key, { label, ...id ? { id } : {}, n: (cur?.n ?? 0) + 1 });
+    }
+    const picked = [...counts.values()].sort((a, b) => b.n - a.n)[0];
+    if (picked !== void 0) {
+      const rest = others.filter((name2) => name2 !== picked.label);
+      return {
+        platform: "wechat",
+        ...picked.id ? { id: picked.id } : {},
+        label: picked.label,
+        ...rest.length === 0 ? {} : { others: rest }
+      };
+    }
+  }
+  return null;
+}
+function matchSpeakerEntity(entities, speaker) {
+  if (speaker.id !== void 0 && speaker.id !== "") {
+    if (speaker.platform === "qq") {
+      const byQq = entities.find(
+        (e) => String(e.identity?.qq ?? "") === speaker.id || (e.accounts ?? []).some((a) => a.platform === "qq" && a.id === speaker.id)
+      );
+      if (byQq !== void 0) return byQq;
+    } else {
+      const byWx = entities.find(
+        (e) => (e.accounts ?? []).some((a) => a.platform === "wechat" && a.id === speaker.id)
+      );
+      if (byWx !== void 0) return byWx;
+    }
+  }
+  const label = speaker.label.trim();
+  if (label === "") return void 0;
+  return entities.find(
+    (e) => e.preferred === label || e.names.includes(label) || (e.accounts ?? []).some((a) => (a.nickname ?? "").trim() === label)
+  );
+}
+function formatSpeakerCard(params) {
+  const { speaker, entity, warmthText, impressions } = params;
+  const preferred = entity?.preferred?.trim() || "";
+  const displayName = preferred !== "" ? preferred : speaker.label;
+  const idTag = speaker.id !== void 0 && speaker.id !== "" ? speaker.platform === "qq" ? `\uFF08QQ ${speaker.id}\uFF09` : `\uFF08${speaker.id}\uFF09` : "";
+  const lines = ["\u3010\u6B64\u523B\u5728\u8BF4\u8BDD\u7684\u4EBA\u3011"];
+  if (preferred !== "") {
+    lines.push(`\u6211\u4E60\u60EF\u53EB\u4ED6\uFF1A${preferred}${idTag}\u3002`);
+  } else {
+    lines.push(`\u8BF4\u8BDD\u7684\u4EBA\uFF1A${displayName}${idTag}\uFF08\u8FD8\u6CA1\u5B9A\u504F\u597D\u79F0\u547C\uFF09\u3002`);
+  }
+  const facts = [];
+  if (entity?.gender === "male") facts.push("\u6027\u522B\uFF1A\u7537");
+  else if (entity?.gender === "female") facts.push("\u6027\u522B\uFF1A\u5973");
+  const knownNames = (entity?.names ?? []).filter(
+    (name2) => name2 !== preferred && name2 !== "" && !/^\d+$/.test(name2)
+  );
+  if (knownNames.length > 0) facts.push("\u4E5F\u88AB\u53EB\u505A\uFF1A" + knownNames.slice(0, 5).join("\u3001"));
+  const said = (entity?.identity?.saidNames ?? []).filter((s) => s.trim() !== "");
+  if (said.length > 0) facts.push("\u81EA\u5DF1\u8BF4\u8FC7\u53EB\uFF1A" + said.slice(0, 4).join("\u3001"));
+  const toSelf = (entity?.relations ?? []).filter((rel) => rel.to === "entity:self").map((rel) => rel.rel.replace(/于$/, ""));
+  if (toSelf.length > 0) facts.push("\u8DDF\u6211\uFF1A" + toSelf.join("\u3001"));
+  if (warmthText !== void 0 && warmthText.trim() !== "") {
+    facts.push(`\u6211\u4EEC\u4E4B\u95F4\uFF1A${warmthText.trim()}`);
+  }
+  if (facts.length > 0) {
+    lines.push(facts.join("\uFF1B") + "\u3002");
+  }
+  const cleanImpressions = (impressions ?? []).map((s) => s.trim()).filter((s) => s !== "").slice(0, 2);
+  if (cleanImpressions.length > 0) {
+    lines.push("\u5370\u8C61\uFF1A" + cleanImpressions.join("\uFF1B"));
+  }
+  if (speaker.others !== void 0 && speaker.others.length > 0) {
+    lines.push("\u6B64\u523B\u7FA4\u91CC\u8FD8\u6709\uFF1A" + speaker.others.slice(0, 8).join("\u3001") + "\u3002");
+  }
+  return lines.join("\n");
+}
+
 // packages/adapter/src/llm-port.ts
 async function toHostMessages(messages, admitImages) {
   const out = [];
@@ -29640,7 +29777,43 @@ ${shortLines.slice(-6).join("\n")}`);
       });
     });
   }
-  const senderLabel = (userId, who) => qqConfig?.fatherId !== void 0 && userId === qqConfig.fatherId ? "\u7238" : `${who}\uFF08QQ ${userId}\uFF09`;
+  let qqPreferredCacheMtime = -1;
+  let qqPreferredCache = /* @__PURE__ */ new Map();
+  const preferredNameForQq = (userId) => {
+    if (userId === "") return void 0;
+    try {
+      const file = joinPath(homeDir, "entities.json");
+      const mtime = statSync2(file).mtimeMs;
+      if (mtime !== qqPreferredCacheMtime) {
+        const raw2 = JSON.parse(readFileSync7(file, "utf8"));
+        const list = Array.isArray(raw2) ? raw2 : typeof raw2 === "object" && raw2 !== null && Array.isArray(raw2.entities) ? raw2.entities : [];
+        const next = /* @__PURE__ */ new Map();
+        for (const item of list) {
+          if (typeof item !== "object" || item === null) continue;
+          const e = item;
+          const pref = typeof e.preferred === "string" ? e.preferred.trim() : "";
+          if (pref === "") continue;
+          const idQq = typeof e.identity?.qq === "string" ? e.identity.qq.trim() : "";
+          if (idQq !== "") next.set(idQq, pref);
+          for (const acc of e.accounts ?? []) {
+            if (acc.platform === "qq" && typeof acc.id === "string" && acc.id.trim() !== "") {
+              next.set(acc.id.trim(), pref);
+            }
+          }
+        }
+        qqPreferredCache = next;
+        qqPreferredCacheMtime = mtime;
+      }
+      return qqPreferredCache.get(userId);
+    } catch {
+      return void 0;
+    }
+  };
+  const senderLabel = (userId, who) => {
+    if (qqConfig?.fatherId !== void 0 && userId === qqConfig.fatherId) return "\u7238";
+    const preferred = preferredNameForQq(userId);
+    return `${preferred ?? who}\uFF08QQ ${userId}\uFF09`;
+  };
   const groupBuf = /* @__PURE__ */ new Map();
   const groupLastDelivered = /* @__PURE__ */ new Map();
   const groupNewEntities = /* @__PURE__ */ new Map();
@@ -32929,49 +33102,17 @@ ${hostLine}`;
       claim(typed?.agent, "inbox", match.rest);
     });
   }
-  let lastPersonaSpeakerKey = "";
   let lastPersonaLoadedAt = 0;
   observePreStep(ctx, async (payload, next) => {
     const preSessionId = resolveSessionId(payload);
     const prePinned = config.sessionId !== void 0 && preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     const isHerPreStep = hers.has(preSessionId) || prePinned;
     if (isHerPreStep) {
-      const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
-      const preText = lastUserText(preMessages);
       try {
-        let speakerOverride;
-        const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
-        const entityOf = (qq) => entities.find((item) => String(item.identity?.qq ?? "") === qq);
-        const groupInfo = parseGroupSpeakers(preText);
-        if (groupInfo.override !== void 0) {
-          const qq = groupInfo.override.qq;
-          const entity = entityOf(qq);
-          speakerOverride = {
-            name: entity?.preferred ?? groupInfo.override.label,
-            uin: qq,
-            relation: "acquaintance",
-            others: groupInfo.others
-          };
-        } else {
-          const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
-          const speakerLabel = speakerMatch?.[1];
-          const speakerQq = speakerMatch?.[2];
-          if (speakerLabel !== void 0 && speakerQq !== void 0 && speakerLabel.trim() !== "\u7238") {
-            const qq = speakerQq;
-            const entity = entityOf(qq);
-            speakerOverride = {
-              name: entity?.preferred ?? speakerLabel.trim(),
-              uin: qq,
-              relation: "acquaintance"
-            };
-          }
-        }
-        const speakerKey = speakerOverride ? `${speakerOverride.uin}:${speakerOverride.name}:${(speakerOverride.others ?? []).join(",")}` : "father";
-        if (personaCache === null || speakerKey !== lastPersonaSpeakerKey || Date.now() - lastPersonaLoadedAt > 30 * 6e4) {
-          const fresh = await loadHome(homeDir, speakerOverride);
+        if (personaCache === null || Date.now() - lastPersonaLoadedAt > 30 * 6e4) {
+          const fresh = await loadHome(homeDir);
           personaCache = fresh.persona;
           capabilityTier = fresh.tier;
-          lastPersonaSpeakerKey = speakerKey;
           lastPersonaLoadedAt = Date.now();
         }
       } catch {
@@ -32980,9 +33121,53 @@ ${hostLine}`;
     const decision = await next();
     if (isHerPreStep && (payload.step === void 0 || payload.step === 1) && typeof decision === "object" && decision !== null && Array.isArray(decision.messages)) {
       let dynamicState = buildDynamicStatePrompt();
+      const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+      const preText = lastUserText(preMessages);
       try {
-        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
-        const extracted = extractUserUtterance(lastUserText(preMessages));
+        const speaker = parseInboundSpeaker(preText);
+        if (speaker !== null) {
+          const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+          const entity = matchSpeakerEntity(entities, speaker);
+          const warmthKey = entity?.preferred ?? speaker.label;
+          const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => void 0);
+          const candidateThreads = [
+            ...speaker.id !== void 0 && speaker.id !== "" ? [`${speaker.platform}:${speaker.id}`] : [],
+            ...entity?.identity?.qq !== void 0 ? [`qq:${entity.identity.qq}`] : [],
+            ...(entity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+            ...entity?.preferred ? [entity.preferred] : [],
+            speaker.label
+          ];
+          let impressions = [];
+          for (const t of candidateThreads) {
+            const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+            if (imp !== null) {
+              const lines = imp.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+              if (lines.length > 0) {
+                impressions = lines;
+                break;
+              }
+            }
+          }
+          const card = formatSpeakerCard({
+            speaker,
+            ...entity === void 0 ? {} : { entity },
+            ...warmth === void 0 ? {} : { warmthText: describeWarmth(warmth) },
+            ...impressions.length === 0 ? {} : { impressions }
+          });
+          dynamicState = dynamicState === "" ? card : dynamicState + "\n" + card;
+          appendLog(homeDir, "host.ndjson", {
+            ts: (/* @__PURE__ */ new Date()).toISOString(),
+            event: "speaker-card-injected",
+            platform: speaker.platform,
+            id: speaker.id ?? null,
+            label: speaker.label,
+            preferred: entity?.preferred ?? null
+          });
+        }
+      } catch {
+      }
+      try {
+        const extracted = extractUserUtterance(preText);
         if (extracted !== null) {
           const flashed = await flashMemories(homeDir, extracted.utterance, {
             allowSemantic: !extracted.isVoiceCall,
@@ -33165,42 +33350,6 @@ var buildGraphLines = async (homeDir, names) => {
   } catch {
   }
   return graphLines;
-};
-var parseGroupSpeakers = (text) => {
-  const others = [];
-  if (!text.includes("\u521A\u624D\u8FD9\u4E9B\u8BDD")) return { others };
-  const called = [];
-  for (const m of text.matchAll(/^\d+\.\s*【叫我】(.+?)（QQ (\d+)）：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    const qq = String(m[2] ?? "");
-    if (label !== "" && qq !== "" && label !== "\u7238") called.push({ label, qq });
-  }
-  const byLabel = /* @__PURE__ */ new Map();
-  for (const m of text.matchAll(/^\d+\.\s*([^：\n]+)：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    if (label === "") continue;
-    byLabel.set(label, (byLabel.get(label) ?? 0) + 1);
-    const bare = label.replace(/（QQ \d+）$/, "").trim();
-    if (bare !== "" && bare !== "\u7238" && !others.includes(bare)) others.push(bare);
-  }
-  const lastCalled = called[called.length - 1];
-  if (lastCalled !== void 0) {
-    return { override: lastCalled, others: others.filter((name2) => name2 !== lastCalled.label) };
-  }
-  let best;
-  let bestCount = 0;
-  for (const m of text.matchAll(/^\d+\.\s*([^（\n]+)（QQ (\d+)）：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    const qq = String(m[2] ?? "");
-    const full = label + "\uFF08QQ " + qq + "\uFF09";
-    const count = byLabel.get(full) ?? 0;
-    if (count > bestCount) {
-      bestCount = count;
-      best = { label, qq };
-    }
-  }
-  if (best === void 0) return { others };
-  return { override: best, others: others.filter((name2) => name2 !== best.label) };
 };
 async function loadHome(homeDir, personOverride) {
   let style = "";

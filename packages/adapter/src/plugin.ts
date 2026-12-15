@@ -217,6 +217,11 @@ import {
   extractUserUtterance,
   flashMemories,
 } from "./memory-tools.js";
+import {
+  formatSpeakerCard,
+  matchSpeakerEntity,
+  parseInboundSpeaker,
+} from "./speaker-card.js";
 import { HostLlmPort, type HostLlm, type ModelSelection } from "./llm-port.js";
 import {
   MouthQueue,
@@ -8098,11 +8103,54 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     });
   }
 
-  /** 一条消息的发件人怎么写她才能认出来。 */
-  const senderLabel = (userId: string, who: string): string =>
-    qqConfig?.fatherId !== undefined && userId === qqConfig.fatherId
-      ? "爸"
-      : `${who}（QQ ${userId}）`;
+  /** 按 mtime 缓存 entities.json 的 QQ -> preferred 映射，给 QQ 进消息优先显示她定的偏好称呼。 */
+  let qqPreferredCacheMtime = -1;
+  let qqPreferredCache = new Map<string, string>();
+  const preferredNameForQq = (userId: string): string | undefined => {
+    if (userId === "") return undefined;
+    try {
+      const file = joinPath(homeDir, "entities.json");
+      const mtime = statSync(file).mtimeMs;
+      if (mtime !== qqPreferredCacheMtime) {
+        const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+        const list = Array.isArray(raw)
+          ? raw
+          : typeof raw === "object" && raw !== null && Array.isArray((raw as { entities?: unknown }).entities)
+            ? (raw as { entities: unknown[] }).entities
+            : [];
+        const next = new Map<string, string>();
+        for (const item of list) {
+          if (typeof item !== "object" || item === null) continue;
+          const e = item as {
+            preferred?: unknown;
+            identity?: { qq?: unknown };
+            accounts?: Array<{ platform?: unknown; id?: unknown }>;
+          };
+          const pref = typeof e.preferred === "string" ? e.preferred.trim() : "";
+          if (pref === "") continue;
+          const idQq = typeof e.identity?.qq === "string" ? e.identity.qq.trim() : "";
+          if (idQq !== "") next.set(idQq, pref);
+          for (const acc of e.accounts ?? []) {
+            if (acc.platform === "qq" && typeof acc.id === "string" && acc.id.trim() !== "") {
+              next.set(acc.id.trim(), pref);
+            }
+          }
+        }
+        qqPreferredCache = next;
+        qqPreferredCacheMtime = mtime;
+      }
+      return qqPreferredCache.get(userId);
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** 一条消息的发件人怎么写她才能认出来（有偏好称呼就优先用偏好称呼）。 */
+  const senderLabel = (userId: string, who: string): string => {
+    if (qqConfig?.fatherId !== undefined && userId === qqConfig.fatherId) return "爸";
+    const preferred = preferredNameForQq(userId);
+    return `${preferred ?? who}（QQ ${userId}）`;
+  };
 
   /** 群消息缓冲：群里说话不逐条叫醒她。 */
   const groupBuf = new Map<
@@ -12061,7 +12109,6 @@ ${hostLine}`;
     });
   }
 
-  let lastPersonaSpeakerKey = "";
   let lastPersonaLoadedAt = 0;
 
   // ③ 兜底：万一 inbox 事件没到，pre-step 再认一次（晚一回合，但不会漏）。
@@ -12072,45 +12119,13 @@ ${hostLine}`;
       preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
     const isHerPreStep = hers.has(preSessionId) || prePinned;
     if (isHerPreStep) {
-      const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
-      const preText = lastUserText(preMessages);
-      // 仅在说话对象变化或距上次加载超 30 分钟时重读 persona，避免每步刷新时间戳破坏 Prompt Cache
+      // 静态 System Prompt 前缀只按 30 分钟节奏刷新（不按说话人改动，避免击穿 Prompt Cache；
+      // 当前说话人档案改由下方 solaris-state 动态尾注每轮即时注入）。
       try {
-        let speakerOverride: HomePerson | undefined;
-        const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
-        const entityOf = (qq: string) => entities.find((item) => String(item.identity?.qq ?? "") === qq);
-        const groupInfo = parseGroupSpeakers(preText);
-        if (groupInfo.override !== undefined) {
-          const qq = groupInfo.override.qq;
-          const entity = entityOf(qq);
-          speakerOverride = {
-            name: entity?.preferred ?? groupInfo.override.label,
-            uin: qq,
-            relation: "acquaintance",
-            others: groupInfo.others,
-          };
-        } else {
-          const speakerMatch = preText.match(/^（QQ 上(.+?)（QQ (\d+)）说：/);
-          const speakerLabel = speakerMatch?.[1];
-          const speakerQq = speakerMatch?.[2];
-          if (speakerLabel !== undefined && speakerQq !== undefined && speakerLabel.trim() !== "爸") {
-            const qq = speakerQq;
-            const entity = entityOf(qq);
-            speakerOverride = {
-              name: entity?.preferred ?? speakerLabel.trim(),
-              uin: qq,
-              relation: "acquaintance",
-            };
-          }
-        }
-        const speakerKey = speakerOverride
-          ? `${speakerOverride.uin}:${speakerOverride.name}:${(speakerOverride.others ?? []).join(",")}`
-          : "father";
-        if (personaCache === null || speakerKey !== lastPersonaSpeakerKey || Date.now() - lastPersonaLoadedAt > 30 * 60_000) {
-          const fresh = await loadHome(homeDir, speakerOverride);
+        if (personaCache === null || Date.now() - lastPersonaLoadedAt > 30 * 60_000) {
+          const fresh = await loadHome(homeDir);
           personaCache = fresh.persona;
           capabilityTier = fresh.tier;
-          lastPersonaSpeakerKey = speakerKey;
           lastPersonaLoadedAt = Date.now();
         }
       } catch {
@@ -12120,7 +12135,7 @@ ${hostLine}`;
 
     const decision = await next();
 
-    // P1-1: 实时情绪/身体刻度 + 高阈值被动记忆闪回只在新一轮第 1 步追加到消息末尾，不修改 System Prompt 前缀（保护 Prompt Cache）
+    // P1-1: 实时情绪/身体刻度 + 当前说话人档案卡 + 高阈值被动记忆闪回只在新一轮第 1 步追加到消息末尾，不修改 System Prompt 前缀（保护 Prompt Cache）
     if (
       isHerPreStep &&
       (payload.step === undefined || payload.step === 1) &&
@@ -12129,9 +12144,57 @@ ${hostLine}`;
       Array.isArray((decision as { messages?: unknown[] }).messages)
     ) {
       let dynamicState = buildDynamicStatePrompt();
+      const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+      const preText = lastUserText(preMessages);
       try {
-        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
-        const extracted = extractUserUtterance(lastUserText(preMessages));
+        const speaker = parseInboundSpeaker(preText);
+        if (speaker !== null) {
+          const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+          const entity = matchSpeakerEntity(entities, speaker);
+          const warmthKey = entity?.preferred ?? speaker.label;
+          const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => undefined);
+          const candidateThreads = [
+            ...(speaker.id !== undefined && speaker.id !== "" ? [`${speaker.platform}:${speaker.id}`] : []),
+            ...(entity?.identity?.qq !== undefined ? [`qq:${entity.identity.qq}`] : []),
+            ...(entity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+            ...(entity?.preferred ? [entity.preferred] : []),
+            speaker.label,
+          ];
+          let impressions: string[] = [];
+          for (const t of candidateThreads) {
+            const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+            if (imp !== null) {
+              const lines = imp
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter((line) => line !== "");
+              if (lines.length > 0) {
+                impressions = lines;
+                break;
+              }
+            }
+          }
+          const card = formatSpeakerCard({
+            speaker,
+            ...(entity === undefined ? {} : { entity }),
+            ...(warmth === undefined ? {} : { warmthText: describeWarmth(warmth) }),
+            ...(impressions.length === 0 ? {} : { impressions }),
+          });
+          dynamicState = dynamicState === "" ? card : dynamicState + "\n" + card;
+          appendLog(homeDir, "host.ndjson", {
+            ts: new Date().toISOString(),
+            event: "speaker-card-injected",
+            platform: speaker.platform,
+            id: speaker.id ?? null,
+            label: speaker.label,
+            preferred: entity?.preferred ?? null,
+          });
+        }
+      } catch {
+        // 说话人档案卡失败不影响主流程
+      }
+      try {
+        const extracted = extractUserUtterance(preText);
         if (extracted !== null) {
           const flashed = await flashMemories(homeDir, extracted.utterance, {
             allowSemantic: !extracted.isVoiceCall,
@@ -12376,43 +12439,6 @@ const buildGraphLines = async (homeDir: string, names: readonly string[]): Promi
     // 没有图谱就不写
   }
   return graphLines;
-};
-
-const parseGroupSpeakers = (text: string): { override?: { label: string; qq: string }; others: string[] } => {
-  const others: string[] = [];
-  if (!text.includes("刚才这些话")) return { others };
-  const called: Array<{ label: string; qq: string }> = [];
-  for (const m of text.matchAll(/^\d+\.\s*【叫我】(.+?)（QQ (\d+)）：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    const qq = String(m[2] ?? "");
-    if (label !== "" && qq !== "" && label !== "爸") called.push({ label, qq });
-  }
-  const byLabel = new Map<string, number>();
-  for (const m of text.matchAll(/^\d+\.\s*([^：\n]+)：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    if (label === "") continue;
-    byLabel.set(label, (byLabel.get(label) ?? 0) + 1);
-    const bare = label.replace(/（QQ \d+）$/, "").trim();
-    if (bare !== "" && bare !== "爸" && !others.includes(bare)) others.push(bare);
-  }
-  const lastCalled = called[called.length - 1];
-  if (lastCalled !== undefined) {
-    return { override: lastCalled, others: others.filter((name) => name !== lastCalled.label) };
-  }
-  let best: { label: string; qq: string } | undefined;
-  let bestCount = 0;
-  for (const m of text.matchAll(/^\d+\.\s*([^（\n]+)（QQ (\d+)）：/gm)) {
-    const label = String(m[1] ?? "").trim();
-    const qq = String(m[2] ?? "");
-    const full = label + "（QQ " + qq + "）";
-    const count = byLabel.get(full) ?? 0;
-    if (count > bestCount) {
-      bestCount = count;
-      best = { label, qq };
-    }
-  }
-  if (best === undefined) return { others };
-  return { override: best, others: others.filter((name) => name !== best.label) };
 };
 
 interface HomeSnapshot {
