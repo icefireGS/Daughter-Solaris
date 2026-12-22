@@ -231,29 +231,42 @@ export class AntigravitySolarisHost {
     this.#emitBridgeEvent("session/event", sessionObj, rec);
   }
 
-  /** 调用注册在 `agent/pre-step` 上的 Solaris 监听器，提取每回合动态状态（情绪/人物档案卡/被动闪回）。 */
-  #collectPreStepDynamicContext(userText: string, virtualAgent: unknown): string {
+  /** 调用注册在 `agent/pre-step` 上的 Solaris 监听器，异步提取每回合动态状态（情绪/身体/说话规矩/人物档案卡/被动闪回）。 */
+  async #collectPreStepDynamicContext(userText: string, virtualAgent: unknown): Promise<string> {
     const listeners = this.#eventListeners.get("agent/pre-step") ?? [];
     if (listeners.length === 0) return "";
-    const messages: Array<{ role: string; content: Array<{ type: string; text: string }> }> = [
-      { role: "user", content: [{ type: "text", text: userText }] },
-    ];
-    const payload = { messages, turn: this.#seq + 1, step: 0, agent: virtualAgent };
+    const initialMessages: Array<{
+      role: string;
+      content: Array<{ type: string; text: string }>;
+      source?: { kind?: string };
+    }> = [{ role: "user", content: [{ type: "text", text: userText }] }];
+    const payload = {
+      messages: initialMessages,
+      turn: this.#seq + 1,
+      step: 1,
+      agent: virtualAgent,
+    };
     let idx = 0;
-    const runNext = (): unknown => {
-      if (idx >= listeners.length) return undefined;
+    const runNext = async (): Promise<unknown> => {
+      if (idx >= listeners.length) {
+        return { messages: [...initialMessages] };
+      }
       const fn = listeners[idx++]!;
       try {
-        return fn(payload, runNext);
+        return await fn(payload, runNext);
       } catch {
-        return runNext();
+        return await runNext();
       }
     };
-    runNext();
-    // Solaris 的 pre-step 可能会追加 system/developer 文本段或在 messages 尾插入动态块
+    const decision = (await runNext()) as
+      | { messages?: Array<{ role?: string; content?: Array<{ type?: string; text?: string }>; source?: { kind?: string } }> }
+      | undefined;
+    const finalMessages = Array.isArray(decision?.messages) ? decision.messages : payload.messages;
     const extraParts: string[] = [];
-    for (const msg of payload.messages) {
-      if (msg.role === "user" && msg.content?.[0]?.text === userText) continue;
+    for (const msg of finalMessages) {
+      if (msg.role === "user" && msg.source?.kind !== "solaris-state" && msg.content?.[0]?.text === userText) {
+        continue;
+      }
       const text = Array.isArray(msg.content)
         ? msg.content.map((p) => (typeof p?.text === "string" ? p.text : "")).join("\n").trim()
         : "";
@@ -284,7 +297,8 @@ export class AntigravitySolarisHost {
   async #syncAgentFiles(): Promise<void> {
     const basePersona = this.#renderStaticPersona();
     const cheatSheet = this.#mcpServer.renderToolCheatSheet("solaris");
-    const persona = cheatSheet ? `${basePersona}\n\n---\n\n${cheatSheet}` : basePersona;
+    const hostNote = "（注：实时看爸屏幕在本宿主中对应工具 observe_screen，即开即关、不常驻。）";
+    const persona = cheatSheet ? `${basePersona}\n\n---\n\n${cheatSheet}\n${hostNote}` : basePersona;
     const { changed } = await syncSolarisAgentMarkdown(this.#workspaceDir, persona, {
       agentName: "solaris",
       builtinTools: ["read_file", "write_file", "edit_file", "run_command"],
@@ -378,15 +392,19 @@ export class AntigravitySolarisHost {
       );
 
       // 跑 Solaris 的 pre-step 监听器拿到当下动态状态/人物档案卡/被动闪回
-      const dynamicPrefix = this.#collectPreStepDynamicContext(userText, virtualAgent);
+      const dynamicPrefix = await this.#collectPreStepDynamicContext(userText, virtualAgent);
       await this.#syncAgentFiles();
 
-      const combinedText =
-        dynamicPrefix !== "" ? `${dynamicPrefix}\n\n---\n\n${userText}` : userText;
-
-      const acpBlocks: AcpPromptBlock[] = [{ type: "text", text: combinedText }];
+      const acpBlocks: AcpPromptBlock[] = [];
+      if (userText !== "") {
+        acpBlocks.push({ type: "text", text: userText });
+      }
       for (const img of images) {
         acpBlocks.push({ type: "image", data: img.data, mimeType: img.mimeType });
+      }
+      if (dynamicPrefix !== "") {
+        // 与 DSH pre-step 保持一致：每轮实时状态/说话人档案卡/被动闪回紧跟在当前用户消息之后
+        acpBlocks.push({ type: "text", text: dynamicPrefix });
       }
 
       // 写入网页实时会话流（折叠动态状态前缀，主体清爽展示）
@@ -599,10 +617,15 @@ export class AntigravitySolarisHost {
     // 4. 装配 Solaris 核心插件（注册全部 37 个工具、心跳、QQ/微信桥、语音、Dashboard）
     this.#stopping = false;
     apply(bridgeCtx, pluginConfig);
-    // 轮询等待异步 `loadHome` 载入完整人格（最多 5 秒）后再拉起 `agy acp`
+    // 轮询等待异步 `loadHome` 与 `refreshMemoryCatalog` 载入完整人格（最多 5 秒）后再拉起 `agy acp`
     const waitStart = Date.now();
     while (Date.now() - waitStart < 5_000) {
-      if (this.#renderStaticPersona().length >= 1500 && this.#mcpServer.listToolNames().length > 1) break;
+      const rendered = this.#renderStaticPersona();
+      if (rendered.includes("<人设>") && rendered.length >= 1500 && this.#mcpServer.listToolNames().length > 1) {
+        // 额外等 200ms 让异步记忆目录（room/notes/目录.md）也刷新进 statePromptSnapshot
+        await new Promise((r) => setTimeout(r, 200));
+        break;
+      }
       await new Promise((r) => setTimeout(r, 120));
     }
     await this.#syncAgentFiles();

@@ -426,7 +426,9 @@ export function renderPersona(input: PersonaInput): string {
   }
 
   // 超预算就从最不重要的块开始砍——**核永远不砍**（drop 0）
-  const maxChars = input.maxChars ?? 7000;
+  // 原则(10)+习惯(11)+重要的事(8)+character+style+reflections+graphLines 正常已在 ~6900 字，
+  // 留足 12000 字预算，避免再增几条记忆时静默把 style.md / 怎么学 截掉。
+  const maxChars = input.maxChars ?? 12000;
   let kept = blocks;
   const size = (list: Array<{ text: string }>): number =>
     list.reduce((sum, block) => sum + block.text.length + 2, 0);

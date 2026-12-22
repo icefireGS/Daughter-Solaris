@@ -9773,8 +9773,20 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       });
       const labelText = labels.length === 0 ? "" : "（此刻：" + labels.join("、") + "）";
       const n = (value: unknown): string => (typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?");
+      const now = new Date();
+      const clockText = new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(now);
       const lines = [
         "【我的此刻（仅内部状态刻度，对外说话禁报数值与刻度名）】",
+        "时间：" + clockText + "。",
         "情绪：愉悦 " + n(emotion.valence) + "（-1~1）/ 精力 " + n(emotion.energy) +
           "（0~1）/ 焦虑 " + n(emotion.anxiety) + "（0~1）/ 烦躁 " + n(emotion.irritation) +
           "（0~1）/ 孤独 " + n(emotion.loneliness) + "（0~1）/ 安心 " + n(emotion.security) +
@@ -11016,6 +11028,140 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       wechatHandle?.stop();
       wechatHandle = null;
     });
+    // reflect 模式也需要注册 agent/pre-step：负责每轮第 1 步追加实时情绪/身体刻度、
+    // 当前说话人档案卡与高阈值被动记忆闪回（此前仅写在 reflect 早退之后，导致生产与 Antigravity 都未生效）。
+    let reflectLastPersonaLoadedAt = 0;
+    observePreStep(ctx, async (payload: PreStepPayload, next: PreStepNext) => {
+      const preSessionId = resolveSessionId(payload);
+      const prePinned =
+        config.sessionId !== undefined &&
+        preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+      const isHerPreStep = hers.has(preSessionId) || prePinned;
+      if (isHerPreStep) {
+        try {
+          if (personaCache === null || Date.now() - reflectLastPersonaLoadedAt > 30 * 60_000) {
+            const fresh = await loadHome(homeDir);
+            personaCache = fresh.persona;
+            capabilityTier = fresh.tier;
+            reflectLastPersonaLoadedAt = Date.now();
+          }
+        } catch {
+          // 读不到就沿用旧人格，不阻塞回合
+        }
+      }
+
+      const decision = await next();
+
+      if (
+        isHerPreStep &&
+        (payload.step === undefined || payload.step === 1) &&
+        typeof decision === "object" &&
+        decision !== null &&
+        Array.isArray((decision as { messages?: unknown[] }).messages)
+      ) {
+        let dynamicState = buildDynamicStatePrompt();
+        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+        const preText = lastUserText(preMessages);
+        try {
+          const speaker = parseInboundSpeaker(preText);
+          if (speaker !== null) {
+            const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+            const entity = matchSpeakerEntity(entities, speaker);
+            const warmthKey = entity?.preferred ?? speaker.label;
+            const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => undefined);
+            const candidateThreads = [
+              ...(speaker.id !== undefined && speaker.id !== "" ? [`${speaker.platform}:${speaker.id}`] : []),
+              ...(entity?.identity?.qq !== undefined ? [`qq:${entity.identity.qq}`] : []),
+              ...(entity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+              ...(entity?.preferred ? [entity.preferred] : []),
+              speaker.label,
+            ];
+            let impressions: string[] = [];
+            for (const t of candidateThreads) {
+              const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+              if (imp !== null) {
+                const lines = imp
+                  .split(/\r?\n/)
+                  .map((line) => line.trim())
+                  .filter((line) => line !== "");
+                if (lines.length > 0) {
+                  impressions = lines;
+                  break;
+                }
+              }
+            }
+            const card = formatSpeakerCard({
+              speaker,
+              ...(entity === undefined ? {} : { entity }),
+              ...(warmth === undefined ? {} : { warmthText: describeWarmth(warmth) }),
+              ...(impressions.length === 0 ? {} : { impressions }),
+            });
+            dynamicState = dynamicState === "" ? card : dynamicState + "\n" + card;
+            appendLog(homeDir, "host.ndjson", {
+              ts: new Date().toISOString(),
+              event: "speaker-card-injected",
+              platform: speaker.platform,
+              id: speaker.id ?? null,
+              label: speaker.label,
+              preferred: entity?.preferred ?? null,
+            });
+          }
+        } catch {
+          // 说话人档案卡失败不影响主流程
+        }
+        try {
+          const extracted = extractUserUtterance(preText);
+          if (extracted !== null) {
+            const flashed = await flashMemories(homeDir, extracted.utterance, {
+              allowSemantic: !extracted.isVoiceCall,
+              limit: 2,
+            });
+            if (flashed.length > 0) {
+              const flashLines = flashed.map((h) => {
+                const label = h.title ? h.title : h.time;
+                return `- [${h.ref}] ${label}：${h.excerpt}`;
+              });
+              const block =
+                "【顺带浮出来的旧事（仅供参考，要看全文可调 read_memory(ref)）】\n" +
+                flashLines.join("\n");
+              dynamicState = dynamicState === "" ? block : dynamicState + "\n" + block;
+              appendLog(homeDir, "host.ndjson", {
+                ts: new Date().toISOString(),
+                event: "memory-flash",
+                query: extracted.utterance.slice(0, 40),
+                count: flashed.length,
+                refs: flashed.map((h) => h.ref),
+                scores: flashed.map((h) => Number(h.score.toFixed(2))),
+                voice: extracted.isVoiceCall,
+              });
+            }
+          }
+        } catch {
+          // 被动闪回失败不影响主流程
+        }
+        if (dynamicState !== "") {
+          const msgs = (decision as { messages: unknown[] }).messages;
+          const alreadyInjected = msgs.some(
+            (m) => typeof m === "object" && m !== null && (m as { source?: { kind?: string } }).source?.kind === "solaris-state",
+          );
+          if (!alreadyInjected) {
+            msgs.push({
+              id: "solaris-state-" + Date.now().toString(36),
+              role: "user",
+              content: [{ type: "text", text: dynamicState }],
+              source: { kind: "solaris-state" },
+            });
+          }
+        }
+      }
+
+      if (isHerPreStep) {
+        void recordSessionTurns().catch(() => undefined);
+      }
+
+      return decision;
+    });
+
     // reflect 模式在这里就返回了；微信必须在返回前排到微任务里。
     // startWechat 是函数声明，会提升，不会 TDZ。
     queueMicrotask(() => {
