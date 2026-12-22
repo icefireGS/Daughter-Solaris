@@ -390,6 +390,11 @@ export const CHAT_PAGE = `<!doctype html>
   .thumb img { height:56px; display:block; }
   .thumb button { position:absolute; top:2px; right:2px; padding:0 5px; font-size:11px; background:#000a; border:none; }
   .toast { font-size:12px; color:var(--warn); min-height:18px; }
+  .modal-bg { position:fixed; inset:0; background:#0009; display:none; align-items:center; justify-content:center; z-index:99; padding:18px; }
+  .modal-bg.open { display:flex; }
+  .modal-card { background:var(--panel); border:1px solid var(--line); border-radius:14px; max-width:560px; width:100%; padding:18px; box-shadow:0 16px 40px #000a; }
+  .modal-card h3 { margin:0 0 10px; font-size:15px; display:flex; justify-content:space-between; align-items:center; }
+  .modal-card pre { margin:0; white-space:pre-wrap; word-break:break-word; font:13px/1.65 ui-monospace,Consolas,monospace; background:#09101d; border:1px solid #1a2740; border-radius:10px; padding:12px; color:#d7e5f8; }
 </style>
 </head>
 <body>
@@ -416,6 +421,13 @@ export const CHAT_PAGE = `<!doctype html>
 </header>
 
 <main id="feed"></main>
+
+<div id="usageModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal-card">
+    <h3><span>Antigravity 订阅池额度</span><button onclick="document.getElementById('usageModal').classList.remove('open')">关闭</button></h3>
+    <pre id="usageBody">查询中…</pre>
+  </div>
+</div>
 
 <footer>
   <div class="composer">
@@ -564,30 +576,68 @@ compactBtn.addEventListener('click', async () => {
   compactBtn.disabled = true;
   toast.textContent = '正在整理交接摘要…';
   try {
-    const r = await fetch(withToken('/api/chat/compact'), { method: 'POST' });
+    const r = await fetch(withToken('/api/chat/compact'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     const d = await r.json();
     toast.textContent = d.ok ? ('整理完成，新会话 ' + (d.newSessionId || '').slice(0,8)) : ('整理失败：' + d.error);
-  } finally { compactBtn.disabled = false; }
+  } catch (e) { toast.textContent = '整理请求失败：' + e.message; }
+  finally { compactBtn.disabled = false; }
 });
 
 cancelBtn.addEventListener('click', async () => {
-  await fetch(withToken('/api/chat/cancel'), { method: 'POST' });
+  await fetch(withToken('/api/chat/cancel'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   toast.textContent = '已发送中断信号';
 });
 
+const usageModal = document.getElementById('usageModal');
+const usageBody = document.getElementById('usageBody');
 usageBtn.addEventListener('click', async () => {
   usageBtn.disabled = true;
-  toast.textContent = '正在查询订阅池额度…';
+  usageBody.textContent = '正在查询 Antigravity 订阅池额度…';
+  usageModal.classList.add('open');
+  toast.textContent = '';
   try {
-    const r = await fetch(withToken('/api/chat/usage'), { method: 'POST' });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    const r = await fetch(withToken('/api/chat/usage'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
     const d = await r.json();
-    toast.textContent = d.ok ? (d.text || '查询完成') : ('查询失败：' + d.error);
+    usageBody.textContent = d.ok ? (d.text || '查询完成（无返回正文）') : ('查询失败：' + (d.error || '未知错误'));
+  } catch (e) {
+    usageBody.textContent = '查询超时或失败：' + (e.name === 'AbortError' ? '超过 20 秒未响应（可能女儿正在回复上一轮，请稍后重试）' : e.message);
   } finally { usageBtn.disabled = false; }
 });
 
+let sseReady = false;
+let pollTimer = null;
+async function pollStateOnce() {
+  try {
+    const r = await fetch(withToken('/api/chat/state'), { cache: 'no-store' });
+    const d = await r.json();
+    if (!d.ok) return;
+    items = d.items || [];
+    draft = d.draft || null;
+    renderEngine(d.engine);
+    renderAll();
+  } catch {}
+}
+function ensureFallbackPoll() {
+  if (pollTimer) return;
+  pollStateOnce();
+  pollTimer = setInterval(() => { if (!sseReady) pollStateOnce(); }, 2500);
+}
+
 function connectSse() {
+  // 外网穿透若缓冲 SSE，先拉一次快照立刻渲染，4 秒未收到 SSE 则启用轮询兜底
+  pollStateOnce();
+  setTimeout(() => { if (!sseReady) ensureFallbackPoll(); }, 4000);
   const es = new EventSource(withToken('/api/chat/stream'));
   es.addEventListener('snapshot', (e) => {
+    sseReady = true;
     const d = JSON.parse(e.data);
     items = d.items || [];
     draft = d.draft || null;
@@ -595,11 +645,13 @@ function connectSse() {
     renderAll();
   });
   es.addEventListener('item', (e) => {
+    sseReady = true;
     items.push(JSON.parse(e.data));
     if (items.length > 150) items.shift();
     renderAll();
   });
   es.addEventListener('draft_start', (e) => {
+    sseReady = true;
     const d = JSON.parse(e.data);
     draft = { id: d.id, ts: d.ts, source: d.source, text: '', thought: '', tools: [] };
     renderAll();
@@ -626,8 +678,8 @@ function connectSse() {
   es.addEventListener('status', (e) => renderEngine(JSON.parse(e.data)));
   es.addEventListener('usage', (e) => renderEngine({ usage: JSON.parse(e.data) }));
   es.addEventListener('error', () => {
-    stDot.className = 'dot warn';
-    stText.textContent = 'SSE 重连中…';
+    sseReady = false;
+    ensureFallbackPoll();
   });
 }
 connectSse();

@@ -1,6 +1,7 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { VOICE_PAGE } from "./voice-page.js";
 
 /**
@@ -238,11 +239,41 @@ const setDailyBase = (
   };
 };
 
+/** 仅读取大文件尾部 maxBytes 字节，避免每 2 秒全量同步读取几十 MB 日志。 */
+const readFileTailUtf8 = (path: string, maxBytes: number): string => {
+  let fd = -1;
+  try {
+    fd = openSync(path, "r");
+    const size = fstatSync(fd).size;
+    if (size <= 0) return "";
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    const buf = Buffer.allocUnsafe(len);
+    const read = readSync(fd, buf, 0, len, start);
+    const text = buf.subarray(0, read).toString("utf8");
+    if (start > 0) {
+      const nl = text.indexOf("\n");
+      return nl >= 0 ? text.slice(nl + 1) : text;
+    }
+    return text;
+  } catch {
+    return "";
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+};
+
 const tailEvents = (homeDir: string, limit: number): Array<Record<string, unknown>> => {
   const path = join(homeDir, "log", "host.ndjson");
   if (!existsSync(path)) return [];
   try {
-    const raw = readFileSync(path, "utf8");
+    const raw = readFileTailUtf8(path, Math.max(256 * 1024, limit * 1024));
     const lines = raw.split("\n").filter(Boolean).slice(-limit);
     return lines.flatMap((line) => {
       try {
@@ -256,9 +287,14 @@ const tailEvents = (homeDir: string, limit: number): Array<Record<string, unknow
   }
 };
 
+let snapshotCache: { at: number; home: string; data: Record<string, unknown> } = { at: 0, home: "", data: {} };
+
 let diarySeenDay = "";
 const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   const home = options.homeDir;
+  if (snapshotCache.home === home && Date.now() - snapshotCache.at < 1_800 && Object.keys(snapshotCache.data).length > 0) {
+    return snapshotCache.data;
+  }
   const emotion = (readJson(join(home, "emotion.json")) ?? {}) as Record<string, number>;
   const state = (readJson(join(home, "state.json")) ?? {}) as {
     body?: { stamina?: number; fullness?: number; fatigue?: number };
@@ -299,7 +335,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   try {
     const ledgerPath = join(home, "memory", "events.ndjson");
     ledgerKB = Math.max(1, Math.round(statSync(ledgerPath).size / 1024));
-    const raw = readFileSync(ledgerPath, "utf8").trimEnd();
+    const raw = readFileTailUtf8(ledgerPath, 16 * 1024).trimEnd();
     const last = raw.slice(Math.max(0, raw.lastIndexOf("\n") + 1));
     lastLedgerAt = String((JSON.parse(last) as { ts?: string }).ts ?? "");
   } catch {
@@ -392,7 +428,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   }
   // 现在的备份直接传网盘，本机不留档；以 backup.ndjson 的成功记录为准。
   try {
-    for (const line of readFileSync(join(home, "log", "backup.ndjson"), "utf8").split("\n")) {
+    for (const line of readFileTailUtf8(join(home, "log", "backup.ndjson"), 64 * 1024).split("\n")) {
       if (line.trim() === "") continue;
       try {
         const entry = JSON.parse(line) as { ok?: unknown; ts?: unknown };
@@ -443,7 +479,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     // 还没写周记
   }
 
-  return {
+  const out: Record<string, unknown> = {
     now,
     allowance,
     allowanceTurns,
@@ -509,6 +545,8 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     },
     events: tailEvents(home, 14).reverse(),
   };
+  snapshotCache = { at: Date.now(), home, data: out };
+  return out;
 };
 
 interface HistoryCache {
@@ -518,8 +556,17 @@ interface HistoryCache {
 let historyCache: HistoryCache = { at: 0, data: {} };
 
 const RANGES = [1, 6, 24, 72, 168] as const;
+const downsample = <T>(arr: readonly T[], maxPoints: number): T[] => {
+  if (arr.length <= maxPoints) return [...arr];
+  const step = (arr.length - 1) / (maxPoints - 1);
+  const out: T[] = [];
+  for (let i = 0; i < maxPoints; i++) {
+    out.push(arr[Math.round(i * step)]!);
+  }
+  return out;
+};
 const historyOf = (homeDir: string): Record<string, unknown> => {
-  if (Date.now() - historyCache.at < 5_000 && historyCache.data["ranges"] !== undefined) {
+  if (Date.now() - historyCache.at < 60_000 && historyCache.data["ranges"] !== undefined) {
     return historyCache.data;
   }
   const path = join(homeDir, "log", "host.ndjson");
@@ -531,7 +578,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
   const counts = { appraised: 0, talked: 0, wake: 0, group: 0, bored: 0 };
 
   try {
-    const raw = readFileSync(path, "utf8");
+    const raw = readFileTailUtf8(path, 8 * 1024 * 1024);
     for (const line of raw.split("\n")) {
       if (line.trim() === "") continue;
       let event: Record<string, unknown>;
@@ -603,7 +650,7 @@ const historyOf = (homeDir: string): Record<string, unknown> => {
         count: values.length,
       };
     });
-    return { hours, samples: samples.slice(-1000), stats, counts, generatedAt: now };
+    return { hours, samples: downsample(samples, 200), stats, counts, generatedAt: now };
   };
 
   const ranges: Record<string, unknown> = {};
@@ -644,7 +691,7 @@ let toolUsageCache: ToolUsageCache = { at: 0, data: {} };
 
 /** 插件工具调用统计（只认 tool-call 事件；原生工具不记）。 */
 const toolUsageOf = (homeDir: string): Record<string, unknown> => {
-  if (Date.now() - toolUsageCache.at < 500) return toolUsageCache.data;
+  if (Date.now() - toolUsageCache.at < 30_000 && toolUsageCache.data["tools"] !== undefined) return toolUsageCache.data;
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const stats = new Map<string, { name: string; today: number; total: number; lastAt: number }>();
@@ -1773,6 +1820,29 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     continueBuiltins();
     function continueBuiltins(): void {
+    const sendCompressed = (contentType: string, text: string, status = 200): void => {
+      const ae = String(req.headers["accept-encoding"] ?? "");
+      if (ae.includes("gzip") && text.length >= 1024) {
+        const gz = gzipSync(Buffer.from(text, "utf8"), { level: 6 });
+        res.writeHead(status, {
+          "content-type": contentType,
+          "content-encoding": "gzip",
+          "content-length": String(gz.length),
+          vary: "Accept-Encoding",
+          "cache-control": "no-store",
+        });
+        res.end(gz);
+        return;
+      }
+      const rawBuf = Buffer.from(text, "utf8");
+      res.writeHead(status, {
+        "content-type": contentType,
+        "content-length": String(rawBuf.length),
+        "cache-control": "no-store",
+      });
+      res.end(rawBuf);
+    };
+
     if (url.pathname === "/chat" || url.pathname.startsWith("/api/chat/")) {
       const upstreamPort = Number(process.env["SOLARIS_CHAT_UPSTREAM_PORT"] ?? "7798") || 7798;
       if (upstreamPort === options.port) {
@@ -1782,64 +1852,78 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       }
       const fwdUrl = new URL(url.pathname + url.search, `http://127.0.0.1:${upstreamPort}`);
       fwdUrl.searchParams.delete("token");
-      const fwdHeaders: Record<string, string | string[]> = {};
-      if (req.headers["content-type"]) fwdHeaders["content-type"] = req.headers["content-type"];
-      if (req.headers["accept"]) fwdHeaders["accept"] = req.headers["accept"];
-      const upstream = httpRequest(
-        {
-          hostname: "127.0.0.1",
-          port: upstreamPort,
-          path: fwdUrl.pathname + fwdUrl.search,
-          method: req.method ?? "GET",
-          headers: fwdHeaders,
-        },
-        (upRes) => {
-          const isSse = String(upRes.headers["content-type"] ?? "").includes("text/event-stream");
-          const outHeaders: Record<string, string | string[]> = {
-            "content-type": String(upRes.headers["content-type"] ?? "application/octet-stream"),
-            "cache-control": "no-store",
-          };
-          if (isSse) {
-            outHeaders["cache-control"] = "no-cache";
-            outHeaders["connection"] = "keep-alive";
-            outHeaders["x-accel-buffering"] = "no";
-          }
-          res.writeHead(upRes.statusCode ?? 200, outHeaders);
-          if (isSse) res.flushHeaders();
-          upRes.pipe(res);
-        },
-      );
-      upstream.on("error", () => {
-        if (!res.headersSent) {
-          res.writeHead(502, { "content-type": "text/html; charset=utf-8" });
-          res.end(
-            `<!doctype html><meta charset="utf-8"><body style="background:#080d16;color:#e6edf7;font:14px/1.7 sans-serif;padding:32px"><h2>Antigravity 对话引擎（端口 ${upstreamPort}）未运行</h2><p>请先启动体验版，或回到 <a style="color:#5b9dff" href="/">状态页</a>。</p></body>`,
-          );
+      const method = req.method ?? "GET";
+      const forward = (bodyBuf: Buffer): void => {
+        const fwdHeaders: Record<string, string | string[]> = {};
+        if (req.headers["content-type"]) fwdHeaders["content-type"] = req.headers["content-type"];
+        if (req.headers["accept"]) fwdHeaders["accept"] = req.headers["accept"];
+        if (method === "POST" || method === "PUT" || method === "PATCH") {
+          fwdHeaders["content-length"] = String(bodyBuf.length);
         }
-      });
-      req.on("close", () => {
-        if (!res.writableEnded) upstream.destroy();
-      });
-      if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
-        req.pipe(upstream);
-      } else {
+        const upstream = httpRequest(
+          {
+            hostname: "127.0.0.1",
+            port: upstreamPort,
+            path: fwdUrl.pathname + fwdUrl.search,
+            method,
+            headers: fwdHeaders,
+          },
+          (upRes) => {
+            const ct = String(upRes.headers["content-type"] ?? "application/octet-stream");
+            const isSse = ct.includes("text/event-stream");
+            if (isSse) {
+              res.writeHead(upRes.statusCode ?? 200, {
+                "content-type": ct,
+                "cache-control": "no-cache",
+                connection: "keep-alive",
+                "x-accel-buffering": "no",
+              });
+              res.flushHeaders();
+              upRes.pipe(res);
+              return;
+            }
+            const chunks: Buffer[] = [];
+            upRes.on("data", (c: Buffer) => chunks.push(c));
+            upRes.on("end", () => {
+              const rawText = Buffer.concat(chunks).toString("utf8");
+              sendCompressed(ct, rawText, upRes.statusCode ?? 200);
+            });
+          },
+        );
+        upstream.on("error", () => {
+          if (!res.headersSent) {
+            res.writeHead(502, { "content-type": "text/html; charset=utf-8" });
+            res.end(
+              `<!doctype html><meta charset="utf-8"><body style="background:#080d16;color:#e6edf7;font:14px/1.7 sans-serif;padding:32px"><h2>Antigravity 对话引擎（端口 ${upstreamPort}）未运行</h2><p>请先启动体验版，或回到 <a style="color:#5b9dff" href="/">状态页</a>。</p></body>`,
+            );
+          }
+        });
+        req.on("close", () => {
+          if (!res.writableEnded) upstream.destroy();
+        });
+        if (bodyBuf.length > 0) upstream.write(bodyBuf);
         upstream.end();
+      };
+
+      if (method === "POST" || method === "PUT" || method === "PATCH") {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => forward(Buffer.concat(chunks)));
+      } else {
+        forward(Buffer.alloc(0));
       }
       return;
     }
     if (url.pathname === "/" || url.pathname === "") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
+      sendCompressed("text/html; charset=utf-8", PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
       return;
     }
     if (url.pathname === "/tools") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(TOOLS_PAGE);
+      sendCompressed("text/html; charset=utf-8", TOOLS_PAGE);
       return;
     }
     if (url.pathname === "/voice") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(VOICE_PAGE);
+      sendCompressed("text/html; charset=utf-8", VOICE_PAGE);
       return;
     }
     if (url.pathname === "/api/voice/turn" && req.method === "POST") {
@@ -2247,9 +2331,7 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     if (url.pathname === "/api/status") {
       try {
-        const body = JSON.stringify(snapshot(options));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
+        sendCompressed("application/json; charset=utf-8", JSON.stringify(snapshot(options)));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
@@ -2258,9 +2340,7 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     if (url.pathname === "/api/history") {
       try {
-        const body = JSON.stringify(historyOf(options.homeDir));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
+        sendCompressed("application/json; charset=utf-8", JSON.stringify(historyOf(options.homeDir)));
       } catch (error) {
         res.writeHead(500, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
