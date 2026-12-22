@@ -1,9 +1,15 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveProxy, syncSolarisAgentMarkdown, ChatFeedHub } from "../src/index.js";
+import {
+  resolveProxy,
+  syncSolarisAgentMarkdown,
+  ChatFeedHub,
+  computeMutablePersonaSnapshot,
+  diffMutablePersonaOverlay,
+} from "../src/index.js";
 
 describe("Phase 2: proxy, solaris.md sync, and Web ChatFeedHub", () => {
   let tmpDir: string | null = null;
@@ -92,5 +98,37 @@ describe("Phase 2: proxy, solaris.md sync, and Web ChatFeedHub", () => {
     });
     expect(sendRes.status).toBe(200);
     expect(sent).toEqual(["早安女儿"]);
+  });
+
+  it("emits zero overlay when mutable persona is unchanged, and live-diffs only changed sections when habits/principles change", async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "solaris-persona-sync-"));
+    await mkdir(join(tmpDir, "memory"), { recursive: true });
+    await writeFile(join(tmpDir, "memory", "principles.md"), "# 原则\n\n- 不骗爸。\n", "utf8");
+    await writeFile(join(tmpDir, "memory", "habits.md"), "# 习惯\n\n- 白天小憩不超过九十分钟。\n", "utf8");
+    await writeFile(join(tmpDir, "memory", "important.md"), "# 重要\n\n- 生日 2 月 8 日。\n", "utf8");
+
+    const baseline = computeMutablePersonaSnapshot(tmpDir).hashes;
+
+    // 1. 无改动时 0 字节覆盖
+    const unchanged = diffMutablePersonaOverlay(tmpDir, baseline);
+    expect(unchanged.changedKeys).toEqual([]);
+    expect(unchanged.overlayText).toBe("");
+
+    // 2. 改了习惯与原则后，只覆盖发生变化的段落
+    await writeFile(
+      join(tmpDir, "memory", "habits.md"),
+      "# 习惯\n\n- 白天小憩不超过九十分钟。\n- 画完画记得放远看一遍。\n",
+      "utf8",
+    );
+    const changed = diffMutablePersonaOverlay(tmpDir, baseline);
+    expect(changed.changedKeys).toEqual(["habits"]);
+    expect(changed.overlayText).toContain("人设与规矩实时更新");
+    expect(changed.overlayText).toContain("画完画记得放远看一遍");
+    expect(changed.overlayText).not.toContain("不骗爸");
+
+    // 3. 新会话接力刷新基线后，覆盖回落为 0
+    const afterRollover = diffMutablePersonaOverlay(tmpDir, changed.currentHashes);
+    expect(afterRollover.changedKeys).toEqual([]);
+    expect(afterRollover.overlayText).toBe("");
   });
 });

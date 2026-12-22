@@ -859,7 +859,7 @@ export async function registerHerTools(
                 text: ["没找到「" + match + "」这一条。", "现在的：", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n"),
               };
             }
-            if (kind === "habit") await extras.onHabitsChanged?.();
+            await extras.onHabitsChanged?.();
             return { text: "改好了：\n旧：" + result.updated + "\n新：" + text };
           }
 
@@ -876,9 +876,11 @@ export async function registerHerTools(
                 return { text: ["没找到「" + demote + "」。", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
               }
               await addPrinciples(nodeFileSystem, homeDir, [text]);
+              await extras.onHabitsChanged?.();
               return { text: "记住了：" + text + "\n（「" + result.demoted + "」降级了。）" };
             }
             await addPrinciples(nodeFileSystem, homeDir, [text]);
+            await extras.onHabitsChanged?.();
             return { text: "记住了：" + text };
           }
 
@@ -915,9 +917,11 @@ export async function registerHerTools(
               return { text: ["没找到「" + demote + "」。", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
             }
             await addImportant(nodeFileSystem, homeDir, [text]);
+            await extras.onHabitsChanged?.();
             return { text: "记住了：" + text + "\n（「" + result.demoted + "」降级了。）" };
           }
           await addImportant(nodeFileSystem, homeDir, [text]);
+          await extras.onHabitsChanged?.();
           return { text: "记住了：" + text };
         }
         return { text: "kind 要是 principle / habit / important / want。" };
@@ -1289,6 +1293,7 @@ export async function registerHerTools(
         }
         const before = result.before[dimension as keyof typeof result.before];
         const after = result.after[dimension as keyof typeof result.after];
+        await extras.onHabitsChanged?.();
         return {
           text: `调好了：${dimension} ${before} → ${after}${why === "" ? "" : "（依据：" + why + "）"}`,
         };

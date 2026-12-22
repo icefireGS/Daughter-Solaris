@@ -17,6 +17,7 @@ import {
 } from "./acp-client.js";
 import { createStandaloneArtTeacher } from "./art-teacher-client.js";
 import { ChatFeedHub, type ChatFeedItem } from "./chat-page.js";
+import { computeMutablePersonaSnapshot, diffMutablePersonaOverlay } from "./persona-sync.js";
 import { createObserveScreenTool, readScreenVisionEnabled, setScreenVisionEnabled } from "./screen-capture.js";
 
 export interface AntigravityHostConfig {
@@ -167,6 +168,9 @@ export class AntigravitySolarisHost {
         },
       ],
       approvePermission: (req) => this.#decidePermission(req),
+      onBeforeNewSession: async () => {
+        await this.#syncAgentFiles();
+      },
       onLog: (level, event, detail) => appendHostLog(config.homeDir, event, { level, ...(detail ?? {}) }),
     });
   }
@@ -392,8 +396,19 @@ export class AntigravitySolarisHost {
       );
 
       // 跑 Solaris 的 pre-step 监听器拿到当下动态状态/人物档案卡/被动闪回
-      const dynamicPrefix = await this.#collectPreStepDynamicContext(userText, virtualAgent);
+      const preStepDynamic = await this.#collectPreStepDynamicContext(userText, virtualAgent);
       await this.#syncAgentFiles();
+
+      // 若原则/习惯/重要的事/性格/说话习惯/笔记目录自本会话创建后被修改过，
+      // 立刻注入增量覆盖块（0 延迟生效、不打断会话、不击穿静态前缀缓存；下次接力压缩自动吸收进 solaris.md）
+      const personaDiff = diffMutablePersonaOverlay(this.#config.homeDir, this.#acp.personaBaseline);
+      if (personaDiff.changedKeys.length > 0) {
+        appendHostLog(this.#config.homeDir, "persona-delta-injected", {
+          changedKeys: personaDiff.changedKeys,
+          chars: personaDiff.overlayText.length,
+        });
+      }
+      const dynamicPrefix = [preStepDynamic, personaDiff.overlayText].filter((s) => s !== "").join("\n\n");
 
       const acpBlocks: AcpPromptBlock[] = [];
       if (userText !== "") {
@@ -485,6 +500,10 @@ export class AntigravitySolarisHost {
     this.#acp.on("usage", (u) => this.#chatHub.broadcast("usage", u));
     this.#acp.on("status", (s) => this.#chatHub.broadcast("status", s));
     this.#acp.on("modelChanged", (m) => this.#chatHub.broadcast("status", { status: this.#acp.status, ...m }));
+    this.#acp.on("sessionCreated", () => {
+      const snap = computeMutablePersonaSnapshot(this.#config.homeDir);
+      void this.#acp.setPersonaBaseline(snap.hashes).catch(() => undefined);
+    });
 
     // 注册模拟的 Cordis 服务：attachments（透传 base64 图块）与 compaction（对接摘要接力）
     services.set("attachments", {
@@ -632,6 +651,10 @@ export class AntigravitySolarisHost {
 
     // 5. 启动长驻 `agy acp --agent solaris`（Gemini Neon + 系统代理）
     const { sessionId, modelId } = await this.#acp.start();
+    if (this.#acp.personaBaseline === null) {
+      const snap = computeMutablePersonaSnapshot(this.#config.homeDir);
+      await this.#acp.setPersonaBaseline(snap.hashes);
+    }
     this.#started = true;
     appendHostLog(this.#config.homeDir, "host-ready", {
       sessionId,

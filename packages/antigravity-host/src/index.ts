@@ -35,4 +35,11 @@ export {
   type ChatFeedItem,
   type ChatHubControls,
 } from "./chat-page.js";
+export {
+  computeMutablePersonaSnapshot,
+  diffMutablePersonaOverlay,
+  type MutablePersonaKey,
+  type MutablePersonaSection,
+  type MutablePersonaSnapshot,
+} from "./persona-sync.js";
 export { AntigravitySolarisHost, type AntigravityHostConfig } from "./bridge.js";

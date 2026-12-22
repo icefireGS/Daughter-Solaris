@@ -96,6 +96,8 @@ export interface AgyAcpClientOptions {
     url: string;
     headers?: Array<{ name: string; value: string }>;
   }>;
+  /** 可选：在创建新 ACP 会话（session/new，含首次新建与摘要接力）之前刷新 `.agents/agents/solaris.md`。 */
+  onBeforeNewSession?: () => Promise<void> | void;
   /** 结构化日志回调。 */
   onLog?: (level: "info" | "warn" | "error", event: string, detail?: Record<string, unknown>) => void;
 }
@@ -107,6 +109,8 @@ interface PersistedSessionMeta {
   updatedAt: string;
   rolloverCount?: number;
   lastUsage?: AcpUsageSnapshot;
+  /** 本会话创建时（session/new）写入系统提示词的可变人设段落哈希基线。 */
+  personaBaseline?: Record<string, string>;
 }
 
 interface RpcMessage {
@@ -198,6 +202,7 @@ export class AgyAcpClient extends EventEmitter {
   #availableModels: Array<{ modelId: string; name: string }> = [];
   #status: AgyEngineStatus = "idle";
   #usage: AcpUsageSnapshot | null = null;
+  #personaBaseline: Record<string, string> | null = null;
   #stopping = false;
   #reconnecting = false;
   #reconnectAttempt = 0;
@@ -251,6 +256,17 @@ export class AgyAcpClient extends EventEmitter {
     return this.#activeTurn !== null;
   }
 
+  get personaBaseline(): Readonly<Record<string, string>> | null {
+    return this.#personaBaseline;
+  }
+
+  async setPersonaBaseline(hashes: Record<string, string>): Promise<void> {
+    this.#personaBaseline = { ...hashes };
+    if (this.#sessionId !== null) {
+      await this.#savePersistedMeta({ sessionId: this.#sessionId, personaBaseline: this.#personaBaseline });
+    }
+  }
+
   #setStatus(next: AgyEngineStatus, detail?: string): void {
     this.#status = next;
     this.emit("status", { status: next, detail, sessionId: this.#sessionId, modelId: this.#modelId });
@@ -274,6 +290,9 @@ export class AgyAcpClient extends EventEmitter {
           ...(raw.lastUsage && typeof raw.lastUsage.used === "number" && typeof raw.lastUsage.size === "number"
             ? { lastUsage: raw.lastUsage }
             : {}),
+          ...(raw.personaBaseline && typeof raw.personaBaseline === "object"
+            ? { personaBaseline: raw.personaBaseline as Record<string, string> }
+            : {}),
         };
       }
     } catch {
@@ -294,6 +313,11 @@ export class AgyAcpClient extends EventEmitter {
         ? { lastUsage: patch.lastUsage }
         : prev?.lastUsage !== undefined
           ? { lastUsage: prev.lastUsage }
+          : {}),
+      ...(patch.personaBaseline !== undefined
+        ? { personaBaseline: patch.personaBaseline }
+        : prev?.sessionId === patch.sessionId && prev?.personaBaseline !== undefined
+          ? { personaBaseline: prev.personaBaseline }
           : {}),
     };
     await mkdir(dirname(this.#sessionMetaPath), { recursive: true });
@@ -352,6 +376,7 @@ export class AgyAcpClient extends EventEmitter {
         this.#sessionId = persisted.sessionId;
         this.#modelId = persisted.modelId || this.#modelId;
         if (persisted.lastUsage) this.#usage = persisted.lastUsage;
+        if (persisted.personaBaseline) this.#personaBaseline = persisted.personaBaseline;
         resumed = true;
         this.#log("info", "agy-acp-resumed", { sessionId: this.#sessionId });
       } catch (err) {
@@ -363,6 +388,7 @@ export class AgyAcpClient extends EventEmitter {
     }
 
     if (!resumed) {
+      await this.#options.onBeforeNewSession?.();
       sessionResp = (await this.#request("session/new", {
         cwd: this.#options.workspaceDir,
         mcpServers: acpMcpServers,
@@ -370,7 +396,9 @@ export class AgyAcpClient extends EventEmitter {
       const sid = typeof sessionResp?.["sessionId"] === "string" ? sessionResp["sessionId"] : "";
       if (sid === "") throw new Error("agy acp session/new 未返回 sessionId");
       this.#sessionId = sid;
+      this.#personaBaseline = null;
       this.#log("info", "agy-acp-created", { sessionId: sid });
+      this.emit("sessionCreated", { sessionId: sid, reason: "start" });
     }
 
     // 解析可用模型列表并切换到目标模型（如 gemini-4-neon-medium）
@@ -563,6 +591,8 @@ export class AgyAcpClient extends EventEmitter {
         // ignore close error
       }
     }
+    // 创建新会话前确保 .agents/agents/solaris.md 已同步为最新人设（实测 agy acp 会在 session/new 时重读该文件）
+    await this.#options.onBeforeNewSession?.();
     const created = (await this.#request("session/new", {
       cwd: this.#options.workspaceDir,
       mcpServers: this.#options.mcpServers ?? [],
@@ -572,6 +602,8 @@ export class AgyAcpClient extends EventEmitter {
 
     this.#sessionId = newSessionId;
     this.#usage = null;
+    this.#personaBaseline = null;
+    this.emit("sessionCreated", { sessionId: newSessionId, reason });
     try {
       await this.#request("session/set_model", { sessionId: newSessionId, modelId: this.#modelId });
     } catch {
