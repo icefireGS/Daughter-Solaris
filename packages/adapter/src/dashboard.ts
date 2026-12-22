@@ -1898,7 +1898,7 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
             );
           }
         });
-        req.on("close", () => {
+        res.on("close", () => {
           if (!res.writableEnded) upstream.destroy();
         });
         if (bodyBuf.length > 0) upstream.write(bodyBuf);
