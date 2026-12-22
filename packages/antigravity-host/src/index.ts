@@ -42,4 +42,12 @@ export {
   type MutablePersonaSection,
   type MutablePersonaSnapshot,
 } from "./persona-sync.js";
+export {
+  parseAgyUsageQuota,
+  quotaPoolFilePath,
+  readQuotaPoolSnapshot,
+  writeQuotaPoolSnapshot,
+  type QuotaPoolEntry,
+  type QuotaPoolSnapshot,
+} from "./quota-pool.js";
 export { AntigravitySolarisHost, type AntigravityHostConfig } from "./bridge.js";

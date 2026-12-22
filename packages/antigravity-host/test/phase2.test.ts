@@ -9,6 +9,7 @@ import {
   ChatFeedHub,
   computeMutablePersonaSnapshot,
   diffMutablePersonaOverlay,
+  parseAgyUsageQuota,
 } from "../src/index.js";
 
 describe("Phase 2: proxy, solaris.md sync, and Web ChatFeedHub", () => {
@@ -130,5 +131,33 @@ describe("Phase 2: proxy, solaris.md sync, and Web ChatFeedHub", () => {
     const afterRollover = diffMutablePersonaOverlay(tmpDir, changed.currentHashes);
     expect(afterRollover.changedKeys).toEqual([]);
     expect(afterRollover.overlayText).toBe("");
+  });
+
+  it("parses agy acp /usage markdown into quota pool snapshot and maps tighter limit to fullness", () => {
+    const sample = [
+      "### Session",
+      "- Context: 17802 / 1048576 tokens (2%)",
+      "- Total tokens: 120521 (input: 41815, cached read: 76695, output: 2011, incl. 1216 thinking)",
+      "",
+      "### Quota",
+      "- **Gemini Models**",
+      "  - Weekly Limit Remaining: 76% (resets 2026-12-28 21:41 CST)",
+      "  - Five Hour Limit Remaining: 85% (resets 2026-12-23 00:08 CST)",
+      "- **Claude and GPT models**",
+      "  - Weekly Limit Remaining: 100%",
+      "  - Five Hour Limit Remaining: 100%",
+    ].join("\n");
+
+    const snap = parseAgyUsageQuota(sample, "gemini-4-neon-medium");
+    expect(snap).not.toBeNull();
+    expect(snap!.activePool).toBe("Gemini Models");
+    expect(snap!.fiveHourPct).toBe(85);
+    expect(snap!.weeklyPct).toBe(76);
+    expect(snap!.effectivePct).toBe(76);
+    expect(snap!.fullness).toBe(0.76);
+    expect(snap!.empty).toBe(false);
+    expect(snap!.contextUsed).toBe(17802);
+    expect(snap!.cachedReadTokens).toBe(76695);
+    expect(snap!.pools).toHaveLength(2);
   });
 });

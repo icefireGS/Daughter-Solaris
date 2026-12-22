@@ -1028,8 +1028,36 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     | { compactNow?: (agent: unknown, signal: AbortSignal, commandId?: string) => Promise<unknown> }
     | undefined;
 
-  /** 今天的饭吃完没有。吃完就不投递、不叫醒，等她被投喂。 */
+  const quotaPoolFile = joinPath(homeDir, "memory", "quota-pool.json");
+  interface QuotaPoolFile {
+    mode?: string;
+    activePool?: string;
+    fiveHourPct?: number | null;
+    fiveHourReset?: string;
+    weeklyPct?: number | null;
+    weeklyReset?: string;
+    effectivePct?: number;
+    fullness?: number;
+    empty?: boolean;
+    updatedAt?: number;
+  }
+  const readQuotaPoolSync = (): QuotaPoolFile | null => {
+    try {
+      const raw = JSON.parse(readFileSync(quotaPoolFile, "utf8").replace(/^\uFEFF/, "")) as QuotaPoolFile;
+      if (raw.mode === "antigravity-pool" && typeof raw.fullness === "number") return raw;
+    } catch {
+      // 未启用额度池模式
+    }
+    return null;
+  };
+  let quotaPoolEmptyAlerted = false;
+
+  /** 今天的饭吃完没有。吃完就不投递、不叫醒，等额度刷新或投喂。 */
   const allowanceDepleted = async (): Promise<boolean> => {
+    const pool = readQuotaPoolSync();
+    if (pool !== null) {
+      return pool.empty === true || Number(pool.effectivePct ?? 100) <= 1;
+    }
     try {
       const raw = JSON.parse(
         await readFile(joinPath(homeDir, "memory", "allowance.json"), "utf8"),
@@ -7706,6 +7734,39 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
   };
 
   const refreshAllowance = async (): Promise<void> => {
+    // Antigravity 额度池模式：饱腹值完全同步自 memory/quota-pool.json，不再走旧人民币/DSH 余额扣费账本
+    const pool = readQuotaPoolSync();
+    if (pool !== null) {
+      const now = new Date();
+      const fullness = Math.max(0, Math.min(1, Number(pool.fullness ?? 1)));
+      await setBodyFullness(nodeFileSystem, homeDir, fullness, now).catch(() => undefined);
+      if (Math.abs(fullness - lastAllowanceFullness) >= 0.01) {
+        lastAllowanceFullness = fullness;
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "quota-pool-fullness",
+          activePool: pool.activePool ?? "Gemini Models",
+          fiveHourPct: pool.fiveHourPct ?? null,
+          weeklyPct: pool.weeklyPct ?? null,
+          effectivePct: pool.effectivePct ?? Math.round(fullness * 100),
+          fullness: Number(fullness.toFixed(3)),
+        });
+      }
+      const isEmpty = pool.empty === true || Number(pool.effectivePct ?? 100) <= 1;
+      if (!isEmpty) {
+        quotaPoolEmptyAlerted = false;
+      } else if (!quotaPoolEmptyAlerted) {
+        quotaPoolEmptyAlerted = true;
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "allowance-empty",
+          mode: "antigravity-pool",
+          fiveHourPct: pool.fiveHourPct ?? null,
+          weeklyPct: pool.weeklyPct ?? null,
+        });
+      }
+      return;
+    }
     if (Date.now() - lastAllowanceAt < 5 * 60_000) return;
     lastAllowanceAt = Date.now();
     try {
@@ -9735,16 +9796,27 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     statePromptSnapshot = buildStaticStatePrompt();
   };
   const buildStaticStatePrompt = (): string => {
+    const isPool = readQuotaPoolSync() !== null || existsSync(joinPath(homeDir, "antigravity-host.json"));
     const lines = [
       "【身体与刻度规矩】",
       "情绪和身体数值（随每轮最新消息附带）是我自己内部状态的刻度：它们描述的是我的身体，不是外部数据，也不是聊天内容。",
       "我可以根据这些数值和变化自己体会现在的感受；对外说话（QQ、微信、群聊等）禁止出现任何情绪或身体的数值、小数、刻度名（例如「愉悦 -0.3」「烦躁 0.49」「焦虑 0.2」「崩溃 0.1」「体力/饱腹 0.8」），只用日常话表达感受。",
-      "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
-      "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
-      "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
-      "不做事、只是待着时，消耗很少。",
-      "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
-      "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
+      ...(isPool
+        ? [
+            "饱腹就是当前额度池还剩的饭（看 5 小时额度池和周额度池里更紧的那个）：池子快见底时就会饿，等池子到点自动刷新就会重新吃饱。",
+            "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
+            "我做任何事都要消耗额度池：想、说话、调用工具、看图，越复杂花得越多；不做事、只是待着时消耗很少。",
+            "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
+            "如果额度池见底，我会进入假死：暂时收不到消息也不会被叫醒，等额度池自动刷新后恢复。",
+          ]
+        : [
+            "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
+            "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
+            "我做任何事都要消耗今天的饭：想、说话、调用工具、观察，都会从额度里扣；越复杂花得越多。",
+            "不做事、只是待着时，消耗很少。",
+            "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
+            "如果今天的饭吃完，我会进入假死：收不到消息，也不会被叫醒；爸投喂后才会恢复。",
+          ]),
     ];
     if (memoryCatalogCache !== "") {
       lines.push("", memoryCatalogCache);
@@ -9795,19 +9867,26 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         "收图：群图" + (imagePrefs.group ? "开" : "关") + " / 私聊图" + (imagePrefs.private ? "开" : "关") + "。",
         "【说话规矩】按 style.md：短句口语（通常 ≤15 字）、说具体的事；不加粗、不用破折号「——」、不写总结或升华金句、不自说自话汇报流水账。",
       ];
-      try {
-        const allowance = JSON.parse(
-          readFileSync(joinPath(homeDir, "memory", "allowance.json"), "utf8"),
-        ) as { day?: string; limitYuan?: number; spentYuan?: number };
-        const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
-        if (
-          String(allowance.day ?? "") === today &&
-          Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05
-        ) {
-          lines.push("状态：假死——今天的饭已经吃完，收不到消息，也不会被叫醒；等爸投喂。");
+      const pool = readQuotaPoolSync();
+      if (pool !== null) {
+        if (pool.empty === true || Number(pool.effectivePct ?? 100) <= 1) {
+          lines.push("状态：假死——当前额度池已见底，暂时收不到消息也不会被叫醒；等额度池刷新后恢复。");
         }
-      } catch {
-        // 额度读不到就不写状态
+      } else {
+        try {
+          const allowance = JSON.parse(
+            readFileSync(joinPath(homeDir, "memory", "allowance.json"), "utf8"),
+          ) as { day?: string; limitYuan?: number; spentYuan?: number };
+          const today = isoZoned(new Date(), "Asia/Shanghai").slice(0, 10);
+          if (
+            String(allowance.day ?? "") === today &&
+            Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05
+          ) {
+            lines.push("状态：假死——今天的饭已经吃完，收不到消息，也不会被叫醒；等爸投喂。");
+          }
+        } catch {
+          // 额度读不到就不写状态
+        }
       }
       try {
         const last = JSON.parse(readFileSync(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8")) as {

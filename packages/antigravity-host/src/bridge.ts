@@ -18,6 +18,7 @@ import {
 import { createStandaloneArtTeacher } from "./art-teacher-client.js";
 import { ChatFeedHub, type ChatFeedItem } from "./chat-page.js";
 import { computeMutablePersonaSnapshot, diffMutablePersonaOverlay } from "./persona-sync.js";
+import { parseAgyUsageQuota, writeQuotaPoolSnapshot, type QuotaPoolSnapshot } from "./quota-pool.js";
 import { createObserveScreenTool, readScreenVisionEnabled, setScreenVisionEnabled } from "./screen-capture.js";
 
 export interface AntigravityHostConfig {
@@ -160,6 +161,10 @@ export class AntigravitySolarisHost {
   #started = false;
   #stopping = false;
   #dispatchQueue: Promise<void> = Promise.resolve();
+  #quotaTimer: ReturnType<typeof setInterval> | null = null;
+  #lastQuotaSyncAt = 0;
+  #turnsSinceQuotaSync = 0;
+  #quotaSyncing = false;
 
   constructor(config: AntigravityHostConfig) {
     this.#config = config;
@@ -497,6 +502,12 @@ export class AntigravitySolarisHost {
 
         // 检查是否达到自动摘要接力压缩阈值
         void this.#maybeAutoCompact();
+        // 每累计 4 轮且距上次同步超 2 分钟，顺手后台刷新一次 Antigravity 额度池与饱腹值
+        this.#turnsSinceQuotaSync += 1;
+        if (this.#turnsSinceQuotaSync >= 4 && Date.now() - this.#lastQuotaSyncAt >= 2 * 60_000) {
+          this.#turnsSinceQuotaSync = 0;
+          void this.#syncQuotaPool("turns");
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         await this.#chatHub.finishAssistantDraft({ fallbackText: `（模型响应异常：${message}）` });
@@ -657,7 +668,7 @@ export class AntigravitySolarisHost {
       cancelTurn: async () => {
         await this.#acp.cancelTurn();
       },
-      queryUsage: async () => await this.#acp.queryUsage(),
+      queryUsage: async () => await this.#syncQuotaPool("manual"),
     });
 
     const dashboardPort = this.#config.dashboardPort ?? this.#config.plugin?.life?.statusPort ?? 7788;
@@ -714,7 +725,51 @@ export class AntigravitySolarisHost {
       proxySource: this.#acp.proxyInfo.source,
     });
 
+    // 启动后立即同步一次 Antigravity 额度池与饱腹值，随后每 10 分钟空闲自动刷新
+    void this.#syncQuotaPool("boot");
+    if (this.#quotaTimer !== null) clearInterval(this.#quotaTimer);
+    this.#quotaTimer = setInterval(() => {
+      if (this.#stopping || this.#acp.isBusy) return;
+      if (Date.now() - this.#lastQuotaSyncAt < 8 * 60_000) return;
+      void this.#syncQuotaPool("periodic");
+    }, 10 * 60_000);
+    this.#quotaTimer.unref?.();
+
     return { mcpUrl, sessionId, modelId, dashboardPort };
+  }
+
+  async #syncQuotaPool(reason: string): Promise<string> {
+    if (this.#stopping) return "";
+    if (this.#quotaSyncing && reason !== "manual") return "";
+    this.#quotaSyncing = true;
+    try {
+      const text = await this.#acp.queryUsage();
+      const snap: QuotaPoolSnapshot | null = parseAgyUsageQuota(text, this.#acp.modelId);
+      if (snap !== null) {
+        writeQuotaPoolSnapshot(this.#config.homeDir, snap);
+        this.#lastQuotaSyncAt = Date.now();
+        this.#turnsSinceQuotaSync = 0;
+        appendHostLog(this.#config.homeDir, "quota-pool-sync", {
+          reason,
+          activePool: snap.activePool,
+          fiveHourPct: snap.fiveHourPct,
+          weeklyPct: snap.weeklyPct,
+          effectivePct: snap.effectivePct,
+          fullness: snap.fullness,
+          empty: snap.empty,
+        });
+      }
+      return text;
+    } catch (err) {
+      if (reason === "manual") throw err;
+      appendHostLog(this.#config.homeDir, "quota-pool-sync-error", {
+        reason,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return "";
+    } finally {
+      this.#quotaSyncing = false;
+    }
   }
 
   async #runCompact(reason: string): Promise<{ oldSessionId: string; newSessionId: string; summary: string }> {
@@ -754,6 +809,10 @@ export class AntigravitySolarisHost {
   async stop(): Promise<void> {
     this.#stopping = true;
     this.#started = false;
+    if (this.#quotaTimer !== null) {
+      clearInterval(this.#quotaTimer);
+      this.#quotaTimer = null;
+    }
     const reloadState = (globalThis as unknown as { __solarisReload?: { stops?: Array<() => void> } }).__solarisReload;
     if (reloadState?.stops) {
       for (const fn of reloadState.stops) {

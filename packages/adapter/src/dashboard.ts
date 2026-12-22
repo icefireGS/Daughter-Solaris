@@ -376,6 +376,16 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
     allowance = null;
   }
 
+  let quotaPool: Record<string, unknown> | null = null;
+  try {
+    const raw = JSON.parse(readFileSync(join(home, "memory", "quota-pool.json"), "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+    if (raw["mode"] === "antigravity-pool") {
+      quotaPool = raw;
+    }
+  } catch {
+    quotaPool = null;
+  }
+
   let restLeftMin: number | null = null;
   try {
     const raw = JSON.parse(readFileSync(join(home, "memory", "rest.json"), "utf8")) as { until?: unknown };
@@ -482,6 +492,7 @@ const snapshot = (options: DashboardOptions): Record<string, unknown> => {
   const out: Record<string, unknown> = {
     now,
     allowance,
+    quotaPool,
     allowanceTurns,
     home: {
       ledgerKB,
@@ -909,11 +920,21 @@ const PAGE = `<!DOCTYPE html>
   </div>
 </details>
 <div class="grid" id="root"></div>
-<div class="card feed-card"><h2>投喂 / 额度 / 唤醒</h2>
-  <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="投喂金额（元）"><button id="feedBtn">投喂</button></div>
-  <div id="feedMsg" class="muted feed-msg"></div>
-  <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="每日基础额度（元）"><button id="baseBtn">保存基础额度</button></div>
-  <div id="baseMsg" class="muted feed-msg"></div>
+<div class="card feed-card"><h2 id="quotaCardTitle">投喂 / 额度 / 唤醒</h2>
+  <div id="poolBox" style="display:none">
+    <div id="poolBars"></div>
+    <div class="feedrow" style="margin-top:8px">
+      <div id="poolMeta" class="muted" style="flex:1;font-size:12px">等待同步额度池…</div>
+      <button id="refreshPoolBtn">刷新额度池</button>
+    </div>
+    <div id="poolMsg" class="muted feed-msg"></div>
+  </div>
+  <div id="rmbBox">
+    <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="投喂金额（元）"><button id="feedBtn">投喂</button></div>
+    <div id="feedMsg" class="muted feed-msg"></div>
+    <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="每日基础额度（元）"><button id="baseBtn">保存基础额度</button></div>
+    <div id="baseMsg" class="muted feed-msg"></div>
+  </div>
   <div class="feedrow" style="margin-top:8px"><input id="wakeNote" type="text" maxlength="120" placeholder="唤醒附言（可选，不填直接叫醒）"><button id="wakeBtn">强行唤醒</button></div>
   <div id="wakeMsg" class="muted feed-msg"></div>
 </div>
@@ -966,7 +987,7 @@ const PAGE = `<!DOCTYPE html>
   <div id="hist" class="hist">统计加载中…</div>
 </div>
 <div class="card turn-card">
-  <div class="turn-head"><h2>今日调用明细</h2><span id="turn-sum" class="turn-sum"></span></div>
+  <div class="turn-head"><h2 id="turnTitle">今日调用明细</h2><span id="turn-sum" class="turn-sum"></span></div>
   <div id="turns" class="turns">统计加载中…</div>
 </div>
 <script>
@@ -982,7 +1003,32 @@ function bar(label, value, color, display) {
 }
 function row(k, v) { return '<div class="row"><span class="k">' + k + '</span><span>' + v + '</span></div>'; }
 
+function fmtTok(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'k';
+  return String(n);
+}
+
 function renderTurns(s) {
+  const q = s.quotaPool;
+  if (q && q.mode === 'antigravity-pool') {
+    const titleEl = $('turnTitle');
+    if (titleEl) titleEl.textContent = '会话额度与缓存统计';
+    const ctxPct = q.contextSize ? ((q.contextUsed || 0) / q.contextSize * 100).toFixed(1) + '%' : '—';
+    const totalIn = (q.inputTokens || 0) + (q.cachedReadTokens || 0);
+    const cacheHit = totalIn > 0 ? ((q.cachedReadTokens || 0) / totalIn * 100).toFixed(1) + '%' : '—';
+    $('turn-sum').textContent = (q.modelId || 'Gemini Neon') + ' · 订阅额度池（零额外计费）';
+    $('turns').innerHTML = [
+      row('当前上下文', fmtTok(q.contextUsed) + ' / ' + fmtTok(q.contextSize) + ' (' + ctxPct + ')'),
+      row('会话累计 Token', fmtTok(q.totalTokens)),
+      row('输入 / 缓存命中', fmtTok(q.inputTokens) + ' / ' + fmtTok(q.cachedReadTokens) + '（命中率 ' + cacheHit + '）'),
+      row('输出 / 思考', fmtTok(q.outputTokens) + ' / ' + fmtTok(q.thinkingTokens)),
+    ].join('');
+    return;
+  }
+  const titleEl = $('turnTitle');
+  if (titleEl) titleEl.textContent = '今日调用明细';
   const turns = (s.allowanceTurns || []).slice().sort((a, b) => b.at - a.at);
   const matched = turns.filter((item) => item.matched).length;
   const actual = turns.filter((item) => item.matched).reduce((sum, item) => sum + item.cost, 0);
@@ -998,6 +1044,38 @@ function renderTurns(s) {
       '<span>' + tokens + '</span><span class="cost">¥' + item.cost.toFixed(4) + '</span>' +
       '<span class="' + (item.matched ? 'ok' : 'est') + '">' + (item.matched ? '实际' : '估算') + '</span></div>';
   }).join('');
+}
+
+function renderQuotaCard(q) {
+  const titleEl = $('quotaCardTitle');
+  const poolBox = $('poolBox');
+  const rmbBox = $('rmbBox');
+  if (!q || q.mode !== 'antigravity-pool') {
+    if (titleEl) titleEl.textContent = '投喂 / 额度 / 唤醒';
+    if (poolBox) poolBox.style.display = 'none';
+    if (rmbBox) rmbBox.style.display = '';
+    return;
+  }
+  if (titleEl) titleEl.textContent = 'Antigravity 额度池 / 唤醒';
+  if (poolBox) poolBox.style.display = '';
+  if (rmbBox) rmbBox.style.display = 'none';
+  const barColor = (p) => p <= 15 ? 'var(--red)' : p <= 40 ? 'var(--yellow)' : 'var(--green)';
+  const five = typeof q.fiveHourPct === 'number' ? q.fiveHourPct : 100;
+  const week = typeof q.weeklyPct === 'number' ? q.weeklyPct : 100;
+  const barHtml = (label, p, reset) =>
+    '<div class="bar"><label>' + label + '</label><div class="track"><div class="fill" style="width:' + Math.max(0, Math.min(100, p)) + '%;background:' + barColor(p) + '"></div></div><div class="val">' + Math.round(p) + '%</div></div>' +
+    (reset ? '<div class="muted" style="font-size:11px;margin:-2px 0 6px 66px">重置：' + escapeHtml(reset) + '</div>' : '');
+  const poolBars = $('poolBars');
+  if (poolBars) {
+    poolBars.innerHTML =
+      barHtml('5小时池', five, q.fiveHourReset || '') +
+      barHtml('周额度池', week, q.weeklyReset || '');
+  }
+  const poolMeta = $('poolMeta');
+  if (poolMeta) {
+    const syncText = q.updatedAt ? clockTime(q.updatedAt) + ' · ' + relativeTime(q.updatedAt) : '未知';
+    poolMeta.textContent = '主池：' + (q.activePool || 'Gemini Models') + ' · 饱腹 ' + Math.round((q.effectivePct ?? 0)) + '% · 更新于 ' + syncText;
+  }
 }
 
 const OPEN_EVENTS_KEY = 'solaris-open-events';
@@ -1047,7 +1125,11 @@ function render(s) {
   }
   if (c.sleeping) status.push('<span class="pill bad">晕厥中</span>');
   if (r.restLeftMin !== null) status.push('<span class="pill warn">小憩中 · 剩 ' + r.restLeftMin + ' 分</span>');
-  if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">粮仓空了 · 假死</span>');
+  if (s.quotaPool && s.quotaPool.mode === 'antigravity-pool') {
+    if (s.quotaPool.empty) status.push('<span class="pill bad">额度池见底 · 假死</span>');
+  } else if (s.allowance && s.allowance.empty) {
+    status.push('<span class="pill bad">粮仓空了 · 假死</span>');
+  }
   if (r.pendingFeel) status.push('<span class="pill warn">待 feel</span>');
   if (r.pendingQq > 0) status.push('<span class="pill warn">QQ 待发 ' + r.pendingQq + '</span>');
   if ((r.pendingWechat ?? 0) > 0) {
@@ -1098,9 +1180,19 @@ function render(s) {
       row('索引更新', s.home.indexAt ? clockTime(s.home.indexAt) + ' · ' + relativeTime(s.home.indexAt) : '还没建') +
       row('备份', s.home.backupAt ? clockTime(s.home.backupAt) + ' · ' + relativeTime(s.home.backupAt) : '还没备份') +
       row('周记', s.home.weeklyDate ? s.home.weeklyDate + ' · ' + relativeTime(s.home.weeklyAt) : '还没写') +
-      row('基础额度', s.allowance ? '¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.topUpYuan)) : '还没结算') +
-      row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' · 投喂 ¥' + fixed(s.allowance.topUpYuan) : '') : '还没结算') +
-      row('账户余额', s.allowance && s.allowance.balanceYuan !== null ? '¥' + fixed(s.allowance.balanceYuan) : '未知') +
+      (s.quotaPool && s.quotaPool.mode === 'antigravity-pool'
+        ? row('计费模式', 'Antigravity 订阅额度池') +
+          row('主额度池', escapeHtml(s.quotaPool.activePool || 'Gemini Models') + ' · 5h ' + (s.quotaPool.fiveHourPct ?? '?') + '% · 周 ' + (s.quotaPool.weeklyPct ?? '?') + '%') +
+          row('有效饱腹', Math.round(s.quotaPool.effectivePct ?? 0) + '%' + (s.quotaPool.updatedAt ? ' · ' + clockTime(s.quotaPool.updatedAt) : '')) +
+          ((Array.isArray(s.quotaPool.pools) && s.quotaPool.pools.length > 1)
+            ? s.quotaPool.pools
+                .filter((p) => p.name !== s.quotaPool.activePool)
+                .map((p) => row('其他池', escapeHtml(p.name) + ' · 5h ' + (p.fiveHourPct ?? '?') + '% · 周 ' + (p.weeklyPct ?? '?') + '%'))
+                .join('')
+            : '')
+        : row('基础额度', s.allowance ? '¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.topUpYuan)) : '还没结算') +
+          row('额度', s.allowance ? '¥' + fixed(s.allowance.limitYuan) + ' · 已用 ¥' + fixed(s.allowance.spentYuan) + ' · 剩 ¥' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' · 投喂 ¥' + fixed(s.allowance.topUpYuan) : '') : '还没结算') +
+          row('账户余额', s.allowance && s.allowance.balanceYuan !== null ? '¥' + fixed(s.allowance.balanceYuan) : '未知')) +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>最近事件</h2><div class="events">' +
@@ -1126,11 +1218,34 @@ function render(s) {
   ].join('');
 
   $('clock').textContent = new Date(s.now).toLocaleTimeString('zh-CN', { hour12: false });
+  renderQuotaCard(s.quotaPool);
   renderTurns(s);
 }
 
 const TOKEN = new URLSearchParams(location.search).get('token');
 const withToken = (path) => TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
+
+const refreshPoolBtn = document.getElementById('refreshPoolBtn');
+const poolMsg = document.getElementById('poolMsg');
+async function refreshQuotaPoolNow() {
+  if (refreshPoolBtn) refreshPoolBtn.disabled = true;
+  if (poolMsg) poolMsg.textContent = '正在向 Antigravity 查询实时额度池…';
+  try {
+    const res = await fetch(withToken('/api/chat/usage'), { method: 'POST' });
+    const data = await res.json();
+    if (!data.ok) {
+      if (poolMsg) poolMsg.textContent = data.error || '查询失败。';
+      return;
+    }
+    if (poolMsg) poolMsg.textContent = '额度池与饱腹值已同步。';
+    void tick();
+  } catch (error) {
+    if (poolMsg) poolMsg.textContent = '查询失败：' + String(error).slice(0, 80);
+  } finally {
+    if (refreshPoolBtn) refreshPoolBtn.disabled = false;
+  }
+}
+refreshPoolBtn?.addEventListener('click', () => void refreshQuotaPoolNow());
 
 const feedBtn = document.getElementById('feedBtn');
 const feedInput = document.getElementById('feedAmount');
