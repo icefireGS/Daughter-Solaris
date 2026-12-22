@@ -902,11 +902,9 @@ const PAGE = `<!DOCTYPE html>
     </div>
     <div>
       <b>额度 / 假死</b><br>
-      <code>limitYuan</code> 今日总额度<br>
-      <code>spentYuan</code> 今日已用<br>
-      <code>topUpYuan</code> 投喂补充<br>
-      <code>fullness</code> 饱腹 0~1<br>
-      <code>allowance-empty</code> 额度耗尽<br>
+      <code>quota-pool-sync / quota-pool-fullness</code> 订阅额度池与饱腹同步（5h / 周池，不可手动投喂，到点自动刷新）<br>
+      <code>fullness</code> 饱腹 0~1（额度池模式下取 5h/周剩余较低值）<br>
+      <code>allowance-empty</code> 额度池见底进入假死<br>
       <code>standard-*</code> 标准预设/工具挂载过程
     </div>
     <div>
@@ -2328,6 +2326,11 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       });
       req.on("end", () => {
         try {
+          if (existsSync(join(options.homeDir, "memory", "quota-pool.json"))) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "当前为 Antigravity 订阅额度池模式，不支持手动投喂，需等待额度池自动刷新。" }));
+            return;
+          }
           const parsed = JSON.parse(body) as { amount?: unknown };
           const amount = Number(parsed.amount);
           if (!Number.isFinite(amount) || amount < 0.01 || amount > 1000) {
@@ -2353,6 +2356,11 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
       });
       req.on("end", () => {
         try {
+          if (existsSync(join(options.homeDir, "memory", "quota-pool.json"))) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "当前为 Antigravity 订阅额度池模式，无需设置每日人民币基础额度。" }));
+            return;
+          }
           const parsed = JSON.parse(body) as { dailyYuan?: unknown };
           const dailyYuan = Number(parsed.dailyYuan);
           if (!Number.isFinite(dailyYuan) || dailyYuan < 0.01 || dailyYuan > 1000) {

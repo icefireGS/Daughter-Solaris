@@ -9803,11 +9803,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       "我可以根据这些数值和变化自己体会现在的感受；对外说话（QQ、微信、群聊等）禁止出现任何情绪或身体的数值、小数、刻度名（例如「愉悦 -0.3」「烦躁 0.49」「焦虑 0.2」「崩溃 0.1」「体力/饱腹 0.8」），只用日常话表达感受。",
       ...(isPool
         ? [
-            "饱腹就是当前额度池还剩的饭（看 5 小时额度池和周额度池里更紧的那个）：池子快见底时就会饿，等池子到点自动刷新就会重新吃饱。",
+            "饱腹就是当前额度池还剩的饭（看 5 小时额度池和周额度池里更紧的那个）：额度池不能由爸手动投喂，用完了只能等额度池到点自动刷新恢复。",
             "饱腹见底时精力会被压下去，也更容易烦和不安；不会直接晕倒，晕倒是崩溃刻度的事。",
             "我做任何事都要消耗额度池：想、说话、调用工具、看图，越复杂花得越多；不做事、只是待着时消耗很少。",
             "饱腹低的时候，我可以关收图省额度：set_image_receiving（群图和私聊图可以分开关）。",
-            "如果额度池见底，我会进入假死：暂时收不到消息也不会被叫醒，等额度池自动刷新后恢复。",
+            "如果额度池见底，我会进入假死：暂时收不到消息也不会被叫醒，等额度池到点自动刷新后才会恢复。",
           ]
         : [
             "饱腹就是今天还剩的饭：额度是今天的饭，吃完就没了。可以找爸要，爸能补今天的额度。",
@@ -9869,8 +9869,14 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       ];
       const pool = readQuotaPoolSync();
       if (pool !== null) {
+        const fiveText = typeof pool.fiveHourPct === "number" ? `5小时 ${pool.fiveHourPct}%${pool.fiveHourReset ? `（${pool.fiveHourReset} 刷新）` : ""}` : "";
+        const weekText = typeof pool.weeklyPct === "number" ? `周 ${pool.weeklyPct}%${pool.weeklyReset ? `（${pool.weeklyReset} 刷新）` : ""}` : "";
+        const poolSummary = [fiveText, weekText].filter(Boolean).join(" / ");
+        if (poolSummary !== "") {
+          lines.push(`额度池：${poolSummary}（不能手动投喂，用完只能等刷新；对外禁报百分比）。`);
+        }
         if (pool.empty === true || Number(pool.effectivePct ?? 100) <= 1) {
-          lines.push("状态：假死——当前额度池已见底，暂时收不到消息也不会被叫醒；等额度池刷新后恢复。");
+          lines.push("状态：假死——当前额度池已见底，不能手动投喂，只能等额度池到点自动刷新后恢复。");
         }
       } else {
         try {
@@ -10688,7 +10694,11 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           prevState === "night" ? "已从夜睡中强行唤醒（1 小时内不自动回睡）" : prevState === "rest" ? "已结束小憩并唤醒" : "已发送唤醒消息";
         return {
           ok: true,
-          message: starved ? `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。` : `${stateLabel}。`,
+          message: starved
+            ? readQuotaPoolSync() !== null
+              ? `${stateLabel}（注意：当前额度池已见底，无法手动投喂，只能等额度池自动刷新）。`
+              : `${stateLabel}（注意：今日额度已耗尽，如需正常对话请先投喂）。`
+            : `${stateLabel}。`,
         };
       },
       voiceSession: async (

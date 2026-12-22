@@ -163,6 +163,7 @@ export class AntigravitySolarisHost {
   #dispatchQueue: Promise<void> = Promise.resolve();
   #quotaTimer: ReturnType<typeof setInterval> | null = null;
   #lastQuotaSyncAt = 0;
+  #lastQuotaEmpty = false;
   #turnsSinceQuotaSync = 0;
   #quotaSyncing = false;
 
@@ -725,14 +726,16 @@ export class AntigravitySolarisHost {
       proxySource: this.#acp.proxyInfo.source,
     });
 
-    // 启动后立即同步一次 Antigravity 额度池与饱腹值，随后每 10 分钟空闲自动刷新
+    // 启动后立即同步一次 Antigravity 额度池与饱腹值；
+    // 平时每 10 分钟空闲自动刷新，若额度池已见底（假死）则每 2 分钟巡检一次以便池子一刷新就立刻苏醒
     void this.#syncQuotaPool("boot");
     if (this.#quotaTimer !== null) clearInterval(this.#quotaTimer);
     this.#quotaTimer = setInterval(() => {
       if (this.#stopping || this.#acp.isBusy) return;
-      if (Date.now() - this.#lastQuotaSyncAt < 8 * 60_000) return;
-      void this.#syncQuotaPool("periodic");
-    }, 10 * 60_000);
+      const minIntervalMs = this.#lastQuotaEmpty ? 2 * 60_000 : 8 * 60_000;
+      if (Date.now() - this.#lastQuotaSyncAt < minIntervalMs) return;
+      void this.#syncQuotaPool(this.#lastQuotaEmpty ? "recovery-poll" : "periodic");
+    }, 2 * 60_000);
     this.#quotaTimer.unref?.();
 
     return { mcpUrl, sessionId, modelId, dashboardPort };
@@ -748,6 +751,7 @@ export class AntigravitySolarisHost {
       if (snap !== null) {
         writeQuotaPoolSnapshot(this.#config.homeDir, snap);
         this.#lastQuotaSyncAt = Date.now();
+        this.#lastQuotaEmpty = snap.empty;
         this.#turnsSinceQuotaSync = 0;
         appendHostLog(this.#config.homeDir, "quota-pool-sync", {
           reason,
