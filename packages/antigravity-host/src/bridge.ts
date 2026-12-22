@@ -58,6 +58,19 @@ interface SessionEventRecord {
 
 const SOLARIS_VIRTUAL_SESSION_ID = "solaris-antigravity-main";
 
+function resolveVirtualSessionId(homeDir: string): string {
+  const file = join(homeDir, "session-id");
+  if (existsSync(file)) {
+    try {
+      const existing = readFileSync(file, "utf8").trim().replace(/^session-/, "");
+      if (existing !== "") return existing;
+    } catch {
+      // fallback
+    }
+  }
+  return SOLARIS_VIRTUAL_SESSION_ID;
+}
+
 function classifySource(rawSource: unknown, text: string): ChatFeedItem["source"] {
   const s = typeof rawSource === "string" ? rawSource : "";
   if (s === "web") return "web";
@@ -114,6 +127,7 @@ function ensurePersistentMcpToken(homeDir: string): string {
 export class AntigravitySolarisHost {
   readonly #config: AntigravityHostConfig;
   readonly #workspaceDir: string;
+  readonly #virtualSessionId: string;
   readonly #mcpToken: string;
   readonly #mcpServer: SolarisMcpServer;
   readonly #acp: AgyAcpClient;
@@ -132,6 +146,7 @@ export class AntigravitySolarisHost {
   constructor(config: AntigravityHostConfig) {
     this.#config = config;
     this.#workspaceDir = config.workspaceDir ?? config.homeDir;
+    this.#virtualSessionId = resolveVirtualSessionId(config.homeDir);
     this.#compactThreshold = config.compactThresholdTokens ?? 180_000;
     this.#mcpToken = ensurePersistentMcpToken(config.homeDir);
     this.#chatHub = new ChatFeedHub(config.homeDir);
@@ -284,7 +299,7 @@ export class AntigravitySolarisHost {
     const parts: string[] = [];
     for (const sec of sorted) {
       try {
-        const text = sec.text({ agent: { id: SOLARIS_VIRTUAL_SESSION_ID }, scope: { id: SOLARIS_VIRTUAL_SESSION_ID } });
+        const text = sec.text({ agent: { id: this.#virtualSessionId }, scope: { id: this.#virtualSessionId } });
         if (text && text.trim() !== "") {
           parts.push(text.trim());
         }
@@ -343,7 +358,7 @@ export class AntigravitySolarisHost {
 
     // 2. 构建虚拟 Session 与 Virtual Agent（承接 plugin.ts 的 followup / steer / session/event）
     const virtualSession: Record<string, unknown> = {
-      id: SOLARIS_VIRTUAL_SESSION_ID,
+      id: this.#virtualSessionId,
       seq: 0,
       snapshotEvents: () => [...this.#sessionEvents],
     };
@@ -473,7 +488,7 @@ export class AntigravitySolarisHost {
     };
 
     const virtualAgent = {
-      id: SOLARIS_VIRTUAL_SESSION_ID,
+      id: this.#virtualSessionId,
       session: virtualSession,
       ctx: {
         tools: {
@@ -617,8 +632,8 @@ export class AntigravitySolarisHost {
       ...(this.#config.plugin ?? {}),
       homeDir: this.#config.homeDir,
       mode: this.#config.plugin?.mode ?? "reflect",
-      sessionId: SOLARIS_VIRTUAL_SESSION_ID,
-      sessionTitle: "solaris",
+      sessionId: this.#virtualSessionId,
+      sessionTitle: this.#config.plugin?.sessionTitle ?? "solaris",
       wake: { mode: "persona", ...(this.#config.plugin?.wake ?? {}) },
       life: {
         ...(this.#config.plugin?.life ?? {}),
