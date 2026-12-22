@@ -71,14 +71,31 @@ function resolveVirtualSessionId(homeDir: string): string {
   return SOLARIS_VIRTUAL_SESSION_ID;
 }
 
-function classifySource(rawSource: unknown, text: string): ChatFeedItem["source"] {
+function classifySource(rawSource: unknown, text: string, msgId?: string): ChatFeedItem["source"] {
   const s = typeof rawSource === "string" ? rawSource : "";
+  const id = typeof msgId === "string" ? msgId : "";
   if (s === "web") return "web";
   if (s === "voice" || text.includes("[语音通话]") || text.includes("（语音通话")) return "voice";
-  if (s === "qq" || text.startsWith("[QQ") || text.includes("QQ私聊") || text.includes("QQ群")) return "qq";
-  if (s === "wechat" || text.startsWith("[微信") || text.includes("微信私聊") || text.includes("微信群")) return "wechat";
-  if (s === "schedule" || text.startsWith("（没有人跟你说话")) return "heartbeat";
-  if (s.startsWith("system")) return "system";
+  if (s === "qq" || text.startsWith("[QQ") || text.includes("QQ私聊") || text.includes("QQ群") || text.startsWith("（QQ ")) return "qq";
+  if (s === "wechat" || text.startsWith("[微信") || text.includes("微信私聊") || text.includes("微信群") || text.startsWith("（微信")) return "wechat";
+  if (
+    s === "schedule" ||
+    /^(heartbeat|boredom|positive-mood|emotion|fatigue|body-nudge|sleep|wake)-/.test(id) ||
+    text.startsWith("（没有人跟你说话") ||
+    text.startsWith("（已经 ") ||
+    text.startsWith("（状态：") ||
+    text.startsWith("（最近 ")
+  ) {
+    return "heartbeat";
+  }
+  if (
+    s.startsWith("system") ||
+    /^(custom-event|memory-audit|art-class|reminder|diary|weekly)-/.test(id) ||
+    text.startsWith("（自定义事件") ||
+    text.startsWith("（记忆体检")
+  ) {
+    return "system";
+  }
   return "web";
 }
 
@@ -142,6 +159,7 @@ export class AntigravitySolarisHost {
   #compacting = false;
   #started = false;
   #stopping = false;
+  #dispatchQueue: Promise<void> = Promise.resolve();
 
   constructor(config: AntigravityHostConfig) {
     this.#config = config;
@@ -364,7 +382,7 @@ export class AntigravitySolarisHost {
     };
 
     const services = new Map<string, unknown>();
-    const dispatchInbound = async (rawMsg: unknown, steer: boolean, explicitSource?: ChatFeedItem["source"]): Promise<void> => {
+    const executeInbound = async (rawMsg: unknown, steer: boolean, explicitSource?: ChatFeedItem["source"]): Promise<void> => {
       if (this.#stopping) return;
       const msg = (rawMsg ?? {}) as {
         id?: string;
@@ -396,7 +414,7 @@ export class AntigravitySolarisHost {
       if (userText === "" && images.length === 0) return;
 
       const rawSourceKind = typeof msg.source === "string" ? msg.source : msg.source?.kind;
-      const source = explicitSource ?? classifySource(rawSourceKind, userText);
+      const source = explicitSource ?? classifySource(rawSourceKind, userText, msg.id);
 
       // 触发 user/message 事件（使 plugin.ts 里的 pendingVoiceTurn 进入 armed 状态！）
       this.#pushSessionEvent(
@@ -485,6 +503,21 @@ export class AntigravitySolarisHost {
         this.#pushSessionEvent("turn/end", { error: message }, virtualSession);
         appendHostLog(this.#config.homeDir, "turn-dispatch-error", { source, message });
       }
+    };
+
+    const dispatchInbound = (rawMsg: unknown, steer: boolean, explicitSource?: ChatFeedItem["source"]): Promise<void> => {
+      if (steer) {
+        return executeInbound(rawMsg, true, explicitSource);
+      }
+      const next = this.#dispatchQueue.then(
+        () => executeInbound(rawMsg, false, explicitSource),
+        () => executeInbound(rawMsg, false, explicitSource),
+      );
+      this.#dispatchQueue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
     };
 
     const virtualAgent = {

@@ -192,7 +192,8 @@ export class AgyAcpClient extends EventEmitter {
   readonly #proxy: ResolvedProxy;
 
   #child: ChildProcessWithoutNullStreams | null = null;
-  #nextId = 1;
+  /** 客户端请求 ID 从 1_000_000 起跳，彻底与 agy acp 服务端自增 ID（1,2,3…）隔离。 */
+  #nextId = 1_000_000;
   #pending = new Map<
     number,
     { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; method: string }
@@ -501,11 +502,29 @@ export class AgyAcpClient extends EventEmitter {
     this.emit("turnStart", { sessionId: sid, source: options.source ?? "user", blocks });
 
     try {
-      const res = (await this.#request(
-        "session/prompt",
-        { sessionId: sid, prompt: blocks },
-        options.timeoutMs ?? this.#options.turnTimeoutMs ?? 180_000,
-      )) as { stopReason?: string } | undefined;
+      let res: { stopReason?: string } | undefined;
+      try {
+        res = (await this.#request(
+          "session/prompt",
+          { sessionId: sid, prompt: blocks },
+          options.timeoutMs ?? this.#options.turnTimeoutMs ?? 180_000,
+        )) as { stopReason?: string } | undefined;
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        // 兜底自愈：若极端情况下服务端卡在旧权限/提问等待态，自动 cancel 后重试一次，避免会话长期锁死
+        if (/waiting for a permission or question answer/i.test(msg)) {
+          this.#log("warn", "agy-acp-stuck-recover", { sessionId: sid, reason: msg });
+          await this.cancelTurn();
+          await new Promise((r) => setTimeout(r, 800));
+          res = (await this.#request(
+            "session/prompt",
+            { sessionId: sid, prompt: blocks },
+            options.timeoutMs ?? this.#options.turnTimeoutMs ?? 180_000,
+          )) as { stopReason?: string } | undefined;
+        } else {
+          throw firstErr;
+        }
+      }
 
       const turn = this.#activeTurn;
       const result: AcpTurnResult = {
@@ -767,7 +786,49 @@ export class AgyAcpClient extends EventEmitter {
   }
 
   #handleMessage(msg: RpcMessage): void {
-    // 1. Response to our RPC request
+    // 1. 服务端主动发来的请求或通知（JSON-RPC 规范：带 method 的绝不是对我们请求的响应！）
+    if (typeof msg.method === "string") {
+      if (msg.method === "session/request_permission" && msg.id !== undefined) {
+        const rpcId = msg.id;
+        const params = (msg.params ?? {}) as {
+          toolCall?: { toolCallId?: string; name?: string; title?: string; args?: Record<string, unknown>; kind?: string };
+          options?: Array<{ optionId: string; name?: string; kind?: string }>;
+        };
+        const req: AcpPermissionRequest = {
+          ...(params.toolCall?.toolCallId ? { toolCallId: params.toolCall.toolCallId } : {}),
+          ...(params.toolCall?.name ? { name: params.toolCall.name } : {}),
+          ...(params.toolCall?.title ? { title: params.toolCall.title } : {}),
+          ...(params.toolCall?.args ? { args: params.toolCall.args } : {}),
+          ...(params.toolCall?.kind ? { kind: params.toolCall.kind } : {}),
+          options: params.options ?? [],
+        };
+        void this.#handlePermission(rpcId, req);
+        return;
+      }
+
+      if (msg.method === "session/update") {
+        const update = ((msg.params ?? {})["update"] ?? {}) as Record<string, unknown>;
+        this.#handleUpdate(update);
+        return;
+      }
+
+      // 其他未知服务端请求：必须给出错误回执，防止服务端无限等待造成死锁
+      if (msg.id !== undefined) {
+        this.#log("warn", "agy-acp-unhandled-server-request", { method: msg.method, id: msg.id });
+        try {
+          this.#send({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: -32601, message: `Unsupported client method: ${msg.method}` },
+          });
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    // 2. 仅无 method 的消息才是对我们自己发起的 RPC 请求的响应
     if (msg.id !== undefined && this.#pending.has(Number(msg.id))) {
       const entry = this.#pending.get(Number(msg.id))!;
       this.#pending.delete(Number(msg.id));
@@ -778,31 +839,6 @@ export class AgyAcpClient extends EventEmitter {
         entry.resolve(msg.result);
       }
       return;
-    }
-
-    // 2. Permission request from agy acp
-    if (msg.method === "session/request_permission" && msg.id !== undefined) {
-      const rpcId = msg.id;
-      const params = (msg.params ?? {}) as {
-        toolCall?: { toolCallId?: string; name?: string; title?: string; args?: Record<string, unknown>; kind?: string };
-        options?: Array<{ optionId: string; name?: string; kind?: string }>;
-      };
-      const req: AcpPermissionRequest = {
-        ...(params.toolCall?.toolCallId ? { toolCallId: params.toolCall.toolCallId } : {}),
-        ...(params.toolCall?.name ? { name: params.toolCall.name } : {}),
-        ...(params.toolCall?.title ? { title: params.toolCall.title } : {}),
-        ...(params.toolCall?.args ? { args: params.toolCall.args } : {}),
-        ...(params.toolCall?.kind ? { kind: params.toolCall.kind } : {}),
-        options: params.options ?? [],
-      };
-      void this.#handlePermission(rpcId, req);
-      return;
-    }
-
-    // 3. Streaming updates
-    if (msg.method === "session/update") {
-      const update = ((msg.params ?? {})["update"] ?? {}) as Record<string, unknown>;
-      this.#handleUpdate(update);
     }
   }
 
