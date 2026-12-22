@@ -245,29 +245,35 @@ export class ChatFeedHub {
         return true;
       }
 
-      if (url.pathname === "/api/chat/send" && req.method === "POST") {
+      if (url.pathname === "/api/chat/send" && (req.method === "POST" || req.method === "GET")) {
         try {
-          const body = await readJsonBody(req);
-          const text = typeof body["text"] === "string" ? body["text"].trim() : "";
-          const rawImages = Array.isArray(body["images"]) ? body["images"] : [];
-          const images = rawImages
-            .filter(
-              (img): img is { data: string; mimeType: string } =>
-                img !== null &&
-                typeof img === "object" &&
-                typeof (img as { data?: unknown }).data === "string" &&
-                typeof (img as { mimeType?: unknown }).mimeType === "string",
-            )
-            .slice(0, 4);
+          let text = "";
+          let images: Array<{ data: string; mimeType: string }> = [];
+          if (req.method === "GET") {
+            text = (url.searchParams.get("text") ?? "").trim();
+          } else {
+            const body = await readJsonBody(req);
+            text = typeof body["text"] === "string" ? body["text"].trim() : "";
+            const rawImages = Array.isArray(body["images"]) ? body["images"] : [];
+            images = rawImages
+              .filter(
+                (img): img is { data: string; mimeType: string } =>
+                  img !== null &&
+                  typeof img === "object" &&
+                  typeof (img as { data?: unknown }).data === "string" &&
+                  typeof (img as { mimeType?: unknown }).mimeType === "string",
+              )
+              .slice(0, 4);
+          }
           if (text === "" && images.length === 0) {
             sendJson(res, 400, { ok: false, error: "消息不能为空" });
             return true;
           }
-          // 异步执行，流式结果走 SSE 实时推给页面
+          // 异步执行，结果走 SSE / 轮询实时推给页面
           void controls.sendWebMessage(text, images).catch((err) => {
             this.broadcast("error", { message: err instanceof Error ? err.message : String(err) });
           });
-          sendJson(res, 200, { ok: true });
+          sendJson(res, 200, { ok: true, via: req.method });
         } catch (err) {
           sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
         }
@@ -520,11 +526,31 @@ function addImageFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     const res = String(reader.result || '');
-    const m = /^data:([^;]+);base64,(.+)$/.exec(res);
-    if (m && pendingImages.length < 4) {
-      pendingImages.push({ mimeType: m[1], data: m[2] });
-      renderThumbs();
-    }
+    const imgEl = new Image();
+    imgEl.onload = () => {
+      try {
+        const maxW = 1280;
+        let w = imgEl.naturalWidth || imgEl.width;
+        let h = imgEl.naturalHeight || imgEl.height;
+        if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(imgEl, 0, 0, w, h);
+        const compressed = canvas.toDataURL('image/jpeg', 0.8);
+        const m = /^data:([^;]+);base64,(.+)$/.exec(compressed);
+        if (m && pendingImages.length < 4) {
+          pendingImages.push({ mimeType: m[1], data: m[2] });
+          renderThumbs();
+          return;
+        }
+      } catch {}
+      const m = /^data:([^;]+);base64,(.+)$/.exec(res);
+      if (m && pendingImages.length < 4) {
+        pendingImages.push({ mimeType: m[1], data: m[2] });
+        renderThumbs();
+      }
+    };
+    imgEl.src = res;
   };
   reader.readAsDataURL(file);
 }
@@ -572,16 +598,49 @@ async function sendNow() {
   if (!draft) draft = { id: 'opt-draft', ts: new Date().toISOString(), source: 'web', text: '', thought: '', tools: [] };
   renderAll();
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
-    const r = await fetch(withToken('/api/chat/send'), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, images: imgs }),
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
+    // 外网穿透纯文本优先走短超时 POST，超时则自动切稳定的 GET 通道，带图给足 45 秒上传时间
+    const useGetFirst = !isLocalHost && imgs.length === 0 && text.length <= 600;
+    let r;
+    if (useGetFirst) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      r = await fetch(withToken('/api/chat/send?text=' + encodeURIComponent(text) + '&_t=' + Date.now()), {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+    } else {
+      const timeoutMs = imgs.length > 0 ? 45000 : 6000;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        r = await fetch(withToken('/api/chat/send'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text, images: imgs }),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+      } catch (postErr) {
+        if (imgs.length === 0 && text.length <= 1200) {
+          toast.textContent = 'POST 超时，自动切换 GET 通道重发…';
+          const ctrl2 = new AbortController();
+          const timer2 = setTimeout(() => ctrl2.abort(), 15000);
+          r = await fetch(withToken('/api/chat/send?text=' + encodeURIComponent(text) + '&_t=' + Date.now()), {
+            method: 'GET',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: ctrl2.signal,
+          });
+          clearTimeout(timer2);
+        } else {
+          throw postErr;
+        }
+      }
+    }
     const raw = await r.text();
     let d = null;
     try { d = JSON.parse(raw); } catch {}
@@ -596,17 +655,11 @@ async function sendNow() {
     toast.textContent = '';
     startFastPoll();
   } catch (e) {
-    if (e.name === 'AbortError') {
-      // 若外网穿透丢了响应但消息已送达，直接切快轮询同步结果
-      toast.textContent = '正在同步回复…';
-      startFastPoll();
-      return;
-    }
     items = items.filter(x => x.id !== optId);
     if (draft && draft.id === 'opt-draft') draft = null;
     input.value = text;
     renderAll();
-    toast.textContent = '发送异常：' + e.message;
+    toast.textContent = '发送超时/异常：' + (e.name === 'AbortError' ? '网络通道超时，请重试' : e.message);
   } finally {
     sendBtn.disabled = false;
   }
