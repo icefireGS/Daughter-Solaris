@@ -795,7 +795,7 @@ const PAGE = `<!DOCTYPE html>
 <h1>索拉里斯</h1>
 <div class="sub">本地实时状态 · 每 2 秒刷新 · <span id="clock"></span></div>
 <div class="topbar">
-  <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a></div>
+  <div class="tabs"><a class="active" href="/">状态</a><a href="/tools">工具</a><a href="/voice">语音</a><a href="/chat">对话</a></div>
   <div class="sw-group">
     <button id="seeNowBtn" class="voice-sw" title="开启或关闭实时屏幕视觉（See Now）。开启后实时观察屏幕，关闭后立即停采且模型无法自行打开"><span class="dot"></span><span id="seeNowLabel">实时视觉：检测中…</span></button>
     <button id="voiceSvcBtn" class="voice-sw" title="开启或关闭本地语音服务（关闭后立即释放全部 GPU 显存）"><span class="dot"></span><span id="voiceSvcLabel">语音服务：检测中…</span></button>
@@ -1665,7 +1665,7 @@ const TOOLS_PAGE = `<!DOCTYPE html>
 <body>
 <h1>索拉里斯 · 工具</h1>
 <div class="sub" id="gen">插件工具调用统计（不含 read/write/pwsh 等原生工具）</div>
-<div class="tabs"><a href="/">状态</a><a class="active" href="/tools">工具</a><a href="/voice">语音</a></div>
+<div class="tabs"><a href="/">状态</a><a class="active" href="/tools">工具</a><a href="/voice">语音</a><a href="/chat">对话</a></div>
 <div class="cards" id="summary"></div>
 <div class="panel">
   <div class="panel-head"><h2>全部插件工具</h2><button id="unused">只看没用过</button></div>
@@ -1758,10 +1758,6 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     if (url.searchParams.get("token") === token && token !== "") {
       res.setHeader("set-cookie", `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax`);
     }
-    const withChatNav = (html: string): string =>
-      options.hasChatTab === true
-        ? html.replace('<a href="/voice">语音</a>', '<a href="/voice">语音</a><a href="/chat">对话</a>')
-        : html;
     if (options.extraRoutes !== undefined) {
       void Promise.resolve(options.extraRoutes(req, res, url))
         .then((handled) => {
@@ -1777,23 +1773,73 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     continueBuiltins();
     function continueBuiltins(): void {
+    if (url.pathname === "/chat" || url.pathname.startsWith("/api/chat/")) {
+      const upstreamPort = Number(process.env["SOLARIS_CHAT_UPSTREAM_PORT"] ?? "7798") || 7798;
+      if (upstreamPort === options.port) {
+        res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+        res.end("对话引擎尚未就绪");
+        return;
+      }
+      const fwdUrl = new URL(url.pathname + url.search, `http://127.0.0.1:${upstreamPort}`);
+      fwdUrl.searchParams.delete("token");
+      const fwdHeaders: Record<string, string | string[]> = {};
+      if (req.headers["content-type"]) fwdHeaders["content-type"] = req.headers["content-type"];
+      if (req.headers["accept"]) fwdHeaders["accept"] = req.headers["accept"];
+      const upstream = httpRequest(
+        {
+          hostname: "127.0.0.1",
+          port: upstreamPort,
+          path: fwdUrl.pathname + fwdUrl.search,
+          method: req.method ?? "GET",
+          headers: fwdHeaders,
+        },
+        (upRes) => {
+          const isSse = String(upRes.headers["content-type"] ?? "").includes("text/event-stream");
+          const outHeaders: Record<string, string | string[]> = {
+            "content-type": String(upRes.headers["content-type"] ?? "application/octet-stream"),
+            "cache-control": "no-store",
+          };
+          if (isSse) {
+            outHeaders["cache-control"] = "no-cache";
+            outHeaders["connection"] = "keep-alive";
+            outHeaders["x-accel-buffering"] = "no";
+          }
+          res.writeHead(upRes.statusCode ?? 200, outHeaders);
+          if (isSse) res.flushHeaders();
+          upRes.pipe(res);
+        },
+      );
+      upstream.on("error", () => {
+        if (!res.headersSent) {
+          res.writeHead(502, { "content-type": "text/html; charset=utf-8" });
+          res.end(
+            `<!doctype html><meta charset="utf-8"><body style="background:#080d16;color:#e6edf7;font:14px/1.7 sans-serif;padding:32px"><h2>Antigravity 对话引擎（端口 ${upstreamPort}）未运行</h2><p>请先启动体验版，或回到 <a style="color:#5b9dff" href="/">状态页</a>。</p></body>`,
+          );
+        }
+      });
+      req.on("close", () => {
+        if (!res.writableEnded) upstream.destroy();
+      });
+      if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
+        req.pipe(upstream);
+      } else {
+        upstream.end();
+      }
+      return;
+    }
     if (url.pathname === "/" || url.pathname === "") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(withChatNav(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir)))));
+      res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
       return;
     }
     if (url.pathname === "/tools") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(withChatNav(TOOLS_PAGE));
+      res.end(TOOLS_PAGE);
       return;
     }
     if (url.pathname === "/voice") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(
-        options.hasChatTab === true
-          ? VOICE_PAGE.replace('<a class="active" href="/voice">语音</a>', '<a class="active" href="/voice">语音</a><a href="/chat">对话</a>')
-          : VOICE_PAGE,
-      );
+      res.end(VOICE_PAGE);
       return;
     }
     if (url.pathname === "/api/voice/turn" && req.method === "POST") {

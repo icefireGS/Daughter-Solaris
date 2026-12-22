@@ -47,7 +47,7 @@ export const VOICE_PAGE = `<!doctype html>
 <div class="wrap">
   <div class="header">
     <h1>索拉里斯 · 实时语音通话</h1>
-    <div class="tabs"><a href="/">状态</a><a href="/tools">工具</a><a class="active" href="/voice">语音</a></div>
+    <div class="tabs"><a href="/">状态</a><a href="/tools">工具</a><a class="active" href="/voice">语音</a><a href="/chat">对话</a></div>
   </div>
 
   <div class="card">
