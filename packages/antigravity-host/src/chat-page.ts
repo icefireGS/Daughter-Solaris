@@ -572,12 +572,16 @@ async function sendNow() {
   if (!draft) draft = { id: 'opt-draft', ts: new Date().toISOString(), source: 'web', text: '', thought: '', tools: [] };
   renderAll();
   try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
     const r = await fetch(withToken('/api/chat/send'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, images: imgs }),
+      signal: ctrl.signal,
     });
+    clearTimeout(timer);
     const raw = await r.text();
     let d = null;
     try { d = JSON.parse(raw); } catch {}
@@ -592,6 +596,12 @@ async function sendNow() {
     toast.textContent = '';
     startFastPoll();
   } catch (e) {
+    if (e.name === 'AbortError') {
+      // 若外网穿透丢了响应但消息已送达，直接切快轮询同步结果
+      toast.textContent = '正在同步回复…';
+      startFastPoll();
+      return;
+    }
     items = items.filter(x => x.id !== optId);
     if (draft && draft.id === 'opt-draft') draft = null;
     input.value = text;
@@ -657,10 +667,14 @@ usageBtn.addEventListener('click', async () => {
   } finally { usageBtn.disabled = false; }
 });
 
+const isLocalHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
 let sseReady = false;
 let lastSseAt = 0;
 let pollTimer = null;
+let pollInFlight = false;
 async function pollStateOnce() {
+  if (pollInFlight) return null;
+  pollInFlight = true;
   try {
     const r = await fetch(withToken('/api/chat/state'), { cache: 'no-store', credentials: 'same-origin' });
     if (!r.ok) return null;
@@ -670,20 +684,31 @@ async function pollStateOnce() {
     draft = d.draft || null;
     renderEngine(d.engine);
     renderAll();
+    if (toast.textContent === '正在同步回复…' && !draft && d.engine?.status !== 'busy') toast.textContent = '';
     return d;
   } catch { return null; }
+  finally { pollInFlight = false; }
 }
 function ensureFallbackPoll() {
   if (pollTimer) return;
   pollStateOnce();
   pollTimer = setInterval(() => {
+    if (!isLocalHost) {
+      // 外网穿透模式：空闲时每 3.5 秒同步，忙时由 startFastPoll 850ms 接管
+      if (!activeFastPoll) pollStateOnce();
+      return;
+    }
     if (!sseReady || Date.now() - lastSseAt > 25000) pollStateOnce();
-  }, 2500);
+  }, 3500);
 }
 
 function connectSse() {
-  // 外网穿透若缓冲 SSE，先拉一次快照立刻渲染，并持续守护心跳
   pollStateOnce();
+  if (!isLocalHost) {
+    // 外网域名（花生壳等穿透）避免 SSE 长连接占满并发槽位，直接走无阻塞智能轮询
+    ensureFallbackPoll();
+    return;
+  }
   setTimeout(() => ensureFallbackPoll(), 3000);
   const es = new EventSource(withToken('/api/chat/stream'));
   es.addEventListener('ping', () => { sseReady = true; lastSseAt = Date.now(); });
