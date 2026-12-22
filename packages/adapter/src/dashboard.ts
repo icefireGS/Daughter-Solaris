@@ -1,4 +1,4 @@
-import { createServer, request as httpRequest, type Server } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VOICE_PAGE } from "./voice-page.js";
@@ -69,6 +69,10 @@ export interface DashboardOptions {
   seeNowService?: (
     action: "status" | "on" | "off",
   ) => Promise<{ ok: boolean; enabled: boolean; loaded?: boolean; live?: boolean; error?: string }>;
+  /** 可选扩展路由（例如 Antigravity 宿主挂载 `/chat` 与 `/api/chat/*`）。返回 true 表示已处理响应。 */
+  extraRoutes?: (req: IncomingMessage, res: ServerResponse, url: URL) => boolean | Promise<boolean>;
+  /** 是否在顶部导航栏显示「对话（/chat）」标签页。 */
+  hasChatTab?: boolean;
 }
 
 const readJson = (path: string): unknown => {
@@ -1754,19 +1758,42 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     if (url.searchParams.get("token") === token && token !== "") {
       res.setHeader("set-cookie", `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax`);
     }
+    const withChatNav = (html: string): string =>
+      options.hasChatTab === true
+        ? html.replace('<a href="/voice">语音</a>', '<a href="/voice">语音</a><a href="/chat">对话</a>')
+        : html;
+    if (options.extraRoutes !== undefined) {
+      void Promise.resolve(options.extraRoutes(req, res, url))
+        .then((handled) => {
+          if (!handled) continueBuiltins();
+        })
+        .catch((err) => {
+          if (!res.headersSent) {
+            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(err) }));
+          }
+        });
+      return;
+    }
+    continueBuiltins();
+    function continueBuiltins(): void {
     if (url.pathname === "/" || url.pathname === "") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
+      res.end(withChatNav(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir)))));
       return;
     }
     if (url.pathname === "/tools") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(TOOLS_PAGE);
+      res.end(withChatNav(TOOLS_PAGE));
       return;
     }
     if (url.pathname === "/voice") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(VOICE_PAGE);
+      res.end(
+        options.hasChatTab === true
+          ? VOICE_PAGE.replace('<a class="active" href="/voice">语音</a>', '<a class="active" href="/voice">语音</a><a href="/chat">对话</a>')
+          : VOICE_PAGE,
+      );
       return;
     }
     if (url.pathname === "/api/voice/turn" && req.method === "POST") {
@@ -2196,6 +2223,7 @@ export function startDashboard(options: DashboardOptions): { stop: () => void; p
     }
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("not found");
+    }
   });
 
   server.on("error", () => {

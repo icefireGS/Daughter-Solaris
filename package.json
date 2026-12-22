@@ -21,6 +21,8 @@
     "verify": "tsdown && node scripts/smoke-built.mjs",
     "daughter": "tsx packages/home/bin/daughter.ts",
     "serve": "tsx packages/standalone/bin/serve.ts",
+    "antigravity:start": "tsx packages/antigravity-host/bin/start.ts",
+    "antigravity:shadow": "tsx packages/antigravity-host/bin/start.ts --shadow",
     "bili:login": "tsx scripts/bili-login.mjs",
     "memory:index": "cd packages/senses && tsx scripts/index-memory.mjs",
     "memory:index:docs": "tsx scripts/index-docs.ts",

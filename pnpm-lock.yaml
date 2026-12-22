@@ -64,6 +64,24 @@ importers:
         specifier: workspace:*
         version: link:../state
 
+  packages/antigravity-host:
+    dependencies:
+      '@daughter/adapter':
+        specifier: workspace:*
+        version: link:../adapter
+      '@daughter/core':
+        specifier: workspace:*
+        version: link:../core
+      '@daughter/home':
+        specifier: workspace:*
+        version: link:../home
+      '@daughter/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
+      '@daughter/state':
+        specifier: workspace:*
+        version: link:../state
+
   packages/contracts: {}
 
   packages/core:
@@ -92,6 +110,8 @@ importers:
         version: link:../llm
 
   packages/llm: {}
+
+  packages/mcp-server: {}
 
   packages/plugins:
     devDependencies:

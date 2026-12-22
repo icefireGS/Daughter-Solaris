@@ -1,0 +1,21 @@
+{
+  "name": "@daughter/antigravity-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Daughter-Solaris Google Antigravity ACP host daemon (Gemini Neon subscription pool + MCP + Web Chat UI).",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@daughter/adapter": "workspace:*",
+    "@daughter/core": "workspace:*",
+    "@daughter/home": "workspace:*",
+    "@daughter/mcp-server": "workspace:*",
+    "@daughter/state": "workspace:*"
+  }
+}

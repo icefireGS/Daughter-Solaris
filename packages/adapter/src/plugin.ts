@@ -362,6 +362,24 @@ export interface MindPluginConfig {
   };
   /** 观察：只看白名单里的应用，只到进程名，不碰窗口标题。 */
   observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence"; titles?: boolean };
+  /** 可选宿主覆写（供 Antigravity 宿主挂载独立私教课、按需视觉与 `/chat` 网页，不影响 DSH 默认行为）。 */
+  hostOverrides?: {
+    artClass?: (input: {
+      action: "status" | "start" | "say" | "resume" | "end";
+      topic?: string;
+      message?: string;
+      images?: string[];
+    }) => Promise<string>;
+    seeNowService?: (
+      action: "status" | "on" | "off",
+    ) => Promise<{ ok: boolean; enabled: boolean; loaded?: boolean; live?: boolean; error?: string }>;
+    dashboardExtraRoutes?: (
+      req: import("node:http").IncomingMessage,
+      res: import("node:http").ServerResponse,
+      url: URL,
+    ) => boolean | Promise<boolean>;
+    dashboardHasChatTab?: boolean;
+  };
 }
 
 export function resolveHomeDir(config: MindPluginConfig): string {
@@ -9023,7 +9041,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           event: "tool-call",
           name,
         }),
-      artClass: handleArtClassTool,
+      artClass: config.hostOverrides?.artClass ?? handleArtClassTool,
       respondFriendRequest: async (approve: boolean) => {
         const qqEntries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
         const wxEntries = [...pendingWechatFriendRequests.values()].sort((a, b) => a.at - b.at);
@@ -10511,6 +10529,10 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const dashboard = startDashboard({
       homeDir,
       port: config.life?.statusPort ?? 7788,
+      ...(config.hostOverrides?.dashboardExtraRoutes === undefined
+        ? {}
+        : { extraRoutes: config.hostOverrides.dashboardExtraRoutes }),
+      ...(config.hostOverrides?.dashboardHasChatTab === true ? { hasChatTab: true } : {}),
       token:
         config.life?.dashboardToken ??
         (() => { try { return readFileSync(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim(); } catch { return ""; } })(),
@@ -10779,7 +10801,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         appendLog(homeDir, "host.ndjson", { ts: new Date().toISOString(), event: "voice-service-start" });
         return { ok: true, running: false, starting: true };
       },
-      seeNowService: async (action: "status" | "on" | "off") => {
+      seeNowService:
+        config.hostOverrides?.seeNowService ??
+        (async (action: "status" | "on" | "off") => {
         const dshHome = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
         const cfgPath = joinPath(dshHome, "see-now.json");
         const readSeeNowCfg = (): Record<string, unknown> => {
@@ -10855,7 +10879,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
           live,
         });
         return { ok: true, enabled: want, loaded, live };
-      },
+      }),
       voiceTurn: async (
         text: string,
         rawSpeaker = "对方",

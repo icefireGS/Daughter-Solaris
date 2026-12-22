@@ -18,6 +18,7 @@ export {
   registerMind,
   type HostContextLike,
   type MindHooks,
+  type PromptSectionDefinition,
   type RegisterMindOptions,
 } from "./register.js";
 
@@ -56,6 +57,8 @@ export {
 } from "./llm-port.js";
 
 export { startHeartbeat, defaultPrompt, type HeartbeatHost, type HeartbeatHandle, type HeartbeatOptions } from "./heartbeat.js";
+
+export * from "./art-class.js";
 
 import * as pluginModule from "./plugin.js";
 
