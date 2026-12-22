@@ -106,6 +106,7 @@ interface PersistedSessionMeta {
   createdAt: string;
   updatedAt: string;
   rolloverCount?: number;
+  lastUsage?: AcpUsageSnapshot;
 }
 
 interface RpcMessage {
@@ -270,6 +271,9 @@ export class AgyAcpClient extends EventEmitter {
           createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
           updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
           ...(typeof raw.rolloverCount === "number" ? { rolloverCount: raw.rolloverCount } : {}),
+          ...(raw.lastUsage && typeof raw.lastUsage.used === "number" && typeof raw.lastUsage.size === "number"
+            ? { lastUsage: raw.lastUsage }
+            : {}),
         };
       }
     } catch {
@@ -286,6 +290,11 @@ export class AgyAcpClient extends EventEmitter {
       createdAt: prev?.sessionId === patch.sessionId ? prev.createdAt : new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       rolloverCount: patch.rolloverCount ?? prev?.rolloverCount ?? 0,
+      ...(patch.lastUsage !== undefined
+        ? { lastUsage: patch.lastUsage }
+        : prev?.lastUsage !== undefined
+          ? { lastUsage: prev.lastUsage }
+          : {}),
     };
     await mkdir(dirname(this.#sessionMetaPath), { recursive: true });
     await writeFile(this.#sessionMetaPath, JSON.stringify(next, null, 2) + "\n", "utf8");
@@ -342,6 +351,7 @@ export class AgyAcpClient extends EventEmitter {
         })) as Record<string, unknown>;
         this.#sessionId = persisted.sessionId;
         this.#modelId = persisted.modelId || this.#modelId;
+        if (persisted.lastUsage) this.#usage = persisted.lastUsage;
         resumed = true;
         this.#log("info", "agy-acp-resumed", { sessionId: this.#sessionId });
       } catch (err) {
@@ -501,10 +511,23 @@ export class AgyAcpClient extends EventEmitter {
     }
   }
 
-  /** 查询账号实时订阅额度（调用内置 `/usage` 命令）。 */
+  /** 查询账号实时订阅额度（调用内置 `/usage` 命令），并顺手同步上下文用量显示。 */
   async queryUsage(): Promise<string> {
     const res = await this.sendPrompt("/usage", { source: "system-usage", timeoutMs: 30_000 });
-    return res.text.trim();
+    const text = res.text.trim();
+    const m = /Context:\s*(\d+)\s*\/\s*(\d+)\s*tokens/i.exec(text);
+    if (m) {
+      const used = Number(m[1]);
+      const size = Number(m[2]);
+      if (Number.isFinite(used) && Number.isFinite(size) && size > 0) {
+        this.#usage = { ...(this.#usage ?? {}), used, size, updatedAt: Date.now() };
+        this.emit("usage", this.#usage);
+        if (this.#sessionId) {
+          void this.#savePersistedMeta({ sessionId: this.#sessionId, lastUsage: this.#usage });
+        }
+      }
+    }
+    return text;
   }
 
   /**
@@ -842,6 +865,9 @@ export class AgyAcpClient extends EventEmitter {
         updatedAt: Date.now(),
       };
       this.emit("usage", this.#usage);
+      if (this.#sessionId && used > 0) {
+        void this.#savePersistedMeta({ sessionId: this.#sessionId, lastUsage: this.#usage });
+      }
     }
   }
 }

@@ -232,12 +232,12 @@ export class ChatFeedHub {
         );
         const keepalive = setInterval(() => {
           try {
-            res.write(": ping\n\n");
+            res.write(`event: ping\ndata: ${Date.now()}\n\n`);
           } catch {
             clearInterval(keepalive);
             this.#clients.delete(res);
           }
-        }, 20_000);
+        }, 15_000);
         req.on("close", () => {
           clearInterval(keepalive);
           this.#clients.delete(res);
@@ -486,7 +486,9 @@ function renderEngine(eng) {
   }
   if (eng.usage && eng.usage.size > 0) {
     const pct = ((eng.usage.used / eng.usage.size) * 100).toFixed(1);
-    usagePill.textContent = '上下文: ' + Math.round(eng.usage.used / 1000) + 'k / ' + Math.round(eng.usage.size / 1000) + 'k (' + pct + '%)';
+    const usedLabel = eng.usage.used >= 1000 ? (eng.usage.used / 1000).toFixed(1) + 'k' : String(eng.usage.used);
+    const sizeLabel = Math.round(eng.usage.size / 1000) + 'k';
+    usagePill.textContent = '上下文: ' + usedLabel + ' / ' + sizeLabel + ' (' + pct + '%)';
   }
 }
 
@@ -540,6 +542,21 @@ input.addEventListener('paste', (e) => {
   }
 });
 
+let activeFastPoll = null;
+function startFastPoll() {
+  if (activeFastPoll) clearInterval(activeFastPoll);
+  let ticks = 0;
+  activeFastPoll = setInterval(async () => {
+    ticks += 1;
+    const st = await pollStateOnce();
+    const busy = Boolean(draft) || st?.engine?.status === 'busy';
+    if ((!busy && ticks >= 3) || ticks >= 90) {
+      clearInterval(activeFastPoll);
+      activeFastPoll = null;
+    }
+  }, 850);
+}
+
 async function sendNow() {
   const text = input.value.trim();
   if (!text && pendingImages.length === 0) return;
@@ -547,19 +564,47 @@ async function sendNow() {
   input.value = '';
   pendingImages = [];
   renderThumbs();
-  toast.textContent = '';
-  const r = await fetch(withToken('/api/chat/send'), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, images: imgs }),
-  });
-  const d = await r.json();
-  if (!d.ok) toast.textContent = '发送失败：' + (d.error || '未知错误');
+  sendBtn.disabled = true;
+  toast.textContent = '正在发送…';
+  // 乐观上屏，外网延迟或 SSE 被穿透缓冲时也能立刻看到自己刚发的话
+  const optId = 'opt-' + Date.now();
+  items.push({ id: optId, ts: new Date().toISOString(), role: 'user', source: 'web', text: text || '（发送了图片）', imageCount: imgs.length });
+  if (!draft) draft = { id: 'opt-draft', ts: new Date().toISOString(), source: 'web', text: '', thought: '', tools: [] };
+  renderAll();
+  try {
+    const r = await fetch(withToken('/api/chat/send'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, images: imgs }),
+    });
+    const raw = await r.text();
+    let d = null;
+    try { d = JSON.parse(raw); } catch {}
+    if (!r.ok || !d?.ok) {
+      items = items.filter(x => x.id !== optId);
+      if (draft && draft.id === 'opt-draft') draft = null;
+      input.value = text;
+      renderAll();
+      toast.textContent = '发送失败（HTTP ' + r.status + '）：' + (d?.error || raw.slice(0, 100) || '请刷新页面重新验证 token');
+      return;
+    }
+    toast.textContent = '';
+    startFastPoll();
+  } catch (e) {
+    items = items.filter(x => x.id !== optId);
+    if (draft && draft.id === 'opt-draft') draft = null;
+    input.value = text;
+    renderAll();
+    toast.textContent = '发送异常：' + e.message;
+  } finally {
+    sendBtn.disabled = false;
+  }
 }
 
 sendBtn.addEventListener('click', sendNow);
 input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendNow(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendNow(); }
 });
 
 modelSel.addEventListener('change', async () => {
@@ -613,31 +658,37 @@ usageBtn.addEventListener('click', async () => {
 });
 
 let sseReady = false;
+let lastSseAt = 0;
 let pollTimer = null;
 async function pollStateOnce() {
   try {
-    const r = await fetch(withToken('/api/chat/state'), { cache: 'no-store' });
+    const r = await fetch(withToken('/api/chat/state'), { cache: 'no-store', credentials: 'same-origin' });
+    if (!r.ok) return null;
     const d = await r.json();
-    if (!d.ok) return;
+    if (!d.ok) return null;
     items = d.items || [];
     draft = d.draft || null;
     renderEngine(d.engine);
     renderAll();
-  } catch {}
+    return d;
+  } catch { return null; }
 }
 function ensureFallbackPoll() {
   if (pollTimer) return;
   pollStateOnce();
-  pollTimer = setInterval(() => { if (!sseReady) pollStateOnce(); }, 2500);
+  pollTimer = setInterval(() => {
+    if (!sseReady || Date.now() - lastSseAt > 25000) pollStateOnce();
+  }, 2500);
 }
 
 function connectSse() {
-  // 外网穿透若缓冲 SSE，先拉一次快照立刻渲染，4 秒未收到 SSE 则启用轮询兜底
+  // 外网穿透若缓冲 SSE，先拉一次快照立刻渲染，并持续守护心跳
   pollStateOnce();
-  setTimeout(() => { if (!sseReady) ensureFallbackPoll(); }, 4000);
+  setTimeout(() => ensureFallbackPoll(), 3000);
   const es = new EventSource(withToken('/api/chat/stream'));
+  es.addEventListener('ping', () => { sseReady = true; lastSseAt = Date.now(); });
   es.addEventListener('snapshot', (e) => {
-    sseReady = true;
+    sseReady = true; lastSseAt = Date.now();
     const d = JSON.parse(e.data);
     items = d.items || [];
     draft = d.draft || null;
@@ -645,26 +696,31 @@ function connectSse() {
     renderAll();
   });
   es.addEventListener('item', (e) => {
-    sseReady = true;
-    items.push(JSON.parse(e.data));
+    sseReady = true; lastSseAt = Date.now();
+    const it = JSON.parse(e.data);
+    items = items.filter(x => !String(x.id).startsWith('opt-'));
+    if (!items.some(x => x.id === it.id)) items.push(it);
     if (items.length > 150) items.shift();
     renderAll();
   });
   es.addEventListener('draft_start', (e) => {
-    sseReady = true;
+    sseReady = true; lastSseAt = Date.now();
     const d = JSON.parse(e.data);
     draft = { id: d.id, ts: d.ts, source: d.source, text: '', thought: '', tools: [] };
     renderAll();
   });
   es.addEventListener('thought_delta', (e) => {
+    lastSseAt = Date.now();
     const d = JSON.parse(e.data);
     if (draft && draft.id === d.id) { draft.thought += d.delta; renderAll(); }
   });
   es.addEventListener('text_delta', (e) => {
+    lastSseAt = Date.now();
     const d = JSON.parse(e.data);
     if (draft && draft.id === d.id) { draft.text += d.delta; renderAll(); }
   });
   es.addEventListener('tool_update', (e) => {
+    lastSseAt = Date.now();
     const d = JSON.parse(e.data);
     if (draft && draft.id === d.id) {
       const t = d.tool;
@@ -674,9 +730,9 @@ function connectSse() {
       renderAll();
     }
   });
-  es.addEventListener('draft_end', () => { draft = null; renderAll(); });
-  es.addEventListener('status', (e) => renderEngine(JSON.parse(e.data)));
-  es.addEventListener('usage', (e) => renderEngine({ usage: JSON.parse(e.data) }));
+  es.addEventListener('draft_end', () => { lastSseAt = Date.now(); draft = null; renderAll(); });
+  es.addEventListener('status', (e) => { lastSseAt = Date.now(); renderEngine(JSON.parse(e.data)); });
+  es.addEventListener('usage', (e) => { lastSseAt = Date.now(); renderEngine({ usage: JSON.parse(e.data) }); });
   es.addEventListener('error', () => {
     sseReady = false;
     ensureFallbackPoll();
