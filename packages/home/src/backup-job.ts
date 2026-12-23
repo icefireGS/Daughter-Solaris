@@ -93,7 +93,10 @@ export async function runBackup(
   });
   await fs.appendFile(ledgerPath, `${ledgerLine}\n`);
 
-  const pruned = await pruneOld(fs, resolved.dir, options.keep ?? settings.keep);
+  // 新包校验失败时保留历史快照，尤其是同一天的上一份好包。
+  const pruned = settings.auto_verify && !verified
+    ? []
+    : await pruneOld(fs, resolved.dir, options.keep ?? settings.keep);
 
   return {
     file: resolved.file,

@@ -10,14 +10,15 @@
  * **默认绝不覆盖她现在的家**：不给 --to 就解到临时目录。
  * 真要覆盖必须同时给 --to <家目录> 和 --force。
  */
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, cpSync } from "node:fs";
-import { createDecipheriv } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, readdirSync, renameSync, mkdtempSync } from "node:fs";
+import { createDecipheriv, createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve, relative, isAbsolute } from "node:path";
+import { cloud } from "./backup-cloud.mjs";
 import { homedir, tmpdir } from "node:os";
 
 const args = process.argv.slice(2);
-const want = args.find((a) => !a.startsWith("--")) ?? (args.length === 0 ? "" : "latest");
+const want = args.find((a,i) => !a.startsWith("--") && args[i-1] !== "--to") ?? (args.length === 0 ? "" : "latest");
 const toIndex = args.indexOf("--to");
 const target = toIndex >= 0 ? args[toIndex + 1] : null;
 const force = args.includes("--force");
@@ -25,16 +26,15 @@ const force = args.includes("--force");
 const migrate = args.includes("--migrate");
 
 const home = join(homedir(), "daughter");
-const cfg = JSON.parse(readFileSync(join(home, "standalone.json"), "utf8").replace(/^\uFEFF/, ""));
-const token = encodeURIComponent(cfg.baidu.accessToken);
-const DIR = "/apps/daughter-backup";
-
+const {dir:DIR, token:accessToken}=await cloud();
+const token=encodeURIComponent(accessToken);
 // 1. 列备份
 const list = await (
   await fetch(
     `https://pan.baidu.com/rest/2.0/xpan/file?method=list&access_token=${token}&dir=${encodeURIComponent(DIR)}&order=time&desc=1&limit=50`,
   )
 ).json();
+if(list.errno!==0) throw Error("list failed "+Number(list.errno));
 const files = (list.list ?? []).filter((f) => f.server_filename.endsWith(".enc"));
 
 if (want === "") {
@@ -67,7 +67,10 @@ if (!dlink) {
 const response = await fetch(`${dlink}&access_token=${token}`, {
   headers: { "user-agent": "pan.baidu.com" },
 });
+if(!response.ok) throw Error("download HTTP "+response.status);
 const raw = Buffer.from(await response.arrayBuffer());
+if(raw.length!==Number(chosen.size))throw Error("下载长度不符");
+console.log("SHA256",createHash("sha256").update(raw).digest("hex"));
 console.log(`下载 ${chosen.server_filename}：${(raw.length / 1024).toFixed(0)} KB`);
 
 // 3. 解密
@@ -95,49 +98,32 @@ try {
 console.log(`解密成功：${(zip.length / 1024).toFixed(0)} KB`);
 
 // 4. 解到哪
-const dest = target ?? join(tmpdir(), `daughter-restore-${Date.now()}`);
-if (migrate && !target) {
-  console.log("换家要指定新家目录：pnpm memory:migrate --to D:\NewHome");
-  process.exit(1);
+const dest=resolve(target ?? join(tmpdir(),"daughter-restore-"+Date.now()));
+const same=relative(home,dest)==="";
+const inside=(base,path)=>{
+  const rel=relative(base,path);
+  return rel!=="" && !rel.startsWith("..") && !isAbsolute(rel);
+};
+if(inside(home,dest)||inside(dest,home)|| (same && (!force||migrate))) throw Error("禁止覆盖运行目录或其父子目录");
+if(migrate&&!target)throw Error("换家需要 --to");
+if(!same&&existsSync(dest)&&readdirSync(dest).length)throw Error("请使用空目录");
+const temp=mkdtempSync(join(tmpdir(),"solaris-restore-"));
+const zipPath=join(temp,"backup.zip");
+const stage=same?home+"-staging-"+Date.now():dest;
+mkdirSync(stage,{recursive:true});
+try {
+  writeFileSync(zipPath,zip);
+  execFileSync("tar.exe",["-xf",zipPath,"-C",stage],{windowsHide:true});
+  for(const f of ["core.md","memory/events.ndjson","state.json"])
+    if(!existsSync(join(stage,f)))throw Error("缺少 "+f);
+} finally {rmSync(temp,{recursive:true,force:true});}
+// 仅离线 --force 允许换家。旧家整体保留，切换失败就回滚。
+if(same){
+  const aside=home+"-before-restore-"+Date.now();
+  renameSync(home,aside);
+  try{renameSync(stage,home);}catch(e){renameSync(aside,home);throw e;}
+  console.log("原来的家备份到",aside);
 }
-
-if (!migrate && dest === home && !force) {
-  console.log("目标是她的家目录。真要覆盖请加 --force（会先备份现有家目录）。");
-  process.exit(1);
-}
-
-mkdirSync(dest, { recursive: true });
-
-if (migrate) {
-  const leftovers = readdirSync(dest).filter((name) => name !== ".lock");
-  if (leftovers.length > 0) {
-    console.log(`新家目录里已经有东西（${leftovers.slice(0, 4).join(", ")}），换个空目录。`);
-    process.exit(1);
-  }
-}
-const zipPath = join(tmpdir(), `restore-${Date.now()}.zip`);
-writeFileSync(zipPath, zip);
-execFileSync("powershell.exe", [
-  "-NoProfile",
-  "-Command",
-  `Expand-Archive -Path '${zipPath}' -DestinationPath '${dest}' -Force`,
-]);
-rmSync(zipPath, { force: true });
-
-// 5. 覆盖前先把现有的挪走
-if (dest === home) {
-  const aside = `${home}-before-restore-${Date.now()}`;
-  const staging = join(tmpdir(), `restore-staging-${Date.now()}`);
-  mkdirSync(staging, { recursive: true });
-  for (const name of readdirSync(dest)) {
-    if (name === ".lock") continue;
-    cpSync(join(dest, name), join(aside, name), { recursive: true });
-    rmSync(join(dest, name), { recursive: true, force: true });
-  }
-  for (const name of readdirSync(dest)) rmSync(join(dest, name), { recursive: true, force: true });
-  console.log(`原来的家备份到：${aside}`);
-}
-
 // 6. 报告
 const count = (p) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean).length : 0);
 console.log(`\n恢复到：${dest}`);

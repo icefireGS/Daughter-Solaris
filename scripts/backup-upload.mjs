@@ -1,170 +1,89 @@
 #!/usr/bin/env node
-/**
- * 整家加密后直接传到百度网盘——**本机不留副本**。
- *
- *   node scripts/backup-upload.mjs
- *
- * 步骤：打包 → 加密 → 预创建 → 上传 → 确认 → 删临时文件
- * 临时文件在 %TEMP%，传完立刻删。
- */
+// Full encrypted DGS1 ZIP. Keep the previous remote object until the new upload succeeds.
 import { execFileSync } from "node:child_process";
-import { createCipheriv, randomBytes, createHash } from "node:crypto";
-import { readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, rmSync, mkdtempSync, cpSync, lstatSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { appendFileSync } from "node:fs";
+import { join, basename } from "node:path";
+import { encryptCredentials, encryptBuffer, readKey } from "./credentials.mjs";
+import { cloud } from "./backup-cloud.mjs";
 
-/** 备份结果必须留痕——静默失败一整天没人看得见。 */
-function record(entry) {
-  try {
-    appendFileSync(
-      join(homedir(), "daughter", "log", "backup.ndjson"),
-      JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n",
-    );
-  } catch {
-    // 记不下来也没别的办法
-  }
-}
-import { join } from "node:path";
-import { encryptCredentials } from "./credentials.mjs";
-
-const home = join(homedir(), "daughter");
-const configPath = join(home, "standalone.json");
-const config = JSON.parse(readFileSync(configPath, "utf8").replace(/^\uFEFF/, ""));
-
-const baidu = config.baidu ?? {};
-if (!baidu.accessToken) {
-  console.log("还没授权。先跑 node scripts/baidu-auth.mjs");
-  process.exit(1);
-}
-
-const remoteDir = baidu.remoteDir ?? "/apps/daughter-backup";
-const keyPath = join(homedir(), "daughter-backup-key.txt");
-if (!existsSync(keyPath)) {
-  console.log("缺密钥文件 ~/daughter-backup-key.txt");
-  process.exit(1);
-}
-const key = Buffer.from(readFileSync(keyPath, "utf8").trim(), "hex");
-
-// 0. 刷新凭据密文（和备份同一把密钥）
-try {
+const home = join(homedir(),"daughter");
+const record = data => appendFileSync(join(home,"log","backup.ndjson"),
+  JSON.stringify({ts:new Date().toISOString(),...data})+"\n");
+const md5 = buf => createHash("md5").update(buf).digest("hex");
+let stage="auth";
+async function run(){
+  const {dir,token}=await cloud();
+  stage="archive";
   encryptCredentials();
-} catch (error) {
-  console.log(`凭据加密失败：${String(error).slice(0, 120)}`);
-  process.exit(1);
+  const stamp=new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace(/[-:]/g,"").replace("T","-");
+  const name="daughter-"+stamp+".enc", path=dir+"/"+name;
+  const temp=mkdtempSync(join(tmpdir(),"solaris-upload-"));
+  let payload;
+  try {
+    const snapshot=join(temp,"home"), zip=join(temp,"home.zip");
+    cpSync(home,snapshot,{recursive:true,filter:p=>!lstatSync(p).isSymbolicLink() && basename(p)!==".lock"});
+    execFileSync("tar.exe",["-acf",zip,"-C",snapshot,"."],{windowsHide:true});
+    payload=encryptBuffer(readFileSync(zip),readKey());
+  } finally { rmSync(temp,{recursive:true,force:true,maxRetries:3}); }
+  const blocks=[];
+  for(let i=0;i<payload.length;i+=4194304) blocks.push(payload.subarray(i,i+4194304));
+  const hashes=blocks.map(md5);
+  const fields={path,size:String(payload.length),isdir:"0",rtype:"1",block_list:JSON.stringify(hashes)};
+  async function post(method,extra){
+    const q=new URLSearchParams({method,access_token:token});
+    const res=await fetch("https://pan.baidu.com/rest/2.0/xpan/file?"+q,{
+      method:"POST",body:new URLSearchParams({...fields,...extra}),signal:AbortSignal.timeout(60000)});
+    const data=await res.json();
+    if(data.errno!==0)throw Error("errno "+Number(data.errno));
+    return data;
+  }
+  stage="precreate";
+  let pre;
+  for(let attempt=1;attempt<=4;attempt++){
+    try{pre=await post(stage,{autoinit:"1"});break;}
+    catch(e){
+      if(attempt===4||!e.cause)throw e;
+      await new Promise(resolve=>setTimeout(resolve,attempt*1500));
+    }
+  }
+  if(!pre.uploadid || !Array.isArray(pre.block_list))throw Error("missing upload plan");
+  const indices=[...pre.block_list];
+  console.log(name,payload.length,indices.length,"blocks");
+  stage="upload";
+  async function worker(){
+    while(indices.length){
+      const i=Number(indices.shift());
+      if(!blocks[i])throw Error("invalid block");
+      const q=new URLSearchParams({method:"upload",access_token:token,type:"tmpfile",path,uploadid:pre.uploadid,partseq:String(i)});
+      for(let attempt=1;;attempt++){
+        try{
+          const form=new FormData();
+          form.append("file",new Blob([blocks[i]]),name);
+          const res=await fetch("https://d.pcs.baidu.com/rest/2.0/pcs/superfile2?"+q,
+            {method:"POST",body:form,signal:AbortSignal.timeout(120000)});
+          const data=await res.json();
+          if(data.md5!==hashes[i])throw Error("block "+i+" errno "+Number(data.error_code??data.errno));
+          break;
+        }catch(e){
+          if(attempt>=4){indices.length=0;throw e;}
+          await new Promise(resolve=>setTimeout(resolve,attempt*1500));
+        }
+      }
+      if(i%20===0)console.log("uploaded",i);
+    }
+  }
+  await Promise.all([worker(),worker(),worker()]);
+  stage="create";
+  const result=await post(stage,{uploadid:pre.uploadid});
+  if(Number(result.size)!==payload.length||result.path!==path)throw Error("remote metadata mismatch");
+  record({ok:true,file:path,size:payload.length,sha256:createHash("sha256").update(payload).digest("hex")});
+  console.log("Backup OK",path);
 }
-
-// 1. 打包
-const now = new Date();
-const pad = (n) => String(n).padStart(2, "0");
-const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-const zipPath = join(tmpdir(), `daughter-${stamp}.zip`);
-execFileSync("powershell.exe", [
-  "-NoProfile",
-  "-Command",
-  `Compress-Archive -Path '${home}\\*' -DestinationPath '${zipPath}' -Force`,
-]);
-
-// 2. 加密
-const plain = readFileSync(zipPath);
-unlinkSync(zipPath); // 明文立刻删
-const iv = randomBytes(12);
-const cipher = createCipheriv("aes-256-gcm", key, iv);
-const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-const payload = Buffer.concat([Buffer.from("DGS1"), iv, cipher.getAuthTag(), body]);
-
-const fileName = `daughter-${stamp}.enc`;
-const remotePath = `${remoteDir}/${fileName}`;
-const size = payload.length;
-const md5 = createHash("md5").update(payload).digest("hex");
-
-// 2.5 token 过期就自动续（access_token 30 天有效）
-async function refreshToken() {
-  const url =
-    "https://openapi.baidu.com/oauth/2.0/token?grant_type=refresh_token" +
-    `&refresh_token=${encodeURIComponent(baidu.refreshToken ?? "")}` +
-    `&client_id=${encodeURIComponent(baidu.appKey)}` +
-    `&client_secret=${encodeURIComponent(baidu.secretKey)}`;
-  const response = await fetch(url);
-  const body = await response.json();
-  if (!body.access_token) return false;
-  config.baidu = {
-    ...baidu,
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token ?? baidu.refreshToken,
-  };
-  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-  baidu.accessToken = body.access_token;
-  return true;
+try{await run();}catch(e){
+  const reason=String(e.cause?.code??e.message).replace(/https?:\S+/g,"[URL]").slice(0,120);
+  console.error(stage,reason);
+  record({ok:false,stage,message:reason});
+  process.exitCode=1;
 }
-
-// 3. 预创建
-const pre = await fetch(
-  `https://pan.baidu.com/rest/2.0/xpan/file?method=precreate&access_token=${encodeURIComponent(baidu.accessToken)}`,
-  {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      path: remotePath,
-      size: String(size),
-      isdir: "0",
-      autoinit: "1",
-      rtype: "3",
-      block_list: JSON.stringify([md5]),
-    }),
-  },
-).then((r) => r.json());
-
-if (pre.errno !== 0 && pre.errno !== 3 && pre.errno !== 10) {
-  record({ ok: false, stage: "precreate", errno: pre.errno, message: pre.errmsg ?? "" });
-  console.log(`预创建失败：${pre.errno} ${pre.errmsg ?? ""}`);
-  process.exit(1);
-}
-if (pre.errno === 3) {
-  console.log("网盘上已经有同一时间戳的文件了，跳过这次。");
-  process.exit(0);
-}
-
-const uploadId = pre.uploadid;
-
-// 4. 上传
-const form = new FormData();
-form.append("file", new Blob([payload]), fileName);
-const uploadResponse = await fetch(
-  `https://d.pcs.baidu.com/rest/2.0/pcs/superfile2?method=upload&access_token=${encodeURIComponent(baidu.accessToken)}` +
-    `&type=tmpfile&path=${encodeURIComponent(remotePath)}&uploadid=${encodeURIComponent(uploadId)}&partseq=0`,
-  { method: "POST", body: form },
-);
-const uploaded = await uploadResponse.json();
-
-if (uploaded.md5 === undefined) {
-  record({ ok: false, stage: "upload", message: JSON.stringify(uploaded).slice(0, 160) });
-  console.log(`上传失败：${JSON.stringify(uploaded).slice(0, 160)}`);
-  process.exit(1);
-}
-
-// 5. 确认
-const create = await fetch(
-  `https://pan.baidu.com/rest/2.0/xpan/file?method=create&access_token=${encodeURIComponent(baidu.accessToken)}`,
-  {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      path: remotePath,
-      size: String(size),
-      isdir: "0",
-      rtype: "3",
-      block_list: JSON.stringify([md5]),
-      uploadid: uploadId,
-    }),
-  },
-).then((r) => r.json());
-
-if (create.errno !== 0) {
-  record({ ok: false, stage: "create", errno: create.errno, message: create.errmsg ?? "" });
-  console.log(`确认失败：${create.errno} ${create.errmsg ?? ""}`);
-  process.exit(1);
-}
-
-record({ ok: true, file: remotePath, size });
-console.log(`备份完成：${remotePath}`);
-console.log(`  ${(size / 1024).toFixed(0)} KB，本机没有留任何副本。`);

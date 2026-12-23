@@ -1,3 +1,5 @@
+import { win32 } from "node:path";
+
 /**
  * 同一个文件的读-改-写，必须排队。
  *
@@ -12,6 +14,10 @@
 const queues = new Map<string, Promise<unknown>>();
 
 export function withFileLock<T>(key: string, job: () => Promise<T>): Promise<T> {
+  // join() 与 homePath() 在 Windows 上会生成同一文件的不同路径表示。
+  if (process.platform === "win32" || /^[a-z]:[\\/]/i.test(key)) {
+    key = win32.normalize(key).toLowerCase();
+  }
   const previous = queues.get(key) ?? Promise.resolve();
   const next = previous.then(job, job);
   queues.set(

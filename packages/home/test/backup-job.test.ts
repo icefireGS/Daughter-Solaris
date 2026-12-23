@@ -21,6 +21,19 @@ async function born(): Promise<MemoryFileSystem> {
 }
 
 describe("备份流程", () => {
+  it("校验失败不轮转上一份有效备份", async () => {
+    const fs = await born();
+    const first = await runBackup(fs, { homeDir: DIR, to: "/snapshots", now: NOW });
+    const events = homePath(DIR, "memory/events.ndjson");
+    const line = JSON.parse(await fs.readFile(events));
+    line.data.test = true;
+    await fs.writeFile(events, JSON.stringify(line) + "\n");
+    const second = await runBackup(fs, { homeDir: DIR, now: new Date(NOW.getTime() + 60000) });
+    expect(second.verified).toBe(false);
+    expect(second.pruned).toEqual([]);
+    expect(await fs.exists(first.file)).toBe(true);
+  });
+
   it("没定目录时拒绝，并告诉你怎么办", async () => {
     const fs = await born();
     await expect(runBackup(fs, { homeDir: DIR, now: NOW })).rejects.toThrow(BackupSettingsError);
