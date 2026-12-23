@@ -80,7 +80,7 @@ function stringLiterals(source) {
   const literals = [];
   const patterns = [/`([^`]*?)`/gs, /"([^"\n]*?)"/g, /'([^'\n]*?)'/g];
   for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) literals.push(match[1] ?? "");
+    for (const match of source.matchAll(pattern)) literals.push({ literal: match[1] ?? "", index: match.index });
   }
   return literals;
 }
@@ -93,16 +93,19 @@ for (const dir of SCAN_DIRS) {
     if (ALLOW.some((entry) => entry.file === rel)) continue;
 
     const source = await readFile(file, "utf8");
-    const lines = source.split("\n");
-
-    for (const literal of stringLiterals(source)) {
+    for (const { literal, index } of stringLiterals(source)) {
+      // 仅排除旧版系统提示的识别条件。相同文本用于生成消息时仍须报告。
+      if (rel === "packages/home/src/memory-space.ts" &&
+          literal === "你现在想主动给爸发一条消息" &&
+          source.slice(0, index).endsWith("trimmed.includes(") &&
+          source[index + literal.length + 2] === ")") continue;
       for (const word of MIND_WORDS) {
         if (!literal.includes(word)) continue;
 
-        const line = lines.findIndex((text) => text.includes(word));
+        const line = source.slice(0, index + 1 + literal.indexOf(word)).split("\n").length;
         findings.push({
           file: rel,
-          line: line >= 0 ? line + 1 : 0,
+          line,
           word,
           text: literal.trim().slice(0, 80),
         });

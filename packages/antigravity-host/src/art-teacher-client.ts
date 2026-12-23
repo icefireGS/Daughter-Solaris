@@ -379,7 +379,7 @@ export function createStandaloneArtTeacher(config: StandaloneArtTeacherConfig): 
       }
       const msg = (input.message ?? "").trim();
       if (msg === "" && (input.images ?? []).length === 0) {
-        return "请告诉老师你想说什么，或者附上你想让老师看的画。";
+        return "发送给老师的消息不能为空。message（文字）和 images（图片）至少需要一项。";
       }
       const timedOut = isLessonTimedOut(state.active, now);
       const upcomingTurn = state.active.turns + 1;

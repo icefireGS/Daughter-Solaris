@@ -136,7 +136,7 @@ export function createObserveScreenTool(
   return {
     name: "observe_screen",
     description:
-      "按需看一眼爸现在的电脑屏幕画面（只在你想看、且网页上的「实时视觉」总开关打开时才截这一帧，看完立刻释放，平时不常驻）。返回当前屏幕画面和简要信息。",
+      "仅在网页「实时视觉」开关打开时可用。每次调用截取一帧电脑屏幕，返回画面和简要信息。",
     parameters: {
       type: "object",
       properties: {

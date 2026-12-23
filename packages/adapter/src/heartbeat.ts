@@ -57,15 +57,7 @@ const DEFAULT_TICK = 60_000;
 const DEFAULT_COOLDOWN = 15 * 60_000;
 
 export function defaultPrompt(facts: string): string {
-  return [
-    "（没有人跟你说话。这是你自己待着的时间。）",
-    facts.trim(),
-    "",
-    "你可以想一想：要不要翻翻以前的事，要不要做点什么，或者就这样待着。",
-    "想找他说话，就直接说；不想说也没关系。",
-  ]
-    .filter((line) => line !== "")
-    .join("\n");
+  return ["（心跳事件）", facts.trim()].filter(Boolean).join("\n");
 }
 
 function intervalFromEnv(name: string, fallback: number): number {

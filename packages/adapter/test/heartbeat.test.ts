@@ -70,9 +70,9 @@ describe("心跳", () => {
     handle.stop();
   });
 
-  it("提示语允许她什么都不做", () => {
+  it("心跳只报告事件和事实", () => {
     const prompt = defaultPrompt("现在 16:00。");
-    expect(prompt).toContain("没有人跟你说话");
-    expect(prompt).toContain("待着");
+    expect(prompt).toBe("（心跳事件）\n现在 16:00。");
+    expect(defaultPrompt("")).toBe("（心跳事件）");
   });
 });

@@ -364,6 +364,8 @@ export interface MindPluginConfig {
   observe?: { enabled?: boolean; apps?: string[]; tier?: "activity" | "presence"; titles?: boolean };
   /** 可选宿主覆写（供 Antigravity 宿主挂载独立私教课、按需视觉与 `/chat` 网页，不影响 DSH 默认行为）。 */
   hostOverrides?: {
+    /** 只有 DSH 提供 standard preset。其他宿主自行注册工具。 */
+    mountStandardPreset?: boolean;
     artClass?: (input: {
       action: "status" | "start" | "say" | "resume" | "end";
       topic?: string;
@@ -10490,7 +10492,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     // 运行时把 standard preset 挂到当前 agent 上（救已经存在的 bare agent）。
     // 每次插件启动/重载也自动挂一次，避免 DSH 重启后会话以 bare agent 恢复、工具少一半。
     let autoMountRequested = false;
-    const mountWatch = setInterval(() => {
+    const mountWatch = config.hostOverrides?.mountStandardPreset === false ? undefined : setInterval(() => {
       const request = joinPath(homeDir, "mount-standard.request");
       if (!existsSync(request) && !autoMountRequested) {
         const agent = herAgent() as { ctx?: unknown } | undefined;
@@ -10567,7 +10569,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         }
       })();
     }, 5000);
-    stops.push(() => clearInterval(mountWatch));
+    if (mountWatch !== undefined) stops.push(() => clearInterval(mountWatch));
 
     // 一次性回填：补记会话里的 user/message（扁平 content），不重复记 assistant。
     const backfillWatch = setInterval(() => {

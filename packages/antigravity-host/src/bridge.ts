@@ -686,6 +686,7 @@ export class AntigravitySolarisHost {
         ...(this.#config.dashboardToken === undefined ? {} : { dashboardToken: this.#config.dashboardToken }),
       },
       hostOverrides: {
+        mountStandardPreset: false,
         ...(artTeacherHandler === undefined ? {} : { artClass: artTeacherHandler }),
         seeNowService: seeNowOverride,
         dashboardExtraRoutes: chatRouteHandler,

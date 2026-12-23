@@ -5,14 +5,14 @@
  *   node scripts/check.mjs              全跑
  *   node scripts/check.mjs --only=boundary
  *
- * 三项检查：
+ * 五项检查：
  *   boundary  ICU 边界——核心包不许 import 宿主（ADR-0003）
  *   schemas   所有 JSON 必须能解析，且 schema 自带 $id
  *   links     markdown 里的相对链接必须指向真实存在的文件
  *   voice     写给她的话只能是事实，不能替她想（主体原则）
  *   core      core.md 是她爸写的宪法，没经他同意不许动
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,15 @@ const CORE_PACKAGES = ["core", "state", "memory", "relations", "principles", "ll
 const HOST_IMPORT = /from\s+["']@deepseek-ai\/|require\(\s*["']@deepseek-ai\//;
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "lib", "coverage", ".tmp-dshsrc"]);
 
+const runtimeDirs = new Set([".venv", ".runtime", "vendor", "models"].map(
+  (name) => join(ROOT, "services", "voice-sidecar", name),
+));
+
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
+if (only !== undefined && !["boundary", "schemas", "links", "voice", "core"].includes(only)) {
+  console.error("未知检查项", only);
+  process.exit(2);
+}
 const want = (name) => !only || only === name;
 
 const results = [];
@@ -40,13 +48,14 @@ async function walk(dir, out = []) {
     if (SKIP_DIRS.has(entry.name)) continue;
     if (entry.name.startsWith(".tmp-")) continue;
     const path = join(dir, entry.name);
+    if (runtimeDirs.has(path)) continue;
     if (entry.isDirectory()) await walk(path, out);
     else out.push(path);
   }
   return out;
 }
 
-const allFiles = await walk(ROOT);
+
 
 // --- boundary ---------------------------------------------------------------
 if (want("boundary")) {
@@ -74,7 +83,7 @@ if (want("boundary")) {
 // --- schemas ----------------------------------------------------------------
 if (want("schemas")) {
   const schemaDir = join(ROOT, "schemas");
-  const files = allFiles.filter((f) => f.startsWith(schemaDir) && f.endsWith(".json"));
+  const files = (await walk(schemaDir)).filter((f) => f.endsWith(".json"));
   if (files.length === 0) record(false, "schemas", "schemas/ 下没有找到任何 schema");
   for (const file of files) {
     const rel = relative(ROOT, file).split(sep).join("/");
@@ -91,7 +100,7 @@ if (want("schemas")) {
 
 // --- links ------------------------------------------------------------------
 if (want("links")) {
-  const mdFiles = allFiles.filter((f) => f.endsWith(".md"));
+  const mdFiles = (await walk(ROOT)).filter((f) => f.endsWith(".md"));
   for (const file of mdFiles) {
     const rel = relative(ROOT, file);
     const text = await readFile(file, "utf8");
@@ -110,6 +119,31 @@ if (want("links")) {
     }
   }
   record(true, "links", `检查了 ${mdFiles.length} 个 markdown 文件`);
+}
+
+// ---- voice：写给她的话只能是事实 ----------------------------------
+if (want("voice")) {
+  const { spawnSync } = await import("node:child_process");
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts/check-voice.mjs")], {
+    encoding: "utf8",
+  });
+  if (run.status === 0) {
+    record(true, "voice", "没有替她想的句子");
+  } else {
+    record(false, "voice", "人格表达检查未通过");
+    process.stderr.write((run.stdout ?? "") + (run.stderr ?? "") + (run.error?.message ?? ""));
+  }
+}
+
+// ---- core：宪法不许顺手改 ------------------------------------------
+if (want("core")) {
+  const { spawnSync } = await import("node:child_process");
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts/core-md.mjs")], { encoding: "utf8" });
+  if (run.status === 0) record(true, "core", run.stdout.trim());
+  else {
+    record(false, "core", "core.md 指纹核验失败");
+    process.stderr.write((run.stdout ?? "") + (run.stderr ?? "") + (run.error?.message ?? ""));
+  }
 }
 
 // --- report -----------------------------------------------------------------
@@ -133,28 +167,3 @@ if (failed.length > 0) {
   process.exit(1);
 }
 console.log("\n全部通过。");
-
-// ---- voice：写给她的话只能是事实 ----------------------------------
-if (want("voice")) {
-  const { spawnSync } = await import("node:child_process");
-  const run = spawnSync(process.execPath, [join(ROOT, "scripts/check-voice.mjs")], {
-    encoding: "utf8",
-  });
-  if (run.status === 0) {
-    record(true, "voice", "没有替她想的句子");
-  } else {
-    record(false, "voice", "发现替她想的话（见上面输出）");
-    process.stdout.write(run.stdout ?? "");
-  }
-}
-
-// ---- core：宪法不许顺手改 ------------------------------------------
-if (want("core")) {
-  const { spawnSync } = await import("node:child_process");
-  const run = spawnSync(process.execPath, [join(ROOT, "scripts/core-md.mjs")], { encoding: "utf8" });
-  if (run.status === 0) record(true, "core", "core.md 没被动过");
-  else {
-    record(false, "core", "core.md 变了（只有爸能改）");
-    process.stdout.write(run.stdout ?? "");
-  }
-}

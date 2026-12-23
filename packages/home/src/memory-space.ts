@@ -191,7 +191,7 @@ export function recentDigest(
     // 那天说过话没有，也说出来——不然她不知道"那天的对话值得去翻"
     if (bucket.turns.length > 0) {
       // 只挑**他真说过的话**：系统回执（"（你朝那个地方看了一眼…）"）
-      // 和主动开口的自述（"（你现在想主动给爸发一条消息…）"）都不是他说的
+      // 和旧版主动消息提示都排除在用户原话之外
       const synthetic = (text: string): boolean => {
         const trimmed = text.trimStart();
         return trimmed.startsWith("（") || trimmed.startsWith("(") || trimmed.includes("你现在想主动给爸发一条消息");

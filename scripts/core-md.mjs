@@ -21,7 +21,11 @@ const PIN = join(ROOT, "scripts", "core-md.lock");
 const approve = process.argv.includes("--approve");
 
 if (!existsSync(CORE)) {
-  console.log("core-md: 找不到 core.md，跳过");
+  if (approve || process.env.SOLARIS_HOME || existsSync(dirname(CORE))) {
+    console.error("core-md: 指定的家目录缺少 core.md");
+    process.exit(1);
+  }
+  console.log("core-md: 未部署家目录，跳过核验");
   process.exit(0);
 }
 
@@ -36,7 +40,7 @@ if (approve) {
 
 if (!existsSync(PIN)) {
   console.log("core-md: 还没有指纹，先跑一次 --approve");
-  process.exit(0);
+  process.exit(1);
 }
 
 const pinned = readFileSync(PIN, "utf8").trim().split(/\s+/)[0];
