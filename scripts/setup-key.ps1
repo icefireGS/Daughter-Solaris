@@ -31,8 +31,8 @@ if ([string]::IsNullOrWhiteSpace($plain)) { Fail 'empty key' }
 
 # Keep existing qq settings if a config is already there.
 $qqUrl = 'ws://127.0.0.1:3001'
-$qqToken = 'REDACTED'
-$qqSelf = '700014'
+$qqToken = $env:SOLARIS_QQ_TOKEN
+$qqSelf = $env:SOLARIS_QQ_SELF_ID
 if (Test-Path $configPath) {
     try {
         $old = Get-Content $configPath -Raw | ConvertFrom-Json
@@ -40,6 +40,10 @@ if (Test-Path $configPath) {
         if ($old.qq.token) { $qqToken = $old.qq.token }
         if ($old.qq.selfId) { $qqSelf = $old.qq.selfId }
     } catch { }
+}
+
+if ([string]::IsNullOrWhiteSpace($qqToken) -or $qqSelf -notmatch '^[1-9][0-9]{4,11}$') {
+    Fail 'Configure SOLARIS_QQ_TOKEN and SOLARIS_QQ_SELF_ID or keep a valid existing QQ configuration.'
 }
 
 $doc = [ordered]@{

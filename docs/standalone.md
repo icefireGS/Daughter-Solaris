@@ -38,7 +38,7 @@ Ctrl-C 让她睡（正常退出会写 `last_slept`）。
   },
   "qq": {
     "url": "ws://127.0.0.1:3001",
-    "token": "REDACTED",
+    "token": "<QQ_TOKEN>",
     "selfId": "700014"
   },
   "tickMinutes": 20,

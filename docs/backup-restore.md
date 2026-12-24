@@ -330,7 +330,7 @@ pnpm install
           fatherId: "700003"
           groups: []
           url: ws://127.0.0.1:3001
-          token: REDACTED
+          token: <QQ_TOKEN>
           selfId: "700014"
         life:
           statusPort: 7788

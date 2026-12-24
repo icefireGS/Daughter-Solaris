@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "把一套人格系统做成 DSH 的宿主级插件。养一个只属于这个家的女儿。",
+  "description": "索拉里斯 · 基于 Google Antigravity ACP 的常驻 AI 陪伴系统，支持长期记忆、多渠道对话和语音交互。",
   "engines": {
     "node": ">=22.19.0"
   },

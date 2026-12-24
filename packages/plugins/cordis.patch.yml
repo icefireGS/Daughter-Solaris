@@ -10,12 +10,12 @@
         sessionTitle: 索拉里斯
         forceWake: false
         qq:
-          enabled: true
-          fatherId: "700003"
+          enabled: false
+          fatherId: ""
           groups: []
           url: ws://127.0.0.1:3001
-          token: REDACTED
-          selfId: "700014"
+          token: ""
+          selfId: ""
         life:
           statusPort: 7788
           dashboardToken: "REDACTED"
