@@ -33,12 +33,16 @@ try:
 except ImportError:  # pragma: no cover
     ImageGrab = None
 
-HOME = Path(r"C:\Users\USER\daughter")
+HOME = Path(os.environ.get("SOLARIS_HOME", Path.home() / "daughter"))
 LOG = Path(r"D:\daughter-wechat\pc-login.ndjson")
 ALERT = Path(r"D:\daughter-wechat\pc-login-alert.json")
 QR_FILE = Path(r"D:\daughter-wechat\pc-login-qr.png")
 WEXIN = Path(r"C:\Program Files\Tencent\Weixin\Weixin.exe")
-ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "192.0.2.1:5555")
+ADB_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL") or json.loads(
+    (HOME / "private-identity.json").read_text("utf8")
+)["androidSerial"]
+if not ADB_SERIAL:
+    raise RuntimeError("Android serial missing")
 
 
 def _resolve_adb_serial() -> str:
@@ -77,7 +81,9 @@ def _resolve_adb_serial() -> str:
     except Exception:
         pass
     return ADB_SERIAL
-TOKEN = os.environ.get("WECHAT_TOKEN", "REDACTED")
+TOKEN = os.environ.get("WECHAT_TOKEN") or json.loads((HOME / "wechat.json").read_text("utf8"))["token"]
+if not TOKEN:
+    raise RuntimeError("Missing local WeChat token")
 STARTUP_COOLDOWN = 90.0
 
 LOCK = Path(r"D:\daughter-wechat\pc-login.lock")

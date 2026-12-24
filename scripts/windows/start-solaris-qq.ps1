@@ -7,7 +7,9 @@
 $ErrorActionPreference = 'Continue'
 
 $shell = 'D:\SnowCat.Portable\SnowCat.9.9.37-54395.Shell'
-$uin = '700014'
+$identityHome = if ($env:SOLARIS_HOME) { $env:SOLARIS_HOME } else { Join-Path $HOME 'daughter' }
+$uin = (Get-Content -LiteralPath (Join-Path $identityHome 'private-identity.json') -Raw -Encoding UTF8 | ConvertFrom-Json).qqSelfId
+if ($uin -notmatch '^[1-9][0-9]{4,11}$') { throw 'Missing QQ identity' }
 $log = 'D:\NapCat\solaris-qq.log'
 $lockPath = 'D:\NapCat\qq-starting.lock'
 $pauseFile = 'D:\NapCat\qq-login-pause-until.txt'

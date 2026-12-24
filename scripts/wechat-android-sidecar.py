@@ -27,9 +27,15 @@ from websockets.asyncio.server import ServerConnection, serve
 
 PORT = int(os.environ.get("WECHAT_WS_PORT", "3002"))
 TOKEN = os.environ.get("WECHAT_TOKEN", "")
-SELF_ID = os.environ.get("WECHAT_SELF_ID", "wxid_demo_0")
+from pathlib import Path
+_DATA_HOME = Path(os.environ.get("SOLARIS_HOME", Path.home() / "daughter"))
+_profile = _DATA_HOME / "private-identity.json"
+_identity = json.loads(_profile.read_text("utf8")) if _profile.exists() else {}
+SELF_ID = os.environ.get("WECHAT_SELF_ID") or _identity.get("wechatSelf")
 TARGET_NAME = os.environ.get("WECHAT_TARGET_NAME", "爸")
-TARGET_WXID = os.environ.get("WECHAT_TARGET_WXID", "wxid_demo_1")
+TARGET_WXID = os.environ.get("WECHAT_TARGET_WXID") or _identity.get("wechatTarget")
+if not SELF_ID or not TARGET_WXID:
+    raise RuntimeError("Missing WeChat account binding")
 ADB_KEYBOARD = "com.github.uiautomator/.AdbKeyboard"
 POLL_SEC = float(os.environ.get("WECHAT_POLL_SEC", "1.2"))
 DEVICE_SERIAL = os.environ.get("WECHAT_ANDROID_SERIAL", "").strip()
@@ -814,7 +820,7 @@ def _on_db_message(message: dict[str, Any], _listener: Any) -> None:
 def _history_since() -> float:
     # 优先用 DSH 记的最后一句入站时间；没有就用本地文件；再没有只回看 1 小时
     try:
-        state = json.loads(open(r"C:\Users\USER\daughter\state.json", encoding="utf-8").read())
+        state = json.loads(open(_DATA_HOME / "state.json", encoding="utf-8").read())
         raw = state.get("runtime", {}).get("last_inbound_at")
         if isinstance(raw, str) and raw:
             from datetime import datetime

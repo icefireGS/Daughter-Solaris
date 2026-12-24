@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { zstdDecompressSync } from "node:zlib";
 
-const dir = String.raw`C:\Users\USER\.dsh\sessions\--C-Users-USER-daughter-room--`;
+const dir = process.env.SOLARIS_SESSION_DIR;
+if (!dir) throw new Error("Set SOLARIS_SESSION_DIR to the local session directory");
 const ses = readdirSync(dir)[0]!;
 const file = [dir, ses, "session.v4.jsonl.zstd"].join("\\");
 const buf = readFileSync(file);

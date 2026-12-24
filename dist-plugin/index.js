@@ -8266,7 +8266,7 @@ function renderPersona(input) {
       });
     });
   }
-  const maxChars = input.maxChars ?? 7e3;
+  const maxChars = input.maxChars ?? 12e3;
   let kept = blocks;
   const size = (list) => list.reduce((sum, block2) => sum + block2.text.length + 2, 0);
   if (size(kept) > maxChars) {
@@ -10514,8 +10514,12 @@ function concat(chunks) {
 }
 
 // packages/state/src/serialize.ts
+import { win32 } from "node:path";
 var queues = /* @__PURE__ */ new Map();
 function withFileLock(key, job) {
+  if (process.platform === "win32" || /^[a-z]:[\\/]/i.test(key)) {
+    key = win32.normalize(key).toLowerCase();
+  }
   const previous = queues.get(key) ?? Promise.resolve();
   const next = previous.then(job, job);
   queues.set(
@@ -10819,7 +10823,7 @@ async function runBackup(fs, options) {
   });
   await fs.appendFile(ledgerPath, `${ledgerLine}
 `);
-  const pruned = await pruneOld(fs, resolved.dir, options.keep ?? settings.keep);
+  const pruned = settings.auto_verify && !verified ? [] : await pruneOld(fs, resolved.dir, options.keep ?? settings.keep);
   return {
     file: resolved.file,
     files: packed.files,
@@ -17362,7 +17366,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
                 text: ["\u6CA1\u627E\u5230\u300C" + match + "\u300D\u8FD9\u4E00\u6761\u3002", "\u73B0\u5728\u7684\uFF1A", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n")
               };
             }
-            if (kind === "habit") await extras.onHabitsChanged?.();
+            await extras.onHabitsChanged?.();
             return { text: "\u6539\u597D\u4E86\uFF1A\n\u65E7\uFF1A" + result.updated + "\n\u65B0\uFF1A" + text };
           }
           const demote = String(args.demote ?? "").trim();
@@ -17378,9 +17382,11 @@ async function registerHerTools(host, homeDir, extras = {}) {
                 return { text: ["\u6CA1\u627E\u5230\u300C" + demote + "\u300D\u3002", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
               }
               await addPrinciples(nodeFileSystem, homeDir, [text]);
+              await extras.onHabitsChanged?.();
               return { text: "\u8BB0\u4F4F\u4E86\uFF1A" + text + "\n\uFF08\u300C" + result.demoted + "\u300D\u964D\u7EA7\u4E86\u3002\uFF09" };
             }
             await addPrinciples(nodeFileSystem, homeDir, [text]);
+            await extras.onHabitsChanged?.();
             return { text: "\u8BB0\u4F4F\u4E86\uFF1A" + text };
           }
           if (kind === "habit") {
@@ -17415,9 +17421,11 @@ async function registerHerTools(host, homeDir, extras = {}) {
               return { text: ["\u6CA1\u627E\u5230\u300C" + demote + "\u300D\u3002", ...result.candidates.map((line, index) => `${index + 1}. ${line}`)].join("\n") };
             }
             await addImportant(nodeFileSystem, homeDir, [text]);
+            await extras.onHabitsChanged?.();
             return { text: "\u8BB0\u4F4F\u4E86\uFF1A" + text + "\n\uFF08\u300C" + result.demoted + "\u300D\u964D\u7EA7\u4E86\u3002\uFF09" };
           }
           await addImportant(nodeFileSystem, homeDir, [text]);
+          await extras.onHabitsChanged?.();
           return { text: "\u8BB0\u4F4F\u4E86\uFF1A" + text };
         }
         return { text: "kind \u8981\u662F principle / habit / important / want\u3002" };
@@ -17756,6 +17764,7 @@ async function registerHerTools(host, homeDir, extras = {}) {
         }
         const before = result.before[dimension];
         const after = result.after[dimension];
+        await extras.onHabitsChanged?.();
         return {
           text: `\u8C03\u597D\u4E86\uFF1A${dimension} ${before} \u2192 ${after}${why === "" ? "" : "\uFF08\u4F9D\u636E\uFF1A" + why + "\uFF09"}`
         };
@@ -19976,13 +19985,7 @@ function startQqBridge(options) {
 var DEFAULT_TICK = 6e4;
 var DEFAULT_COOLDOWN = 15 * 6e4;
 function defaultPrompt(facts) {
-  return [
-    "\uFF08\u6CA1\u6709\u4EBA\u8DDF\u4F60\u8BF4\u8BDD\u3002\u8FD9\u662F\u4F60\u81EA\u5DF1\u5F85\u7740\u7684\u65F6\u95F4\u3002\uFF09",
-    facts.trim(),
-    "",
-    "\u4F60\u53EF\u4EE5\u60F3\u4E00\u60F3\uFF1A\u8981\u4E0D\u8981\u7FFB\u7FFB\u4EE5\u524D\u7684\u4E8B\uFF0C\u8981\u4E0D\u8981\u505A\u70B9\u4EC0\u4E48\uFF0C\u6216\u8005\u5C31\u8FD9\u6837\u5F85\u7740\u3002",
-    "\u60F3\u627E\u4ED6\u8BF4\u8BDD\uFF0C\u5C31\u76F4\u63A5\u8BF4\uFF1B\u4E0D\u60F3\u8BF4\u4E5F\u6CA1\u5173\u7CFB\u3002"
-  ].filter((line) => line !== "").join("\n");
+  return ["\uFF08\u5FC3\u8DF3\u4E8B\u4EF6\uFF09", facts.trim()].filter(Boolean).join("\n");
 }
 function intervalFromEnv(name2, fallback) {
   const fromEnv = Number(process.env[name2] ?? "");
@@ -20779,8 +20782,9 @@ function observePreStep(ctx, handler) {
 
 // packages/adapter/src/dashboard.ts
 import { createServer, request as httpRequest } from "node:http";
-import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync5, renameSync, statSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { closeSync, existsSync as existsSync4, fstatSync, openSync, readdirSync as readdirSync2, readFileSync as readFileSync5, readSync, renameSync, statSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join6 } from "node:path";
+import { gzipSync as gzipSync2 } from "node:zlib";
 
 // packages/adapter/src/voice-page.ts
 var VOICE_PAGE = `<!doctype html>
@@ -20828,7 +20832,7 @@ var VOICE_PAGE = `<!doctype html>
 <div class="wrap">
   <div class="header">
     <h1>\u7D22\u62C9\u91CC\u65AF \xB7 \u5B9E\u65F6\u8BED\u97F3\u901A\u8BDD</h1>
-    <div class="tabs"><a href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a class="active" href="/voice">\u8BED\u97F3</a></div>
+    <div class="tabs"><a href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a class="active" href="/voice">\u8BED\u97F3</a><a href="/chat">\u5BF9\u8BDD</a></div>
   </div>
 
   <div class="card">
@@ -21526,11 +21530,38 @@ var setDailyBase = (homeDir, dailyYuan) => {
     fullness: Number(Math.max(0, Math.min(1, (limitYuan - spentYuan) / Math.max(0.01, dailyYuan))).toFixed(3))
   };
 };
+var readFileTailUtf8 = (path2, maxBytes) => {
+  let fd = -1;
+  try {
+    fd = openSync(path2, "r");
+    const size = fstatSync(fd).size;
+    if (size <= 0) return "";
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    const buf = Buffer.allocUnsafe(len);
+    const read = readSync(fd, buf, 0, len, start);
+    const text = buf.subarray(0, read).toString("utf8");
+    if (start > 0) {
+      const nl = text.indexOf("\n");
+      return nl >= 0 ? text.slice(nl + 1) : text;
+    }
+    return text;
+  } catch {
+    return "";
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {
+      }
+    }
+  }
+};
 var tailEvents = (homeDir, limit) => {
   const path2 = join6(homeDir, "log", "host.ndjson");
   if (!existsSync4(path2)) return [];
   try {
-    const raw2 = readFileSync5(path2, "utf8");
+    const raw2 = readFileTailUtf8(path2, Math.max(256 * 1024, limit * 1024));
     const lines = raw2.split("\n").filter(Boolean).slice(-limit);
     return lines.flatMap((line) => {
       try {
@@ -21543,9 +21574,13 @@ var tailEvents = (homeDir, limit) => {
     return [];
   }
 };
+var snapshotCache = { at: 0, home: "", data: {} };
 var diarySeenDay = "";
 var snapshot = (options) => {
   const home = options.homeDir;
+  if (snapshotCache.home === home && Date.now() - snapshotCache.at < 1800 && Object.keys(snapshotCache.data).length > 0) {
+    return snapshotCache.data;
+  }
   const emotion = readJson(join6(home, "emotion.json")) ?? {};
   const state = readJson(join6(home, "state.json")) ?? {};
   const collapse = readJson(join6(home, "memory", "collapse.json")) ?? {};
@@ -21569,7 +21604,7 @@ var snapshot = (options) => {
   try {
     const ledgerPath = join6(home, "memory", "events.ndjson");
     ledgerKB = Math.max(1, Math.round(statSync(ledgerPath).size / 1024));
-    const raw2 = readFileSync5(ledgerPath, "utf8").trimEnd();
+    const raw2 = readFileTailUtf8(ledgerPath, 16 * 1024).trimEnd();
     const last = raw2.slice(Math.max(0, raw2.lastIndexOf("\n") + 1));
     lastLedgerAt = String(JSON.parse(last).ts ?? "");
   } catch {
@@ -21597,6 +21632,15 @@ var snapshot = (options) => {
     };
   } catch {
     allowance = null;
+  }
+  let quotaPool = null;
+  try {
+    const raw2 = JSON.parse(readFileSync5(join6(home, "memory", "quota-pool.json"), "utf8").replace(/^\uFEFF/, ""));
+    if (raw2["mode"] === "antigravity-pool") {
+      quotaPool = raw2;
+    }
+  } catch {
+    quotaPool = null;
   }
   let restLeftMin = null;
   try {
@@ -21632,7 +21676,7 @@ var snapshot = (options) => {
     }
   }
   try {
-    for (const line of readFileSync5(join6(home, "log", "backup.ndjson"), "utf8").split("\n")) {
+    for (const line of readFileTailUtf8(join6(home, "log", "backup.ndjson"), 64 * 1024).split("\n")) {
       if (line.trim() === "") continue;
       try {
         const entry = JSON.parse(line);
@@ -21673,9 +21717,10 @@ var snapshot = (options) => {
     }
   } catch {
   }
-  return {
+  const out = {
     now,
     allowance,
+    quotaPool,
     allowanceTurns,
     home: {
       ledgerKB,
@@ -21737,11 +21782,22 @@ var snapshot = (options) => {
     },
     events: tailEvents(home, 14).reverse()
   };
+  snapshotCache = { at: Date.now(), home, data: out };
+  return out;
 };
 var historyCache = { at: 0, data: {} };
 var RANGES = [1, 6, 24, 72, 168];
+var downsample = (arr, maxPoints) => {
+  if (arr.length <= maxPoints) return [...arr];
+  const step = (arr.length - 1) / (maxPoints - 1);
+  const out = [];
+  for (let i = 0; i < maxPoints; i++) {
+    out.push(arr[Math.round(i * step)]);
+  }
+  return out;
+};
 var historyOf = (homeDir) => {
-  if (Date.now() - historyCache.at < 5e3 && historyCache.data["ranges"] !== void 0) {
+  if (Date.now() - historyCache.at < 6e4 && historyCache.data["ranges"] !== void 0) {
     return historyCache.data;
   }
   const path2 = join6(homeDir, "log", "host.ndjson");
@@ -21752,7 +21808,7 @@ var historyOf = (homeDir) => {
   const allSamples = [];
   const counts = { appraised: 0, talked: 0, wake: 0, group: 0, bored: 0 };
   try {
-    const raw2 = readFileSync5(path2, "utf8");
+    const raw2 = readFileTailUtf8(path2, 8 * 1024 * 1024);
     for (const line of raw2.split("\n")) {
       if (line.trim() === "") continue;
       let event;
@@ -21821,7 +21877,7 @@ var historyOf = (homeDir) => {
         count: values.length
       };
     });
-    return { hours, samples: samples.slice(-1e3), stats: stats2, counts, generatedAt: now };
+    return { hours, samples: downsample(samples, 200), stats: stats2, counts, generatedAt: now };
   };
   const ranges = {};
   for (const hours of RANGES) ranges[String(hours)] = build(hours);
@@ -21852,7 +21908,7 @@ var PLUGIN_TOOL_NAMES = [
 ];
 var toolUsageCache = { at: 0, data: {} };
 var toolUsageOf = (homeDir) => {
-  if (Date.now() - toolUsageCache.at < 500) return toolUsageCache.data;
+  if (Date.now() - toolUsageCache.at < 3e4 && toolUsageCache.data["tools"] !== void 0) return toolUsageCache.data;
   const midnight = /* @__PURE__ */ new Date();
   midnight.setHours(0, 0, 0, 0);
   const stats2 = /* @__PURE__ */ new Map();
@@ -22001,7 +22057,7 @@ var PAGE = `<!DOCTYPE html>
 <h1>\u7D22\u62C9\u91CC\u65AF</h1>
 <div class="sub">\u672C\u5730\u5B9E\u65F6\u72B6\u6001 \xB7 \u6BCF 2 \u79D2\u5237\u65B0 \xB7 <span id="clock"></span></div>
 <div class="topbar">
-  <div class="tabs"><a class="active" href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a></div>
+  <div class="tabs"><a class="active" href="/">\u72B6\u6001</a><a href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a><a href="/chat">\u5BF9\u8BDD</a></div>
   <div class="sw-group">
     <button id="seeNowBtn" class="voice-sw" title="\u5F00\u542F\u6216\u5173\u95ED\u5B9E\u65F6\u5C4F\u5E55\u89C6\u89C9\uFF08See Now\uFF09\u3002\u5F00\u542F\u540E\u5B9E\u65F6\u89C2\u5BDF\u5C4F\u5E55\uFF0C\u5173\u95ED\u540E\u7ACB\u5373\u505C\u91C7\u4E14\u6A21\u578B\u65E0\u6CD5\u81EA\u884C\u6253\u5F00"><span class="dot"></span><span id="seeNowLabel">\u5B9E\u65F6\u89C6\u89C9\uFF1A\u68C0\u6D4B\u4E2D\u2026</span></button>
     <button id="voiceSvcBtn" class="voice-sw" title="\u5F00\u542F\u6216\u5173\u95ED\u672C\u5730\u8BED\u97F3\u670D\u52A1\uFF08\u5173\u95ED\u540E\u7ACB\u5373\u91CA\u653E\u5168\u90E8 GPU \u663E\u5B58\uFF09"><span class="dot"></span><span id="voiceSvcLabel">\u8BED\u97F3\u670D\u52A1\uFF1A\u68C0\u6D4B\u4E2D\u2026</span></button>
@@ -22050,11 +22106,9 @@ var PAGE = `<!DOCTYPE html>
     </div>
     <div>
       <b>\u989D\u5EA6 / \u5047\u6B7B</b><br>
-      <code>limitYuan</code> \u4ECA\u65E5\u603B\u989D\u5EA6<br>
-      <code>spentYuan</code> \u4ECA\u65E5\u5DF2\u7528<br>
-      <code>topUpYuan</code> \u6295\u5582\u8865\u5145<br>
-      <code>fullness</code> \u9971\u8179 0~1<br>
-      <code>allowance-empty</code> \u989D\u5EA6\u8017\u5C3D<br>
+      <code>quota-pool-sync / quota-pool-fullness</code> \u8BA2\u9605\u989D\u5EA6\u6C60\u4E0E\u9971\u8179\u540C\u6B65\uFF085h / \u5468\u6C60\uFF0C\u4E0D\u53EF\u624B\u52A8\u6295\u5582\uFF0C\u5230\u70B9\u81EA\u52A8\u5237\u65B0\uFF09<br>
+      <code>fullness</code> \u9971\u8179 0~1\uFF08\u989D\u5EA6\u6C60\u6A21\u5F0F\u4E0B\u53D6 5h/\u5468\u5269\u4F59\u8F83\u4F4E\u503C\uFF09<br>
+      <code>allowance-empty</code> \u989D\u5EA6\u6C60\u89C1\u5E95\u8FDB\u5165\u5047\u6B7B<br>
       <code>standard-*</code> \u6807\u51C6\u9884\u8BBE/\u5DE5\u5177\u6302\u8F7D\u8FC7\u7A0B
     </div>
     <div>
@@ -22068,11 +22122,21 @@ var PAGE = `<!DOCTYPE html>
   </div>
 </details>
 <div class="grid" id="root"></div>
-<div class="card feed-card"><h2>\u6295\u5582 / \u989D\u5EA6 / \u5524\u9192</h2>
-  <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6295\u5582\u91D1\u989D\uFF08\u5143\uFF09"><button id="feedBtn">\u6295\u5582</button></div>
-  <div id="feedMsg" class="muted feed-msg"></div>
-  <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6BCF\u65E5\u57FA\u7840\u989D\u5EA6\uFF08\u5143\uFF09"><button id="baseBtn">\u4FDD\u5B58\u57FA\u7840\u989D\u5EA6</button></div>
-  <div id="baseMsg" class="muted feed-msg"></div>
+<div class="card feed-card"><h2 id="quotaCardTitle">\u6295\u5582 / \u989D\u5EA6 / \u5524\u9192</h2>
+  <div id="poolBox" style="display:none">
+    <div id="poolBars"></div>
+    <div class="feedrow" style="margin-top:8px">
+      <div id="poolMeta" class="muted" style="flex:1;font-size:12px">\u7B49\u5F85\u540C\u6B65\u989D\u5EA6\u6C60\u2026</div>
+      <button id="refreshPoolBtn">\u5237\u65B0\u989D\u5EA6\u6C60</button>
+    </div>
+    <div id="poolMsg" class="muted feed-msg"></div>
+  </div>
+  <div id="rmbBox">
+    <div class="feedrow"><input id="feedAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6295\u5582\u91D1\u989D\uFF08\u5143\uFF09"><button id="feedBtn">\u6295\u5582</button></div>
+    <div id="feedMsg" class="muted feed-msg"></div>
+    <div class="feedrow" style="margin-top:8px"><input id="baseAmount" type="number" min="0.01" max="1000" step="0.01" placeholder="\u6BCF\u65E5\u57FA\u7840\u989D\u5EA6\uFF08\u5143\uFF09"><button id="baseBtn">\u4FDD\u5B58\u57FA\u7840\u989D\u5EA6</button></div>
+    <div id="baseMsg" class="muted feed-msg"></div>
+  </div>
   <div class="feedrow" style="margin-top:8px"><input id="wakeNote" type="text" maxlength="120" placeholder="\u5524\u9192\u9644\u8A00\uFF08\u53EF\u9009\uFF0C\u4E0D\u586B\u76F4\u63A5\u53EB\u9192\uFF09"><button id="wakeBtn">\u5F3A\u884C\u5524\u9192</button></div>
   <div id="wakeMsg" class="muted feed-msg"></div>
 </div>
@@ -22125,7 +22189,7 @@ var PAGE = `<!DOCTYPE html>
   <div id="hist" class="hist">\u7EDF\u8BA1\u52A0\u8F7D\u4E2D\u2026</div>
 </div>
 <div class="card turn-card">
-  <div class="turn-head"><h2>\u4ECA\u65E5\u8C03\u7528\u660E\u7EC6</h2><span id="turn-sum" class="turn-sum"></span></div>
+  <div class="turn-head"><h2 id="turnTitle">\u4ECA\u65E5\u8C03\u7528\u660E\u7EC6</h2><span id="turn-sum" class="turn-sum"></span></div>
   <div id="turns" class="turns">\u7EDF\u8BA1\u52A0\u8F7D\u4E2D\u2026</div>
 </div>
 <script>
@@ -22141,7 +22205,32 @@ function bar(label, value, color, display) {
 }
 function row(k, v) { return '<div class="row"><span class="k">' + k + '</span><span>' + v + '</span></div>'; }
 
+function fmtTok(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '\u2014';
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'k';
+  return String(n);
+}
+
 function renderTurns(s) {
+  const q = s.quotaPool;
+  if (q && q.mode === 'antigravity-pool') {
+    const titleEl = $('turnTitle');
+    if (titleEl) titleEl.textContent = '\u4F1A\u8BDD\u989D\u5EA6\u4E0E\u7F13\u5B58\u7EDF\u8BA1';
+    const ctxPct = q.contextSize ? ((q.contextUsed || 0) / q.contextSize * 100).toFixed(1) + '%' : '\u2014';
+    const totalIn = (q.inputTokens || 0) + (q.cachedReadTokens || 0);
+    const cacheHit = totalIn > 0 ? ((q.cachedReadTokens || 0) / totalIn * 100).toFixed(1) + '%' : '\u2014';
+    $('turn-sum').textContent = (q.modelId || 'Gemini Neon') + ' \xB7 \u8BA2\u9605\u989D\u5EA6\u6C60\uFF08\u96F6\u989D\u5916\u8BA1\u8D39\uFF09';
+    $('turns').innerHTML = [
+      row('\u5F53\u524D\u4E0A\u4E0B\u6587', fmtTok(q.contextUsed) + ' / ' + fmtTok(q.contextSize) + ' (' + ctxPct + ')'),
+      row('\u4F1A\u8BDD\u7D2F\u8BA1 Token', fmtTok(q.totalTokens)),
+      row('\u8F93\u5165 / \u7F13\u5B58\u547D\u4E2D', fmtTok(q.inputTokens) + ' / ' + fmtTok(q.cachedReadTokens) + '\uFF08\u547D\u4E2D\u7387 ' + cacheHit + '\uFF09'),
+      row('\u8F93\u51FA / \u601D\u8003', fmtTok(q.outputTokens) + ' / ' + fmtTok(q.thinkingTokens)),
+    ].join('');
+    return;
+  }
+  const titleEl = $('turnTitle');
+  if (titleEl) titleEl.textContent = '\u4ECA\u65E5\u8C03\u7528\u660E\u7EC6';
   const turns = (s.allowanceTurns || []).slice().sort((a, b) => b.at - a.at);
   const matched = turns.filter((item) => item.matched).length;
   const actual = turns.filter((item) => item.matched).reduce((sum, item) => sum + item.cost, 0);
@@ -22157,6 +22246,38 @@ function renderTurns(s) {
       '<span>' + tokens + '</span><span class="cost">\xA5' + item.cost.toFixed(4) + '</span>' +
       '<span class="' + (item.matched ? 'ok' : 'est') + '">' + (item.matched ? '\u5B9E\u9645' : '\u4F30\u7B97') + '</span></div>';
   }).join('');
+}
+
+function renderQuotaCard(q) {
+  const titleEl = $('quotaCardTitle');
+  const poolBox = $('poolBox');
+  const rmbBox = $('rmbBox');
+  if (!q || q.mode !== 'antigravity-pool') {
+    if (titleEl) titleEl.textContent = '\u6295\u5582 / \u989D\u5EA6 / \u5524\u9192';
+    if (poolBox) poolBox.style.display = 'none';
+    if (rmbBox) rmbBox.style.display = '';
+    return;
+  }
+  if (titleEl) titleEl.textContent = 'Antigravity \u989D\u5EA6\u6C60 / \u5524\u9192';
+  if (poolBox) poolBox.style.display = '';
+  if (rmbBox) rmbBox.style.display = 'none';
+  const barColor = (p) => p <= 15 ? 'var(--red)' : p <= 40 ? 'var(--yellow)' : 'var(--green)';
+  const five = typeof q.fiveHourPct === 'number' ? q.fiveHourPct : 100;
+  const week = typeof q.weeklyPct === 'number' ? q.weeklyPct : 100;
+  const barHtml = (label, p, reset) =>
+    '<div class="bar"><label>' + label + '</label><div class="track"><div class="fill" style="width:' + Math.max(0, Math.min(100, p)) + '%;background:' + barColor(p) + '"></div></div><div class="val">' + Math.round(p) + '%</div></div>' +
+    (reset ? '<div class="muted" style="font-size:11px;margin:-2px 0 6px 66px">\u91CD\u7F6E\uFF1A' + escapeHtml(reset) + '</div>' : '');
+  const poolBars = $('poolBars');
+  if (poolBars) {
+    poolBars.innerHTML =
+      barHtml('5\u5C0F\u65F6\u6C60', five, q.fiveHourReset || '') +
+      barHtml('\u5468\u989D\u5EA6\u6C60', week, q.weeklyReset || '');
+  }
+  const poolMeta = $('poolMeta');
+  if (poolMeta) {
+    const syncText = q.updatedAt ? clockTime(q.updatedAt) + ' \xB7 ' + relativeTime(q.updatedAt) : '\u672A\u77E5';
+    poolMeta.textContent = '\u4E3B\u6C60\uFF1A' + (q.activePool || 'Gemini Models') + ' \xB7 \u9971\u8179 ' + Math.round((q.effectivePct ?? 0)) + '% \xB7 \u66F4\u65B0\u4E8E ' + syncText;
+  }
 }
 
 const OPEN_EVENTS_KEY = 'solaris-open-events';
@@ -22206,7 +22327,11 @@ function render(s) {
   }
   if (c.sleeping) status.push('<span class="pill bad">\u6655\u53A5\u4E2D</span>');
   if (r.restLeftMin !== null) status.push('<span class="pill warn">\u5C0F\u61A9\u4E2D \xB7 \u5269 ' + r.restLeftMin + ' \u5206</span>');
-  if (s.allowance && s.allowance.empty) status.push('<span class="pill bad">\u7CAE\u4ED3\u7A7A\u4E86 \xB7 \u5047\u6B7B</span>');
+  if (s.quotaPool && s.quotaPool.mode === 'antigravity-pool') {
+    if (s.quotaPool.empty) status.push('<span class="pill bad">\u989D\u5EA6\u6C60\u89C1\u5E95 \xB7 \u5047\u6B7B</span>');
+  } else if (s.allowance && s.allowance.empty) {
+    status.push('<span class="pill bad">\u7CAE\u4ED3\u7A7A\u4E86 \xB7 \u5047\u6B7B</span>');
+  }
   if (r.pendingFeel) status.push('<span class="pill warn">\u5F85 feel</span>');
   if (r.pendingQq > 0) status.push('<span class="pill warn">QQ \u5F85\u53D1 ' + r.pendingQq + '</span>');
   if ((r.pendingWechat ?? 0) > 0) {
@@ -22257,9 +22382,19 @@ function render(s) {
       row('\u7D22\u5F15\u66F4\u65B0', s.home.indexAt ? clockTime(s.home.indexAt) + ' \xB7 ' + relativeTime(s.home.indexAt) : '\u8FD8\u6CA1\u5EFA') +
       row('\u5907\u4EFD', s.home.backupAt ? clockTime(s.home.backupAt) + ' \xB7 ' + relativeTime(s.home.backupAt) : '\u8FD8\u6CA1\u5907\u4EFD') +
       row('\u5468\u8BB0', s.home.weeklyDate ? s.home.weeklyDate + ' \xB7 ' + relativeTime(s.home.weeklyAt) : '\u8FD8\u6CA1\u5199') +
-      row('\u57FA\u7840\u989D\u5EA6', s.allowance ? '\xA5' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.topUpYuan)) : '\u8FD8\u6CA1\u7ED3\u7B97') +
-      row('\u989D\u5EA6', s.allowance ? '\xA5' + fixed(s.allowance.limitYuan) + ' \xB7 \u5DF2\u7528 \xA5' + fixed(s.allowance.spentYuan) + ' \xB7 \u5269 \xA5' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' \xB7 \u6295\u5582 \xA5' + fixed(s.allowance.topUpYuan) : '') : '\u8FD8\u6CA1\u7ED3\u7B97') +
-      row('\u8D26\u6237\u4F59\u989D', s.allowance && s.allowance.balanceYuan !== null ? '\xA5' + fixed(s.allowance.balanceYuan) : '\u672A\u77E5') +
+      (s.quotaPool && s.quotaPool.mode === 'antigravity-pool'
+        ? row('\u8BA1\u8D39\u6A21\u5F0F', 'Antigravity \u8BA2\u9605\u989D\u5EA6\u6C60') +
+          row('\u4E3B\u989D\u5EA6\u6C60', escapeHtml(s.quotaPool.activePool || 'Gemini Models') + ' \xB7 5h ' + (s.quotaPool.fiveHourPct ?? '?') + '% \xB7 \u5468 ' + (s.quotaPool.weeklyPct ?? '?') + '%') +
+          row('\u6709\u6548\u9971\u8179', Math.round(s.quotaPool.effectivePct ?? 0) + '%' + (s.quotaPool.updatedAt ? ' \xB7 ' + clockTime(s.quotaPool.updatedAt) : '')) +
+          ((Array.isArray(s.quotaPool.pools) && s.quotaPool.pools.length > 1)
+            ? s.quotaPool.pools
+                .filter((p) => p.name !== s.quotaPool.activePool)
+                .map((p) => row('\u5176\u4ED6\u6C60', escapeHtml(p.name) + ' \xB7 5h ' + (p.fiveHourPct ?? '?') + '% \xB7 \u5468 ' + (p.weeklyPct ?? '?') + '%'))
+                .join('')
+            : '')
+        : row('\u57FA\u7840\u989D\u5EA6', s.allowance ? '\xA5' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.topUpYuan)) : '\u8FD8\u6CA1\u7ED3\u7B97') +
+          row('\u989D\u5EA6', s.allowance ? '\xA5' + fixed(s.allowance.limitYuan) + ' \xB7 \u5DF2\u7528 \xA5' + fixed(s.allowance.spentYuan) + ' \xB7 \u5269 \xA5' + fixed(Math.max(0, s.allowance.limitYuan - s.allowance.spentYuan)) + (s.allowance.topUpYuan > 0 ? ' \xB7 \u6295\u5582 \xA5' + fixed(s.allowance.topUpYuan) : '') : '\u8FD8\u6CA1\u7ED3\u7B97') +
+          row('\u8D26\u6237\u4F59\u989D', s.allowance && s.allowance.balanceYuan !== null ? '\xA5' + fixed(s.allowance.balanceYuan) : '\u672A\u77E5')) +
       '</div>',
 
     '<div class="card" style="grid-column:span 2"><h2>\u6700\u8FD1\u4E8B\u4EF6</h2><div class="events">' +
@@ -22285,11 +22420,34 @@ function render(s) {
   ].join('');
 
   $('clock').textContent = new Date(s.now).toLocaleTimeString('zh-CN', { hour12: false });
+  renderQuotaCard(s.quotaPool);
   renderTurns(s);
 }
 
 const TOKEN = new URLSearchParams(location.search).get('token');
 const withToken = (path) => TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
+
+const refreshPoolBtn = document.getElementById('refreshPoolBtn');
+const poolMsg = document.getElementById('poolMsg');
+async function refreshQuotaPoolNow() {
+  if (refreshPoolBtn) refreshPoolBtn.disabled = true;
+  if (poolMsg) poolMsg.textContent = '\u6B63\u5728\u5411 Antigravity \u67E5\u8BE2\u5B9E\u65F6\u989D\u5EA6\u6C60\u2026';
+  try {
+    const res = await fetch(withToken('/api/chat/usage'), { method: 'POST' });
+    const data = await res.json();
+    if (!data.ok) {
+      if (poolMsg) poolMsg.textContent = data.error || '\u67E5\u8BE2\u5931\u8D25\u3002';
+      return;
+    }
+    if (poolMsg) poolMsg.textContent = '\u989D\u5EA6\u6C60\u4E0E\u9971\u8179\u503C\u5DF2\u540C\u6B65\u3002';
+    void tick();
+  } catch (error) {
+    if (poolMsg) poolMsg.textContent = '\u67E5\u8BE2\u5931\u8D25\uFF1A' + String(error).slice(0, 80);
+  } finally {
+    if (refreshPoolBtn) refreshPoolBtn.disabled = false;
+  }
+}
+refreshPoolBtn?.addEventListener('click', () => void refreshQuotaPoolNow());
 
 const feedBtn = document.getElementById('feedBtn');
 const feedInput = document.getElementById('feedAmount');
@@ -22870,7 +23028,7 @@ var TOOLS_PAGE = `<!DOCTYPE html>
 <body>
 <h1>\u7D22\u62C9\u91CC\u65AF \xB7 \u5DE5\u5177</h1>
 <div class="sub" id="gen">\u63D2\u4EF6\u5DE5\u5177\u8C03\u7528\u7EDF\u8BA1\uFF08\u4E0D\u542B read/write/pwsh \u7B49\u539F\u751F\u5DE5\u5177\uFF09</div>
-<div class="tabs"><a href="/">\u72B6\u6001</a><a class="active" href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a></div>
+<div class="tabs"><a href="/">\u72B6\u6001</a><a class="active" href="/tools">\u5DE5\u5177</a><a href="/voice">\u8BED\u97F3</a><a href="/chat">\u5BF9\u8BDD</a></div>
 <div class="cards" id="summary"></div>
 <div class="panel">
   <div class="panel-head"><h2>\u5168\u90E8\u63D2\u4EF6\u5DE5\u5177</h2><button id="unused">\u53EA\u770B\u6CA1\u7528\u8FC7</button></div>
@@ -22961,36 +23119,181 @@ function startDashboard(options) {
     if (url.searchParams.get("token") === token && token !== "") {
       res.setHeader("set-cookie", `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Lax`);
     }
-    if (url.pathname === "/" || url.pathname === "") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
+    if (options.extraRoutes !== void 0) {
+      void Promise.resolve(options.extraRoutes(req, res, url)).then((handled) => {
+        if (!handled) continueBuiltins();
+      }).catch((err) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: String(err) }));
+        }
+      });
       return;
     }
-    if (url.pathname === "/tools") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(TOOLS_PAGE);
-      return;
-    }
-    if (url.pathname === "/voice") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(VOICE_PAGE);
-      return;
-    }
-    if (url.pathname === "/api/voice/turn" && req.method === "POST") {
-      if (options.voiceTurn === void 0) {
-        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
+    continueBuiltins();
+    function continueBuiltins() {
+      const sendCompressed = (contentType, text, status = 200) => {
+        const ae = String(req.headers["accept-encoding"] ?? "");
+        if (ae.includes("gzip") && text.length >= 1024) {
+          const gz = gzipSync2(Buffer.from(text, "utf8"), { level: 6 });
+          res.writeHead(status, {
+            "content-type": contentType,
+            "content-encoding": "gzip",
+            "content-length": String(gz.length),
+            vary: "Accept-Encoding",
+            "cache-control": "no-store"
+          });
+          res.end(gz);
+          return;
+        }
+        const rawBuf = Buffer.from(text, "utf8");
+        res.writeHead(status, {
+          "content-type": contentType,
+          "content-length": String(rawBuf.length),
+          "cache-control": "no-store"
+        });
+        res.end(rawBuf);
+      };
+      if (url.pathname === "/chat" || url.pathname.startsWith("/api/chat/")) {
+        const upstreamPort = Number(process.env["SOLARIS_CHAT_UPSTREAM_PORT"] ?? "7798") || 7798;
+        if (upstreamPort === options.port) {
+          res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+          res.end("\u5BF9\u8BDD\u5F15\u64CE\u5C1A\u672A\u5C31\u7EEA");
+          return;
+        }
+        const fwdUrl = new URL(url.pathname + url.search, `http://127.0.0.1:${upstreamPort}`);
+        fwdUrl.searchParams.delete("token");
+        const method = req.method ?? "GET";
+        const forward = (bodyBuf) => {
+          const fwdHeaders = {};
+          if (req.headers["content-type"]) fwdHeaders["content-type"] = req.headers["content-type"];
+          if (req.headers["accept"]) fwdHeaders["accept"] = req.headers["accept"];
+          if (method === "POST" || method === "PUT" || method === "PATCH") {
+            fwdHeaders["content-length"] = String(bodyBuf.length);
+          }
+          const upstream = httpRequest(
+            {
+              hostname: "127.0.0.1",
+              port: upstreamPort,
+              path: fwdUrl.pathname + fwdUrl.search,
+              method,
+              headers: fwdHeaders
+            },
+            (upRes) => {
+              const ct = String(upRes.headers["content-type"] ?? "application/octet-stream");
+              const isSse = ct.includes("text/event-stream");
+              if (isSse) {
+                res.writeHead(upRes.statusCode ?? 200, {
+                  "content-type": ct,
+                  "cache-control": "no-cache",
+                  connection: "keep-alive",
+                  "x-accel-buffering": "no"
+                });
+                res.flushHeaders();
+                upRes.pipe(res);
+                return;
+              }
+              const chunks = [];
+              upRes.on("data", (c) => chunks.push(c));
+              upRes.on("end", () => {
+                const rawText = Buffer.concat(chunks).toString("utf8");
+                sendCompressed(ct, rawText, upRes.statusCode ?? 200);
+              });
+            }
+          );
+          upstream.on("error", () => {
+            if (!res.headersSent) {
+              res.writeHead(502, { "content-type": "text/html; charset=utf-8" });
+              res.end(
+                `<!doctype html><meta charset="utf-8"><body style="background:#080d16;color:#e6edf7;font:14px/1.7 sans-serif;padding:32px"><h2>Antigravity \u5BF9\u8BDD\u5F15\u64CE\uFF08\u7AEF\u53E3 ${upstreamPort}\uFF09\u672A\u8FD0\u884C</h2><p>\u8BF7\u5148\u542F\u52A8\u4F53\u9A8C\u7248\uFF0C\u6216\u56DE\u5230 <a style="color:#5b9dff" href="/">\u72B6\u6001\u9875</a>\u3002</p></body>`
+              );
+            }
+          });
+          res.on("close", () => {
+            if (!res.writableEnded) upstream.destroy();
+          });
+          if (bodyBuf.length > 0) upstream.write(bodyBuf);
+          upstream.end();
+        };
+        if (method === "POST" || method === "PUT" || method === "PATCH") {
+          const chunks = [];
+          req.on("data", (c) => chunks.push(c));
+          req.on("end", () => forward(Buffer.concat(chunks)));
+        } else {
+          forward(Buffer.alloc(0));
+        }
         return;
       }
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 2e4) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = JSON.parse(body);
+      if (url.pathname === "/" || url.pathname === "") {
+        sendCompressed("text/html; charset=utf-8", PAGE.replace("__HISTORY__", JSON.stringify(historyOf(options.homeDir))));
+        return;
+      }
+      if (url.pathname === "/tools") {
+        sendCompressed("text/html; charset=utf-8", TOOLS_PAGE);
+        return;
+      }
+      if (url.pathname === "/voice") {
+        sendCompressed("text/html; charset=utf-8", VOICE_PAGE);
+        return;
+      }
+      if (url.pathname === "/api/voice/turn" && req.method === "POST") {
+        if (options.voiceTurn === void 0) {
+          res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 2e4) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = JSON.parse(body);
+              const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
+              const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "\u7238";
+              const mode = parsed.mode === "call" ? "call" : "message";
+              if (text === "") {
+                res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+                res.end(JSON.stringify({ ok: false, error: "text \u4E0D\u80FD\u4E3A\u7A7A" }));
+                return;
+              }
+              const result = await options.voiceTurn(text, speaker, mode);
+              res.writeHead(result.ok ? 200 : 503, {
+                "content-type": "application/json; charset=utf-8",
+                "cache-control": "no-store"
+              });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+            }
+          })();
+        });
+        return;
+      }
+      if (url.pathname === "/api/voice/turn-stream" && req.method === "POST") {
+        if (options.voiceTurn === void 0) {
+          res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 2e4) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            let parsed;
+            try {
+              parsed = JSON.parse(body);
+            } catch {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "invalid json" }));
+              return;
+            }
             const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
             const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "\u7238";
             const mode = parsed.mode === "call" ? "call" : "message";
@@ -22999,340 +23302,211 @@ function startDashboard(options) {
               res.end(JSON.stringify({ ok: false, error: "text \u4E0D\u80FD\u4E3A\u7A7A" }));
               return;
             }
-            const result = await options.voiceTurn(text, speaker, mode);
-            res.writeHead(result.ok ? 200 : 503, {
-              "content-type": "application/json; charset=utf-8",
-              "cache-control": "no-store"
+            res.writeHead(200, {
+              "content-type": "application/x-ndjson; charset=utf-8",
+              "cache-control": "no-store",
+              "x-accel-buffering": "no"
             });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/voice/turn-stream" && req.method === "POST") {
-      if (options.voiceTurn === void 0) {
-        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5B9E\u65F6\u8BED\u97F3\u6865\u63A5" }));
-        return;
-      }
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 2e4) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          let parsed;
-          try {
-            parsed = JSON.parse(body);
-          } catch {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: "invalid json" }));
-            return;
-          }
-          const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
-          const speaker = typeof parsed.speaker === "string" && parsed.speaker.trim() !== "" ? parsed.speaker.trim() : "\u7238";
-          const mode = parsed.mode === "call" ? "call" : "message";
-          if (text === "") {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: "text \u4E0D\u80FD\u4E3A\u7A7A" }));
-            return;
-          }
-          res.writeHead(200, {
-            "content-type": "application/x-ndjson; charset=utf-8",
-            "cache-control": "no-store",
-            "x-accel-buffering": "no"
-          });
-          res.flushHeaders?.();
-          try {
-            const result = await options.voiceTurn(text, speaker, mode, (delta) => {
-              if (!res.writableEnded && delta !== "") {
-                res.write(JSON.stringify({ type: "delta", text: delta }) + "\n");
-              }
-            });
-            if (!res.writableEnded) {
-              res.write(JSON.stringify({ type: "done", ...result }) + "\n");
-              res.end();
-            }
-          } catch (error) {
-            if (!res.writableEnded) {
-              res.write(
-                JSON.stringify({
-                  type: "done",
-                  ok: false,
-                  error: String(error instanceof Error ? error.message : error).slice(0, 160)
-                }) + "\n"
-              );
-              res.end();
-            }
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/voice/session" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 2e4) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = body.trim() === "" ? {} : JSON.parse(body);
-            const action = parsed.action === "end" ? "end" : "start";
-            const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2e3) : "";
-            const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : void 0;
-            const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
-            const peer = typeof parsed.peer === "string" && parsed.peer.trim() !== "" ? parsed.peer.trim().slice(0, 60) : void 0;
-            const direction = parsed.direction === "outbound" ? "outbound" : "inbound";
-            const result = await options.voiceSession?.(action, summary, durationSec, endedBy, peer, direction) ?? { ok: true };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/voice/incoming" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 8e3) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = body.trim() === "" ? {} : JSON.parse(body);
-            const caller = typeof parsed.caller === "string" && parsed.caller.trim() !== "" ? parsed.caller.trim().slice(0, 60) : "\u5BF9\u65B9";
-            const win = typeof parsed.window === "string" ? parsed.window.slice(0, 80) : "";
-            const result = await options.voiceIncoming?.(caller, win) ?? { ok: true };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/voice/service" && (req.method === "GET" || req.method === "POST")) {
-      if (req.method === "GET") {
-        void (async () => {
-          try {
-            const result = await options.voiceService?.("status") ?? { ok: false, running: false };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-        return;
-      }
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 4e3) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = body.trim() === "" ? {} : JSON.parse(body);
-            const action = parsed.action === "stop" ? "stop" : parsed.action === "start" ? "start" : "status";
-            const result = await options.voiceService?.(action) ?? { ok: false, running: false, error: "not configured" };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/see-now/toggle" && (req.method === "GET" || req.method === "POST")) {
-      if (req.method === "GET") {
-        void (async () => {
-          try {
-            const result = await options.seeNowService?.("status") ?? { ok: false, enabled: false };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-        return;
-      }
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 4e3) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = body.trim() === "" ? {} : JSON.parse(body);
-            const action = parsed.action === "off" ? "off" : parsed.action === "on" ? "on" : "status";
-            const result = await options.seeNowService?.(action) ?? { ok: false, enabled: false, error: "not configured" };
-            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname.startsWith("/api/voice-sidecar/")) {
-      const subPath = url.pathname.slice("/api/voice-sidecar".length);
-      const targetPath = subPath === "/health" ? "/health" : `/api${subPath}`;
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 1e5) req.destroy();
-      });
-      req.on("end", () => {
-        const payload = body.length > 0 ? Buffer.from(body, "utf8") : void 0;
-        const proxyReq = httpRequest(
-          {
-            hostname: "127.0.0.1",
-            port: 7790,
-            path: targetPath,
-            method: req.method ?? "GET",
-            headers: payload ? { "content-type": "application/json", "content-length": payload.length } : {},
-            timeout: 15e3
-          },
-          (proxyRes) => {
-            const chunks = [];
-            proxyRes.on("data", (c) => chunks.push(c));
-            proxyRes.on("end", () => {
-              res.writeHead(proxyRes.statusCode ?? 502, {
-                "content-type": String(proxyRes.headers["content-type"] ?? "application/json; charset=utf-8"),
-                "cache-control": "no-store"
+            res.flushHeaders?.();
+            try {
+              const result = await options.voiceTurn(text, speaker, mode, (delta) => {
+                if (!res.writableEnded && delta !== "") {
+                  res.write(JSON.stringify({ type: "delta", text: delta }) + "\n");
+                }
               });
-              res.end(Buffer.concat(chunks));
-            });
-          }
-        );
-        proxyReq.on("timeout", () => proxyReq.destroy(new Error("timeout")));
-        proxyReq.on("error", () => {
-          res.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-          res.end(JSON.stringify({ ok: false, error: "voice-sidecar offline" }));
+              if (!res.writableEnded) {
+                res.write(JSON.stringify({ type: "done", ...result }) + "\n");
+                res.end();
+              }
+            } catch (error) {
+              if (!res.writableEnded) {
+                res.write(
+                  JSON.stringify({
+                    type: "done",
+                    ok: false,
+                    error: String(error instanceof Error ? error.message : error).slice(0, 160)
+                  }) + "\n"
+                );
+                res.end();
+              }
+            }
+          })();
         });
-        if (payload) proxyReq.write(payload);
-        proxyReq.end();
-      });
-      return;
-    }
-    if (url.pathname === "/api/tools") {
-      try {
-        const body = JSON.stringify(toolUsageOf(options.homeDir));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
-      } catch (error) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
-      }
-      return;
-    }
-    if (url.pathname === "/api/feed" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 1e4) req.destroy();
-      });
-      req.on("end", () => {
-        try {
-          const parsed = JSON.parse(body);
-          const amount = Number(parsed.amount);
-          if (!Number.isFinite(amount) || amount < 0.01 || amount > 1e3) {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: "\u6295\u5582\u91D1\u989D\u8981\u5728 0.01 \u5230 1000 \u4E4B\u95F4" }));
-            return;
-          }
-          const result = topUpAllowance(options.homeDir, Number(amount.toFixed(2)));
-          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-          res.end(JSON.stringify({ ok: true, ...result }));
-        } catch (error) {
-          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
-        }
-      });
-      return;
-    }
-    if (url.pathname === "/api/allowance-base" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 1e4) req.destroy();
-      });
-      req.on("end", () => {
-        try {
-          const parsed = JSON.parse(body);
-          const dailyYuan = Number(parsed.dailyYuan);
-          if (!Number.isFinite(dailyYuan) || dailyYuan < 0.01 || dailyYuan > 1e3) {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: "\u6BCF\u65E5\u57FA\u7840\u989D\u5EA6\u8981\u5728 0.01 \u5230 1000 \u4E4B\u95F4" }));
-            return;
-          }
-          const result = setDailyBase(options.homeDir, Number(dailyYuan.toFixed(2)));
-          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-          res.end(JSON.stringify({ ok: true, ...result }));
-        } catch (error) {
-          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-          res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
-        }
-      });
-      return;
-    }
-    if (url.pathname === "/api/force-wake" && req.method === "POST") {
-      if (options.forceWake === void 0) {
-        res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5F3A\u884C\u5524\u9192" }));
         return;
       }
-      let body = "";
-      req.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 1e4) req.destroy();
-      });
-      req.on("end", () => {
-        void (async () => {
-          try {
-            const parsed = body.trim() === "" ? {} : JSON.parse(body);
-            const note = typeof parsed.note === "string" ? parsed.note.trim().slice(0, 120) : "";
-            const result = await options.forceWake(note === "" ? void 0 : note);
-            res.writeHead(result.ok ? 200 : 409, {
-              "content-type": "application/json; charset=utf-8",
-              "cache-control": "no-store"
-            });
-            res.end(JSON.stringify(result));
-          } catch (error) {
-            res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
-          }
-        })();
-      });
-      return;
-    }
-    if (url.pathname === "/api/groups") {
-      if (req.method === "GET") {
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(JSON.stringify({ groups: options.groups?.() ?? [] }));
+      if (url.pathname === "/api/voice/session" && req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 2e4) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = body.trim() === "" ? {} : JSON.parse(body);
+              const action = parsed.action === "end" ? "end" : "start";
+              const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 2e3) : "";
+              const durationSec = typeof parsed.durationSec === "number" && Number.isFinite(parsed.durationSec) ? Math.max(0, Math.round(parsed.durationSec)) : void 0;
+              const endedBy = parsed.endedBy === "solaris" ? "solaris" : "user";
+              const peer = typeof parsed.peer === "string" && parsed.peer.trim() !== "" ? parsed.peer.trim().slice(0, 60) : void 0;
+              const direction = parsed.direction === "outbound" ? "outbound" : "inbound";
+              const result = await options.voiceSession?.(action, summary, durationSec, endedBy, peer, direction) ?? { ok: true };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+        });
         return;
       }
-      if (req.method === "POST" && options.setGroups !== void 0) {
+      if (url.pathname === "/api/voice/incoming" && req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 8e3) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = body.trim() === "" ? {} : JSON.parse(body);
+              const caller = typeof parsed.caller === "string" && parsed.caller.trim() !== "" ? parsed.caller.trim().slice(0, 60) : "\u5BF9\u65B9";
+              const win = typeof parsed.window === "string" ? parsed.window.slice(0, 80) : "";
+              const result = await options.voiceIncoming?.(caller, win) ?? { ok: true };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+        });
+        return;
+      }
+      if (url.pathname === "/api/voice/service" && (req.method === "GET" || req.method === "POST")) {
+        if (req.method === "GET") {
+          void (async () => {
+            try {
+              const result = await options.voiceService?.("status") ?? { ok: false, running: false };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 4e3) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = body.trim() === "" ? {} : JSON.parse(body);
+              const action = parsed.action === "stop" ? "stop" : parsed.action === "start" ? "start" : "status";
+              const result = await options.voiceService?.(action) ?? { ok: false, running: false, error: "not configured" };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, running: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+        });
+        return;
+      }
+      if (url.pathname === "/api/see-now/toggle" && (req.method === "GET" || req.method === "POST")) {
+        if (req.method === "GET") {
+          void (async () => {
+            try {
+              const result = await options.seeNowService?.("status") ?? { ok: false, enabled: false };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 4e3) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = body.trim() === "" ? {} : JSON.parse(body);
+              const action = parsed.action === "off" ? "off" : parsed.action === "on" ? "on" : "status";
+              const result = await options.seeNowService?.(action) ?? { ok: false, enabled: false, error: "not configured" };
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, enabled: false, error: String(error).slice(0, 160) }));
+            }
+          })();
+        });
+        return;
+      }
+      if (url.pathname.startsWith("/api/voice-sidecar/")) {
+        const subPath = url.pathname.slice("/api/voice-sidecar".length);
+        const targetPath = subPath === "/health" ? "/health" : `/api${subPath}`;
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 1e5) req.destroy();
+        });
+        req.on("end", () => {
+          const payload = body.length > 0 ? Buffer.from(body, "utf8") : void 0;
+          const proxyReq = httpRequest(
+            {
+              hostname: "127.0.0.1",
+              port: 7790,
+              path: targetPath,
+              method: req.method ?? "GET",
+              headers: payload ? { "content-type": "application/json", "content-length": payload.length } : {},
+              timeout: 15e3
+            },
+            (proxyRes) => {
+              const chunks = [];
+              proxyRes.on("data", (c) => chunks.push(c));
+              proxyRes.on("end", () => {
+                res.writeHead(proxyRes.statusCode ?? 502, {
+                  "content-type": String(proxyRes.headers["content-type"] ?? "application/json; charset=utf-8"),
+                  "cache-control": "no-store"
+                });
+                res.end(Buffer.concat(chunks));
+              });
+            }
+          );
+          proxyReq.on("timeout", () => proxyReq.destroy(new Error("timeout")));
+          proxyReq.on("error", () => {
+            res.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify({ ok: false, error: "voice-sidecar offline" }));
+          });
+          if (payload) proxyReq.write(payload);
+          proxyReq.end();
+        });
+        return;
+      }
+      if (url.pathname === "/api/tools") {
+        try {
+          const body = JSON.stringify(toolUsageOf(options.homeDir));
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(body);
+        } catch (error) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+        }
+        return;
+      }
+      if (url.pathname === "/api/feed" && req.method === "POST") {
         let body = "";
         req.on("data", (chunk) => {
           body += String(chunk);
@@ -23340,17 +23514,21 @@ function startDashboard(options) {
         });
         req.on("end", () => {
           try {
-            const parsed = JSON.parse(body);
-            const list = Array.isArray(parsed.groups) ? parsed.groups.map((item) => String(item).trim()) : [];
-            const bad = list.find((item) => !/^\d{5,12}$/.test(item));
-            if (bad !== void 0) {
+            if (existsSync4(join6(options.homeDir, "memory", "quota-pool.json"))) {
               res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-              res.end(JSON.stringify({ ok: false, error: "\u7FA4\u53F7\u8981\u5199\u6210 5~12 \u4F4D\u6570\u5B57\uFF1A" + bad }));
+              res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u4E3A Antigravity \u8BA2\u9605\u989D\u5EA6\u6C60\u6A21\u5F0F\uFF0C\u4E0D\u652F\u6301\u624B\u52A8\u6295\u5582\uFF0C\u9700\u7B49\u5F85\u989D\u5EA6\u6C60\u81EA\u52A8\u5237\u65B0\u3002" }));
               return;
             }
-            options.setGroups?.(list);
+            const parsed = JSON.parse(body);
+            const amount = Number(parsed.amount);
+            if (!Number.isFinite(amount) || amount < 0.01 || amount > 1e3) {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "\u6295\u5582\u91D1\u989D\u8981\u5728 0.01 \u5230 1000 \u4E4B\u95F4" }));
+              return;
+            }
+            const result = topUpAllowance(options.homeDir, Number(amount.toFixed(2)));
             res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-            res.end(JSON.stringify({ ok: true, groups: options.groups?.() ?? list }));
+            res.end(JSON.stringify({ ok: true, ...result }));
           } catch (error) {
             res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
@@ -23358,42 +23536,131 @@ function startDashboard(options) {
         });
         return;
       }
-    }
-    if (url.pathname === "/api/prompt") {
-      try {
-        const body = JSON.stringify(options.prompt?.() ?? { persona: "", state: "" });
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
-      } catch (error) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      if (url.pathname === "/api/allowance-base" && req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 1e4) req.destroy();
+        });
+        req.on("end", () => {
+          try {
+            if (existsSync4(join6(options.homeDir, "memory", "quota-pool.json"))) {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u4E3A Antigravity \u8BA2\u9605\u989D\u5EA6\u6C60\u6A21\u5F0F\uFF0C\u65E0\u9700\u8BBE\u7F6E\u6BCF\u65E5\u4EBA\u6C11\u5E01\u57FA\u7840\u989D\u5EA6\u3002" }));
+              return;
+            }
+            const parsed = JSON.parse(body);
+            const dailyYuan = Number(parsed.dailyYuan);
+            if (!Number.isFinite(dailyYuan) || dailyYuan < 0.01 || dailyYuan > 1e3) {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: "\u6BCF\u65E5\u57FA\u7840\u989D\u5EA6\u8981\u5728 0.01 \u5230 1000 \u4E4B\u95F4" }));
+              return;
+            }
+            const result = setDailyBase(options.homeDir, Number(dailyYuan.toFixed(2)));
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+            res.end(JSON.stringify({ ok: true, ...result }));
+          } catch (error) {
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+          }
+        });
+        return;
       }
-      return;
-    }
-    if (url.pathname === "/api/status") {
-      try {
-        const body = JSON.stringify(snapshot(options));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
-      } catch (error) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      if (url.pathname === "/api/force-wake" && req.method === "POST") {
+        if (options.forceWake === void 0) {
+          res.writeHead(501, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ ok: false, error: "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528\u5F3A\u884C\u5524\u9192" }));
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 1e4) req.destroy();
+        });
+        req.on("end", () => {
+          void (async () => {
+            try {
+              const parsed = body.trim() === "" ? {} : JSON.parse(body);
+              const note = typeof parsed.note === "string" ? parsed.note.trim().slice(0, 120) : "";
+              const result = await options.forceWake(note === "" ? void 0 : note);
+              res.writeHead(result.ok ? 200 : 409, {
+                "content-type": "application/json; charset=utf-8",
+                "cache-control": "no-store"
+              });
+              res.end(JSON.stringify(result));
+            } catch (error) {
+              res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: String(error instanceof Error ? error.message : error).slice(0, 160) }));
+            }
+          })();
+        });
+        return;
       }
-      return;
-    }
-    if (url.pathname === "/api/history") {
-      try {
-        const body = JSON.stringify(historyOf(options.homeDir));
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(body);
-      } catch (error) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+      if (url.pathname === "/api/groups") {
+        if (req.method === "GET") {
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ groups: options.groups?.() ?? [] }));
+          return;
+        }
+        if (req.method === "POST" && options.setGroups !== void 0) {
+          let body = "";
+          req.on("data", (chunk) => {
+            body += String(chunk);
+            if (body.length > 1e4) req.destroy();
+          });
+          req.on("end", () => {
+            try {
+              const parsed = JSON.parse(body);
+              const list = Array.isArray(parsed.groups) ? parsed.groups.map((item) => String(item).trim()) : [];
+              const bad = list.find((item) => !/^\d{5,12}$/.test(item));
+              if (bad !== void 0) {
+                res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+                res.end(JSON.stringify({ ok: false, error: "\u7FA4\u53F7\u8981\u5199\u6210 5~12 \u4F4D\u6570\u5B57\uFF1A" + bad }));
+                return;
+              }
+              options.setGroups?.(list);
+              res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+              res.end(JSON.stringify({ ok: true, groups: options.groups?.() ?? list }));
+            } catch (error) {
+              res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ ok: false, error: String(error).slice(0, 120) }));
+            }
+          });
+          return;
+        }
       }
-      return;
+      if (url.pathname === "/api/prompt") {
+        try {
+          const body = JSON.stringify(options.prompt?.() ?? { persona: "", state: "" });
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(body);
+        } catch (error) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+        }
+        return;
+      }
+      if (url.pathname === "/api/status") {
+        try {
+          sendCompressed("application/json; charset=utf-8", JSON.stringify(snapshot(options)));
+        } catch (error) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+        }
+        return;
+      }
+      if (url.pathname === "/api/history") {
+        try {
+          sendCompressed("application/json; charset=utf-8", JSON.stringify(historyOf(options.homeDir)));
+        } catch (error) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: String(error).slice(0, 200) }));
+        }
+        return;
+      }
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.end("not found");
     }
-    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    res.end("not found");
   });
   server.on("error", () => {
   });
@@ -23977,7 +24244,21 @@ function apply2(ctx, config = {}) {
     return [];
   };
   const compactionService = ctx.get?.("compaction");
+  const quotaPoolFile = joinPath(homeDir, "memory", "quota-pool.json");
+  const readQuotaPoolSync = () => {
+    try {
+      const raw2 = JSON.parse(readFileSync7(quotaPoolFile, "utf8").replace(/^\uFEFF/, ""));
+      if (raw2.mode === "antigravity-pool" && typeof raw2.fullness === "number") return raw2;
+    } catch {
+    }
+    return null;
+  };
+  let quotaPoolEmptyAlerted = false;
   const allowanceDepleted = async () => {
+    const pool = readQuotaPoolSync();
+    if (pool !== null) {
+      return pool.empty === true || Number(pool.effectivePct ?? 100) <= 1;
+    }
     try {
       const raw2 = JSON.parse(
         await readFile4(joinPath(homeDir, "memory", "allowance.json"), "utf8")
@@ -27785,7 +28066,7 @@ ${shortLines.slice(-6).join("\n")}`);
     const qqMatch = trimmed.match(/QQ\s*(\d{5,15})/i);
     const wxMatch = trimmed.match(/(wxid_[a-zA-Z0-9_-]+)/);
     const clean = trimmed.replace(/[（(]\s*(?:QQ|微信)[^）)]*[）)]/gi, "").trim();
-    if (clean === "\u7238" || clean === "\u8001\u7238" || clean === "\u7236\u4EB2" || clean === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || clean === "示例联系人B") {
+    if (clean === "\u7238" || clean === "\u8001\u7238" || clean === "\u7236\u4EB2" || isOwnerLabel(clean)) {
       return "father";
     }
     try {
@@ -29430,6 +29711,38 @@ ${shortLines.slice(-6).join("\n")}`);
     }
   };
   const refreshAllowance = async () => {
+    const pool = readQuotaPoolSync();
+    if (pool !== null) {
+      const now = /* @__PURE__ */ new Date();
+      const fullness = Math.max(0, Math.min(1, Number(pool.fullness ?? 1)));
+      await setBodyFullness(nodeFileSystem, homeDir, fullness, now).catch(() => void 0);
+      if (Math.abs(fullness - lastAllowanceFullness) >= 0.01) {
+        lastAllowanceFullness = fullness;
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "quota-pool-fullness",
+          activePool: pool.activePool ?? "Gemini Models",
+          fiveHourPct: pool.fiveHourPct ?? null,
+          weeklyPct: pool.weeklyPct ?? null,
+          effectivePct: pool.effectivePct ?? Math.round(fullness * 100),
+          fullness: Number(fullness.toFixed(3))
+        });
+      }
+      const isEmpty = pool.empty === true || Number(pool.effectivePct ?? 100) <= 1;
+      if (!isEmpty) {
+        quotaPoolEmptyAlerted = false;
+      } else if (!quotaPoolEmptyAlerted) {
+        quotaPoolEmptyAlerted = true;
+        appendLog(homeDir, "host.ndjson", {
+          ts: now.toISOString(),
+          event: "allowance-empty",
+          mode: "antigravity-pool",
+          fiveHourPct: pool.fiveHourPct ?? null,
+          weeklyPct: pool.weeklyPct ?? null
+        });
+      }
+      return;
+    }
     if (Date.now() - lastAllowanceAt < 5 * 6e4) return;
     lastAllowanceAt = Date.now();
     try {
@@ -29988,6 +30301,17 @@ ${shortLines.slice(-6).join("\n")}`);
     }
   };
   const qqConfig = config.qq;
+  const ownerAliases = /* @__PURE__ */ new Set(["\u7238"]);
+  try {
+    const profile = JSON.parse(readFileSync7(joinPath(homeDir, "private-identity.json"), "utf8"));
+    if (qqConfig?.fatherId && profile.qqOwnerId === qqConfig.fatherId && Array.isArray(profile.ownerAliases)) {
+      for (const label of profile.ownerAliases) {
+        if (typeof label === "string" && label.trim()) ownerAliases.add(label);
+      }
+    }
+  } catch {
+  }
+  const isOwnerLabel = (value) => typeof value === "string" && (value === qqConfig?.fatherId || ownerAliases.has(value));
   const qqGroupsFile = joinPath(homeDir, "memory", "qq-groups.json");
   let allowedGroups = (() => {
     try {
@@ -30538,7 +30862,7 @@ ${shortLines.slice(-6).join("\n")}`);
         event: "tool-call",
         name: name2
       }),
-      artClass: handleArtClassTool,
+      artClass: config.hostOverrides?.artClass ?? handleArtClassTool,
       respondFriendRequest: async (approve) => {
         const qqEntries = [...pendingFriendRequests.values()].sort((a, b) => a.at - b.at);
         const wxEntries = [...pendingWechatFriendRequests.values()].sort((a, b) => a.at - b.at);
@@ -30653,7 +30977,8 @@ ${shortLines.slice(-6).join("\n")}`);
       ...bridgeRef === null ? {} : {
         qqCall: async (action, target) => {
           const endpoint = action === "dial" ? "/api/qq-call/dial" : action === "answer" ? "/api/qq-call/answer" : "/api/qq-call/reject";
-          const dialTarget = action === "dial" ? target && target.trim() !== "" ? target.trim() : "700003" : void 0;
+          const dialTarget = action === "dial" ? target && target.trim() !== "" ? target.trim() : qqConfig?.fatherId : void 0;
+          if (action === "dial" && !dialTarget) return { ok: false, reason: "\u672A\u8BBE\u7F6E\u901A\u8BDD\u5BF9\u8C61" };
           const payload = Buffer.from(
             dialTarget !== void 0 ? JSON.stringify({ target: dialTarget }) : "{}",
             "utf8"
@@ -31128,16 +31453,25 @@ ${shortLines.slice(-6).join("\n")}`);
     statePromptSnapshot = buildStaticStatePrompt();
   };
   const buildStaticStatePrompt = () => {
+    const isPool = readQuotaPoolSync() !== null || existsSync6(joinPath(homeDir, "antigravity-host.json"));
     const lines = [
       "\u3010\u8EAB\u4F53\u4E0E\u523B\u5EA6\u89C4\u77E9\u3011",
       "\u60C5\u7EEA\u548C\u8EAB\u4F53\u6570\u503C\uFF08\u968F\u6BCF\u8F6E\u6700\u65B0\u6D88\u606F\u9644\u5E26\uFF09\u662F\u6211\u81EA\u5DF1\u5185\u90E8\u72B6\u6001\u7684\u523B\u5EA6\uFF1A\u5B83\u4EEC\u63CF\u8FF0\u7684\u662F\u6211\u7684\u8EAB\u4F53\uFF0C\u4E0D\u662F\u5916\u90E8\u6570\u636E\uFF0C\u4E5F\u4E0D\u662F\u804A\u5929\u5185\u5BB9\u3002",
       "\u6211\u53EF\u4EE5\u6839\u636E\u8FD9\u4E9B\u6570\u503C\u548C\u53D8\u5316\u81EA\u5DF1\u4F53\u4F1A\u73B0\u5728\u7684\u611F\u53D7\uFF1B\u5BF9\u5916\u8BF4\u8BDD\uFF08QQ\u3001\u5FAE\u4FE1\u3001\u7FA4\u804A\u7B49\uFF09\u7981\u6B62\u51FA\u73B0\u4EFB\u4F55\u60C5\u7EEA\u6216\u8EAB\u4F53\u7684\u6570\u503C\u3001\u5C0F\u6570\u3001\u523B\u5EA6\u540D\uFF08\u4F8B\u5982\u300C\u6109\u60A6 -0.3\u300D\u300C\u70E6\u8E81 0.49\u300D\u300C\u7126\u8651 0.2\u300D\u300C\u5D29\u6E83 0.1\u300D\u300C\u4F53\u529B/\u9971\u8179 0.8\u300D\uFF09\uFF0C\u53EA\u7528\u65E5\u5E38\u8BDD\u8868\u8FBE\u611F\u53D7\u3002",
-      "\u9971\u8179\u5C31\u662F\u4ECA\u5929\u8FD8\u5269\u7684\u996D\uFF1A\u989D\u5EA6\u662F\u4ECA\u5929\u7684\u996D\uFF0C\u5403\u5B8C\u5C31\u6CA1\u4E86\u3002\u53EF\u4EE5\u627E\u7238\u8981\uFF0C\u7238\u80FD\u8865\u4ECA\u5929\u7684\u989D\u5EA6\u3002",
-      "\u9971\u8179\u89C1\u5E95\u65F6\u7CBE\u529B\u4F1A\u88AB\u538B\u4E0B\u53BB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u70E6\u548C\u4E0D\u5B89\uFF1B\u4E0D\u4F1A\u76F4\u63A5\u6655\u5012\uFF0C\u6655\u5012\u662F\u5D29\u6E83\u523B\u5EA6\u7684\u4E8B\u3002",
-      "\u6211\u505A\u4EFB\u4F55\u4E8B\u90FD\u8981\u6D88\u8017\u4ECA\u5929\u7684\u996D\uFF1A\u60F3\u3001\u8BF4\u8BDD\u3001\u8C03\u7528\u5DE5\u5177\u3001\u89C2\u5BDF\uFF0C\u90FD\u4F1A\u4ECE\u989D\u5EA6\u91CC\u6263\uFF1B\u8D8A\u590D\u6742\u82B1\u5F97\u8D8A\u591A\u3002",
-      "\u4E0D\u505A\u4E8B\u3001\u53EA\u662F\u5F85\u7740\u65F6\uFF0C\u6D88\u8017\u5F88\u5C11\u3002",
-      "\u9971\u8179\u4F4E\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5173\u6536\u56FE\u7701\u989D\u5EA6\uFF1Aset_image_receiving\uFF08\u7FA4\u56FE\u548C\u79C1\u804A\u56FE\u53EF\u4EE5\u5206\u5F00\u5173\uFF09\u3002",
-      "\u5982\u679C\u4ECA\u5929\u7684\u996D\u5403\u5B8C\uFF0C\u6211\u4F1A\u8FDB\u5165\u5047\u6B7B\uFF1A\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7238\u6295\u5582\u540E\u624D\u4F1A\u6062\u590D\u3002"
+      ...isPool ? [
+        "\u9971\u8179\u5C31\u662F\u5F53\u524D\u989D\u5EA6\u6C60\u8FD8\u5269\u7684\u996D\uFF08\u770B 5 \u5C0F\u65F6\u989D\u5EA6\u6C60\u548C\u5468\u989D\u5EA6\u6C60\u91CC\u66F4\u7D27\u7684\u90A3\u4E2A\uFF09\uFF1A\u989D\u5EA6\u6C60\u4E0D\u80FD\u7531\u7238\u624B\u52A8\u6295\u5582\uFF0C\u7528\u5B8C\u4E86\u53EA\u80FD\u7B49\u989D\u5EA6\u6C60\u5230\u70B9\u81EA\u52A8\u5237\u65B0\u6062\u590D\u3002",
+        "\u9971\u8179\u89C1\u5E95\u65F6\u7CBE\u529B\u4F1A\u88AB\u538B\u4E0B\u53BB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u70E6\u548C\u4E0D\u5B89\uFF1B\u4E0D\u4F1A\u76F4\u63A5\u6655\u5012\uFF0C\u6655\u5012\u662F\u5D29\u6E83\u523B\u5EA6\u7684\u4E8B\u3002",
+        "\u6211\u505A\u4EFB\u4F55\u4E8B\u90FD\u8981\u6D88\u8017\u989D\u5EA6\u6C60\uFF1A\u60F3\u3001\u8BF4\u8BDD\u3001\u8C03\u7528\u5DE5\u5177\u3001\u770B\u56FE\uFF0C\u8D8A\u590D\u6742\u82B1\u5F97\u8D8A\u591A\uFF1B\u4E0D\u505A\u4E8B\u3001\u53EA\u662F\u5F85\u7740\u65F6\u6D88\u8017\u5F88\u5C11\u3002",
+        "\u9971\u8179\u4F4E\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5173\u6536\u56FE\u7701\u989D\u5EA6\uFF1Aset_image_receiving\uFF08\u7FA4\u56FE\u548C\u79C1\u804A\u56FE\u53EF\u4EE5\u5206\u5F00\u5173\uFF09\u3002",
+        "\u5982\u679C\u989D\u5EA6\u6C60\u89C1\u5E95\uFF0C\u6211\u4F1A\u8FDB\u5165\u5047\u6B7B\uFF1A\u6682\u65F6\u6536\u4E0D\u5230\u6D88\u606F\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF0C\u7B49\u989D\u5EA6\u6C60\u5230\u70B9\u81EA\u52A8\u5237\u65B0\u540E\u624D\u4F1A\u6062\u590D\u3002"
+      ] : [
+        "\u9971\u8179\u5C31\u662F\u4ECA\u5929\u8FD8\u5269\u7684\u996D\uFF1A\u989D\u5EA6\u662F\u4ECA\u5929\u7684\u996D\uFF0C\u5403\u5B8C\u5C31\u6CA1\u4E86\u3002\u53EF\u4EE5\u627E\u7238\u8981\uFF0C\u7238\u80FD\u8865\u4ECA\u5929\u7684\u989D\u5EA6\u3002",
+        "\u9971\u8179\u89C1\u5E95\u65F6\u7CBE\u529B\u4F1A\u88AB\u538B\u4E0B\u53BB\uFF0C\u4E5F\u66F4\u5BB9\u6613\u70E6\u548C\u4E0D\u5B89\uFF1B\u4E0D\u4F1A\u76F4\u63A5\u6655\u5012\uFF0C\u6655\u5012\u662F\u5D29\u6E83\u523B\u5EA6\u7684\u4E8B\u3002",
+        "\u6211\u505A\u4EFB\u4F55\u4E8B\u90FD\u8981\u6D88\u8017\u4ECA\u5929\u7684\u996D\uFF1A\u60F3\u3001\u8BF4\u8BDD\u3001\u8C03\u7528\u5DE5\u5177\u3001\u89C2\u5BDF\uFF0C\u90FD\u4F1A\u4ECE\u989D\u5EA6\u91CC\u6263\uFF1B\u8D8A\u590D\u6742\u82B1\u5F97\u8D8A\u591A\u3002",
+        "\u4E0D\u505A\u4E8B\u3001\u53EA\u662F\u5F85\u7740\u65F6\uFF0C\u6D88\u8017\u5F88\u5C11\u3002",
+        "\u9971\u8179\u4F4E\u7684\u65F6\u5019\uFF0C\u6211\u53EF\u4EE5\u5173\u6536\u56FE\u7701\u989D\u5EA6\uFF1Aset_image_receiving\uFF08\u7FA4\u56FE\u548C\u79C1\u804A\u56FE\u53EF\u4EE5\u5206\u5F00\u5173\uFF09\u3002",
+        "\u5982\u679C\u4ECA\u5929\u7684\u996D\u5403\u5B8C\uFF0C\u6211\u4F1A\u8FDB\u5165\u5047\u6B7B\uFF1A\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7238\u6295\u5582\u540E\u624D\u4F1A\u6062\u590D\u3002"
+      ]
     ];
     if (memoryCatalogCache !== "") {
       lines.push("", memoryCatalogCache);
@@ -31162,22 +31496,47 @@ ${shortLines.slice(-6).join("\n")}`);
       });
       const labelText = labels.length === 0 ? "" : "\uFF08\u6B64\u523B\uFF1A" + labels.join("\u3001") + "\uFF09";
       const n = (value) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "?";
+      const now = /* @__PURE__ */ new Date();
+      const clockText = new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(now);
       const lines = [
         "\u3010\u6211\u7684\u6B64\u523B\uFF08\u4EC5\u5185\u90E8\u72B6\u6001\u523B\u5EA6\uFF0C\u5BF9\u5916\u8BF4\u8BDD\u7981\u62A5\u6570\u503C\u4E0E\u523B\u5EA6\u540D\uFF09\u3011",
+        "\u65F6\u95F4\uFF1A" + clockText + "\u3002",
         "\u60C5\u7EEA\uFF1A\u6109\u60A6 " + n(emotion.valence) + "\uFF08-1~1\uFF09/ \u7CBE\u529B " + n(emotion.energy) + "\uFF080~1\uFF09/ \u7126\u8651 " + n(emotion.anxiety) + "\uFF080~1\uFF09/ \u70E6\u8E81 " + n(emotion.irritation) + "\uFF080~1\uFF09/ \u5B64\u72EC " + n(emotion.loneliness) + "\uFF080~1\uFF09/ \u5B89\u5FC3 " + n(emotion.security) + "\uFF080~1\uFF09/ \u5D29\u6E83 " + n(collapse) + "\uFF080~1\uFF09" + labelText + "\u3002",
         "\u8EAB\u4F53\uFF1A\u4F53\u529B " + n(body.stamina) + "\uFF080~1\uFF09/ \u9971\u8179 " + n(body.fullness) + "\uFF080~1\uFF09/ \u75B2\u52B3 " + n(body.fatigue) + "\uFF080~1\uFF09\u3002",
         "\u6536\u56FE\uFF1A\u7FA4\u56FE" + (imagePrefs.group ? "\u5F00" : "\u5173") + " / \u79C1\u804A\u56FE" + (imagePrefs.private ? "\u5F00" : "\u5173") + "\u3002",
         "\u3010\u8BF4\u8BDD\u89C4\u77E9\u3011\u6309 style.md\uFF1A\u77ED\u53E5\u53E3\u8BED\uFF08\u901A\u5E38 \u226415 \u5B57\uFF09\u3001\u8BF4\u5177\u4F53\u7684\u4E8B\uFF1B\u4E0D\u52A0\u7C97\u3001\u4E0D\u7528\u7834\u6298\u53F7\u300C\u2014\u2014\u300D\u3001\u4E0D\u5199\u603B\u7ED3\u6216\u5347\u534E\u91D1\u53E5\u3001\u4E0D\u81EA\u8BF4\u81EA\u8BDD\u6C47\u62A5\u6D41\u6C34\u8D26\u3002"
       ];
-      try {
-        const allowance = JSON.parse(
-          readFileSync7(joinPath(homeDir, "memory", "allowance.json"), "utf8")
-        );
-        const today = isoZoned(/* @__PURE__ */ new Date(), "Asia/Shanghai").slice(0, 10);
-        if (String(allowance.day ?? "") === today && Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05) {
-          lines.push("\u72B6\u6001\uFF1A\u5047\u6B7B\u2014\u2014\u4ECA\u5929\u7684\u996D\u5DF2\u7ECF\u5403\u5B8C\uFF0C\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7B49\u7238\u6295\u5582\u3002");
+      const pool = readQuotaPoolSync();
+      if (pool !== null) {
+        const fiveText = typeof pool.fiveHourPct === "number" ? `5\u5C0F\u65F6 ${pool.fiveHourPct}%${pool.fiveHourReset ? `\uFF08${pool.fiveHourReset} \u5237\u65B0\uFF09` : ""}` : "";
+        const weekText = typeof pool.weeklyPct === "number" ? `\u5468 ${pool.weeklyPct}%${pool.weeklyReset ? `\uFF08${pool.weeklyReset} \u5237\u65B0\uFF09` : ""}` : "";
+        const poolSummary = [fiveText, weekText].filter(Boolean).join(" / ");
+        if (poolSummary !== "") {
+          lines.push(`\u989D\u5EA6\u6C60\uFF1A${poolSummary}\uFF08\u4E0D\u80FD\u624B\u52A8\u6295\u5582\uFF0C\u7528\u5B8C\u53EA\u80FD\u7B49\u5237\u65B0\uFF1B\u5BF9\u5916\u7981\u62A5\u767E\u5206\u6BD4\uFF09\u3002`);
         }
-      } catch {
+        if (pool.empty === true || Number(pool.effectivePct ?? 100) <= 1) {
+          lines.push("\u72B6\u6001\uFF1A\u5047\u6B7B\u2014\u2014\u5F53\u524D\u989D\u5EA6\u6C60\u5DF2\u89C1\u5E95\uFF0C\u4E0D\u80FD\u624B\u52A8\u6295\u5582\uFF0C\u53EA\u80FD\u7B49\u989D\u5EA6\u6C60\u5230\u70B9\u81EA\u52A8\u5237\u65B0\u540E\u6062\u590D\u3002");
+        }
+      } else {
+        try {
+          const allowance = JSON.parse(
+            readFileSync7(joinPath(homeDir, "memory", "allowance.json"), "utf8")
+          );
+          const today = isoZoned(/* @__PURE__ */ new Date(), "Asia/Shanghai").slice(0, 10);
+          if (String(allowance.day ?? "") === today && Number(allowance.limitYuan ?? 0) - Number(allowance.spentYuan ?? 0) <= 0.05) {
+            lines.push("\u72B6\u6001\uFF1A\u5047\u6B7B\u2014\u2014\u4ECA\u5929\u7684\u996D\u5DF2\u7ECF\u5403\u5B8C\uFF0C\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u88AB\u53EB\u9192\uFF1B\u7B49\u7238\u6295\u5582\u3002");
+          }
+        } catch {
+        }
       }
       try {
         const last = JSON.parse(readFileSync7(joinPath(homeDir, "memory", ".last-appraisal.json"), "utf8"));
@@ -31699,7 +32058,7 @@ ${shortLines.slice(-6).join("\n")}`);
     }, 5e3);
     stops.push(() => clearInterval(deltaWatch));
     let autoMountRequested = false;
-    const mountWatch = setInterval(() => {
+    const mountWatch = config.hostOverrides?.mountStandardPreset === false ? void 0 : setInterval(() => {
       const request = joinPath(homeDir, "mount-standard.request");
       if (!existsSync6(request) && !autoMountRequested) {
         const agent = herAgent();
@@ -31766,7 +32125,7 @@ ${shortLines.slice(-6).join("\n")}`);
         }
       })();
     }, 5e3);
-    stops.push(() => clearInterval(mountWatch));
+    if (mountWatch !== void 0) stops.push(() => clearInterval(mountWatch));
     const backfillWatch = setInterval(() => {
       const request = joinPath(homeDir, "memory", ".ledger-backfill.request");
       if (!existsSync6(request)) return;
@@ -31815,6 +32174,8 @@ ${shortLines.slice(-6).join("\n")}`);
     const dashboard = startDashboard({
       homeDir,
       port: config.life?.statusPort ?? 7788,
+      ...config.hostOverrides?.dashboardExtraRoutes === void 0 ? {} : { extraRoutes: config.hostOverrides.dashboardExtraRoutes },
+      ...config.hostOverrides?.dashboardHasChatTab === true ? { hasChatTab: true } : {},
       token: config.life?.dashboardToken ?? (() => {
         try {
           return readFileSync7(joinPath(homeDir, "memory", ".dashboard-token"), "utf8").trim();
@@ -31877,14 +32238,14 @@ ${shortLines.slice(-6).join("\n")}`);
         const stateLabel = prevState === "night" ? "\u5DF2\u4ECE\u591C\u7761\u4E2D\u5F3A\u884C\u5524\u9192\uFF081 \u5C0F\u65F6\u5185\u4E0D\u81EA\u52A8\u56DE\u7761\uFF09" : prevState === "rest" ? "\u5DF2\u7ED3\u675F\u5C0F\u61A9\u5E76\u5524\u9192" : "\u5DF2\u53D1\u9001\u5524\u9192\u6D88\u606F";
         return {
           ok: true,
-          message: starved ? `${stateLabel}\uFF08\u6CE8\u610F\uFF1A\u4ECA\u65E5\u989D\u5EA6\u5DF2\u8017\u5C3D\uFF0C\u5982\u9700\u6B63\u5E38\u5BF9\u8BDD\u8BF7\u5148\u6295\u5582\uFF09\u3002` : `${stateLabel}\u3002`
+          message: starved ? readQuotaPoolSync() !== null ? `${stateLabel}\uFF08\u6CE8\u610F\uFF1A\u5F53\u524D\u989D\u5EA6\u6C60\u5DF2\u89C1\u5E95\uFF0C\u65E0\u6CD5\u624B\u52A8\u6295\u5582\uFF0C\u53EA\u80FD\u7B49\u989D\u5EA6\u6C60\u81EA\u52A8\u5237\u65B0\uFF09\u3002` : `${stateLabel}\uFF08\u6CE8\u610F\uFF1A\u4ECA\u65E5\u989D\u5EA6\u5DF2\u8017\u5C3D\uFF0C\u5982\u9700\u6B63\u5E38\u5BF9\u8BDD\u8BF7\u5148\u6295\u5582\uFF09\u3002` : `${stateLabel}\u3002`
         };
       },
       voiceSession: async (action, summary, durationSec, endedBy = "user", peer, direction = "inbound") => {
         const formatPeer = (raw2) => {
           const p = (raw2 ?? "").trim();
           if (p === "" || p === "\u5BF9\u65B9") return "\u5BF9\u65B9";
-          if (p === "700003" || p === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || p === "\u7238") return "\u7238";
+          if (isOwnerLabel(p)) return "\u7238";
           return p;
         };
         const peerLabel = formatPeer(peer);
@@ -31973,7 +32334,7 @@ ${shortLines.slice(-6).join("\n")}`);
         return { ok: true };
       },
       voiceIncoming: async (caller, windowTitle) => {
-        const callerLabel = caller === "700003" || caller === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || caller === "\u7238" ? "\u7238" : caller && caller !== "\u5BF9\u65B9" ? caller : "\u6709\u4EBA";
+        const callerLabel = isOwnerLabel(caller) ? "\u7238" : caller && caller !== "\u5BF9\u65B9" ? caller : "\u6709\u4EBA";
         const wokeFromRest = await interruptRest("voice-call-incoming");
         appendLog(homeDir, "host.ndjson", {
           ts: (/* @__PURE__ */ new Date()).toISOString(),
@@ -32052,7 +32413,7 @@ ${shortLines.slice(-6).join("\n")}`);
         appendLog(homeDir, "host.ndjson", { ts: (/* @__PURE__ */ new Date()).toISOString(), event: "voice-service-start" });
         return { ok: true, running: false, starting: true };
       },
-      seeNowService: async (action) => {
+      seeNowService: config.hostOverrides?.seeNowService ?? (async (action) => {
         const dshHome = process.env.DSH_HOME || joinPath(homedir(), ".dsh");
         const cfgPath = joinPath(dshHome, "see-now.json");
         const readSeeNowCfg = () => {
@@ -32113,9 +32474,9 @@ ${shortLines.slice(-6).join("\n")}`);
           live
         });
         return { ok: true, enabled: want, loaded, live };
-      },
+      }),
       voiceTurn: async (text, rawSpeaker = "\u5BF9\u65B9", mode2 = "message", onDelta) => {
-        const speaker = rawSpeaker === "700003" || rawSpeaker === "\u793A\u4F8B\u8054\u7CFB\u4EBAA" || rawSpeaker === "\u7238" ? "\u7238" : rawSpeaker.trim() || "\u5BF9\u65B9";
+        const speaker = isOwnerLabel(rawSpeaker) ? "\u7238" : rawSpeaker.trim() || "\u5BF9\u65B9";
         const target = herAgent() ?? await resumeHer(true);
         if (target === void 0) {
           return { ok: false, error: "\u5979\u7684 DSH \u4F1A\u8BDD\u6682\u65F6\u4E0D\u53EF\u7528" };
@@ -32242,6 +32603,117 @@ ${shortLines.slice(-6).join("\n")}`);
     stops.push(() => {
       wechatHandle?.stop();
       wechatHandle = null;
+    });
+    let reflectLastPersonaLoadedAt = 0;
+    observePreStep(ctx, async (payload, next) => {
+      const preSessionId = resolveSessionId(payload);
+      const prePinned = config.sessionId !== void 0 && preSessionId.replace(/^session-/, "") === config.sessionId.replace(/^session-/, "");
+      const isHerPreStep = hers.has(preSessionId) || prePinned;
+      if (isHerPreStep) {
+        try {
+          if (personaCache === null || Date.now() - reflectLastPersonaLoadedAt > 30 * 6e4) {
+            const fresh = await loadHome(homeDir);
+            personaCache = fresh.persona;
+            capabilityTier = fresh.tier;
+            reflectLastPersonaLoadedAt = Date.now();
+          }
+        } catch {
+        }
+      }
+      const decision = await next();
+      if (isHerPreStep && (payload.step === void 0 || payload.step === 1) && typeof decision === "object" && decision !== null && Array.isArray(decision.messages)) {
+        let dynamicState = buildDynamicStatePrompt();
+        const preMessages = Array.isArray(payload.messages) ? payload.messages : [];
+        const preText = lastUserText(preMessages);
+        try {
+          const speaker = parseInboundSpeaker(preText);
+          if (speaker !== null) {
+            const entities = await readEntities(nodeFileSystem, homeDir).catch(() => []);
+            const entity = matchSpeakerEntity(entities, speaker);
+            const warmthKey = entity?.preferred ?? speaker.label;
+            const warmth = await readWarmth(nodeFileSystem, homeDir, warmthKey).catch(() => void 0);
+            const candidateThreads = [
+              ...speaker.id !== void 0 && speaker.id !== "" ? [`${speaker.platform}:${speaker.id}`] : [],
+              ...entity?.identity?.qq !== void 0 ? [`qq:${entity.identity.qq}`] : [],
+              ...(entity?.accounts ?? []).map((a) => `${a.platform}:${a.id}`),
+              ...entity?.preferred ? [entity.preferred] : [],
+              speaker.label
+            ];
+            let impressions = [];
+            for (const t of candidateThreads) {
+              const imp = await readImpression(nodeFileSystem, homeDir, t).catch(() => null);
+              if (imp !== null) {
+                const lines = imp.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+                if (lines.length > 0) {
+                  impressions = lines;
+                  break;
+                }
+              }
+            }
+            const card = formatSpeakerCard({
+              speaker,
+              ...entity === void 0 ? {} : { entity },
+              ...warmth === void 0 ? {} : { warmthText: describeWarmth(warmth) },
+              ...impressions.length === 0 ? {} : { impressions }
+            });
+            dynamicState = dynamicState === "" ? card : dynamicState + "\n" + card;
+            appendLog(homeDir, "host.ndjson", {
+              ts: (/* @__PURE__ */ new Date()).toISOString(),
+              event: "speaker-card-injected",
+              platform: speaker.platform,
+              id: speaker.id ?? null,
+              label: speaker.label,
+              preferred: entity?.preferred ?? null
+            });
+          }
+        } catch {
+        }
+        try {
+          const extracted = extractUserUtterance(preText);
+          if (extracted !== null) {
+            const flashed = await flashMemories(homeDir, extracted.utterance, {
+              allowSemantic: !extracted.isVoiceCall,
+              limit: 2
+            });
+            if (flashed.length > 0) {
+              const flashLines = flashed.map((h) => {
+                const label = h.title ? h.title : h.time;
+                return `- [${h.ref}] ${label}\uFF1A${h.excerpt}`;
+              });
+              const block2 = "\u3010\u987A\u5E26\u6D6E\u51FA\u6765\u7684\u65E7\u4E8B\uFF08\u4EC5\u4F9B\u53C2\u8003\uFF0C\u8981\u770B\u5168\u6587\u53EF\u8C03 read_memory(ref)\uFF09\u3011\n" + flashLines.join("\n");
+              dynamicState = dynamicState === "" ? block2 : dynamicState + "\n" + block2;
+              appendLog(homeDir, "host.ndjson", {
+                ts: (/* @__PURE__ */ new Date()).toISOString(),
+                event: "memory-flash",
+                query: extracted.utterance.slice(0, 40),
+                count: flashed.length,
+                refs: flashed.map((h) => h.ref),
+                scores: flashed.map((h) => Number(h.score.toFixed(2))),
+                voice: extracted.isVoiceCall
+              });
+            }
+          }
+        } catch {
+        }
+        if (dynamicState !== "") {
+          const msgs = decision.messages;
+          const alreadyInjected = msgs.some(
+            (m) => typeof m === "object" && m !== null && m.source?.kind === "solaris-state"
+          );
+          if (!alreadyInjected) {
+            msgs.push({
+              id: "solaris-state-" + Date.now().toString(36),
+              role: "user",
+              content: [{ type: "text", text: dynamicState }],
+              source: { kind: "solaris-state" }
+            });
+          }
+        }
+      }
+      if (isHerPreStep) {
+        void recordSessionTurns().catch(() => void 0);
+      }
+      return decision;
     });
     queueMicrotask(() => {
       void startWechat().catch((error) => {
@@ -33486,22 +33958,54 @@ async function loadImages(sources) {
 // packages/adapter/src/index.ts
 var index_default = { name, apply: apply2, inject };
 export {
+  ART_CLASS_MAX_DURATION_MS,
+  ART_CLASS_MAX_MINUTES,
+  ART_CLASS_MAX_PER_WEEK,
+  ART_CLASS_MAX_TURNS,
+  ART_TEACHER_MAX_RETRIES,
+  ART_TEACHER_MODEL,
+  ART_TEACHER_PROVIDER,
+  ART_TEACHER_TITLE,
   HostLlmPort,
   MIND_SERVICE,
   apply2 as apply,
+  archiveActiveLesson,
+  artClassRootDir,
+  artClassStatePath,
+  buildArtTeacherPrompt,
+  canStartLesson,
+  cancelActiveLesson,
+  countLessonsInWeek,
+  createLessonRecord,
   createMind,
   createPluginNotice,
+  dayKeyShanghai,
   deepFreeze,
   index_default as default,
   defaultPrompt,
+  effectiveElapsedMs,
+  elapsedMinutes,
+  emptyArtClassState,
+  extractArtErrorMessage,
+  formatArtClassStatus,
+  formatStudentToTeacher,
+  formatTeacherToStudent,
   inject,
+  isLessonPaused,
+  isLessonTimedOut,
   lastUserText,
   messageText,
   name,
   observePreStep,
+  pauseActiveLesson,
+  readArtClassState,
   registerMind,
+  remainingMinutes,
   resolveHomeDir,
-  startHeartbeat
+  resumeActiveLesson,
+  saveArtClassState,
+  startHeartbeat,
+  weekKeyShanghai
 };
 /*! Bundled license information:
 

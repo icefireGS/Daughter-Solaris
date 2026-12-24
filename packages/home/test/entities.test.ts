@@ -20,7 +20,7 @@ async function withLegacy(): Promise<MemoryFileSystem> {
       {
         id: "entity:person:700003",
         kind: "person",
-        identity: { qq: "700003", nickname: "示例联系人A", saidNames: ["老爸"] },
+        identity: { qq: "700003", nickname: "示例联系人B", saidNames: ["老爸"] },
         names: ["爸"],
         preferred: "爸",
         since: "2026-11-10T00:00:00.000Z",
@@ -35,7 +35,7 @@ describe("人物实体多平台账号", () => {
     const fs = await withLegacy();
     const [father] = await readEntities(fs, DIR);
     expect(father?.accounts).toEqual([
-      { platform: "qq", id: "700003", nickname: "示例联系人A" },
+      { platform: "qq", id: "700003", nickname: "示例联系人B" },
     ]);
     expect(father?.identity?.qq).toBe("700003");
     expect(father?.names).toContain("700003");
@@ -48,7 +48,7 @@ describe("人物实体多平台账号", () => {
     expect(raw[0].accounts[0]).toEqual({
       platform: "qq",
       id: "700003",
-      nickname: "示例联系人A",
+      nickname: "示例联系人B",
     });
   });
 

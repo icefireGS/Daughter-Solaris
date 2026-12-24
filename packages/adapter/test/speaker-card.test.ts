@@ -9,11 +9,11 @@ import {
 const ENTITIES: SpeakerEntityLike[] = [
   {
     id: "entity:person:700001",
-    names: ["700001", "示例联系人E", "示例联系人F", "示例联系人C"],
+    names: ["700001", "示例联系人F", "示例联系人E", "示例联系人C"],
     preferred: "示例联系人C",
     gender: "female",
-    identity: { qq: "700001", saidNames: ["示例联系人F"] },
-    accounts: [{ platform: "qq", id: "700001", nickname: "示例联系人E" }],
+    identity: { qq: "700001", saidNames: ["示例联系人E"] },
+    accounts: [{ platform: "qq", id: "700001", nickname: "示例联系人F" }],
     relations: [{ rel: "是朋友于", to: "entity:self" }],
   },
   {
@@ -28,8 +28,8 @@ const ENTITIES: SpeakerEntityLike[] = [
 
 describe("实时说话人档案卡（speaker-card）", () => {
   it("识别 QQ 私聊说话人并匹配偏好称呼", () => {
-    const speaker = parseInboundSpeaker("（QQ 上示例联系人E（QQ 700001）说：早）\n（要回他，就用 qq_reply 把话发到 QQ。）");
-    expect(speaker).toEqual({ platform: "qq", id: "700001", label: "示例联系人E" });
+    const speaker = parseInboundSpeaker("（QQ 上示例联系人F（QQ 700001）说：早）\n（要回他，就用 qq_reply 把话发到 QQ。）");
+    expect(speaker).toEqual({ platform: "qq", id: "700001", label: "示例联系人F" });
 
     const entity = matchSpeakerEntity(ENTITIES, speaker!);
     expect(entity?.preferred).toBe("示例联系人C");
@@ -43,7 +43,7 @@ describe("实时说话人档案卡（speaker-card）", () => {
     expect(card).toContain("【此刻在说话的人】");
     expect(card).toContain("我习惯叫他：示例联系人C（QQ 700001）。");
     expect(card).toContain("性别：女");
-    expect(card).toContain("也被叫做：示例联系人E、示例联系人F");
+    expect(card).toContain("也被叫做：示例联系人F、示例联系人E");
     expect(card).toContain("跟我：是朋友");
     expect(card).toContain("我们之间：还行");
     expect(card).toContain("印象：爱开玩笑");
@@ -63,14 +63,14 @@ describe("实时说话人档案卡（speaker-card）", () => {
     const text = [
       "（QQ 群里刚才这些话：",
       "1. 小猪（QQ 700028）：哈哈",
-      "2. 【叫我】示例联系人E（QQ 700001）：索拉里斯早",
+      "2. 【叫我】示例联系人F（QQ 700001）：索拉里斯早",
       "）",
     ].join("\n");
     const speaker = parseInboundSpeaker(text);
     expect(speaker).toEqual({
       platform: "qq",
       id: "700001",
-      label: "示例联系人E",
+      label: "示例联系人F",
       others: ["小猪"],
     });
   });

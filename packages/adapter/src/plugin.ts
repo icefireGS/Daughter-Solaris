@@ -5668,7 +5668,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     const clean = trimmed
       .replace(/[（(]\s*(?:QQ|微信)[^）)]*[）)]/gi, "")
       .trim();
-    if (clean === "爸" || clean === "老爸" || clean === "父亲" || clean === "示例联系人A" || clean === "示例联系人B") {
+    if (clean === "爸" || clean === "老爸" || clean === "父亲" || isOwnerLabel(clean)) {
       return "father";
     }
     try {
@@ -8453,6 +8453,18 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
     }
   };
   const qqConfig = config.qq;
+  // Display aliases are never used for permissions or for selecting a recipient.
+  const ownerAliases = new Set<string>(["爸"]);
+  try {
+    const profile = JSON.parse(readFileSync(joinPath(homeDir, "private-identity.json"), "utf8"));
+    if (qqConfig?.fatherId && profile.qqOwnerId === qqConfig.fatherId && Array.isArray(profile.ownerAliases)) {
+      for (const label of profile.ownerAliases) {
+        if (typeof label === "string" && label.trim()) ownerAliases.add(label);
+      }
+    }
+  } catch { /* Optional local labels. The channel binding remains authoritative. */ }
+  const isOwnerLabel = (value: unknown) =>
+    typeof value === "string" && (value === qqConfig?.fatherId || ownerAliases.has(value));
   // 群白名单：网页可改，落盘后才算数；没有文件时用配置里的默认值
   const qqGroupsFile = joinPath(homeDir, "memory", "qq-groups.json");
   let allowedGroups: string[] = (() => {
@@ -9249,8 +9261,9 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
                 action === "dial"
                   ? target && target.trim() !== ""
                     ? target.trim()
-                    : "700003"
+                    : qqConfig?.fatherId
                   : undefined;
+              if (action === "dial" && !dialTarget) return { ok: false, reason: "未设置通话对象" };
               const payload = Buffer.from(
                 dialTarget !== undefined ? JSON.stringify({ target: dialTarget }) : "{}",
                 "utf8",
@@ -10714,7 +10727,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         const formatPeer = (raw?: string): string => {
           const p = (raw ?? "").trim();
           if (p === "" || p === "对方") return "对方";
-          if (p === "700003" || p === "示例联系人A" || p === "爸") return "爸";
+          if (isOwnerLabel(p)) return "爸";
           return p;
         };
         const peerLabel = formatPeer(peer);
@@ -10814,7 +10827,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
       },
       voiceIncoming: async (caller: string, windowTitle?: string) => {
         const callerLabel =
-          caller === "700003" || caller === "示例联系人A" || caller === "爸"
+          isOwnerLabel(caller)
             ? "爸"
             : caller && caller !== "对方"
               ? caller
@@ -10990,7 +11003,7 @@ export function apply(ctx: HostContextLike, config: MindPluginConfig = {}): Mind
         onDelta?: (delta: string) => void,
       ) => {
         const speaker =
-          rawSpeaker === "700003" || rawSpeaker === "示例联系人A" || rawSpeaker === "爸"
+          isOwnerLabel(rawSpeaker)
             ? "爸"
             : rawSpeaker.trim() || "对方";
         const target = herAgent() ?? (await resumeHer(true));

@@ -1,9 +1,9 @@
 @echo off
 setlocal
 rem Daughter-Solaris Antigravity Host (Production) launcher with auto-restart
-set "NODE_BIN=C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin"
+@set "NODE_BIN=%USERPROFILE%\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin"
 set "PATH=%NODE_BIN%;%PATH%"
-set "LOG_DIR=C:\Users\USER\daughter\log"
+@set "LOG_DIR=%USERPROFILE%\daughter\log"
 if not exist "%LOG_DIR%" mkdir "%LOG_DIR%"
 
 cd /d "D:\Daughter-Solaris"

@@ -41,7 +41,7 @@ export interface SpeakerEntityLike {
 export function parseInboundSpeaker(text: string): InboundSpeaker | null {
   if (!text || text.trim() === "") return null;
 
-  // 1. QQ 私聊：（QQ 上示例联系人E（QQ 700001）说：早）
+  // 1. QQ 私聊：（QQ 上示例联系人F（QQ 700001）说：早）
   const qqPriv = text.match(/（QQ 上([^（\n]+)（QQ (\d+)）说：/);
   if (qqPriv !== null) {
     const label = String(qqPriv[1] ?? "").trim();

@@ -39,7 +39,9 @@ const turns = events
     ...(event.data.mood === undefined ? {} : { mood: event.data.mood }),
   }));
 
-const thread = "qq:700003";
+const { qqOwnerId } = JSON.parse(read("private-identity.json"));
+if (!qqOwnerId) throw new Error("Missing local owner binding");
+const thread = "qq:" + qqOwnerId;
 const person = personOf(thread);
 const mine = turns.filter((turn) => personOf(turn.thread || thread) === person);
 const history = mine.slice(-6);

@@ -6,9 +6,9 @@
 $ErrorActionPreference = 'Continue'
 
 $repo = 'D:\Daughter-Solaris'
-$nodeBin = 'C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin'
+$nodeBin = (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin')
 $node = Join-Path $nodeBin 'node.exe'
-$pnpm = 'C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+$pnpm = (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs')
 $logDir = Join-Path $env:USERPROFILE 'daughter\log'
 $launcherLog = Join-Path $logDir 'runtime-launcher.log'
 $lockPath = Join-Path $env:USERPROFILE 'daughter\.lock'

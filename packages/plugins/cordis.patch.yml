@@ -18,7 +18,7 @@
           selfId: ""
         life:
           statusPort: 7788
-          dashboardToken: "REDACTED"
+          # Supply dashboardToken through private configuration.
         observe:
           titles: true
           apps:

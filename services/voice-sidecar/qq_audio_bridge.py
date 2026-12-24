@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import os
+from pathlib import Path
 import json
 import logging
 import queue
@@ -18,6 +20,16 @@ import websockets
 logging.getLogger("comtypes").setLevel(logging.WARNING)
 logging.getLogger("uiautomation").setLevel(logging.WARNING)
 
+def _self_qq() -> str:
+    try:
+        home = Path(os.environ.get("SOLARIS_HOME", Path.home() / "daughter"))
+        value = json.loads((home / "private-identity.json").read_text("utf8"))["qqSelfId"]
+        return value if isinstance(value, str) and value.isascii() and value.isdigit() and 5 <= len(value) <= 12 else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+_SELF_QQ = _self_qq()
 TARGET_IN_SR = 16_000
 TTS_OUT_SR = 24_000
 
@@ -486,7 +498,7 @@ def _click_ntqq_tray_icon(auto: Any, double: bool = False) -> bool:
                 return False
             if not name or "已固定" in name or "固定" in name or "pinned" in name.lower():
                 return False
-            if not (name == "QQ" or name.startswith("QQ:") or name.startswith("QQ ") or name.startswith("QQ-") or "700014" in name):
+            if not (name == "QQ" or name.startswith("QQ:") or name.startswith("QQ ") or name.startswith("QQ-") or (_SELF_QQ and _SELF_QQ in name)):
                 return False
             # Reject pinned/running taskbar app buttons on the left/center of the taskbar
             br = ctrl.BoundingRectangle

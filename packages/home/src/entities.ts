@@ -15,7 +15,7 @@
  *     id: "entity:person:<qq>",
  *     kind: "person",
  *     identity: { qq, nickname, remark, selfCall: [] },   ← 外部给的身份
- *     names: ["示例联系人A", "700003", "爸"],            ← 别名集（自动包含 identity 里的值）
+ *     names: ["示例联系人B", "700003", "爸"],            ← 别名集（自动包含 identity 里的值）
  *     preferred: "爸",                                     ← 她习惯怎么叫
  *     preferredBy: "her" | "derived",
  *     relations: [{ rel: "是父亲于", to: "entity:self" }],  ← 本体关系（以后进图）

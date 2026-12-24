@@ -49,7 +49,7 @@ VENDOR_DIR = ROOT / "vendor"
 DEFAULT_STYLE = os.environ.get("SOLARIS_VOICE_STYLE", "solaris")
 TTS_ENGINE = os.environ.get("SOLARIS_TTS_ENGINE", "breeze").strip().lower()
 BRAIN_URL = os.environ.get("SOLARIS_BRAIN_URL", "http://127.0.0.1:7788")
-DAUGHTER_HOME = Path(os.environ.get("SOLARIS_HOME", r"C:\Users\USER\daughter"))
+DAUGHTER_HOME = Path(os.environ.get("SOLARIS_HOME", Path.home() / "daughter"))
 VOICE_PORT = int(os.environ.get("SOLARIS_VOICE_PORT", "7790"))
 USE_FP16 = os.environ.get("SOLARIS_TTS_FP16", "1") != "0"
 
@@ -505,7 +505,7 @@ async def qq_call_stop() -> dict[str, Any]:
 
 
 class QQCallDialRequest(BaseModel):
-    target: str = "700003"
+    target: str = ""
     dryRun: bool = False
 
 
@@ -562,7 +562,15 @@ async def qq_call_restore_window() -> dict[str, Any]:
 
 @app.post("/api/qq-call/dial")
 async def qq_call_dial(req: QQCallDialRequest) -> dict[str, Any]:
-    """Proactively initiate an NTQQ voice call to `req.target` and wait for connected / rejected / no_answer."""
+    """Use the local owner binding only when a target was omitted."""
+    if not req.target.strip():
+        try:
+            owner = json.loads((DAUGHTER_HOME / "private-identity.json").read_text("utf8"))["qqOwnerId"]
+            if not isinstance(owner, str) or not owner.isascii() or not owner.isdigit() or not 5 <= len(owner) <= 12:
+                raise ValueError("invalid binding")
+            req.target = owner
+        except (OSError, KeyError, TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="No QQ recipient configured") from None
     if req.dryRun:
         return await asyncio.to_thread(dial_ntqq_contact, req.target, True)
     if qq_bridge is not None:

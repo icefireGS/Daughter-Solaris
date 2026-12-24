@@ -2,7 +2,7 @@
  * 一次性清理图里的脏数据。
  *
  *  · 身份重复：n:person:self 和 n:person:我 是同一个"她"
- *  · 实体同步留下的：n:爸、n:700003、n:示例联系人A（名字节点）
+ *  · 实体同步留下的：n:爸、n:700003、n:示例联系人B（名字节点）
  *  · 测试残留：n:work:测试
  *
  * 规则：统一到规范 id，去掉实体属性节点（那些留在 entities.json 里），
@@ -33,13 +33,15 @@ const canonical = (node: { id: string; name: string; type: string }): string => 
 
 /** 这些节点不该在图里（身份属性留在 entities.json）。 */
 const DROP_NAMES = new Set(["测试"]);
-const DROP_ID_PATTERNS = [/^n:700003$/, /^n:示例联系人A$/, /^n:爸$/];
+const identity = JSON.parse(readFileSync(join(home, "private-identity.json"), "utf8"));
+if (!identity.qqOwnerId || !Array.isArray(identity.ownerAliases)) throw new Error("Missing local identity");
+const dropIds = new Set(["爸", identity.qqOwnerId, ...identity.ownerAliases].map(name => "n:" + name));
 
 const idMap = new Map<string, string>();
 const keep = new Map<string, { id: string; type: string; name: string; first_seen?: string; last_seen?: string }>();
 
 for (const node of nodes) {
-  if (DROP_NAMES.has(node.name) || DROP_ID_PATTERNS.some((p) => p.test(node.id))) {
+  if (DROP_NAMES.has(node.name) || dropIds.has(node.id)) {
     idMap.set(node.id, "");
     continue;
   }

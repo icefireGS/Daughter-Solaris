@@ -33,7 +33,7 @@ const text = readFileSync(CORE, "utf8");
 const hash = createHash("sha256").update(text).digest("hex");
 
 if (approve) {
-  writeFileSync(PIN, `${hash}  ${CORE}\n`);
+  writeFileSync(PIN, `${hash}  core.md\n`);
   console.log(`core-md: 指纹已更新（${hash.slice(0, 12)}…）`);
   process.exit(0);
 }

@@ -57,3 +57,13 @@ services/voice-sidecar/.venv/
 services/voice-sidecar/models/
 services/voice-sidecar/vendor/
 services/voice-sidecar/.runtime/
+
+# Machine-specific identity and service settings
+private-identity.json
+antigravity-host.json
+wechat.json
+.env
+.env.local
+*.pfx
+*.key
+*.pem

@@ -7,8 +7,11 @@ $log = "D:\daughter-wechat\android-sidecar.log"
 & $adb start-server | Out-Null
 Start-Sleep -Seconds 1
 
-$usbSerial = "ANDROID_USB_SERIAL"
-$knownWifi = @("192.0.2.1:5555", "192.0.2.1:5555")
+$identityHome = if ($env:SOLARIS_HOME) { $env:SOLARIS_HOME } else { Join-Path $HOME 'daughter' }
+$identity = Get-Content -LiteralPath (Join-Path $identityHome 'private-identity.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if (!$identity.androidUsb -or !$identity.androidWifi -or !$identity.wechatSelf -or !$identity.wechatTarget) { throw 'Missing local identity' }
+$usbSerial = $identity.androidUsb
+$knownWifi = @($identity.androidWifi)
 
 function Resolve-AndroidSerial {
     & $adb start-server | Out-Null
@@ -45,7 +48,7 @@ try:
     s0.connect(("8.8.8.8", 80))
     local_ip = s0.getsockname()[0]
 except Exception:
-    local_ip = "192.0.2.1"
+    raise SystemExit(1)
 finally:
     s0.close()
 prefix = ".".join(local_ip.split(".")[:3])
@@ -72,10 +75,14 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
     return $knownWifi[0]
 }
 
-$env:WECHAT_TOKEN = "REDACTED"
+if (!$env:WECHAT_TOKEN) {
+    $env:WECHAT_TOKEN = (Get-Content -LiteralPath (Join-Path $identityHome 'wechat.json') -Raw -Encoding UTF8 | ConvertFrom-Json).token
+}
+if (!$env:WECHAT_TOKEN) { throw 'Missing local WeChat token' }
 $targetName = [char]0x7238
 $env:WECHAT_TARGET_NAME = [string]$targetName
-$env:WECHAT_TARGET_WXID = "wxid_demo_1"
+$env:WECHAT_TARGET_WXID = $identity.wechatTarget
+if (!$env:WECHAT_SELF_ID) { $env:WECHAT_SELF_ID = $identity.wechatSelf }
 $env:WECHAT_FORCE_TARGET = "0"
 # PC 微信数据库收消息；手机只负责发送和好友审批
 $env:WECHAT_DB_RECEIVE = "1"

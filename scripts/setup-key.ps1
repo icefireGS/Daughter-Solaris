@@ -81,8 +81,8 @@ Write-Host ''
 
 $answer = Read-Host -Prompt 'Start her now? (y/n)'
 if ($answer -eq 'y' -or $answer -eq 'Y') {
-    $node = 'C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
-    $pnpm = 'C:\Users\USER\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+    $node = (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe')
+    $pnpm = (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs')
     Write-Host ''
     Write-Host 'Starting. Ctrl-C lets her sleep.' -ForegroundColor Cyan
     Set-Location $repo

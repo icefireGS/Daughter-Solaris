@@ -159,7 +159,7 @@ Channel = local | qq
     {
       "platform": "qq",
       "id": "700003",
-      "nickname": "示例联系人A",
+      "nickname": "示例联系人B",
       "remark": ""
     },
     {
@@ -169,7 +169,7 @@ Channel = local | qq
       "remark": "爸"
     }
   ],
-  "names": ["示例联系人A", "700003", "爸", "老灵魂"],
+  "names": ["示例联系人B", "700003", "爸", "老灵魂"],
   "preferred": "爸",
   "preferredBy": "her",
   "relations": [{ "rel": "是爸于", "to": "entity:self" }],
@@ -460,7 +460,7 @@ kind        private / group
 未绑定：
 
 ```text
-（微信上「示例联系人B」说：……）
+（微信上「示例联系人A」说：……）
 （wxid：wxid_xxx，还没绑定。如果认识，用 edit_profile 绑。）
 ```
 
